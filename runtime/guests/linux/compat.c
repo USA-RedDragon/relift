@@ -98,6 +98,86 @@ bool lx_put_ulongs(uint64_t addr, const uint64_t *v, unsigned n)
     return lx_put(addr, w, 4ull * n);
 }
 
+bool lx_get_msghdr(uint64_t addr, l_msghdr *h)
+{
+    if (!narrow()) {
+        struct {
+            uint64_t name;
+            uint32_t namelen, pad;
+            uint64_t iov, iovlen, control, controllen;
+            int32_t flags;
+            uint32_t pad2;
+        } w;
+        if (!lx_get(&w, addr, sizeof w))
+            return false;
+        *h = (l_msghdr){ w.name, w.namelen, w.iov, w.iovlen, w.control, w.controllen, w.flags };
+        return true;
+    }
+    struct {
+        uint32_t name, namelen, iov, iovlen, control, controllen;
+        int32_t flags;
+    } w;
+    if (!lx_get(&w, addr, sizeof w))
+        return false;
+    *h = (l_msghdr){ w.name, w.namelen, w.iov, w.iovlen, w.control, w.controllen, w.flags };
+    return true;
+}
+
+uint64_t lx_msghdr_namelen_addr(uint64_t addr) { return addr + lx_arch_word; }
+
+bool lx_put_msghdr_result(uint64_t addr, uint64_t controllen, int32_t flags)
+{
+    if (!narrow())
+        return lx_put(addr + 40, &controllen, 8) && lx_put(addr + 48, &flags, 4);
+    uint32_t cl = (uint32_t)controllen;
+    return lx_put(addr + 20, &cl, 4) && lx_put(addr + 24, &flags, 4);
+}
+
+uint32_t lx_cmsg_hdr_bytes(void) { return narrow() ? 12 : 16; }
+
+uint64_t lx_cmsg_align(uint64_t n) { return (n + lx_arch_word - 1) & ~(uint64_t)(lx_arch_word - 1); }
+
+bool lx_get_cmsg(uint64_t addr, uint64_t *len, int32_t *level, int32_t *type)
+{
+    int32_t lt[2];
+    if (!lx_get_ptr(addr, len) || !lx_get(lt, addr + lx_arch_word, 8))
+        return false;
+    *level = lt[0];
+    *type = lt[1];
+    return true;
+}
+
+bool lx_put_cmsg(uint64_t addr, uint64_t len, int32_t level, int32_t type)
+{
+    int32_t lt[2] = { level, type };
+    return lx_put_ptr(addr, len) && lx_put(addr + lx_arch_word, lt, 8);
+}
+
+uint32_t lx_sock_timeval_bytes(int name) { return narrow() && (name == 20 || name == 21) ? 8 : 16; }
+
+void lx_get_sock_timeval(const void *val, int name, int64_t tv[2])
+{
+    if (lx_sock_timeval_bytes(name) == 8) {
+        int32_t w[2];
+        memcpy(w, val, 8);
+        tv[0] = w[0];
+        tv[1] = w[1];
+        return;
+    }
+    memcpy(tv, val, 16);
+}
+
+uint32_t lx_put_sock_timeval(void *val, int name, const int64_t tv[2])
+{
+    if (lx_sock_timeval_bytes(name) == 8) {
+        int32_t w[2] = { (int32_t)tv[0], (int32_t)tv[1] };
+        memcpy(val, w, 8);
+        return 8;
+    }
+    memcpy(val, tv, 16);
+    return 16;
+}
+
 bool lx_get_ptr(uint64_t addr, uint64_t *v)
 {
     if (!narrow())

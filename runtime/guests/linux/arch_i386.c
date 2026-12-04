@@ -523,6 +523,50 @@ static uint32_t open_flags_back(uint32_t f)
 
 static uint64_t sx(uint64_t v) { return (uint64_t)(int64_t)(int32_t)v; }
 
+/** @brief Words socketcall(2) reads from its argument block for each call, indexed by the call number (0 when unsupported). */
+static const uint8_t socketcall_args[] = {
+    [I386_SYS_SOCKET] = 3,      [I386_SYS_BIND] = 3,        [I386_SYS_CONNECT] = 3,   [I386_SYS_LISTEN] = 2,
+    [I386_SYS_ACCEPT] = 3,      [I386_SYS_GETSOCKNAME] = 3, [I386_SYS_GETPEERNAME] = 3, [I386_SYS_SOCKETPAIR] = 4,
+    [I386_SYS_SEND] = 4,        [I386_SYS_RECV] = 4,        [I386_SYS_SENDTO] = 6,    [I386_SYS_RECVFROM] = 6,
+    [I386_SYS_SHUTDOWN] = 2,    [I386_SYS_SETSOCKOPT] = 5,  [I386_SYS_GETSOCKOPT] = 5, [I386_SYS_SENDMSG] = 3,
+    [I386_SYS_RECVMSG] = 3,     [I386_SYS_ACCEPT4] = 4,
+};
+
+/** @brief socketcall(2): the call's 32-bit argument words are read from the guest block at args and passed to the call's own handler. */
+static int64_t sys_socketcall(rl_ctx *c, uint8_t *mem, uint64_t call, uint64_t args)
+{
+    if (call >= sizeof socketcall_args || !socketcall_args[call])
+        return -L_EINVAL;
+    uint32_t w[6] = { 0 };
+    if (!lx_get(w, args, 4u * socketcall_args[call]))
+        return -L_EFAULT;
+    uint64_t b[6] = { 0 };
+    for (unsigned i = 0; i < socketcall_args[call]; i++)
+        b[i] = w[i];
+    uint32_t id;
+    switch (call) {
+    case I386_SYS_SOCKET: id = NR_socket; break;
+    case I386_SYS_BIND: id = NR_bind; break;
+    case I386_SYS_CONNECT: id = NR_connect; break;
+    case I386_SYS_LISTEN: id = NR_listen; break;
+    case I386_SYS_ACCEPT: id = NR_accept; break;
+    case I386_SYS_GETSOCKNAME: id = NR_getsockname; break;
+    case I386_SYS_GETPEERNAME: id = NR_getpeername; break;
+    case I386_SYS_SOCKETPAIR: id = NR_socketpair; break;
+    case I386_SYS_SEND:
+    case I386_SYS_SENDTO: id = NR_sendto; break;
+    case I386_SYS_RECV:
+    case I386_SYS_RECVFROM: id = NR_recvfrom; break;
+    case I386_SYS_SHUTDOWN: id = NR_shutdown; break;
+    case I386_SYS_SETSOCKOPT: id = NR_setsockopt; break;
+    case I386_SYS_GETSOCKOPT: id = NR_getsockopt; break;
+    case I386_SYS_SENDMSG: id = NR_sendmsg; break;
+    case I386_SYS_RECVMSG: id = NR_recvmsg; break;
+    default: id = NR_accept4; break;
+    }
+    return lx_dispatch(c, mem, id, b);
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     uint64_t b[6];
@@ -707,6 +751,42 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         break;
     }
     case I386_clone: id = NR_clone; break;
+    case I386_fork:
+        id = NR_clone;
+        b[0] = L_SIGCHLD;
+        b[1] = 0;
+        break;
+    case I386_vfork:
+        id = NR_clone;
+        b[0] = L_CLONE_VM | L_CLONE_VFORK | L_SIGCHLD;
+        b[1] = 0;
+        break;
+    case I386_execve: id = NR_execve; break;
+    case I386_pause:
+        id = NR_ppoll;
+        b[0] = b[1] = b[2] = b[3] = 0;
+        b[4] = 8;
+        break;
+    case I386_waitpid:
+        id = NR_wait4;
+        b[3] = 0;
+        break;
+    case I386_socketcall: return sys_socketcall(c, mem, a[0], a[1]);
+    case I386_socket: id = NR_socket; break;
+    case I386_socketpair: id = NR_socketpair; break;
+    case I386_bind: id = NR_bind; break;
+    case I386_connect: id = NR_connect; break;
+    case I386_listen: id = NR_listen; break;
+    case I386_accept4: id = NR_accept4; break;
+    case I386_getsockopt: id = NR_getsockopt; break;
+    case I386_setsockopt: id = NR_setsockopt; break;
+    case I386_getsockname: id = NR_getsockname; break;
+    case I386_getpeername: id = NR_getpeername; break;
+    case I386_sendto: id = NR_sendto; break;
+    case I386_sendmsg: id = NR_sendmsg; break;
+    case I386_recvfrom: id = NR_recvfrom; break;
+    case I386_recvmsg: id = NR_recvmsg; break;
+    case I386_shutdown: id = NR_shutdown; break;
     case I386_clone3: id = NR_clone3; break;
     case I386_rseq: id = NR_rseq; break;
     case I386_sigreturn:

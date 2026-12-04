@@ -57,6 +57,36 @@ uint32_t lx_epoll_event_bytes(void);
 bool lx_get_epoll_event(uint64_t addr, uint32_t *events, uint64_t *data);
 /** @brief Writes event i of an epoll_wait result array. */
 bool lx_put_epoll_event(uint64_t addr, uint64_t i, uint32_t events, uint64_t data);
+/** @brief struct msghdr widened to the layer's fields. */
+typedef struct l_msghdr {
+    uint64_t name;
+    uint32_t namelen;
+    uint64_t iov;
+    uint64_t iovlen;
+    uint64_t control;
+    uint64_t controllen;
+    int32_t flags;
+} l_msghdr;
+/** @brief Reads the guest's struct msghdr at addr (pointers and `size_t` words of the guest's width). */
+bool lx_get_msghdr(uint64_t addr, l_msghdr *h);
+/** @brief The address of msg_namelen in the guest's struct msghdr at addr. */
+uint64_t lx_msghdr_namelen_addr(uint64_t addr);
+/** @brief Writes the fields recvmsg updates: msg_controllen and msg_flags. */
+bool lx_put_msghdr_result(uint64_t addr, uint64_t controllen, int32_t flags);
+/** @brief Bytes of the guest's struct cmsghdr up to its data: 16 on aarch64, 12 on i386. */
+uint32_t lx_cmsg_hdr_bytes(void);
+/** @brief Rounds n up to the guest's control message alignment (its `size_t`: 8 on aarch64, 4 on i386). */
+uint64_t lx_cmsg_align(uint64_t n);
+/** @brief Reads a control message header: cmsg_len, cmsg_level, cmsg_type. */
+bool lx_get_cmsg(uint64_t addr, uint64_t *len, int32_t *level, int32_t *type);
+/** @brief Writes a control message header. */
+bool lx_put_cmsg(uint64_t addr, uint64_t len, int32_t level, int32_t type);
+/** @brief Bytes of the guest's struct timeval in the socket option name (SO_RCVTIMEO and SO_SNDTIMEO take 8 on i386, their _NEW forms 16). */
+uint32_t lx_sock_timeval_bytes(int name);
+/** @brief Reads a socket option's timeval as seconds and microseconds. */
+void lx_get_sock_timeval(const void *val, int name, int64_t tv[2]);
+/** @brief Writes it in the option's guest form; the bytes written. */
+uint32_t lx_put_sock_timeval(void *val, int name, const int64_t tv[2]);
 /** @brief Reads the guest's struct sigaction (handler, flags, restorer, mask) from the kernel's rt_sigaction form. */
 bool lx_get_sigaction(uint64_t addr, uint64_t k[4]);
 /** @brief Writes it. */
