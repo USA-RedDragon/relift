@@ -97,7 +97,7 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
@@ -110,6 +110,12 @@ jobs:
             libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \
             libsdl2-2.0-0 libsdl2-2.0-0:i386
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
 
       - name: Install the pinned zig for the thunk generator's clang
         run: scripts/ci/install-zig.sh
@@ -156,7 +162,7 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
@@ -169,6 +175,12 @@ jobs:
             libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \
             libsdl2-2.0-0 libsdl2-2.0-0:i386
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
 
       - name: Install the pinned zig for the thunk generator's clang
         run: scripts/ci/install-zig.sh
@@ -259,7 +271,7 @@ jobs:
           persist-credentials: false
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
@@ -273,6 +285,12 @@ jobs:
             libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 libglx-mesa0:i386 libx11-6:i386 \
             libvulkan1 libvulkan1:i386 mesa-vulkan-drivers mesa-vulkan-drivers:i386 xvfb
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
 
       - name: Restore the zig archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -354,11 +372,14 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          restore-keys: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-
+          # The linux part adds the arm64 cross compiler (70 MB, once 14
+          # minutes from a slow mirror): its own prefix, so it restores a
+          # cache that holds it, not another part's.
+          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          restore-keys: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the N64 picture test
         run: |
@@ -371,6 +392,12 @@ jobs:
         run: |
           scripts/ci/apt-install.sh gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
           echo "RELIFT_LINUX_REQUIRE=1" >> "$GITHUB_ENV"
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
       - name: Restore the zig archive
         if: matrix.part == 'linux'
@@ -580,7 +607,7 @@ jobs:
           persist-credentials: false
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
@@ -622,6 +649,12 @@ jobs:
           scripts/ci/apt-install.sh gdb
           mkdir -p "$RUNNER_TEMP/cores"
           echo "$RUNNER_TEMP/cores/core.%e.%p" | sudo tee /proc/sys/kernel/core_pattern
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
 
       - name: Draw the recorded programs with both back ends, then run the compute ones
         run: |
