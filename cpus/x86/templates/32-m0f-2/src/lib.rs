@@ -17822,7 +17822,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[84] = b.bin(BinOp::Add, v[81], v[83]);
             v[85] = b.extract(v[84], 0, Width::new(32));
             v[86] = b.zext(v[85], Width::new(64));
-            v[87] = st.load(b, v[86], 64, None);
+            v[87] = if s_bool[82] {
+                st.load(b, v[86], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[88] = b.extract(v[87], 32, Width::new(32));
             v[89] = if s_bool[82] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[19], &[v[88]], None)
@@ -17867,7 +17871,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[116] = b.bin(BinOp::Add, v[81], v[115]);
             v[117] = b.extract(v[116], 0, Width::new(32));
             v[118] = b.zext(v[117], Width::new(64));
-            v[119] = st.load(b, v[118], 128, None);
+            v[119] = if s_bool[97] {
+                st.load(b, v[118], 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             v[120] = b.extract(v[119], 64, Width::new(64));
             v[121] = if s_bool[97] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[24], &[v[120]], None)
@@ -17915,7 +17923,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[151] = b.bin(BinOp::Add, v[81], v[150]);
             v[152] = b.extract(v[151], 0, Width::new(32));
             v[153] = b.zext(v[152], Width::new(64));
-            v[154] = st.load(b, v[153], 128, None);
+            v[154] = if s_bool[132] {
+                st.load(b, v[153], 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             v[155] = b.extract(v[154], 0, Width::new(64));
             v[156] = if s_bool[132] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[28], &[v[155]], None)
@@ -17997,7 +18009,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[84] = b.bin(BinOp::Add, v[81], v[83]);
             v[85] = b.extract(v[84], 0, Width::new(32));
             v[86] = b.zext(v[85], Width::new(64));
-            v[87] = st.load(b, v[86], 64, None);
+            v[87] = if s_bool[82] {
+                st.load(b, v[86], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[88] = b.extract(v[87], 32, Width::new(32));
             v[89] = if s_bool[82] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[19], &[v[88]], None)
@@ -18042,7 +18058,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[116] = b.bin(BinOp::Add, v[81], v[115]);
             v[117] = b.extract(v[116], 0, Width::new(32));
             v[118] = b.zext(v[117], Width::new(64));
-            v[119] = st.load(b, v[118], 128, None);
+            v[119] = if s_bool[97] {
+                st.load(b, v[118], 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             v[120] = b.extract(v[119], 64, Width::new(64));
             v[121] = if s_bool[97] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[24], &[v[120]], None)
@@ -18090,7 +18110,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[151] = b.bin(BinOp::Add, v[81], v[150]);
             v[152] = b.extract(v[151], 0, Width::new(32));
             v[153] = b.zext(v[152], Width::new(64));
-            v[154] = st.load(b, v[153], 128, None);
+            v[154] = if s_bool[132] {
+                st.load(b, v[153], 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             v[155] = b.extract(v[154], 0, Width::new(64));
             v[156] = if s_bool[132] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[28], &[v[155]], None)
@@ -18172,7 +18196,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[84] = b.bin(BinOp::Add, v[81], v[83]);
             v[85] = b.extract(v[84], 0, Width::new(32));
             v[86] = b.zext(v[85], Width::new(64));
-            v[87] = st.load(b, v[86], 64, None);
+            v[87] = if s_bool[82] {
+                st.load(b, v[86], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[88] = b.extract(v[87], 32, Width::new(32));
             v[89] = if s_bool[82] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[19], &[v[88]], None)
@@ -18217,7 +18245,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[116] = b.bin(BinOp::Add, v[81], v[115]);
             v[117] = b.extract(v[116], 0, Width::new(32));
             v[118] = b.zext(v[117], Width::new(64));
-            v[119] = st.load(b, v[118], 128, None);
+            v[119] = if s_bool[97] {
+                st.load(b, v[118], 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             v[120] = b.extract(v[119], 64, Width::new(64));
             v[121] = if s_bool[97] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[24], &[v[120]], None)
@@ -18265,7 +18297,11 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[151] = b.bin(BinOp::Add, v[81], v[150]);
             v[152] = b.extract(v[151], 0, Width::new(32));
             v[153] = b.zext(v[152], Width::new(64));
-            v[154] = st.load(b, v[153], 128, None);
+            v[154] = if s_bool[132] {
+                st.load(b, v[153], 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             v[155] = b.extract(v[154], 0, Width::new(64));
             v[156] = if s_bool[132] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[28], &[v[155]], None)

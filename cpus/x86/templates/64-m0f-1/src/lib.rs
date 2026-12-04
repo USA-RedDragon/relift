@@ -37365,7 +37365,11 @@ pub fn Op0fA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
     v[21] = st.gpr(b, 4, 64, false);
     v[22] = st.seg_base(b, 2);
     v[23] = b.bin(BinOp::Add, v[22], v[21]);
-    v[24] = st.load(b, v[23], 16, None);
+    v[24] = if s_bool[20] {
+        st.load(b, v[23], 16, None)
+    } else {
+        b.konst(Width::new(16), 0)
+    };
     v[25] = b.konst(Width::new(64), 0x2);
     v[26] = b.bin(BinOp::Add, v[21], v[25]);
     if s_bool[20] {
@@ -37377,7 +37381,11 @@ pub fn Op0fA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
     v[30] = st.gpr(b, 4, 64, false);
     v[31] = st.seg_base(b, 2);
     v[32] = b.bin(BinOp::Add, v[31], v[30]);
-    v[33] = st.load(b, v[32], 32, None);
+    v[33] = if s_bool[29] {
+        st.load(b, v[32], 32, None)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
     v[34] = b.konst(Width::new(64), 0x4);
     v[35] = b.bin(BinOp::Add, v[30], v[34]);
     if s_bool[29] {
@@ -37391,7 +37399,11 @@ pub fn Op0fA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
     v[41] = st.gpr(b, 4, 64, false);
     v[42] = st.seg_base(b, 2);
     v[43] = b.bin(BinOp::Add, v[42], v[41]);
-    v[44] = st.load(b, v[43], 64, None);
+    v[44] = if s_bool[40] {
+        st.load(b, v[43], 64, None)
+    } else {
+        b.konst(Width::new(64), 0)
+    };
     v[45] = b.konst(Width::new(64), 0x8);
     v[46] = b.bin(BinOp::Add, v[41], v[45]);
     if s_bool[40] {
@@ -44296,7 +44308,11 @@ pub fn Op0fA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
     v[21] = st.gpr(b, 4, 64, false);
     v[22] = st.seg_base(b, 2);
     v[23] = b.bin(BinOp::Add, v[22], v[21]);
-    v[24] = st.load(b, v[23], 16, None);
+    v[24] = if s_bool[20] {
+        st.load(b, v[23], 16, None)
+    } else {
+        b.konst(Width::new(16), 0)
+    };
     v[25] = b.konst(Width::new(64), 0x2);
     v[26] = b.bin(BinOp::Add, v[21], v[25]);
     if s_bool[20] {
@@ -44308,7 +44324,11 @@ pub fn Op0fA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
     v[30] = st.gpr(b, 4, 64, false);
     v[31] = st.seg_base(b, 2);
     v[32] = b.bin(BinOp::Add, v[31], v[30]);
-    v[33] = st.load(b, v[32], 32, None);
+    v[33] = if s_bool[29] {
+        st.load(b, v[32], 32, None)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
     v[34] = b.konst(Width::new(64), 0x4);
     v[35] = b.bin(BinOp::Add, v[30], v[34]);
     if s_bool[29] {
@@ -44322,7 +44342,11 @@ pub fn Op0fA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
     v[41] = st.gpr(b, 4, 64, false);
     v[42] = st.seg_base(b, 2);
     v[43] = b.bin(BinOp::Add, v[42], v[41]);
-    v[44] = st.load(b, v[43], 64, None);
+    v[44] = if s_bool[40] {
+        st.load(b, v[43], 64, None)
+    } else {
+        b.konst(Width::new(64), 0)
+    };
     v[45] = b.konst(Width::new(64), 0x8);
     v[46] = b.bin(BinOp::Add, v[41], v[45]);
     if s_bool[40] {

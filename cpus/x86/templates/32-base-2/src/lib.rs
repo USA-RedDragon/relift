@@ -267,7 +267,11 @@ fn OpDE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[243] = b.bin(BinOp::Add, v[23], v[242]);
             v[244] = b.extract(v[243], 0, Width::new(32));
             v[245] = b.zext(v[244], Width::new(64));
-            v[246] = st.load(b, v[245], 32, None);
+            v[246] = if s_bool[149] {
+                st.load(b, v[245], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[247] = if s_bool[149] {
                 st.fp(
                     b,
@@ -1009,7 +1013,11 @@ fn OpDE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[828] = b.bin(BinOp::Add, v[23], v[827]);
             v[829] = b.extract(v[828], 0, Width::new(32));
             v[830] = b.zext(v[829], Width::new(64));
-            v[831] = st.load(b, v[830], 16, None);
+            v[831] = if s_bool[822] {
+                st.load(b, v[830], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[832] = if s_bool[822] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[46], &[v[831]], None)
             } else {
@@ -2180,7 +2188,11 @@ fn OpDE_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[243] = b.bin(BinOp::Add, v[23], v[242]);
             v[244] = b.extract(v[243], 0, Width::new(32));
             v[245] = b.zext(v[244], Width::new(64));
-            v[246] = st.load(b, v[245], 32, None);
+            v[246] = if s_bool[149] {
+                st.load(b, v[245], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[247] = if s_bool[149] {
                 st.fp(
                     b,
@@ -2922,7 +2934,11 @@ fn OpDE_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[828] = b.bin(BinOp::Add, v[23], v[827]);
             v[829] = b.extract(v[828], 0, Width::new(32));
             v[830] = b.zext(v[829], Width::new(64));
-            v[831] = st.load(b, v[830], 16, None);
+            v[831] = if s_bool[822] {
+                st.load(b, v[830], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[832] = if s_bool[822] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[46], &[v[831]], None)
             } else {
@@ -4093,7 +4109,11 @@ fn OpDE_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[243] = b.bin(BinOp::Add, v[23], v[242]);
             v[244] = b.extract(v[243], 0, Width::new(32));
             v[245] = b.zext(v[244], Width::new(64));
-            v[246] = st.load(b, v[245], 32, None);
+            v[246] = if s_bool[149] {
+                st.load(b, v[245], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[247] = if s_bool[149] {
                 st.fp(
                     b,
@@ -4835,7 +4855,11 @@ fn OpDE_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[828] = b.bin(BinOp::Add, v[23], v[827]);
             v[829] = b.extract(v[828], 0, Width::new(32));
             v[830] = b.zext(v[829], Width::new(64));
-            v[831] = st.load(b, v[830], 16, None);
+            v[831] = if s_bool[822] {
+                st.load(b, v[830], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[832] = if s_bool[822] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[46], &[v[831]], None)
             } else {
@@ -10856,7 +10880,11 @@ fn OpDF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[575] = b.bin(BinOp::Add, v[31], v[574]);
             v[576] = b.extract(v[575], 0, Width::new(32));
             v[577] = b.zext(v[576], Width::new(64));
-            v[578] = st.load(b, v[577], 16, None);
+            v[578] = if s_bool[573] {
+                st.load(b, v[577], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[579] = if s_bool[573] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[46], &[v[578]], None)
             } else {
@@ -11442,7 +11470,11 @@ fn OpDF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1117] = b.bin(BinOp::Add, v[31], v[1116]);
             v[1118] = b.extract(v[1117], 0, Width::new(32));
             v[1119] = b.zext(v[1118], Width::new(64));
-            v[1120] = st.load(b, v[1119], 80, None);
+            v[1120] = if s_bool[1115] {
+                st.load(b, v[1119], 80, None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
             v[1121] = if s_bool[1115] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[60], &[v[1120]], None)
             } else {
@@ -11675,7 +11707,11 @@ fn OpDF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1282] = b.bin(BinOp::Add, v[31], v[1281]);
             v[1283] = b.extract(v[1282], 0, Width::new(32));
             v[1284] = b.zext(v[1283], Width::new(64));
-            v[1285] = st.load(b, v[1284], 64, None);
+            v[1285] = if s_bool[1280] {
+                st.load(b, v[1284], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[1286] = if s_bool[1280] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[48], &[v[1285]], None)
             } else {
@@ -12938,7 +12974,11 @@ fn OpDF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[575] = b.bin(BinOp::Add, v[31], v[574]);
             v[576] = b.extract(v[575], 0, Width::new(32));
             v[577] = b.zext(v[576], Width::new(64));
-            v[578] = st.load(b, v[577], 16, None);
+            v[578] = if s_bool[573] {
+                st.load(b, v[577], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[579] = if s_bool[573] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[46], &[v[578]], None)
             } else {
@@ -13524,7 +13564,11 @@ fn OpDF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1117] = b.bin(BinOp::Add, v[31], v[1116]);
             v[1118] = b.extract(v[1117], 0, Width::new(32));
             v[1119] = b.zext(v[1118], Width::new(64));
-            v[1120] = st.load(b, v[1119], 80, None);
+            v[1120] = if s_bool[1115] {
+                st.load(b, v[1119], 80, None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
             v[1121] = if s_bool[1115] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[60], &[v[1120]], None)
             } else {
@@ -13757,7 +13801,11 @@ fn OpDF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1282] = b.bin(BinOp::Add, v[31], v[1281]);
             v[1283] = b.extract(v[1282], 0, Width::new(32));
             v[1284] = b.zext(v[1283], Width::new(64));
-            v[1285] = st.load(b, v[1284], 64, None);
+            v[1285] = if s_bool[1280] {
+                st.load(b, v[1284], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[1286] = if s_bool[1280] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[48], &[v[1285]], None)
             } else {
@@ -15020,7 +15068,11 @@ fn OpDF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[575] = b.bin(BinOp::Add, v[31], v[574]);
             v[576] = b.extract(v[575], 0, Width::new(32));
             v[577] = b.zext(v[576], Width::new(64));
-            v[578] = st.load(b, v[577], 16, None);
+            v[578] = if s_bool[573] {
+                st.load(b, v[577], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[579] = if s_bool[573] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[46], &[v[578]], None)
             } else {
@@ -15606,7 +15658,11 @@ fn OpDF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1117] = b.bin(BinOp::Add, v[31], v[1116]);
             v[1118] = b.extract(v[1117], 0, Width::new(32));
             v[1119] = b.zext(v[1118], Width::new(64));
-            v[1120] = st.load(b, v[1119], 80, None);
+            v[1120] = if s_bool[1115] {
+                st.load(b, v[1119], 80, None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
             v[1121] = if s_bool[1115] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[60], &[v[1120]], None)
             } else {
@@ -15839,7 +15895,11 @@ fn OpDF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1282] = b.bin(BinOp::Add, v[31], v[1281]);
             v[1283] = b.extract(v[1282], 0, Width::new(32));
             v[1284] = b.zext(v[1283], Width::new(64));
-            v[1285] = st.load(b, v[1284], 64, None);
+            v[1285] = if s_bool[1280] {
+                st.load(b, v[1284], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[1286] = if s_bool[1280] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[48], &[v[1285]], None)
             } else {
@@ -51243,7 +51303,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[19] = b.bin(BinOp::Add, v[12], v[18]);
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
-            v[22] = st.load(b, v[21], 8, None);
+            v[22] = if s_bool[17] {
+                st.load(b, v[21], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[23] = b.konst(Width::new(8), 0x1);
             v[24] = b.bin(BinOp::Add, v[22], v[23]);
             v[25] = b.extract(v[22], 7, Width::new(1));
@@ -51307,7 +51371,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[65] = b.bin(BinOp::Add, v[12], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 8, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[69] = b.konst(Width::new(8), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 7, Width::new(1));
@@ -51388,7 +51456,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[19] = b.bin(BinOp::Add, v[12], v[18]);
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
-            v[22] = st.load(b, v[21], 8, None);
+            v[22] = if s_bool[17] {
+                st.load(b, v[21], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[23] = b.konst(Width::new(8), 0x1);
             v[24] = b.bin(BinOp::Add, v[22], v[23]);
             v[25] = b.extract(v[22], 7, Width::new(1));
@@ -51452,7 +51524,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[65] = b.bin(BinOp::Add, v[12], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 8, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[69] = b.konst(Width::new(8), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 7, Width::new(1));
@@ -51533,7 +51609,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[19] = b.bin(BinOp::Add, v[12], v[18]);
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
-            v[22] = st.load(b, v[21], 8, None);
+            v[22] = if s_bool[17] {
+                st.load(b, v[21], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[23] = b.konst(Width::new(8), 0x1);
             v[24] = b.bin(BinOp::Add, v[22], v[23]);
             v[25] = b.extract(v[22], 7, Width::new(1));
@@ -51597,7 +51677,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[65] = b.bin(BinOp::Add, v[12], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 8, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[69] = b.konst(Width::new(8), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 7, Width::new(1));
@@ -51837,7 +51921,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[18] = b.bin(BinOp::Add, v[11], v[17]);
             v[19] = b.extract(v[18], 0, Width::new(32));
             v[20] = b.zext(v[19], Width::new(64));
-            v[21] = st.load(b, v[20], 32, None);
+            v[21] = if s_bool[16] {
+                st.load(b, v[20], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[22] = b.konst(Width::new(32), 0x1);
             v[23] = b.bin(BinOp::Add, v[21], v[22]);
             v[24] = b.extract(v[21], 31, Width::new(1));
@@ -51902,7 +51990,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[65] = b.bin(BinOp::Add, v[11], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 32, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[69] = b.konst(Width::new(32), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 31, Width::new(1));
@@ -51967,7 +52059,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[112] = b.bin(BinOp::Add, v[11], v[111]);
             v[113] = b.extract(v[112], 0, Width::new(32));
             v[114] = b.zext(v[113], Width::new(64));
-            v[115] = st.load(b, v[114], 32, None);
+            v[115] = if s_bool[110] {
+                st.load(b, v[114], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[116] = b.zext(v[115], Width::new(64));
             s_u128[117] = st.next_pc();
             s_u128[118] = (s_u128[117] >> 0) & 0xffffffff;
@@ -52002,7 +52098,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[135] = b.bin(BinOp::Add, v[11], v[134]);
             v[136] = b.extract(v[135], 0, Width::new(32));
             v[137] = b.zext(v[136], Width::new(64));
-            v[138] = st.load(b, v[137], 32, None);
+            v[138] = if s_bool[133] {
+                st.load(b, v[137], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[139] = b.zext(v[138], Width::new(64));
             if s_bool[133] {
                 st.branch(b, Target::Dynamic(v[139]), None);
@@ -52022,7 +52122,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[149] = b.bin(BinOp::Add, v[11], v[148]);
             v[150] = b.extract(v[149], 0, Width::new(32));
             v[151] = b.zext(v[150], Width::new(64));
-            v[152] = st.load(b, v[151], 32, None);
+            v[152] = if s_bool[147] {
+                st.load(b, v[151], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[153] = st.gpr(b, 4, 32, false);
             v[154] = b.konst(Width::new(32), 0x4);
             v[155] = b.bin(BinOp::Sub, v[153], v[154]);
@@ -52062,7 +52166,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[18] = b.bin(BinOp::Add, v[11], v[17]);
             v[19] = b.extract(v[18], 0, Width::new(32));
             v[20] = b.zext(v[19], Width::new(64));
-            v[21] = st.load(b, v[20], 32, None);
+            v[21] = if s_bool[16] {
+                st.load(b, v[20], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[22] = b.konst(Width::new(32), 0x1);
             v[23] = b.bin(BinOp::Add, v[21], v[22]);
             v[24] = b.extract(v[21], 31, Width::new(1));
@@ -52127,7 +52235,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[65] = b.bin(BinOp::Add, v[11], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 32, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[69] = b.konst(Width::new(32), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 31, Width::new(1));
@@ -52192,7 +52304,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[112] = b.bin(BinOp::Add, v[11], v[111]);
             v[113] = b.extract(v[112], 0, Width::new(32));
             v[114] = b.zext(v[113], Width::new(64));
-            v[115] = st.load(b, v[114], 32, None);
+            v[115] = if s_bool[110] {
+                st.load(b, v[114], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[116] = b.zext(v[115], Width::new(64));
             s_u128[117] = st.next_pc();
             s_u128[118] = (s_u128[117] >> 0) & 0xffffffff;
@@ -52227,7 +52343,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[135] = b.bin(BinOp::Add, v[11], v[134]);
             v[136] = b.extract(v[135], 0, Width::new(32));
             v[137] = b.zext(v[136], Width::new(64));
-            v[138] = st.load(b, v[137], 32, None);
+            v[138] = if s_bool[133] {
+                st.load(b, v[137], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[139] = b.zext(v[138], Width::new(64));
             if s_bool[133] {
                 st.branch(b, Target::Dynamic(v[139]), None);
@@ -52247,7 +52367,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[149] = b.bin(BinOp::Add, v[11], v[148]);
             v[150] = b.extract(v[149], 0, Width::new(32));
             v[151] = b.zext(v[150], Width::new(64));
-            v[152] = st.load(b, v[151], 32, None);
+            v[152] = if s_bool[147] {
+                st.load(b, v[151], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[153] = st.gpr(b, 4, 32, false);
             v[154] = b.konst(Width::new(32), 0x4);
             v[155] = b.bin(BinOp::Sub, v[153], v[154]);
@@ -52287,7 +52411,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[18] = b.bin(BinOp::Add, v[11], v[17]);
             v[19] = b.extract(v[18], 0, Width::new(32));
             v[20] = b.zext(v[19], Width::new(64));
-            v[21] = st.load(b, v[20], 32, None);
+            v[21] = if s_bool[16] {
+                st.load(b, v[20], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[22] = b.konst(Width::new(32), 0x1);
             v[23] = b.bin(BinOp::Add, v[21], v[22]);
             v[24] = b.extract(v[21], 31, Width::new(1));
@@ -52352,7 +52480,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[65] = b.bin(BinOp::Add, v[11], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 32, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[69] = b.konst(Width::new(32), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 31, Width::new(1));
@@ -52417,7 +52549,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[112] = b.bin(BinOp::Add, v[11], v[111]);
             v[113] = b.extract(v[112], 0, Width::new(32));
             v[114] = b.zext(v[113], Width::new(64));
-            v[115] = st.load(b, v[114], 32, None);
+            v[115] = if s_bool[110] {
+                st.load(b, v[114], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[116] = b.zext(v[115], Width::new(64));
             s_u128[117] = st.next_pc();
             s_u128[118] = (s_u128[117] >> 0) & 0xffffffff;
@@ -52452,7 +52588,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[135] = b.bin(BinOp::Add, v[11], v[134]);
             v[136] = b.extract(v[135], 0, Width::new(32));
             v[137] = b.zext(v[136], Width::new(64));
-            v[138] = st.load(b, v[137], 32, None);
+            v[138] = if s_bool[133] {
+                st.load(b, v[137], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[139] = b.zext(v[138], Width::new(64));
             if s_bool[133] {
                 st.branch(b, Target::Dynamic(v[139]), None);
@@ -52472,7 +52612,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[149] = b.bin(BinOp::Add, v[11], v[148]);
             v[150] = b.extract(v[149], 0, Width::new(32));
             v[151] = b.zext(v[150], Width::new(64));
-            v[152] = st.load(b, v[151], 32, None);
+            v[152] = if s_bool[147] {
+                st.load(b, v[151], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[153] = st.gpr(b, 4, 32, false);
             v[154] = b.konst(Width::new(32), 0x4);
             v[155] = b.bin(BinOp::Sub, v[153], v[154]);
@@ -52712,7 +52856,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[18] = b.bin(BinOp::Add, v[11], v[17]);
             v[19] = b.extract(v[18], 0, Width::new(32));
             v[20] = b.zext(v[19], Width::new(64));
-            v[21] = st.load(b, v[20], 16, None);
+            v[21] = if s_bool[16] {
+                st.load(b, v[20], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[22] = b.konst(Width::new(16), 0x1);
             v[23] = b.bin(BinOp::Add, v[21], v[22]);
             v[24] = b.extract(v[21], 15, Width::new(1));
@@ -52777,7 +52925,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[65] = b.bin(BinOp::Add, v[11], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 16, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[69] = b.konst(Width::new(16), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 15, Width::new(1));
@@ -52842,7 +52994,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[112] = b.bin(BinOp::Add, v[11], v[111]);
             v[113] = b.extract(v[112], 0, Width::new(32));
             v[114] = b.zext(v[113], Width::new(64));
-            v[115] = st.load(b, v[114], 16, None);
+            v[115] = if s_bool[110] {
+                st.load(b, v[114], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[116] = b.zext(v[115], Width::new(64));
             s_u128[117] = st.next_pc();
             s_u128[118] = (s_u128[117] >> 0) & 0xffff;
@@ -52877,7 +53033,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[135] = b.bin(BinOp::Add, v[11], v[134]);
             v[136] = b.extract(v[135], 0, Width::new(32));
             v[137] = b.zext(v[136], Width::new(64));
-            v[138] = st.load(b, v[137], 16, None);
+            v[138] = if s_bool[133] {
+                st.load(b, v[137], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[139] = b.zext(v[138], Width::new(64));
             if s_bool[133] {
                 st.branch(b, Target::Dynamic(v[139]), None);
@@ -52897,7 +53057,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[149] = b.bin(BinOp::Add, v[11], v[148]);
             v[150] = b.extract(v[149], 0, Width::new(32));
             v[151] = b.zext(v[150], Width::new(64));
-            v[152] = st.load(b, v[151], 16, None);
+            v[152] = if s_bool[147] {
+                st.load(b, v[151], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[153] = st.gpr(b, 4, 32, false);
             v[154] = b.konst(Width::new(32), 0x2);
             v[155] = b.bin(BinOp::Sub, v[153], v[154]);
@@ -52951,7 +53115,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[18] = b.bin(BinOp::Add, v[11], v[17]);
             v[19] = b.extract(v[18], 0, Width::new(32));
             v[20] = b.zext(v[19], Width::new(64));
-            v[21] = st.load(b, v[20], 16, None);
+            v[21] = if s_bool[16] {
+                st.load(b, v[20], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[22] = b.konst(Width::new(16), 0x1);
             v[23] = b.bin(BinOp::Add, v[21], v[22]);
             v[24] = b.extract(v[21], 15, Width::new(1));
@@ -53016,7 +53184,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[65] = b.bin(BinOp::Add, v[11], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 16, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[69] = b.konst(Width::new(16), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 15, Width::new(1));
@@ -53081,7 +53253,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[112] = b.bin(BinOp::Add, v[11], v[111]);
             v[113] = b.extract(v[112], 0, Width::new(32));
             v[114] = b.zext(v[113], Width::new(64));
-            v[115] = st.load(b, v[114], 16, None);
+            v[115] = if s_bool[110] {
+                st.load(b, v[114], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[116] = b.zext(v[115], Width::new(64));
             s_u128[117] = st.next_pc();
             s_u128[118] = (s_u128[117] >> 0) & 0xffff;
@@ -53116,7 +53292,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[135] = b.bin(BinOp::Add, v[11], v[134]);
             v[136] = b.extract(v[135], 0, Width::new(32));
             v[137] = b.zext(v[136], Width::new(64));
-            v[138] = st.load(b, v[137], 16, None);
+            v[138] = if s_bool[133] {
+                st.load(b, v[137], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[139] = b.zext(v[138], Width::new(64));
             if s_bool[133] {
                 st.branch(b, Target::Dynamic(v[139]), None);
@@ -53136,7 +53316,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[149] = b.bin(BinOp::Add, v[11], v[148]);
             v[150] = b.extract(v[149], 0, Width::new(32));
             v[151] = b.zext(v[150], Width::new(64));
-            v[152] = st.load(b, v[151], 16, None);
+            v[152] = if s_bool[147] {
+                st.load(b, v[151], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[153] = st.gpr(b, 4, 32, false);
             v[154] = b.konst(Width::new(32), 0x2);
             v[155] = b.bin(BinOp::Sub, v[153], v[154]);
@@ -53176,7 +53360,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[18] = b.bin(BinOp::Add, v[11], v[17]);
             v[19] = b.extract(v[18], 0, Width::new(32));
             v[20] = b.zext(v[19], Width::new(64));
-            v[21] = st.load(b, v[20], 16, None);
+            v[21] = if s_bool[16] {
+                st.load(b, v[20], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[22] = b.konst(Width::new(16), 0x1);
             v[23] = b.bin(BinOp::Add, v[21], v[22]);
             v[24] = b.extract(v[21], 15, Width::new(1));
@@ -53241,7 +53429,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[65] = b.bin(BinOp::Add, v[11], v[64]);
             v[66] = b.extract(v[65], 0, Width::new(32));
             v[67] = b.zext(v[66], Width::new(64));
-            v[68] = st.load(b, v[67], 16, None);
+            v[68] = if s_bool[63] {
+                st.load(b, v[67], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[69] = b.konst(Width::new(16), 0x1);
             v[70] = b.bin(BinOp::Sub, v[68], v[69]);
             v[71] = b.extract(v[68], 15, Width::new(1));
@@ -53306,7 +53498,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[112] = b.bin(BinOp::Add, v[11], v[111]);
             v[113] = b.extract(v[112], 0, Width::new(32));
             v[114] = b.zext(v[113], Width::new(64));
-            v[115] = st.load(b, v[114], 16, None);
+            v[115] = if s_bool[110] {
+                st.load(b, v[114], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[116] = b.zext(v[115], Width::new(64));
             s_u128[117] = st.next_pc();
             s_u128[118] = (s_u128[117] >> 0) & 0xffff;
@@ -53341,7 +53537,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[135] = b.bin(BinOp::Add, v[11], v[134]);
             v[136] = b.extract(v[135], 0, Width::new(32));
             v[137] = b.zext(v[136], Width::new(64));
-            v[138] = st.load(b, v[137], 16, None);
+            v[138] = if s_bool[133] {
+                st.load(b, v[137], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[139] = b.zext(v[138], Width::new(64));
             if s_bool[133] {
                 st.branch(b, Target::Dynamic(v[139]), None);
@@ -53361,7 +53561,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[149] = b.bin(BinOp::Add, v[11], v[148]);
             v[150] = b.extract(v[149], 0, Width::new(32));
             v[151] = b.zext(v[150], Width::new(64));
-            v[152] = st.load(b, v[151], 16, None);
+            v[152] = if s_bool[147] {
+                st.load(b, v[151], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[153] = st.gpr(b, 4, 32, false);
             v[154] = b.konst(Width::new(32), 0x2);
             v[155] = b.bin(BinOp::Sub, v[153], v[154]);

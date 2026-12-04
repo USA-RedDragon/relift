@@ -20643,7 +20643,11 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[61] = b.bin(BinOp::Add, v[19], v[60]);
             v[62] = b.extract(v[61], 0, Width::new(32));
             v[63] = b.zext(v[62], Width::new(64));
-            v[64] = st.load(b, v[63], 32, None);
+            v[64] = if s_bool[59] {
+                st.load(b, v[63], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[65] = st.get(b, regs::FTW);
             v[66] = st.get(b, regs::FSW);
             v[67] = b.extract(v[66], 11, Width::new(3));
@@ -21133,7 +21137,11 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[490] = b.bin(BinOp::Add, v[19], v[489]);
             v[491] = b.extract(v[490], 0, Width::new(32));
             v[492] = b.zext(v[491], Width::new(64));
-            v[493] = st.load(b, v[492], 112, None);
+            v[493] = if s_bool[488] {
+                st.load(b, v[492], 112, None)
+            } else {
+                b.konst(Width::new(112), 0)
+            };
             v[494] = b.extract(v[493], 0, Width::new(16));
             v[495] = b.konst(Width::new(16), 0x1f3f);
             v[496] = b.bin(BinOp::And, v[494], v[495]);
@@ -21247,12 +21255,20 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[559], k)
             };
-            v[561] = st.load(b, a560, 128, None);
+            v[561] = if s_bool[555] {
+                st.load(b, a560, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a562 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[559], k)
             };
-            v[563] = st.load(b, a562, 96, None);
+            v[563] = if s_bool[555] {
+                st.load(b, a562, 96, None)
+            } else {
+                b.konst(Width::new(96), 0)
+            };
             v[564] = b.extract(v[561], 0, Width::new(16));
             v[565] = b.konst(Width::new(16), 0x1f3f);
             v[566] = b.bin(BinOp::And, v[564], v[565]);
@@ -21351,7 +21367,11 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[625] = b.bin(BinOp::Add, v[19], v[624]);
             v[626] = b.extract(v[625], 0, Width::new(32));
             v[627] = b.zext(v[626], Width::new(64));
-            v[628] = st.load(b, v[627], 16, None);
+            v[628] = if s_bool[623] {
+                st.load(b, v[627], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[629] = b.konst(Width::new(16), 0x1f3f);
             v[630] = b.bin(BinOp::And, v[628], v[629]);
             v[631] = b.konst(Width::new(16), 0x40);
@@ -22267,7 +22287,11 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[61] = b.bin(BinOp::Add, v[19], v[60]);
             v[62] = b.extract(v[61], 0, Width::new(32));
             v[63] = b.zext(v[62], Width::new(64));
-            v[64] = st.load(b, v[63], 32, None);
+            v[64] = if s_bool[59] {
+                st.load(b, v[63], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[65] = st.get(b, regs::FTW);
             v[66] = st.get(b, regs::FSW);
             v[67] = b.extract(v[66], 11, Width::new(3));
@@ -22757,7 +22781,11 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[490] = b.bin(BinOp::Add, v[19], v[489]);
             v[491] = b.extract(v[490], 0, Width::new(32));
             v[492] = b.zext(v[491], Width::new(64));
-            v[493] = st.load(b, v[492], 112, None);
+            v[493] = if s_bool[488] {
+                st.load(b, v[492], 112, None)
+            } else {
+                b.konst(Width::new(112), 0)
+            };
             v[494] = b.extract(v[493], 0, Width::new(16));
             v[495] = b.konst(Width::new(16), 0x1f3f);
             v[496] = b.bin(BinOp::And, v[494], v[495]);
@@ -22871,12 +22899,20 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[559], k)
             };
-            v[561] = st.load(b, a560, 128, None);
+            v[561] = if s_bool[555] {
+                st.load(b, a560, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a562 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[559], k)
             };
-            v[563] = st.load(b, a562, 96, None);
+            v[563] = if s_bool[555] {
+                st.load(b, a562, 96, None)
+            } else {
+                b.konst(Width::new(96), 0)
+            };
             v[564] = b.extract(v[561], 0, Width::new(16));
             v[565] = b.konst(Width::new(16), 0x1f3f);
             v[566] = b.bin(BinOp::And, v[564], v[565]);
@@ -22975,7 +23011,11 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[625] = b.bin(BinOp::Add, v[19], v[624]);
             v[626] = b.extract(v[625], 0, Width::new(32));
             v[627] = b.zext(v[626], Width::new(64));
-            v[628] = st.load(b, v[627], 16, None);
+            v[628] = if s_bool[623] {
+                st.load(b, v[627], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[629] = b.konst(Width::new(16), 0x1f3f);
             v[630] = b.bin(BinOp::And, v[628], v[629]);
             v[631] = b.konst(Width::new(16), 0x40);
@@ -23891,7 +23931,11 @@ fn OpD9_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[61] = b.bin(BinOp::Add, v[19], v[60]);
             v[62] = b.extract(v[61], 0, Width::new(32));
             v[63] = b.zext(v[62], Width::new(64));
-            v[64] = st.load(b, v[63], 32, None);
+            v[64] = if s_bool[59] {
+                st.load(b, v[63], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[65] = st.get(b, regs::FTW);
             v[66] = st.get(b, regs::FSW);
             v[67] = b.extract(v[66], 11, Width::new(3));
@@ -24381,7 +24425,11 @@ fn OpD9_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[490] = b.bin(BinOp::Add, v[19], v[489]);
             v[491] = b.extract(v[490], 0, Width::new(32));
             v[492] = b.zext(v[491], Width::new(64));
-            v[493] = st.load(b, v[492], 112, None);
+            v[493] = if s_bool[488] {
+                st.load(b, v[492], 112, None)
+            } else {
+                b.konst(Width::new(112), 0)
+            };
             v[494] = b.extract(v[493], 0, Width::new(16));
             v[495] = b.konst(Width::new(16), 0x1f3f);
             v[496] = b.bin(BinOp::And, v[494], v[495]);
@@ -24495,12 +24543,20 @@ fn OpD9_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[559], k)
             };
-            v[561] = st.load(b, a560, 128, None);
+            v[561] = if s_bool[555] {
+                st.load(b, a560, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a562 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[559], k)
             };
-            v[563] = st.load(b, a562, 96, None);
+            v[563] = if s_bool[555] {
+                st.load(b, a562, 96, None)
+            } else {
+                b.konst(Width::new(96), 0)
+            };
             v[564] = b.extract(v[561], 0, Width::new(16));
             v[565] = b.konst(Width::new(16), 0x1f3f);
             v[566] = b.bin(BinOp::And, v[564], v[565]);
@@ -24599,7 +24655,11 @@ fn OpD9_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[625] = b.bin(BinOp::Add, v[19], v[624]);
             v[626] = b.extract(v[625], 0, Width::new(32));
             v[627] = b.zext(v[626], Width::new(64));
-            v[628] = st.load(b, v[627], 16, None);
+            v[628] = if s_bool[623] {
+                st.load(b, v[627], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[629] = b.konst(Width::new(16), 0x1f3f);
             v[630] = b.bin(BinOp::And, v[628], v[629]);
             v[631] = b.konst(Width::new(16), 0x40);
@@ -37005,7 +37065,11 @@ fn OpDB_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[58] = b.bin(BinOp::Add, v[19], v[57]);
             v[59] = b.extract(v[58], 0, Width::new(32));
             v[60] = b.zext(v[59], Width::new(64));
-            v[61] = st.load(b, v[60], 32, None);
+            v[61] = if s_bool[56] {
+                st.load(b, v[60], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[62] = if s_bool[56] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[47], &[v[61]], None)
             } else {
@@ -37597,7 +37661,11 @@ fn OpDB_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[603] = b.bin(BinOp::Add, v[19], v[602]);
             v[604] = b.extract(v[603], 0, Width::new(32));
             v[605] = b.zext(v[604], Width::new(64));
-            v[606] = st.load(b, v[605], 80, None);
+            v[606] = if s_bool[601] {
+                st.load(b, v[605], 80, None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
             v[607] = st.get(b, regs::FTW);
             v[608] = st.get(b, regs::FSW);
             v[609] = b.extract(v[608], 11, Width::new(3));
@@ -38078,7 +38146,11 @@ fn OpDB_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[58] = b.bin(BinOp::Add, v[19], v[57]);
             v[59] = b.extract(v[58], 0, Width::new(32));
             v[60] = b.zext(v[59], Width::new(64));
-            v[61] = st.load(b, v[60], 32, None);
+            v[61] = if s_bool[56] {
+                st.load(b, v[60], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[62] = if s_bool[56] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[47], &[v[61]], None)
             } else {
@@ -38670,7 +38742,11 @@ fn OpDB_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[603] = b.bin(BinOp::Add, v[19], v[602]);
             v[604] = b.extract(v[603], 0, Width::new(32));
             v[605] = b.zext(v[604], Width::new(64));
-            v[606] = st.load(b, v[605], 80, None);
+            v[606] = if s_bool[601] {
+                st.load(b, v[605], 80, None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
             v[607] = st.get(b, regs::FTW);
             v[608] = st.get(b, regs::FSW);
             v[609] = b.extract(v[608], 11, Width::new(3));
@@ -39151,7 +39227,11 @@ fn OpDB_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[58] = b.bin(BinOp::Add, v[19], v[57]);
             v[59] = b.extract(v[58], 0, Width::new(32));
             v[60] = b.zext(v[59], Width::new(64));
-            v[61] = st.load(b, v[60], 32, None);
+            v[61] = if s_bool[56] {
+                st.load(b, v[60], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[62] = if s_bool[56] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[47], &[v[61]], None)
             } else {
@@ -39743,7 +39823,11 @@ fn OpDB_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[603] = b.bin(BinOp::Add, v[19], v[602]);
             v[604] = b.extract(v[603], 0, Width::new(32));
             v[605] = b.zext(v[604], Width::new(64));
-            v[606] = st.load(b, v[605], 80, None);
+            v[606] = if s_bool[601] {
+                st.load(b, v[605], 80, None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
             v[607] = st.get(b, regs::FTW);
             v[608] = st.get(b, regs::FSW);
             v[609] = b.extract(v[608], 11, Width::new(3));
@@ -42030,7 +42114,11 @@ fn OpDC_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[245] = b.bin(BinOp::Add, v[25], v[244]);
             v[246] = b.extract(v[245], 0, Width::new(32));
             v[247] = b.zext(v[246], Width::new(64));
-            v[248] = st.load(b, v[247], 32, None);
+            v[248] = if s_bool[151] {
+                st.load(b, v[247], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[249] = if s_bool[151] {
                 st.fp(
                     b,
@@ -42871,7 +42959,11 @@ fn OpDC_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[918] = b.bin(BinOp::Add, v[25], v[917]);
             v[919] = b.extract(v[918], 0, Width::new(32));
             v[920] = b.zext(v[919], Width::new(64));
-            v[921] = st.load(b, v[920], 64, None);
+            v[921] = if s_bool[824] {
+                st.load(b, v[920], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[922] = if s_bool[824] {
                 st.fp(
                     b,
@@ -43948,7 +44040,11 @@ fn OpDC_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[245] = b.bin(BinOp::Add, v[25], v[244]);
             v[246] = b.extract(v[245], 0, Width::new(32));
             v[247] = b.zext(v[246], Width::new(64));
-            v[248] = st.load(b, v[247], 32, None);
+            v[248] = if s_bool[151] {
+                st.load(b, v[247], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[249] = if s_bool[151] {
                 st.fp(
                     b,
@@ -44789,7 +44885,11 @@ fn OpDC_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[918] = b.bin(BinOp::Add, v[25], v[917]);
             v[919] = b.extract(v[918], 0, Width::new(32));
             v[920] = b.zext(v[919], Width::new(64));
-            v[921] = st.load(b, v[920], 64, None);
+            v[921] = if s_bool[824] {
+                st.load(b, v[920], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[922] = if s_bool[824] {
                 st.fp(
                     b,
@@ -45866,7 +45966,11 @@ fn OpDC_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[245] = b.bin(BinOp::Add, v[25], v[244]);
             v[246] = b.extract(v[245], 0, Width::new(32));
             v[247] = b.zext(v[246], Width::new(64));
-            v[248] = st.load(b, v[247], 32, None);
+            v[248] = if s_bool[151] {
+                st.load(b, v[247], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[249] = if s_bool[151] {
                 st.fp(
                     b,
@@ -46707,7 +46811,11 @@ fn OpDC_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[918] = b.bin(BinOp::Add, v[25], v[917]);
             v[919] = b.extract(v[918], 0, Width::new(32));
             v[920] = b.zext(v[919], Width::new(64));
-            v[921] = st.load(b, v[920], 64, None);
+            v[921] = if s_bool[824] {
+                st.load(b, v[920], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[922] = if s_bool[824] {
                 st.fp(
                     b,
@@ -51923,7 +52031,11 @@ fn OpDD_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[389] = b.bin(BinOp::Add, v[21], v[388]);
             v[390] = b.extract(v[389], 0, Width::new(32));
             v[391] = b.zext(v[390], Width::new(64));
-            v[392] = st.load(b, v[391], 64, None);
+            v[392] = if s_bool[387] {
+                st.load(b, v[391], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[393] = st.get(b, regs::FTW);
             v[394] = st.get(b, regs::FSW);
             v[395] = b.extract(v[394], 11, Width::new(3));
@@ -52538,32 +52650,56 @@ fn OpDD_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[957], k)
             };
-            v[959] = st.load(b, a958, 128, None);
+            v[959] = if s_bool[953] {
+                st.load(b, a958, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a960 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[957], k)
             };
-            v[961] = st.load(b, a960, 128, None);
+            v[961] = if s_bool[953] {
+                st.load(b, a960, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a962 = {
                 let k = b.konst(Width::new(64), 32u128);
                 b.add(v[957], k)
             };
-            v[963] = st.load(b, a962, 128, None);
+            v[963] = if s_bool[953] {
+                st.load(b, a962, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a964 = {
                 let k = b.konst(Width::new(64), 48u128);
                 b.add(v[957], k)
             };
-            v[965] = st.load(b, a964, 128, None);
+            v[965] = if s_bool[953] {
+                st.load(b, a964, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a966 = {
                 let k = b.konst(Width::new(64), 64u128);
                 b.add(v[957], k)
             };
-            v[967] = st.load(b, a966, 128, None);
+            v[967] = if s_bool[953] {
+                st.load(b, a966, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a968 = {
                 let k = b.konst(Width::new(64), 80u128);
                 b.add(v[957], k)
             };
-            v[969] = st.load(b, a968, 112, None);
+            v[969] = if s_bool[953] {
+                st.load(b, a968, 112, None)
+            } else {
+                b.konst(Width::new(112), 0)
+            };
             v[970] = b.extract(v[959], 0, Width::new(112));
             v[971] = b.extract(v[970], 0, Width::new(16));
             v[972] = b.konst(Width::new(16), 0x1f3f);
@@ -53142,37 +53278,65 @@ fn OpDD_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[1308], k)
             };
-            v[1310] = st.load(b, a1309, 128, None);
+            v[1310] = if s_bool[1304] {
+                st.load(b, a1309, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1311 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[1308], k)
             };
-            v[1312] = st.load(b, a1311, 128, None);
+            v[1312] = if s_bool[1304] {
+                st.load(b, a1311, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1313 = {
                 let k = b.konst(Width::new(64), 32u128);
                 b.add(v[1308], k)
             };
-            v[1314] = st.load(b, a1313, 128, None);
+            v[1314] = if s_bool[1304] {
+                st.load(b, a1313, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1315 = {
                 let k = b.konst(Width::new(64), 48u128);
                 b.add(v[1308], k)
             };
-            v[1316] = st.load(b, a1315, 128, None);
+            v[1316] = if s_bool[1304] {
+                st.load(b, a1315, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1317 = {
                 let k = b.konst(Width::new(64), 64u128);
                 b.add(v[1308], k)
             };
-            v[1318] = st.load(b, a1317, 128, None);
+            v[1318] = if s_bool[1304] {
+                st.load(b, a1317, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1319 = {
                 let k = b.konst(Width::new(64), 80u128);
                 b.add(v[1308], k)
             };
-            v[1320] = st.load(b, a1319, 128, None);
+            v[1320] = if s_bool[1304] {
+                st.load(b, a1319, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1321 = {
                 let k = b.konst(Width::new(64), 96u128);
                 b.add(v[1308], k)
             };
-            v[1322] = st.load(b, a1321, 96, None);
+            v[1322] = if s_bool[1304] {
+                st.load(b, a1321, 96, None)
+            } else {
+                b.konst(Width::new(96), 0)
+            };
             v[1323] = b.extract(v[1312], 0, Width::new(96));
             v[1324] = b.extract(v[1310], 0, Width::new(16));
             v[1325] = b.konst(Width::new(16), 0x1f3f);
@@ -55583,7 +55747,11 @@ fn OpDD_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[389] = b.bin(BinOp::Add, v[21], v[388]);
             v[390] = b.extract(v[389], 0, Width::new(32));
             v[391] = b.zext(v[390], Width::new(64));
-            v[392] = st.load(b, v[391], 64, None);
+            v[392] = if s_bool[387] {
+                st.load(b, v[391], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[393] = st.get(b, regs::FTW);
             v[394] = st.get(b, regs::FSW);
             v[395] = b.extract(v[394], 11, Width::new(3));
@@ -56198,32 +56366,56 @@ fn OpDD_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[957], k)
             };
-            v[959] = st.load(b, a958, 128, None);
+            v[959] = if s_bool[953] {
+                st.load(b, a958, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a960 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[957], k)
             };
-            v[961] = st.load(b, a960, 128, None);
+            v[961] = if s_bool[953] {
+                st.load(b, a960, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a962 = {
                 let k = b.konst(Width::new(64), 32u128);
                 b.add(v[957], k)
             };
-            v[963] = st.load(b, a962, 128, None);
+            v[963] = if s_bool[953] {
+                st.load(b, a962, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a964 = {
                 let k = b.konst(Width::new(64), 48u128);
                 b.add(v[957], k)
             };
-            v[965] = st.load(b, a964, 128, None);
+            v[965] = if s_bool[953] {
+                st.load(b, a964, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a966 = {
                 let k = b.konst(Width::new(64), 64u128);
                 b.add(v[957], k)
             };
-            v[967] = st.load(b, a966, 128, None);
+            v[967] = if s_bool[953] {
+                st.load(b, a966, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a968 = {
                 let k = b.konst(Width::new(64), 80u128);
                 b.add(v[957], k)
             };
-            v[969] = st.load(b, a968, 112, None);
+            v[969] = if s_bool[953] {
+                st.load(b, a968, 112, None)
+            } else {
+                b.konst(Width::new(112), 0)
+            };
             v[970] = b.extract(v[959], 0, Width::new(112));
             v[971] = b.extract(v[970], 0, Width::new(16));
             v[972] = b.konst(Width::new(16), 0x1f3f);
@@ -56802,37 +56994,65 @@ fn OpDD_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[1308], k)
             };
-            v[1310] = st.load(b, a1309, 128, None);
+            v[1310] = if s_bool[1304] {
+                st.load(b, a1309, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1311 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[1308], k)
             };
-            v[1312] = st.load(b, a1311, 128, None);
+            v[1312] = if s_bool[1304] {
+                st.load(b, a1311, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1313 = {
                 let k = b.konst(Width::new(64), 32u128);
                 b.add(v[1308], k)
             };
-            v[1314] = st.load(b, a1313, 128, None);
+            v[1314] = if s_bool[1304] {
+                st.load(b, a1313, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1315 = {
                 let k = b.konst(Width::new(64), 48u128);
                 b.add(v[1308], k)
             };
-            v[1316] = st.load(b, a1315, 128, None);
+            v[1316] = if s_bool[1304] {
+                st.load(b, a1315, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1317 = {
                 let k = b.konst(Width::new(64), 64u128);
                 b.add(v[1308], k)
             };
-            v[1318] = st.load(b, a1317, 128, None);
+            v[1318] = if s_bool[1304] {
+                st.load(b, a1317, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1319 = {
                 let k = b.konst(Width::new(64), 80u128);
                 b.add(v[1308], k)
             };
-            v[1320] = st.load(b, a1319, 128, None);
+            v[1320] = if s_bool[1304] {
+                st.load(b, a1319, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1321 = {
                 let k = b.konst(Width::new(64), 96u128);
                 b.add(v[1308], k)
             };
-            v[1322] = st.load(b, a1321, 96, None);
+            v[1322] = if s_bool[1304] {
+                st.load(b, a1321, 96, None)
+            } else {
+                b.konst(Width::new(96), 0)
+            };
             v[1323] = b.extract(v[1312], 0, Width::new(96));
             v[1324] = b.extract(v[1310], 0, Width::new(16));
             v[1325] = b.konst(Width::new(16), 0x1f3f);
@@ -59243,7 +59463,11 @@ fn OpDD_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[389] = b.bin(BinOp::Add, v[21], v[388]);
             v[390] = b.extract(v[389], 0, Width::new(32));
             v[391] = b.zext(v[390], Width::new(64));
-            v[392] = st.load(b, v[391], 64, None);
+            v[392] = if s_bool[387] {
+                st.load(b, v[391], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[393] = st.get(b, regs::FTW);
             v[394] = st.get(b, regs::FSW);
             v[395] = b.extract(v[394], 11, Width::new(3));
@@ -59858,32 +60082,56 @@ fn OpDD_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[957], k)
             };
-            v[959] = st.load(b, a958, 128, None);
+            v[959] = if s_bool[953] {
+                st.load(b, a958, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a960 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[957], k)
             };
-            v[961] = st.load(b, a960, 128, None);
+            v[961] = if s_bool[953] {
+                st.load(b, a960, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a962 = {
                 let k = b.konst(Width::new(64), 32u128);
                 b.add(v[957], k)
             };
-            v[963] = st.load(b, a962, 128, None);
+            v[963] = if s_bool[953] {
+                st.load(b, a962, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a964 = {
                 let k = b.konst(Width::new(64), 48u128);
                 b.add(v[957], k)
             };
-            v[965] = st.load(b, a964, 128, None);
+            v[965] = if s_bool[953] {
+                st.load(b, a964, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a966 = {
                 let k = b.konst(Width::new(64), 64u128);
                 b.add(v[957], k)
             };
-            v[967] = st.load(b, a966, 128, None);
+            v[967] = if s_bool[953] {
+                st.load(b, a966, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a968 = {
                 let k = b.konst(Width::new(64), 80u128);
                 b.add(v[957], k)
             };
-            v[969] = st.load(b, a968, 112, None);
+            v[969] = if s_bool[953] {
+                st.load(b, a968, 112, None)
+            } else {
+                b.konst(Width::new(112), 0)
+            };
             v[970] = b.extract(v[959], 0, Width::new(112));
             v[971] = b.extract(v[970], 0, Width::new(16));
             v[972] = b.konst(Width::new(16), 0x1f3f);
@@ -60462,37 +60710,65 @@ fn OpDD_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 let k = b.konst(Width::new(64), 0u128);
                 b.add(v[1308], k)
             };
-            v[1310] = st.load(b, a1309, 128, None);
+            v[1310] = if s_bool[1304] {
+                st.load(b, a1309, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1311 = {
                 let k = b.konst(Width::new(64), 16u128);
                 b.add(v[1308], k)
             };
-            v[1312] = st.load(b, a1311, 128, None);
+            v[1312] = if s_bool[1304] {
+                st.load(b, a1311, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1313 = {
                 let k = b.konst(Width::new(64), 32u128);
                 b.add(v[1308], k)
             };
-            v[1314] = st.load(b, a1313, 128, None);
+            v[1314] = if s_bool[1304] {
+                st.load(b, a1313, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1315 = {
                 let k = b.konst(Width::new(64), 48u128);
                 b.add(v[1308], k)
             };
-            v[1316] = st.load(b, a1315, 128, None);
+            v[1316] = if s_bool[1304] {
+                st.load(b, a1315, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1317 = {
                 let k = b.konst(Width::new(64), 64u128);
                 b.add(v[1308], k)
             };
-            v[1318] = st.load(b, a1317, 128, None);
+            v[1318] = if s_bool[1304] {
+                st.load(b, a1317, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1319 = {
                 let k = b.konst(Width::new(64), 80u128);
                 b.add(v[1308], k)
             };
-            v[1320] = st.load(b, a1319, 128, None);
+            v[1320] = if s_bool[1304] {
+                st.load(b, a1319, 128, None)
+            } else {
+                b.konst(Width::new(128), 0)
+            };
             let a1321 = {
                 let k = b.konst(Width::new(64), 96u128);
                 b.add(v[1308], k)
             };
-            v[1322] = st.load(b, a1321, 96, None);
+            v[1322] = if s_bool[1304] {
+                st.load(b, a1321, 96, None)
+            } else {
+                b.konst(Width::new(96), 0)
+            };
             v[1323] = b.extract(v[1312], 0, Width::new(96));
             v[1324] = b.extract(v[1310], 0, Width::new(16));
             v[1325] = b.konst(Width::new(16), 0x1f3f);
