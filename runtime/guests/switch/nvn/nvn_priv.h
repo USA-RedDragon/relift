@@ -869,7 +869,7 @@ typedef struct nvn_warm_plan {
  * @brief The launch warm-up's plan: mode is RELIFT_PIPELINE_WARM or NULL. "off" makes nothing; "all" counts the table
  * after the recorded pipelines; "all-background" does too without holding the first submit. The default
  * ("registered", or unset) counts the recorded pipelines and holds for them, then makes the rest of the table as
- * extras; a launch without a record has only the table to go by and counts it.
+ * extras; "recorded" is that without the extras; a launch without a record has only the table to go by and counts it.
  */
 nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader);
 /** @brief NVNdepthMode and NVNwindowOriginMode of the last device initialized (nvn_dev.c). */
