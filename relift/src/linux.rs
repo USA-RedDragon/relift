@@ -816,7 +816,7 @@ pub fn build(
                     emit_cold(&lift::frontend_i386(), &placed[i], i, lifted, &cdir, ui)?
                 }
                 relift_linux::cpu::Arch::X64 => {
-                    return Err("the x86-64 frontend has not landed".into());
+                    emit_cold(&lift::frontend_x64(), &placed[i], i, lifted, &cdir, ui)?
                 }
             };
             files.extend(made.files);
