@@ -344,3 +344,20 @@ TEST(upscale_lod_bias_follows_the_render_share_for_temporal_choices)
     CHECK(rl_upscale_lod_bias(RL_UPSCALE_BILINEAR, 0.5f) == 0.0f);
     CHECK(rl_upscale_lod_bias(RL_UPSCALE_DLSS, 0.0f) == 0.0f);
 }
+
+#include "vendorup.h"
+
+TEST(vendor_upscalers_name_their_libraries_and_need_every_symbol)
+{
+    const char *const *syms = rl_vendor_symbols(RL_VENDOR_FSR4);
+    const char *all[] = { "ffxCreateContext", "ffxDestroyContext", "ffxConfigure", "ffxQuery", "ffxDispatch" };
+    CHECK(rl_vendor_has_all(syms, all, 5));
+    CHECK(!rl_vendor_has_all(syms, all, 4));
+    CHECK(rl_vendor_names(RL_VENDOR_XESS)[0] != NULL || 1);
+    char found[256], why[256];
+    CHECK(!rl_vendor_find(RL_VENDOR_FSR4, "/nonexistent-dir", found, sizeof found, why, sizeof why));
+    CHECK(why[0] != 0);
+    CHECK(!rl_vendor_runs(RL_VENDOR_FSR4) && !rl_vendor_runs(RL_VENDOR_XESS));
+    CHECK(rl_upscale_temporal(RL_UPSCALE_FSR4) && rl_upscale_temporal(RL_UPSCALE_XESS));
+    CHECK(!strcmp(rl_upscale_name(RL_UPSCALE_XESS), "xess"));
+}

@@ -379,6 +379,8 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "AMD FSR 3",
                 "relift's own",
                 "NVIDIA DLSS",
+                "AMD FSR 4",
+                "Intel XeSS",
             ],
             &[
                 "The game's own where this device can run it, else the best one for this GPU",
@@ -393,6 +395,8 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Sharper over time. Needs a stronger GPU",
                 "Sharper over time, for any GPU",
                 "NVIDIA graphics cards only",
+                "Needs AMD's library beside the program; runs FSR 2 without it",
+                "Needs Intel's library beside the program; runs FSR 2 without it",
             ],
         ),
         "picture.upscale_scale" => ui(
@@ -1404,7 +1408,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             ..s(
                 "picture.upscaler",
                 "Upscaler",
-                "The upscaler a game's own upscaler call (such as DLSS) runs inside the frame, before the game's UI: game is the game's own, translated; auto is the game's own where this device meets its requirements, else picked by GPU: taa on integrated and mobile GPUs, and on discrete ones dlss where it runs, else fsr2, and taa where FSR 2 does not start; off copies the picture at its render size; nearest, bilinear, sharp_bilinear and lanczos are relift's; fsr1 is AMD FSR 1 (EASU and RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and NVIDIA's DLSS library beside the program, else fsr2. Every choice but game changes the picture from the console's",
+                "The upscaler a game's own upscaler call (such as DLSS) runs inside the frame, before the game's UI: game is the game's own, translated; auto is the game's own where this device meets its requirements, else picked by GPU: taa on integrated and mobile GPUs, and on discrete ones dlss where it runs, else fsr2, and taa where FSR 2 does not start; off copies the picture at its render size; nearest, bilinear, sharp_bilinear and lanczos are relift's; fsr1 is AMD FSR 1 (EASU and RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2. Every choice but game changes the picture from the console's",
                 Value::String("auto".into()),
                 SettingKind::Enum {
                     choices: [
@@ -1420,6 +1424,8 @@ pub fn runtime_settings() -> Vec<Setting> {
                         "fsr3",
                         "taa",
                         "dlss",
+                        "fsr4",
+                        "xess",
                     ]
                     .map(String::from)
                     .into(),

@@ -14,6 +14,7 @@
 #include "fsr3.h"
 #include "taa.h"
 #include "dlss.h"
+#include "vendorup.h"
 #include "scenein.h"
 #include "framegen.h"
 #include "hostlib.h"
@@ -127,6 +128,7 @@ static bool is_fsr1(const rl_upscaler *u)
 
 static const char *const g_names[RL_UPSCALE_CHOICES] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
+    "fsr4", "xess",
 };
 
 const char *rl_upscale_name(uint32_t choice) { return choice < RL_UPSCALE_CHOICES ? g_names[choice] : "?"; }
@@ -134,7 +136,7 @@ const char *rl_upscale_name(uint32_t choice) { return choice < RL_UPSCALE_CHOICE
 bool rl_upscale_temporal(uint32_t choice)
 {
     return choice == RL_UPSCALE_FSR2 || choice == RL_UPSCALE_FSR3 || choice == RL_UPSCALE_TAA ||
-           choice == RL_UPSCALE_DLSS;
+           choice == RL_UPSCALE_DLSS || choice == RL_UPSCALE_FSR4 || choice == RL_UPSCALE_XESS;
 }
 
 float rl_upscale_lod_bias(uint32_t choice, float share)
@@ -374,6 +376,16 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
     }
     if (u->choice == RL_UPSCALE_DLSS && !u->dlss && !(u->dlss = rl_dlss_new(device))) {
         rl_log(RL_LOG_INFO, "upscale", "the dlss upscaler runs %s instead", g_names[RL_UPSCALE_FALLBACK_TEMPORAL]);
+        u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
+    }
+    if (u->choice == RL_UPSCALE_FSR4 || u->choice == RL_UPSCALE_XESS) {
+        rl_vendor_kind vk = u->choice == RL_UPSCALE_FSR4 ? RL_VENDOR_FSR4 : RL_VENDOR_XESS;
+        char why[400] = "";
+        bool loaded = rl_vendor_load(vk, why, sizeof why);
+        if (loaded && !rl_vendor_runs(vk))
+            snprintf(why, sizeof why, "its library is there, but relift does not record frames through it yet");
+        rl_log(RL_LOG_INFO, "upscale", "%s does not run (%s): the %s upscaler runs %s instead", rl_vendor_label(vk), why,
+               g_names[u->choice], g_names[RL_UPSCALE_FALLBACK_TEMPORAL]);
         u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
     }
     if (u->choice == RL_UPSCALE_FSR2 && !(u->fsr2 = rl_fsr2_new(device))) {
