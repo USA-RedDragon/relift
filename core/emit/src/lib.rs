@@ -245,17 +245,27 @@ pub fn alt_key(pc: u64, n: u64) -> u64 {
 /// The key of the copy of instruction `key` in loop version `v` (1 to
 /// 1023), which the emitter makes ([`Alternatives`]).
 pub(crate) fn ver_key(key: u64, v: u64) -> u64 {
+    debug_assert!(
+        (key & !ALT_KEY) >> 52 == 0 && (key & ALT_KEY != 0 || key >> PC_BITS == 0),
+        "loop version of an instruction past the key's guest addresses"
+    );
     ALT_KEY | (v << 52) | key
 }
 
 /// The loop version of an instruction key, 0 for none.
 pub(crate) fn key_version(key: u64) -> u64 {
+    if key & ALT_KEY == 0 {
+        return 0;
+    }
     (key >> 52) & 0x3ff
 }
 
 /// The instruction an instruction key copies: the key without its loop
 /// version.
 pub(crate) fn base_key(key: u64) -> u64 {
+    if key & ALT_KEY == 0 {
+        return key;
+    }
     let k = key & !(0x3ff << 52);
     if (k & !ALT_KEY) >> PC_BITS == 0 {
         k & !ALT_KEY
@@ -264,8 +274,13 @@ pub(crate) fn base_key(key: u64) -> u64 {
     }
 }
 
-/// The guest address an instruction key stands for.
+/// The guest address an instruction key stands for. A key without
+/// [`ALT_KEY`] is the guest address itself, at any width: only the keys of
+/// alternatives and loop copies pack an address below `1 << 40`.
 pub fn key_pc(key: u64) -> u64 {
+    if key & ALT_KEY == 0 {
+        return key;
+    }
     key & ((1 << PC_BITS) - 1)
 }
 

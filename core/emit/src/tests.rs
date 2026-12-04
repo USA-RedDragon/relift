@@ -2319,3 +2319,24 @@ fn a_loop_over_more_switches_than_are_walked_has_a_check_on_every_path() {
 
 /// One more switch than the emitter walks one combination at a time.
 const MAX_TEST_SWITCHES: usize = 12;
+
+#[test]
+fn a_plain_key_is_its_address_at_any_width() {
+    for pc in [0x100, 0xff_ffff_fffc, 0x100_0000_0000, 0xffff_8000_1234] {
+        assert_eq!(crate::key_pc(pc), pc);
+        assert_eq!(crate::base_key(pc), pc);
+        assert_eq!(crate::key_version(pc), 0);
+    }
+    let k = alt_key(0x104, 3);
+    assert_eq!(crate::key_pc(k), 0x104);
+    let v = crate::ver_key(k, 5);
+    assert_eq!(
+        (crate::key_pc(v), crate::key_version(v), crate::base_key(v)),
+        (0x104, 5, k)
+    );
+    let p = crate::ver_key(0x108, 2);
+    assert_eq!(
+        (crate::key_pc(p), crate::key_version(p), crate::base_key(p)),
+        (0x108, 2, 0x108)
+    );
+}

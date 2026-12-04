@@ -13,8 +13,9 @@ parts=${2:-12}
 target=${CARGO_TARGET_DIR:-target}
 cargo build --locked -p relift
 
-out="$CI_WORK/i386-corpus"
-work="$CI_WORK/i386-work"
+# Each part its own folders: all.sh runs the parts at once in one CI_WORK.
+out="$CI_WORK/i386-corpus-$part"
+work="$CI_WORK/i386-work-$part"
 rm -rf "$out" "$work"
 TARGET=x86-linux-musl sh guests/linux/guest/corpus/build.sh "$out"
 
