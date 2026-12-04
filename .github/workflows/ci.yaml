@@ -282,9 +282,13 @@ jobs:
         run: scripts/ci/tests-gpuapi.sh
 
   tests-relift:
-    name: tests of relift, without the end-to-end targets
+    name: tests of relift, without the end-to-end targets (part ${{ matrix.part }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -298,7 +302,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-workspace-crates: true
-          key: tests-relift
+          key: tests-relift-${{ matrix.part }}
           workspaces: |
             .
 
@@ -309,7 +313,7 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: tests of relift, without the end-to-end targets
-        run: scripts/ci/tests-relift.sh
+        run: scripts/ci/tests-relift.sh ${{ matrix.part }}
 
   tests-relift-e2e:
     name: end-to-end tests of relift (${{ matrix.part }})
