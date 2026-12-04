@@ -264,6 +264,15 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64) -> Vec<LandingPa
         .collect()
 }
 
+/// The call sites of the LSDA at image offset `lsda` of a function that
+/// starts at `start`, as `(site, length, pad)` with sites and pads from
+/// `start` (or the LSDA's own landing-pad base); `None` when the table is
+/// malformed. PE images built by GCC-compatible toolchains point at the
+/// same LSDA format from their exception table's handler data.
+pub fn lsda_call_sites(img: &[u8], lsda: usize, start: u64) -> Option<Vec<(u64, u64, u64)>> {
+    call_sites(img, lsda, start, 0)
+}
+
 fn call_sites(
     img: &[u8],
     lsda: usize,
