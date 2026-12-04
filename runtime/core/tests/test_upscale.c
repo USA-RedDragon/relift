@@ -332,17 +332,17 @@ TEST(upscale_auto_picks_by_gpu_class)
 
 TEST(upscale_lod_bias_follows_the_render_share_for_temporal_choices)
 {
-    CHECK(rl_upscale_lod_bias(RL_UPSCALE_FSR2, 0.75f) == 0.0f);
-    CHECK(rl_upscale_lod_bias(RL_UPSCALE_FSR2, 1.0f) == 0.0f);
-    float half = rl_upscale_lod_bias(RL_UPSCALE_FSR3, 0.5f);
+    CHECK(rl_upscale_lod_bias_share(RL_UPSCALE_FSR2, 0.75f) == 0.0f);
+    CHECK(rl_upscale_lod_bias_share(RL_UPSCALE_FSR2, 1.0f) == 0.0f);
+    float half = rl_upscale_lod_bias_share(RL_UPSCALE_FSR3, 0.5f);
     CHECK(half < -0.58f && half > -0.59f);
-    float dlss_q = rl_upscale_lod_bias(RL_UPSCALE_DLSS, 0.667f);
+    float dlss_q = rl_upscale_lod_bias_share(RL_UPSCALE_DLSS, 0.667f);
     CHECK(dlss_q < -1.16f && dlss_q > -1.18f);
-    float dlss_perf = rl_upscale_lod_bias(RL_UPSCALE_DLSS, 0.5f);
+    float dlss_perf = rl_upscale_lod_bias_share(RL_UPSCALE_DLSS, 0.5f);
     CHECK(dlss_perf < -1.58f && dlss_perf > -1.59f);
-    CHECK(rl_upscale_lod_bias(RL_UPSCALE_TAA, 0.5f) == 0.0f);
-    CHECK(rl_upscale_lod_bias(RL_UPSCALE_BILINEAR, 0.5f) == 0.0f);
-    CHECK(rl_upscale_lod_bias(RL_UPSCALE_DLSS, 0.0f) == 0.0f);
+    CHECK(rl_upscale_lod_bias_share(RL_UPSCALE_TAA, 0.5f) == 0.0f);
+    CHECK(rl_upscale_lod_bias_share(RL_UPSCALE_BILINEAR, 0.5f) == 0.0f);
+    CHECK(rl_upscale_lod_bias_share(RL_UPSCALE_DLSS, 0.0f) == 0.0f);
 }
 
 #include "vendorup.h"

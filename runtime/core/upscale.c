@@ -139,7 +139,7 @@ bool rl_upscale_temporal(uint32_t choice)
            choice == RL_UPSCALE_DLSS || choice == RL_UPSCALE_FSR4 || choice == RL_UPSCALE_XESS;
 }
 
-float rl_upscale_lod_bias(uint32_t choice, float share)
+float rl_upscale_lod_bias_share(uint32_t choice, float share)
 {
     if (!(share > 0.0f) || (choice != RL_UPSCALE_FSR2 && choice != RL_UPSCALE_FSR3 && choice != RL_UPSCALE_DLSS))
         return 0.0f;
