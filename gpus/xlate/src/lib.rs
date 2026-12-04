@@ -190,7 +190,11 @@ pub unsafe extern "C" fn rlx_new(
 ///
 /// `device` points to `device_len` bytes and `out` to 32 writable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rlx_device_key(device: *const u8, device_len: usize, out: *mut u8) -> c_int {
+pub unsafe extern "C" fn rlx_device_key(
+    device: *const u8,
+    device_len: usize,
+    out: *mut u8,
+) -> c_int {
     let run = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the caller gives `device_len` bytes at `device`.
         relift_gpu_table::device_key_hash(unsafe { bytes(device, device_len) })

@@ -916,9 +916,17 @@ static void pc_clean(void)
     rmdir(parent);
 }
 
+/** @brief The test's frame clock (rl_present_test_clock): the time the test sets, nothing else moves it. */
+static uint64_t g_fg_now;
+static uint64_t fg_clock(void) { return __atomic_load_n(&g_fg_now, __ATOMIC_ACQUIRE); }
+
+/** @brief framegen_body's choice: the second game frame this long after the first, by the test's clock. */
+static uint64_t g_fg_gap;
+
 /**
- * @brief Frame generation through the presenter on the offscreen backend: two game frames 16 ms apart, the second
- * with a pan's motion field, show the first, then a made frame half way, then the second unchanged.
+ * @brief Frame generation through the presenter on the offscreen backend: two game frames g_fg_gap apart by a fixed
+ * clock, the second with a pan's motion field. Under RL_FG_HITCH_NS: the first, a made frame half way, then the second
+ * unchanged. At or over it: a hitch, the two game frames and no made frame.
  */
 static int framegen_body(void *arg)
 {
@@ -937,30 +945,37 @@ static int framegen_body(void *arg)
     stripes(a, W, H, 0);
     stripes(c, W, H, SHIFT);
     rl_present_set_fit(p, true);
+    rl_present_test_clock(fg_clock);
+    __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
     rl_present_slot s;
     EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, a, W, H));
     rl_present_slot_end(p, &s, W, H);
-    rl_sleep_ns(16000000);
     EXPECT(pan_field(W, H, (float)SHIFT));
     EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, c, W, H));
+    __atomic_add_fetch(&g_fg_now, g_fg_gap, __ATOMIC_ACQ_REL);
     rl_present_slot_end(p, &s, W, H);
-    rl_sleep_ns(200000000);
+    rl_sleep_ns(300000000);
     b->close(win);
+    rl_present_test_clock(NULL);
+    bool hitch = g_fg_gap >= (uint64_t)RL_FG_HITCH_NS;
     uint32_t w = 0, h = 0;
     uint8_t *d1 = pc_draw(1, &w, &h), *d2 = pc_draw(2, &w, &h), *d3 = pc_draw(3, &w, &h), *d4 = pc_draw(4, &w, &h);
-    EXPECT(d1 && d2 && d3 && !d4 && w == W && h == H);
+    uint8_t *last_d = hitch ? d2 : d3;
+    EXPECT(d1 && last_d && (hitch ? !d3 : !d4) && w == W && h == H);
     int first = 0, made = 0, last = 0;
     static uint8_t half[W * H * 4];
     stripes(half, W, H, SHIFT / 2);
-    for (uint32_t y = 0; d1 && d2 && d3 && y < H; y++)
+    for (uint32_t y = 0; d1 && last_d && y < H; y++)
         for (uint32_t x = SHIFT; x < W - SHIFT; x++) {
             size_t i = ((size_t)y * W + x) * 4;
             first += memcmp(d1 + i, a + i, 3) != 0;
-            made += abs((int)d2[i] - (int)half[i]) > 2 || abs((int)d2[i + 1] - (int)half[i + 1]) > 2;
-            last += memcmp(d3 + i, c + i, 3) != 0;
+            if (!hitch && d2)
+                made += abs((int)d2[i] - (int)half[i]) > 2 || abs((int)d2[i + 1] - (int)half[i + 1]) > 2;
+            last += memcmp(last_d + i, c + i, 3) != 0;
         }
-    printf("    framegen through the presenter: pixels off in the first game frame %d, the made frame %d, the second "
-           "game frame %d\n", first, made, last);
+    printf("    framegen through the presenter, frames %.0f ms apart: pixels off in the first game frame %d, the made "
+           "frame %d%s, the second game frame %d\n",
+           (double)g_fg_gap / 1e6, first, made, hitch ? " (none: a hitch)" : "", last);
     EXPECT(first == 0 && made == 0 && last == 0);
     free(d1);
     free(d2);
@@ -970,7 +985,8 @@ static int framegen_body(void *arg)
     return 0;
 }
 
-TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames)
+/** @brief Runs framegen_body with the second game frame gap ns after the first. */
+static void framegen_run(uint64_t gap)
 {
     setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     unsetenv(RL_WINDOW_ENV);
@@ -980,6 +996,7 @@ TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames)
     CHECK(rl_settings_set("picture.filter", "integer") == RL_SETTING_OK);
     CHECK(rl_settings_set("video.frame_generation", "2x") == RL_SETTING_OK);
     rl_window_set_backend(rl_offscreen_backend());
+    g_fg_gap = gap;
     int failures = 0;
     CHECK_EQ(rl_window_main(framegen_body, &failures), 0);
     CHECK_EQ(failures, 0);
@@ -987,6 +1004,10 @@ TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames)
     rl_fg_reset();
     rl_settings_reset();
 }
+
+TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames) { framegen_run(16000000); }
+
+TEST(framegen_presenter_makes_no_frame_across_a_hitch) { framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000); }
 
 #ifdef RL_HOST_VIDEO
 static int sdl_body(void *arg)

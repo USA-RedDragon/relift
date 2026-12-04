@@ -32,6 +32,7 @@ const HARNESS: &str = r#"
 #include <signal.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include <relift/x86/abi.h>
 
 extern const rl_fn cases[];
@@ -91,13 +92,19 @@ static void on_segv(int s) { (void)s; siglongjmp(jb, 1); }
 
 int main(void)
 {
-    uint8_t *mem = mmap(NULL, (size_t)1 << 32, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    /* The page after the window is no access, as natively. With host pages over 4 KiB (16 KiB on Apple silicon) the
+     * guest space starts where guest 0x10001000 is a host page boundary, and the window's accesses reach no further
+     * than that one host page. */
+    size_t hp = (size_t)sysconf(_SC_PAGESIZE);
+    uint8_t *raw = mmap(NULL, ((size_t)1 << 32) + hp, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     static rl_ctx ctx;
-    if (mem == MAP_FAILED)
+    if (raw == MAP_FAILED)
         return 2;
-    if (mprotect(mem + 0x10001000u, 0x1000, PROT_NONE) != 0)
+    uint8_t *mem = raw + (hp - 0x10001000u % hp) % hp;
+    if (mprotect(mem + 0x10001000u, hp, PROT_NONE) != 0)
         return 4;
     signal(SIGSEGV, on_segv);
+    signal(SIGBUS, on_segv); /* macOS raises SIGBUS for a no-access page */
     unsigned k;
     while (scanf("%u", &k) == 1) {
         rl_ctx *c = &ctx;
@@ -139,6 +146,7 @@ int main(void)
         if (sigsetjmp(jb, 1)) {
             printf("segv\n");
             signal(SIGSEGV, on_segv);
+            signal(SIGBUS, on_segv);
             continue;
         }
         r = cases[k](c, mem);

@@ -1664,10 +1664,15 @@ static bool draw(rl_present *p, bool capture, bool frame)
     return pr == RLVK_SUCCESS || pr == RLVK_SUBOPTIMAL_KHR;
 }
 
-/** @brief Sleeps the presenter's thread until due (rl_clock_ns); a time already past returns at once. */
+/** @brief The clock game frames are timed by: rl_clock_ns, or a test's (rl_present_test_clock). */
+static uint64_t (*g_frame_clock)(void) = rl_clock_ns;
+
+void rl_present_test_clock(uint64_t (*clock)(void)) { g_frame_clock = clock ? clock : rl_clock_ns; }
+
+/** @brief Sleeps the presenter's thread until due (the frame clock); a time already past returns at once. */
 static void wait_until(int64_t due)
 {
-    int64_t now = (int64_t)rl_clock_ns();
+    int64_t now = (int64_t)g_frame_clock();
     if (due > now)
         rl_sleep_ns((uint64_t)(due - now));
 }
@@ -2061,7 +2066,7 @@ void rl_present_frame(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_
     p->next_fit = fit;
     p->fresh = true;
     p->received++;
-    p->next_ready_ns = rl_clock_ns();
+    p->next_ready_ns = g_frame_clock();
     pthread_cond_broadcast(&p->cond);
     pthread_mutex_unlock(&p->lock);
     rl_gpu_floor_frame();
@@ -2142,7 +2147,7 @@ void rl_present_slot_end_after(rl_present *p, const rl_present_slot *s, uint32_t
     p->next_fit = p->fit;
     p->fresh = true;
     p->received++;
-    p->next_ready_ns = rl_clock_ns();
+    p->next_ready_ns = g_frame_clock();
     pthread_cond_broadcast(&p->cond);
     pthread_mutex_unlock(&p->lock);
     rl_gpu_floor_frame();
