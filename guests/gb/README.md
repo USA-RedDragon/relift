@@ -74,3 +74,16 @@ stereo, and print its length, peak and hash), `--no-audio`, `--case FILE`
 window the sound goes to the host output, and the frames are paced on that
 output's queue. The battery save is a raw `.sav` next to the imported ROM,
 the format other emulators read.
+
+## Development tools
+
+- `tools/scripts/gbdis.py ROM BANK ADDR [N]` disassembles N instructions
+  of a ROM at an address of a bank (hex).
+- `devices/examples/ramtrace.rs` runs a ROM on the device library's own CPU
+  and prints the instructions it runs from RAM with their bytes, where each
+  run was entered, what changed watched bytes, and (with `RAMTRACE_DUMP` or
+  `RAMTRACE_STEPS`) the bytes at each entry or the next instructions run.
+- `tools/scripts/ramcheck.py` compares that trace with what `relift-gbrom
+  functions` predicts and says which missing instructions the release
+  runtime would stop at (copies of the cartridge's own code) and which it
+  would run on the interpreter (code written at run time).

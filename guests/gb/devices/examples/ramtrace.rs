@@ -7,7 +7,9 @@
 //! RAM, and `W <addr> <pc> <frame> <value>` for each change of a watched
 //! byte, pc being the instruction that made it. With the environment variable
 //! `RAMTRACE_DUMP=<n>` each `E` line is followed by `D <addr> <hex bytes>`,
-//! the `n` bytes at the entry.
+//! the `n` bytes at the entry. With `RAMTRACE_STEPS=<n>` each entry is
+//! followed by `S <pc> <op>` for each of the next `n` instructions the CPU
+//! runs, in RAM or not.
 
 use relift_gb_devices::{BTN_A, BTN_START, Rlgbd};
 use std::collections::BTreeSet;
@@ -43,6 +45,8 @@ fn main() -> ExitCode {
         .map(|s| u16::from_str_radix(s.trim_start_matches("0x"), 16).expect("hex"))
         .collect();
     let dump: usize = std::env::var("RAMTRACE_DUMP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let steps_after: u32 = std::env::var("RAMTRACE_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut following = 0u32;
     let mut m = Rlgbd::new(model, &rom).expect("cartridge");
     let mut seen = BTreeSet::new();
     let mut last = vec![0u8; watch.len()];
@@ -59,9 +63,14 @@ fn main() -> ExitCode {
             m.set_buttons(buttons(fr));
         }
         let pc = m.pc();
+        if following > 0 {
+            following -= 1;
+            println!("S {pc:04x} {:02x}", m.read_memory(pc));
+        }
         if ram(pc) {
             if prev_rom {
                 println!("E {from:04x} {pc:04x} {fr}");
+                following = steps_after;
                 if dump > 0 {
                     let bytes: Vec<String> = (0..dump)
                         .map(|i| format!("{:02x}", m.read_memory(pc.wrapping_add(i as u16))))
