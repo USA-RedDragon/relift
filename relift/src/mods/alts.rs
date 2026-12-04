@@ -257,6 +257,8 @@ pub struct Merged {
     /// The computed jumps whose tables differ between combinations of the
     /// mods that write near them.
     pub mixed_tables: usize,
+    /// The function as the game's bytes make it, alone.
+    pub base: Option<relift_analyze::Function>,
 }
 
 /// The instructions back from a computed jump whose bytes its table's
@@ -519,7 +521,10 @@ pub fn merge(
             keys.push((word.clone(), key));
         }
         if let Some(t) = trees.get(&pc) {
-            out.at.insert(pc, choice(t, &keys, &out.mods));
+            let c = choice(t, &keys, &out.mods);
+            if c != relift_emit::Choice::Key(pc) {
+                out.at.insert(pc, c);
+            }
         }
         if !orig.insts.contains_key(&pc) {
             out.extra.insert(pc);
@@ -528,6 +533,7 @@ pub fn merge(
     out.tables
         .retain(|pc, t| words.contains_key(pc) && !t.is_empty());
     out.pads.retain(|p| words.contains_key(p));
+    out.base = Some(orig);
     Ok(out)
 }
 
@@ -539,11 +545,17 @@ fn choice(t: &Tree, keys: &[(Vec<u8>, u64)], mods: &[usize]) -> relift_emit::Cho
                 .map(|(_, k)| *k)
                 .expect("lifted word"),
         ),
-        Tree::If(m, a, b) => relift_emit::Choice::If {
-            switch: mods.binary_search(m).expect("switch"),
-            on: Box::new(choice(a, keys, mods)),
-            off: Box::new(choice(b, keys, mods)),
-        },
+        Tree::If(m, a, b) => {
+            let (on, off) = (choice(a, keys, mods), choice(b, keys, mods));
+            if on == off {
+                return on;
+            }
+            relift_emit::Choice::If {
+                switch: mods.binary_search(m).expect("switch"),
+                on: Box::new(on),
+                off: Box::new(off),
+            }
+        }
     }
 }
 
@@ -725,32 +737,77 @@ pub fn emit(v: &Variants<'_>, dir: &Path) -> Result<(Vec<PathBuf>, Vec<SwapC>), 
                 },
             );
         }
-        let sym = format!("rl_modunit_{}_{:x}", v.index, s.entry);
-        let emitted = relift_emit::emit(
-            v.fe,
-            &fns,
-            &ovs,
-            &relift_emit::Options {
-                unit_name: format!("{}+mods", v.module.name),
-                unit_symbol: sym,
-                module_base: v.module.base,
-                write_marks: relift_switch::WRITE_MARKS,
-                regs_in_context: !hooks.is_empty(),
-                piece_bytes: usize::MAX,
-                hooks,
-                alternatives,
-                ..relift_emit::Options::default()
-            },
-        );
         let d = dir.join(format!("{:x}", s.entry));
-        std::fs::create_dir_all(&d)?;
-        for file in &emitted.files {
-            let path = d.join(&file.name);
-            relift_cache::write_if_changed(&path, file.text.as_bytes())?;
-            if file.name.ends_with(".c") {
-                files.push(path);
+        let mut write = |emitted: relift_emit::Output, d: &Path| -> Result<(), BoxError> {
+            std::fs::create_dir_all(d)?;
+            for file in &emitted.files {
+                let path = d.join(&file.name);
+                relift_cache::write_if_changed(&path, file.text.as_bytes())?;
+                if file.name.ends_with(".c") {
+                    files.push(path);
+                }
             }
+            Ok(())
+        };
+        let opts = |sym: String, alternatives, decl: String| relift_emit::Options {
+            unit_name: format!("{}+mods", v.module.name),
+            unit_symbol: sym,
+            module_base: v.module.base,
+            write_marks: relift_switch::WRITE_MARKS,
+            regs_in_context: !hooks.is_empty(),
+            piece_bytes: usize::MAX,
+            hooks: hooks.clone(),
+            alternatives,
+            guess_decl: decl,
+            ..relift_emit::Options::default()
+        };
+        let mut decl = String::new();
+        if let (Some(a), Some(base)) = (alternatives.get_mut(&s.entry), &m.base) {
+            let off = format!("{host}_off");
+            let fns = [relift_emit::Function {
+                entry: s.entry,
+                name: off.clone(),
+                guest_name: None,
+                span: base.span(v.fe.granule()),
+                insts: base
+                    .insts
+                    .iter()
+                    .map(|(&pc, i)| {
+                        let e = match i {
+                            Insn::Lifted(b) => relift_emit::Insn::Lifted {
+                                block: b,
+                                raw: raw(v
+                                    .module
+                                    .bytes_at(pc)
+                                    .map_or(&[][..], |b| &b[..b.len().min(4)])),
+                            },
+                            Insn::Failed(e) => relift_emit::Insn::Failed(e),
+                        };
+                        (pc, e)
+                    })
+                    .collect(),
+                tables: base.tables.clone(),
+                pads: base.pads.clone(),
+                guesses: BTreeMap::new(),
+                entries: BTreeMap::new(),
+            }];
+            let sym = format!("rl_modunit_{}_{:x}_off", v.index, s.entry);
+            write(
+                relift_emit::emit(v.fe, &fns, &ovs, &opts(sym, BTreeMap::new(), String::new())),
+                &d.join("off"),
+            )?;
+            let any: Vec<&str> = a.cond.iter().map(String::as_str).collect();
+            a.prologue.push_str(&format!(
+                "    if (!({}))\n        RL_MUSTTAIL return {off}(c, mem);\n",
+                any.join(" | ")
+            ));
+            decl = format!("RL_LIFTED({off});\n");
         }
+        let sym = format!("rl_modunit_{}_{:x}", v.index, s.entry);
+        write(
+            relift_emit::emit(v.fe, &fns, &ovs, &opts(sym, alternatives, decl)),
+            &d,
+        )?;
         out.push(SwapC {
             entry: s.entry,
             switch: host,
