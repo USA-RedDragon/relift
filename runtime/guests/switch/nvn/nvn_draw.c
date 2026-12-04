@@ -3201,6 +3201,18 @@ static int geometry_draw(replay *r, const module *gs, uint32_t mode)
     if (!nvn_draw_geometry_input_ok(mode))
         return nvn_vk_stop(r, "geometry program %s after primitive mode %u, which no geometry program takes", gs->key,
                            mode);
+    static char seen[32][65];
+    static uint32_t nseen;
+    bool known = false;
+    for (uint32_t i = 0; i < nseen && i < 32 && !known; i++)
+        known = !strcmp(seen[i], gs->key);
+    if (!known) {
+        if (nseen < 32)
+            snprintf(seen[nseen], sizeof seen[0], "%s", gs->key);
+        nseen++;
+        rl_log(RL_LOG_INFO, "nvn", "first draw of geometry program %.16s (primitive mode %u) run %s%s", gs->key, mode,
+               gs->gs_row_words ? "as compute" : "natively", gs->xfb_record ? ", capturing" : "");
+    }
     return RL_OK;
 }
 
