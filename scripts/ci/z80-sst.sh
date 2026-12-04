@@ -4,10 +4,6 @@
 # the registers, RAM, ports, T-states and bus accesses of each case, then the
 # same run with every lifted block broken, which must be caught.
 . "$(dirname "$0")/lib.sh"
-# Tests at release speed without the release profile's fat LTO: it checks
-# nothing a test does, and its link of a test binary with the x86 lifter
-# takes minutes. cargo build --release elsewhere keeps it.
-export CARGO_PROFILE_RELEASE_LTO=false
 
 sst_commit=ebe1875d48f374bcfd4b505d8eb8ee751568b5f7
 sst_sha256=f44683f0edf1c1c37f98861ccd1bfda3b9bce65b5b258d4817a0f1d2012076a7

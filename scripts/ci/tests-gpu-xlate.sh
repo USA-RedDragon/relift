@@ -4,10 +4,6 @@
 # and checks that the tables and modules it makes for the SM86 KAT programs on
 # every captured device are byte for byte what relift-gpu-table makes in Rust.
 . "$(dirname "$0")/lib.sh"
-# Tests at release speed without the release profile's fat LTO: it checks
-# nothing a test does, and its link of a test binary with the x86 lifter
-# takes minutes. cargo build --release elsewhere keeps it.
-export CARGO_PROFILE_RELEASE_LTO=false
 
 crate=gpus/xlate
 work=${CI_WORK:-$PWD/target/ci-work}/gpu-xlate

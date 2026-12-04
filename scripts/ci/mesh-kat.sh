@@ -4,10 +4,6 @@
 # Then run the recorded compute known answers there for every host preset, and the recorded transform
 # feedback known answers through both capture paths: each must give the NVIDIA capture word for word.
 . "$(dirname "$0")/lib.sh"
-# Tests at release speed without the release profile's fat LTO: it checks
-# nothing a test does, and its link of a test binary with the x86 lifter
-# takes minutes. cargo build --release elsewhere keeps it.
-export CARGO_PROFILE_RELEASE_LTO=false
 
 icd=$(lavapipe_icd)
 spirv_val=$(spirv_val_dir)
