@@ -6004,8 +6004,20 @@ int nvn_vk_timeline_check(void)
     }
     if (!nvn_vk_settle() && !rc)
         rc = 13;
-    if (!rc && tl_value() != g.timeline_value)
-        rc = 14;
+    /* The batch's fence and its GPU timeline signal are two signal operations of one submit: a fence wait that
+     * returned does not make the counter's new value visible to the host at that instant (lavapipe under load showed
+     * the counter one behind in 35 of 200 runs). Wait for the value, bounded; then it must be exactly the last signal, never past it. */
+    if (!rc) {
+        uint64_t want = g.timeline_value;
+        VkSemaphoreWaitInfo last = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
+                                     .pSemaphores = &g.timeline, .pValues = &want };
+        uint64_t got = VK(vkWaitSemaphores)(g.dev, &last, CHECK_GUARD_NS) == VK_SUCCESS ? tl_value() : 0;
+        if (got != want) {
+            printf("  timeline: %llu after the last signal, which was %llu\n", (unsigned long long)got,
+                   (unsigned long long)want);
+            rc = 14;
+        }
+    }
     if (made)
         nvn_vk_staging_free(&big);
     __atomic_store_n(&tl.found, saved_found, __ATOMIC_RELEASE);
