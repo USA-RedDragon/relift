@@ -210,12 +210,22 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
         .collect();
     names.sort();
     let mut totals: BTreeMap<String, usize> = BTreeMap::new();
+    let mut recorded_by: BTreeMap<String, String> = BTreeMap::new();
     for path in names {
         let class = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         let text = std::fs::read_to_string(&path).expect("vectors");
+        // "# class: N vectors from CPU (...)": the CPU that recorded them.
+        if let Some(cpu) = text
+            .lines()
+            .next()
+            .and_then(|h| h.split_once(" vectors from "))
+            .and_then(|(_, r)| r.rsplit_once(" ("))
+        {
+            recorded_by.insert(class.clone(), cpu.0.to_string());
+        }
         for l in text.lines().filter(|l| !l.starts_with('#')) {
             *totals.entry(class.clone()).or_default() += 1;
             let (i, o) = l.split_once(" -> ").expect("arrow");
@@ -379,6 +389,7 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
     let lines: Vec<&str> = got.lines().collect();
     assert_eq!(lines.len(), vectors.len(), "one answer per vector");
     let mut bad = Vec::new();
+    let mut other_cpu_differ = 0usize;
     let mut ran: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unmasked = 0;
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
@@ -438,8 +449,18 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
             let code: String = cases[v.case].1.iter().map(|x| format!("{x:02x}")).collect();
             FALLBACK_MISMATCHES.iter().any(|(c, _)| *c == code)
         };
-        if !errs.is_empty() && soft_only {
+        // The x87 transcendentals are each CPU's own (Intel and AMD differ;
+        // runtime/cpus/x86/fp.c runs the host's instruction): on another CPU
+        // than the one that recorded them only their result and status word
+        // may differ, and those are counted, not failed.
+        let other_cpu = v.class == "x87-trans"
+            && recorded_by.get(&v.class).is_some_and(|c| *c != host_cpu())
+            && errs.iter().all(|x| x == "st" || x == "fsw");
+        if !errs.is_empty() && (soft_only || other_cpu) {
             e.1 += 1;
+            if other_cpu {
+                other_cpu_differ += 1;
+            }
         } else if !errs.is_empty() {
             e.1 += 1;
             let code: String = cases[v.case].1.iter().map(|x| format!("{x:02x}")).collect();
@@ -471,6 +492,13 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
     for (class, total) in &totals {
         let (n, d) = ran.get(class).copied().unwrap_or_default();
         eprintln!("{class}: {n} of {total} compared, {d} differ");
+    }
+    if other_cpu_differ > 0 {
+        eprintln!(
+            "{other_cpu_differ} x87-trans vectors differ in result or status only: recorded on {}, run on {}",
+            recorded_by.get("x87-trans").map_or("?", String::as_str),
+            host_cpu()
+        );
     }
     eprintln!(
         "{} cases, {} vectors compared, {} differ, {unmasked} with an exception unmasked (not lifted)",
@@ -568,4 +596,18 @@ fn fallback(exe: &Path, dir: &Path, cases: &[(u64, Vec<u8>, Block)], vectors: &[
         "fallback counts changed: {}",
         wrong.join(", ")
     );
+}
+
+/// This machine's CPU model as /proc/cpuinfo names it, empty elsewhere.
+fn host_cpu() -> String {
+    std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|t| {
+            t.lines().find_map(|l| {
+                l.strip_prefix("model name")
+                    .and_then(|r| r.split_once(':'))
+                    .map(|(_, v)| v.trim().to_string())
+            })
+        })
+        .unwrap_or_default()
 }
