@@ -136,6 +136,21 @@ fn line_kind(b: &[u8], p: usize) -> Line {
     }
 }
 
+/// Whether the line at `p` is an instruction under a predicate guard. No
+/// program starts with one: the predicates hold nothing the program wrote
+/// before its first instruction, and compiled code reads only what it
+/// wrote. Such a line at the start of a walk is data before the code that
+/// happens to decode.
+fn guarded(b: &[u8], p: usize) -> bool {
+    let Some(q) = b.get(p..p + LINE) else {
+        return false;
+    };
+    let mut w = [0u8; LINE];
+    w.copy_from_slice(q);
+    relift_gpu_sm86::decode(relift_gpu_sm86::Word::from_bytes(&w), 0)
+        .is_ok_and(|i| i.guard.is_some())
+}
+
 /// Every offset where `pat` occurs in `b`, overlapping ones included.
 pub fn find_all<'a>(b: &'a [u8], pat: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
     let first = pat[0];
@@ -202,7 +217,8 @@ fn past_nops(b: &[u8], p: usize) -> Option<usize> {
 /// run after a terminator or an SPH, another terminator or past the start;
 /// a terminator with no instruction before it ends no program; look for an SPH within 0x80 to 0x100
 /// bytes before that line; without one the program is compute, starting
-/// where a GLSLC program header before it says its code starts. A walk
+/// where a GLSLC program header before it says its code starts, or else at
+/// its first line that is no guarded instruction (see [`guarded`]). A walk
 /// that reaches [`MAX_LINES`] marks the find [`Found::cut`].
 pub fn carve(b: &[u8]) -> Vec<Found> {
     let mut out = Vec::new();
@@ -240,6 +256,16 @@ pub fn carve(b: &[u8]) -> Vec<Found> {
         } else if let Some(code) = header_code(b, first, found.end) {
             found.start = code;
             found.code = code;
+        } else {
+            let mut s = first;
+            while s < e && guarded(b, s) {
+                s += LINE;
+            }
+            if s == e {
+                continue;
+            }
+            found.start = s;
+            found.code = s;
         }
         out.push(found);
     }

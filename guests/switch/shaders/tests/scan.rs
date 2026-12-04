@@ -747,3 +747,31 @@ fn carve_stops_at_lines_that_are_no_instruction() {
     empty.extend(terminator());
     assert!(carve(&blob(&[&empty])).is_empty());
 }
+
+/// A compute find starts after the guarded instruction lines the walk back
+/// took from the data before the code: Ocarina's video engine data holds a
+/// line that decodes as `@P2 B2R.RESULT R222, P5` right before a program,
+/// and no program starts with a guarded instruction.
+#[test]
+fn carve_starts_a_compute_program_after_guarded_lines() {
+    let data: Vec<u8> = 0x0100_0000_0000_0000_0000_0000_0000_1058u128
+        .to_le_bytes()
+        .repeat(2);
+    let chance = 0x2353_ae17_231a_5ed0_0822_e4c2_29de_231cu128.to_le_bytes();
+    let c = compute(6);
+    let mut found = data.clone();
+    found.extend_from_slice(&chance);
+    found.extend_from_slice(&c);
+    let b = blob(&[&found]);
+    let f = carve(&b);
+    assert_eq!(f.len(), 1);
+    assert_eq!(&b[f[0].start..f[0].end], &c[..]);
+    let mut only = data;
+    only.extend_from_slice(&chance);
+    only.extend(terminator());
+    assert!(carve(&blob(&[&only])).is_empty());
+    let mut empty = graphics(4, 1)[..0x80].to_vec();
+    empty.extend(vec![0u8; 0x100]);
+    empty.extend(terminator());
+    assert!(carve(&blob(&[&empty])).is_empty());
+}
