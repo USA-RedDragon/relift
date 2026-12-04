@@ -230,7 +230,10 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     uint64_t addr = a[0], len = a[1], flags = a[3], off = a[5];
-    uint32_t prot = lx_prot_implied((uint32_t)a[2]);
+    uint32_t bti = (uint32_t)a[2] & L_PROT_BTI;
+    uint32_t prot = lx_prot_implied((uint32_t)a[2] & ~(uint32_t)L_PROT_BTI);
+    if (bti && !lx_arch_has_guarded_pages(lx.prog))
+        return -L_EINVAL;
     int fd = (int)a[4];
     uint32_t type = (uint32_t)flags & L_MAP_TYPE;
     if (len == 0 || (off & (L_PAGE - 1)) != 0)
@@ -313,6 +316,7 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             rl_vm_set(&lx.vm, at, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP);
     }
     lx_code_mapped(at, size, prot, vm, off);
+    lx_arch_set_guarded(at, size, bti != 0);
     return (int64_t)at;
 }
 
@@ -350,6 +354,7 @@ int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rl_vm_set(&lx.vm, addr, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD) != 0)
         return -L_ENOMEM;
     lx_code_unmapped(addr, size);
+    lx_arch_set_guarded(addr, size, false);
     return 0;
 }
 
@@ -357,10 +362,11 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)mem;
     uint64_t addr = a[0], len = a[1];
-    uint32_t prot = lx_prot_implied((uint32_t)a[2]);
+    uint32_t bti = (uint32_t)a[2] & L_PROT_BTI;
+    uint32_t prot = lx_prot_implied((uint32_t)a[2] & ~(uint32_t)L_PROT_BTI);
     if ((addr & (L_PAGE - 1)) != 0)
         return -L_EINVAL;
-    if (prot & ~(uint32_t)(L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC))
+    if (prot & ~(uint32_t)(L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC) || (bti && !lx_arch_has_guarded_pages(lx.prog)))
         return -L_EINVAL;
     if (len == 0)
         return 0;
@@ -372,6 +378,7 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rl_vm_set(&lx.vm, addr, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP) != 0)
         return -L_ENOMEM;
     lx_code_protect(addr, size, prot);
+    lx_arch_set_guarded(addr, size, bti != 0);
     return 0;
 }
 
@@ -392,6 +399,7 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (nsz < osz) {
         rl_vm_set(&lx.vm, old + nsz, osz - nsz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
         lx_code_unmapped(old + nsz, osz - nsz);
+        lx_arch_set_guarded(old + nsz, osz - nsz, false);
         return (int64_t)old;
     }
     rl_vm_block b = rl_vm_query(&lx.vm, old);
@@ -400,6 +408,7 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (rl_vm_set(&lx.vm, old + osz, nsz - osz, perm, TAG_MAPPED, RL_VM_FRESH) != 0)
             return -L_ENOMEM;
         lx_code_protect(old + osz, nsz - osz, perm & RL_VM_X ? L_PROT_EXEC : 0);
+        lx_arch_set_guarded(old + osz, nsz - osz, false);
         return (int64_t)old;
     }
     if (!(flags & L_MREMAP_MAYMOVE))
@@ -414,6 +423,9 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     rl_vm_set(&lx.vm, old, osz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
     lx_code_unmapped(old, osz);
     lx_code_protect(at, nsz, perm & RL_VM_X ? L_PROT_EXEC : 0);
+    lx_arch_copy_guarded(at, old, osz);
+    lx_arch_set_guarded(at + osz, nsz - osz, false);
+    lx_arch_set_guarded(old, osz, false);
     return (int64_t)at;
 }
 
