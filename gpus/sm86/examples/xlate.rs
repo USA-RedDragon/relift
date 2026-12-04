@@ -7,6 +7,7 @@ fn main() {
     let mut no_coop = false;
     let mut flush_fix = None;
     let mut no_xfb_host = false;
+    let mut gs_pass = false;
     let mut raw = std::env::args().peekable();
     let mut kept = Vec::new();
     while let Some(a) = raw.next() {
@@ -25,12 +26,19 @@ fn main() {
             o.pipeline.gs_input = match name.as_str() {
                 "points" => GsInput::Points,
                 "lines" => GsInput::Lines,
+                "triangles" => GsInput::Triangles,
                 "lines-adjacency" => GsInput::LinesAdjacency,
                 "triangles-adjacency" => GsInput::TrianglesAdjacency,
                 _ => panic!(
                     "--gs-input {name}: points, lines, lines-adjacency or triangles-adjacency"
                 ),
             };
+        } else if a == "--gs-compute" {
+            o.gs_compute = true;
+        } else if a == "--vs-stash" {
+            o.vs_stash = true;
+        } else if a == "--gs-pass" {
+            gs_pass = true;
         } else if a == "--xfb-memory" {
             no_xfb_host = true;
         } else if a == "--xfb" {
@@ -94,6 +102,21 @@ fn main() {
         o.host.denorm = relift_gpu_nv::translate::Denorm::Unknown;
         o.host.denorm_preserve_mode = false;
         o.host.flush_fix = Some(f);
+    }
+    if gs_pass {
+        let sph = p.sph.as_ref().expect("a program with an SPH");
+        match relift_gpu_nv::translate::gs_pass_vertex(&sph.words, &o.host) {
+            Ok(w) => {
+                let bytes: Vec<u8> = w.iter().flat_map(|w| w.to_le_bytes()).collect();
+                if let Some(out) = args.get(2) {
+                    relift_cache::write_if_changed(std::path::Path::new(out), &bytes)
+                        .unwrap_or_else(|e| panic!("{out}: {e}"));
+                }
+                println!("ok pass vertex");
+            }
+            Err(e) => println!("unsupported {}", e.0),
+        }
+        return;
     }
     match translate_with(&p, &o) {
         Ok(s) => {

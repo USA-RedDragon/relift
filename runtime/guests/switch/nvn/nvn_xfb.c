@@ -200,8 +200,7 @@ int nvn_xfb_cmd(replay *r, const nvn_cmd *e)
     }
 }
 
-/** @brief The primitives count vertices of NVN draw mode make; false for a mode the memory path does not take. */
-static bool primitives(uint32_t mode, uint32_t count, uint32_t *n)
+bool nvn_xfb_primitives(uint32_t mode, uint32_t count, uint32_t *n)
 {
     switch (mode) {
     case 0: *n = count; return true;
@@ -210,6 +209,10 @@ static bool primitives(uint32_t mode, uint32_t count, uint32_t *n)
     case 4: *n = count / 3; return true;
     case 5:
     case 6: *n = count > 2 ? count - 2 : 0; return true;
+    case 10: *n = count / 4; return true;
+    case 11: *n = count > 3 ? count - 3 : 0; return true;
+    case 12: *n = count / 6; return true;
+    case 13: *n = count > 5 ? (count - 4) / 2 : 0; return true;
     default: return false;
     }
 }
@@ -219,7 +222,7 @@ static int memory_prepare(replay *r, const nvn_module *last, uint32_t mode, uint
 {
     nvn_gfx *st = r->st;
     uint32_t prims;
-    if (!primitives(mode, count, &prims))
+    if (!nvn_xfb_primitives(mode, count, &prims))
         return nvn_vk_stop(r, "program %s captures transform feedback from draw primitive %u, which the memory path "
                               "does not take", last->key, mode);
     if (st->inst_count != 1)
@@ -244,6 +247,20 @@ static int memory_prepare(replay *r, const nvn_module *last, uint32_t mode, uint
     return RL_OK;
 }
 
+/** @brief Appends the vertex in record rec to buffer i, as the hardware writes one; not when it does not fit. */
+static void pack_vertex(const nvn_module *m, const uint32_t at[NVN_XFB_BUFFERS], const uint8_t *rec, uint32_t i,
+                        uint8_t *dst[NVN_XFB_BUFFERS], const uint64_t size[NVN_XFB_BUFFERS],
+                        uint32_t count[NVN_XFB_BUFFERS])
+{
+    uint32_t stride = m->xfb_stride[i];
+    if (!(m->xfb_mask & 1u << i) || (uint64_t)count[i] + stride > size[i])
+        return;
+    for (uint32_t w = 0; w < stride / 4; w++)
+        if (w >= 512 || m->xfb_select[i][w] != 0xff)
+            memcpy(dst[i] + count[i] + 4u * w, rec + at[i] + 4u * w, 4);
+    count[i] += stride;
+}
+
 void nvn_xfb_pack(const nvn_module *m, const uint8_t *scratch, uint32_t slots, uint8_t *dst[NVN_XFB_BUFFERS],
                   const uint64_t size[NVN_XFB_BUFFERS], uint32_t count[NVN_XFB_BUFFERS])
 {
@@ -253,16 +270,35 @@ void nvn_xfb_pack(const nvn_module *m, const uint8_t *scratch, uint32_t slots, u
         if (m->xfb_mask & 1u << i)
             n += m->xfb_stride[i] + 4;
     }
+    /* A buffer's record ends in a word that is 0 for a slot nothing was emitted to, else the vertex's position in its
+     * strip plus one. A strip's vertices are captured as the primitives they make (the host's own transform feedback
+     * does the same): a line from each vertex past the first, a triangle from each past the second, the odd ones with
+     * their last two vertices swapped. */
+    uint32_t topo = m->xfb_topology, corners = topo == 6 ? 2 : topo == 7 ? 3 : 1;
     for (uint32_t s = 0; s < slots; s++) {
-        const uint8_t *rec = scratch + (uint64_t)s * m->xfb_record;
         for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
-            uint32_t stride = m->xfb_stride[i];
-            if (!(m->xfb_mask & 1u << i) || rl_ld32(rec, at[i] + stride) != 1 || (uint64_t)count[i] + stride > size[i])
+            if (!(m->xfb_mask & 1u << i))
                 continue;
-            for (uint32_t w = 0; w < stride / 4; w++)
-                if (w >= 512 || m->xfb_select[i][w] != 0xff)
-                    memcpy(dst[i] + count[i] + 4u * w, rec + at[i] + 4u * w, 4);
-            count[i] += stride;
+            const uint8_t *rec = scratch + (uint64_t)s * m->xfb_record;
+            uint32_t valid = rl_ld32(rec, at[i] + m->xfb_stride[i]);
+            if (!valid)
+                continue;
+            if (corners == 1) {
+                pack_vertex(m, at, rec, i, dst, size, count);
+                continue;
+            }
+            uint32_t pos = valid - 1;
+            if (pos + 1 < corners || pos >= s + 1)
+                continue;
+            uint32_t v[3] = { s - 1, s, 0 };
+            if (corners == 3) {
+                bool odd = (pos - 2) & 1u;
+                v[0] = s - 2;
+                v[1] = odd ? s : s - 1;
+                v[2] = odd ? s - 1 : s;
+            }
+            for (uint32_t c = 0; c < corners; c++)
+                pack_vertex(m, at, scratch + (uint64_t)v[c] * m->xfb_record, i, dst, size, count);
         }
     }
 }
@@ -328,6 +364,20 @@ static bool pack_tracked(replay *r, const nvn_xfb_draw *x, uint32_t count[NVN_XF
         free(one[i]);
     }
     return ok;
+}
+
+bool nvn_xfb_scratch(replay *r, uint64_t bytes, uint64_t *gpu)
+{
+    nvn_gfx *st = r->st;
+    if (st->xfb.scratch.size < bytes) {
+        if (st->xfb.scratch.buf)
+            nvn_vk_staging_free(&st->xfb.scratch);
+        if (!nvn_vk_xfb_scratch_new(&st->xfb.scratch, bytes, &st->xfb.scratch_gpu))
+            return false;
+    }
+    memset(st->xfb.scratch.map, 0, bytes);
+    *gpu = st->xfb.scratch_gpu;
+    return true;
 }
 
 int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)

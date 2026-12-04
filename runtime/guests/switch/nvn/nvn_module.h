@@ -109,7 +109,13 @@ typedef struct nvn_module {
      * @brief The memory path (NVN_IFACE_XFB_MEMORY; 0 bytes when it does not take it): the bytes of a record, the
      * records of an input primitive, and each buffer's layout select bytes (0xff: a word left as it is).
      */
-    uint32_t xfb_record, xfb_slots;
+    uint32_t xfb_record, xfb_slots, xfb_topology;
+    /**
+     * @brief A geometry program run as a compute shader (NVN_IFACE_GS_COMPUTE): the words of a row of its
+     * rasterized output (0 when it is not one), the vertices an invocation may emit, its invocations per input
+     * primitive and its output topology.
+     */
+    uint32_t gs_row_words, gs_max_vertices, gs_invocations, gs_topology;
     uint8_t xfb_select[4][512];
     /** @brief The program computes the console's alpha to coverage mask itself (A2C_SPEC). */
     bool a2c;

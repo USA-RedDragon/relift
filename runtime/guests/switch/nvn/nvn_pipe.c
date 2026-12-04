@@ -65,7 +65,7 @@ static struct {
     bool gpl, warmed, dirty, cache_ctl;
     pthread_mutex_t lock;
     pthread_cond_t cv;
-    table vi, pr, fs, fo, full, comp, mcomp;
+    table vi, pr, fs, fo, full, comp, mcomp, gcomp;
     uint64_t made, made_ns, late, late_ns, saved_ns, loaded;
     /** @brief When the last pipeline was compiled after warm-up (0: none since the last save), and the saver thread. */
     uint64_t late_at;
@@ -1460,6 +1460,11 @@ VkPipeline nvn_pipe_mesh_compute(nvn_shader_id m, uint32_t n, const VkSpecializa
     return compute_in(&P.mcomp, P.mlayout, m, n, map, vals);
 }
 
+VkPipeline nvn_pipe_gs_compute(nvn_shader_id m, uint32_t n, const VkSpecializationMapEntry *map, const uint32_t *vals)
+{
+    return compute_in(&P.gcomp, P.layout, m, n, map, vals);
+}
+
 /** @brief Adds rec to the records of this launch unless one with the same bytes is there; true when it was new. */
 static bool record(const nvn_pipe_rec *rec)
 {
@@ -1573,7 +1578,7 @@ void nvn_pipe_held(uint32_t *libraries, uint32_t *graphics, uint32_t *compute)
             held += stage_libs[i]->slot[j] && stage_libs[i]->slot[j]->p;
     *libraries = held;
     *graphics = P.full.n;
-    *compute = P.comp.n + P.mcomp.n;
+    *compute = P.comp.n + P.mcomp.n + P.gcomp.n;
     pthread_mutex_unlock(&P.lock);
 }
 

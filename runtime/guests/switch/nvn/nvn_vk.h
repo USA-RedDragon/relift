@@ -756,6 +756,10 @@ void nvn_xfb_draw_end(VkCommandBuffer cb, const nvn_xfb_draw *x);
  * the buffer's byte count, in record order, as the hardware streams them out. RL_OK or a stop.
  */
 int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x);
+/** @brief The primitives count vertices of NVN draw mode make as geometry program input; false for a mode none takes. */
+bool nvn_xfb_primitives(uint32_t mode, uint32_t count, uint32_t *n);
+/** @brief The queue's memory path scratch, grown to bytes and zeroed, and its device address (*gpu). */
+bool nvn_xfb_scratch(replay *r, uint64_t bytes, uint64_t *gpu);
 /** @brief A host-visible buffer of size bytes with a device address (*gpu), for the memory path (nvn_vk.c). */
 bool nvn_vk_xfb_scratch_new(staging *s, uint64_t size, uint64_t *gpu);
 /** @brief A host-visible counter buffer for transform feedback: NVN_XFB_BUFFERS u32 byte counts (nvn_vk.c). */
