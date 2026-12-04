@@ -193,8 +193,10 @@ fn reads(blocks: &[Arc<Block>]) -> BTreeSet<Reg> {
 
 /// Whether registers `a` and `b` hold the same value after `window` runs in
 /// order: the blocks that write them, and what those read, are run twice from
-/// unrelated register values and must give equal results both times. A
-/// window block that loads or touches memory on the way makes it false.
+/// unrelated register values and must give equal results both times. The walk
+/// back stops once both come from one register (a copy of a loaded value,
+/// `movzx ecx, [eax]; mov esi, ecx`); a window block before that point that
+/// loads or touches memory makes it false.
 fn same_value(window: &[Arc<Block>], a: Reg, b: Reg, mem: &mut Image<'_>) -> bool {
     let mut needed: BTreeSet<Reg> = [a, b].into_iter().collect();
     let mut kept = Vec::new();
@@ -216,6 +218,9 @@ fn same_value(window: &[Arc<Block>], a: Reg, b: Reg, mem: &mut Image<'_>) -> boo
         needed.retain(|r| !sets.contains(r));
         needed.extend(reads(std::slice::from_ref(blk)));
         kept.insert(0, blk.clone());
+        if needed.len() == 1 {
+            break;
+        }
     }
     if kept.is_empty() {
         return false;

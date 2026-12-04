@@ -351,8 +351,12 @@ pub(crate) fn stack_frames(
         })
         .unwrap_or(64)
         .clamp(8, 64);
-    let stack = if bits >= 64 { STACK } else { 1 << (bits - 1) };
-    let reach: u128 = if bits >= 64 { 1 << 32 } else { 1 << (bits - 2) };
+    let (stack, reach): (u128, u128) = if bits >= 64 {
+        (STACK, 1 << 32)
+    } else {
+        let top = (1u128 << bits) - 1;
+        (top - (top >> 3), 1 << (bits - 8))
+    };
     let near = |a: u128| a.abs_diff(stack) < reach;
     let mut ins: HashMap<u64, Frame> = HashMap::new();
     let mut start = Frame::default();

@@ -38,14 +38,29 @@ const SPILLED: &[u8] = &[
     0x05, 0xb8, 0x0d, 0x00, 0x00, 0x00, 0x83, 0xc4, 0x10, 0x5b, 0x5d, 0xc3,
 ];
 
+/// `movzx ecx, [eax]; mov edx, ecx; cmp ecx, 3; ja out`, then a jump
+/// through `[ebx + edx*4 - 0x800]` (libunwind's DWARF opcode switch): the
+/// check reads the loaded value, the table a copy of it.
+const COPIED_INDEX: &[u8] = &[
+    0x53, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x5b, 0x81, 0xc3, 0xfa, 0x0f, 0x00, 0x00, 0x8b, 0x44, 0x24,
+    0x08, 0x0f, 0xb6, 0x08, 0x89, 0xca, 0x83, 0xf9, 0x03, 0x77, 0x25, 0x8b, 0x8c, 0x93, 0x00, 0xf8,
+    0xff, 0xff, 0x01, 0xd9, 0xff, 0xe1, 0xb8, 0x0a, 0x00, 0x00, 0x00, 0xeb, 0x13, 0xb8, 0x0b, 0x00,
+    0x00, 0x00, 0xeb, 0x0c, 0xb8, 0x0c, 0x00, 0x00, 0x00, 0xeb, 0x05, 0xb8, 0x0d, 0x00, 0x00, 0x00,
+    0x5b, 0xc3,
+];
+
 fn function(code: &[u8], at: u64, table: &[u8], table_at: u64) -> Function {
+    function_at(0, code, at, table, table_at)
+}
+
+fn function_at(base: u64, code: &[u8], at: u64, table: &[u8], table_at: u64) -> Function {
     let mut image = vec![0u8; 0x7000];
-    let (c, t) = (at as usize, table_at as usize);
+    let (c, t) = ((at - base) as usize, (table_at - base) as usize);
     image[c..c + code.len()].copy_from_slice(code);
     image[t..t + table.len()].copy_from_slice(table);
     let module = Module {
         name: "pic".into(),
-        base: 0,
+        base,
         image,
         sections: vec![
             Section {
@@ -91,4 +106,23 @@ fn a_pic_switch_whose_base_is_reloaded_from_the_frame_is_resolved() {
         .collect();
     let f = function(SPILLED, 0x5000, &table, 0x5800);
     assert_eq!(f.tables[&0x502a], [0x502c, 0x5033, 0x503a, 0x5041]);
+}
+
+#[test]
+fn a_pic_switch_loaded_where_linux_puts_an_i386_pie_is_resolved() {
+    let base = 0x5655_5000;
+    let f = function_at(base, CODE, base + 0x5021, TABLE, base + 0x3ac);
+    let targets = &f.tables[&(base + 0x5047)];
+    assert_eq!(targets.len(), 18);
+    assert!(targets.contains(&(base + 0x5070)));
+}
+
+#[test]
+fn a_switch_indexed_by_a_copy_of_the_checked_load_is_resolved() {
+    let table: Vec<u8> = [0x5026u32, 0x502d, 0x5034, 0x503b]
+        .iter()
+        .flat_map(|t| t.wrapping_sub(0x6000).to_le_bytes())
+        .collect();
+    let f = function(COPIED_INDEX, 0x5000, &table, 0x5800);
+    assert_eq!(f.tables[&0x5024], [0x5026, 0x502d, 0x5034, 0x503b]);
 }
