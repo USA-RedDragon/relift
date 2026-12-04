@@ -260,7 +260,7 @@ const STACK: u128 = 1 << 61;
 /// Constant registers and stack slots when one instruction starts.
 #[derive(Clone, Default)]
 pub(crate) struct Frame {
-    pub(crate) regs: HashMap<Reg, u128>,
+    regs: HashMap<Reg, u128>,
     /// By address relative to [`STACK`]-based `sp`, the bytes stored there.
     slots: BTreeMap<u128, Vec<u8>>,
 }
@@ -272,38 +272,57 @@ fn meet_frame(into: &mut Frame, from: &Frame) -> bool {
     changed || into.slots.len() != before
 }
 
-/// The constant stack slots of each instruction of `frames`, relative to `sp`.
-pub(crate) fn slots_of(
-    frames: &HashMap<u64, Frame>,
-    sp: Reg,
-) -> HashMap<u64, BTreeMap<u64, Vec<u8>>> {
-    frames
-        .iter()
-        .filter_map(|(&pc, f)| {
-            let at = *f.regs.get(&sp)?;
-            let slots: BTreeMap<u64, Vec<u8>> = f
-                .slots
-                .iter()
-                .filter_map(|(a, v)| Some((u64::try_from(a.checked_sub(at)?).ok()?, v.clone())))
-                .collect();
-            (!slots.is_empty()).then_some((pc, slots))
-        })
-        .collect()
+/// What [`stack_frames`] knows of a function: by instruction, its constant
+/// registers and stack slots, with the stack pointer's value at the entry and
+/// how far from it an address still counts as the stack.
+#[derive(Default)]
+pub(crate) struct Frames {
+    pub(crate) at: HashMap<u64, Frame>,
+    stack: u128,
+    reach: u128,
+    mask: u128,
 }
 
-/// The registers `frames` knows constant at each instruction other than
-/// the stack pointer `sp`: what `pop` loads from a slot a call to the next
-/// instruction stored (x86's `call 1f; 1: pop reg`, the program counter).
-pub(crate) fn regs_of(frames: &HashMap<u64, Frame>, sp: Reg) -> HashMap<u64, HashMap<Reg, u128>> {
-    frames
-        .iter()
-        .map(|(&pc, f)| {
-            let mut regs = f.regs.clone();
-            regs.remove(&sp);
-            (pc, regs)
-        })
-        .filter(|(_, r)| !r.is_empty())
-        .collect()
+impl Frames {
+    fn near(&self, a: u128) -> bool {
+        self.reach != 0 && a.abs_diff(self.stack) < self.reach
+    }
+
+    /// The constant stack slots when `at` starts, by offset from register
+    /// `r` wrapping at the stack pointer's width, as a load's address offset
+    /// does: `r` must point into the stack there (the stack pointer, or a
+    /// frame pointer copied from it, whose slots lie below it).
+    pub(crate) fn slots(&self, r: Reg, at: u64) -> BTreeMap<u64, Vec<u8>> {
+        let Some(f) = self.at.get(&at) else {
+            return BTreeMap::new();
+        };
+        let Some(&base) = f.regs.get(&r).filter(|v| self.near(**v)) else {
+            return BTreeMap::new();
+        };
+        f.slots
+            .iter()
+            .filter_map(|(a, v)| {
+                let off = u64::try_from(a.wrapping_sub(base) & self.mask).ok()?;
+                Some((off, v.clone()))
+            })
+            .collect()
+    }
+
+    /// The registers known constant when `at` starts, leaving out those that
+    /// point into the stack: what `pop` loads from a slot a call to the next
+    /// instruction stored (x86's `call 1f; 1: pop reg`, the program counter).
+    pub(crate) fn regs(&self, at: u64) -> HashMap<Reg, u128> {
+        self.at
+            .get(&at)
+            .map(|f| {
+                f.regs
+                    .iter()
+                    .filter(|(_, v)| !self.near(**v))
+                    .map(|(r, v)| (*r, *v))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 /// The constant stack slots of the function at `entry` when each
@@ -323,7 +342,7 @@ pub(crate) fn stack_frames(
     entry: u64,
     preserved: &[Reg],
     sp: Reg,
-) -> HashMap<u64, Frame> {
+) -> Frames {
     let bits = insts
         .get(&entry)
         .and_then(|i| match i {
@@ -444,7 +463,16 @@ pub(crate) fn stack_frames(
             }
         }
     }
-    ins
+    Frames {
+        at: ins,
+        stack,
+        reach,
+        mask: if bits >= 64 {
+            u128::from(u64::MAX)
+        } else {
+            (1 << bits) - 1
+        },
+    }
 }
 
 /// The register and constant offset that make up address `v`: a register

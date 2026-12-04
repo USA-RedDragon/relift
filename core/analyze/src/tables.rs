@@ -93,17 +93,31 @@ fn has_memory(b: &Block) -> bool {
     })
 }
 
-/// Where the run puts the frame register of [`frame_base`], so its slots
-/// read from [`Image::frame`]: far from any module.
+/// Where the run puts a 64-bit frame register of [`frame_base`], so its
+/// slots read from [`Image::frame`]: far from any module. A narrower one
+/// sits at the middle of its range ([`frame_at`]).
 const FRAME: u64 = 1 << 62;
+
+/// Where the run puts a frame register of `bits`, and the mask its addresses
+/// wrap at.
+fn frame_at(bits: u32) -> (u64, u64) {
+    if bits >= 64 {
+        (FRAME, u64::MAX)
+    } else {
+        (1 << (bits - 1), (1 << bits) - 1)
+    }
+}
 
 /// The module's bytes, read in place: table code only loads (the body is
 /// refused when it stores), so a write faults rather than copying the image.
-/// Reads at [`FRAME`] plus an offset give the frame slot there.
+/// Reads at `frame_at` plus an offset (wrapping at `mask`) give the frame
+/// slot there.
 struct Image<'a> {
     base: u64,
     bytes: &'a [u8],
     frame: BTreeMap<u64, Vec<u8>>,
+    frame_at: u64,
+    mask: u64,
 }
 
 impl GuestMemory for Image<'_> {
@@ -113,7 +127,7 @@ impl GuestMemory for Image<'_> {
             size: u32::try_from(buf.len()).unwrap_or(u32::MAX),
             write: false,
         };
-        let at = addr.wrapping_sub(FRAME);
+        let at = addr.wrapping_sub(self.frame_at) & self.mask;
         if let Some((&off, slot)) = self.frame.range(..=at).next_back()
             && let Some(src) = usize::try_from(at - off)
                 .ok()
@@ -386,8 +400,10 @@ pub(crate) fn resolve(
             _ => known(at),
         };
         let mut slots = BTreeMap::new();
+        let (mut frame_at_, mut mask) = frame_at(64);
         if let Some((r, s)) = frame_base(&body, &seeds, frame) {
-            seeds.insert(r, u128::from(FRAME));
+            (frame_at_, mask) = frame_at(body[0].regs.width(r).bits());
+            seeds.insert(r, u128::from(frame_at_));
             slots = s;
         }
         if body
@@ -418,6 +434,8 @@ pub(crate) fn resolve(
             base: module.base,
             bytes: &module.image,
             frame: slots,
+            frame_at: frame_at_,
+            mask,
         };
         let slots = body[0].regs.len();
         let seeded = |seeds: &HashMap<Reg, u128>| {

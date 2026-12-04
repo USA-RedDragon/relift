@@ -361,27 +361,17 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                     .unwrap_or_default()
             })
         };
-        let pc_regs = std::cell::OnceCell::new();
         let known = |a: u64| {
             let mut regs = states.get(&a).cloned().unwrap_or_default();
-            if let Some(r) = sp {
-                let more = pc_regs.get_or_init(|| consts::regs_of(frames(), r));
-                for (k, v) in more.get(&a).into_iter().flatten() {
-                    regs.entry(*k).or_insert(*v);
-                }
+            for (k, v) in frames().regs(a) {
+                regs.entry(k).or_insert(v);
             }
             regs
         };
-        let slots = std::cell::OnceCell::new();
         let frame = |r: Reg, at: u64| {
-            if Some(r) == sp {
-                let s = slots.get_or_init(|| consts::slots_of(frames(), r));
-                let mut slots = consts::frame_slots(&insts, &states, r);
-                slots.extend(s.get(&at).cloned().unwrap_or_default());
-                slots
-            } else {
-                consts::frame_slots(&insts, &states, r)
-            }
+            let mut slots = consts::frame_slots(&insts, &states, r);
+            slots.extend(frames().slots(r, at));
+            slots
         };
         let facts = tables::Known {
             regs: &known,
