@@ -362,6 +362,15 @@ impl Ctx {
     /// product is exact, a signed zero, or (with the addend far larger) too
     /// small to change the sum, so its rounding just below `2^-126` does not
     /// matter.
+    ///
+    /// Measured on Turnip 26.0.0 (Adreno 740), FE fragment program
+    /// bb1335ae (954 calls): the helper is 86% of the compiled program
+    /// (70k instructions with it, 9.5k with it stubbed), about 63 driver
+    /// instructions a call. Turnip inlines every call whether or not the
+    /// function is marked `DontInline`. Gathering the calls into loops of a
+    /// few independent calls each (one copy of the body per loop) takes the
+    /// spills from 2.2k to about 120 but adds about 16% instructions and
+    /// leaves the waves at 4, so it is not done without a GPU-time win.
     fn float_fma_flush(&mut self, a: u32, b: u32, c: u32) -> u32 {
         let u = self.u32t();
         let ma = self.and_k(a, 0x807f_ffff);
