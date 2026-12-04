@@ -119,7 +119,8 @@ impl Image {
 }
 
 /// The landing pads of function `f` whose handler data is at `data`: a
-/// GCC-style LSDA the data points at (a 32-bit RVA), or a `C_SCOPE_TABLE`
+/// GCC-style LSDA in the data itself (LLVM's MinGW targets) or one the data
+/// points at (a 32-bit RVA), or a `C_SCOPE_TABLE`
 /// (a count, then begin, end, handler and target RVAs), whichever reads
 /// cleanly with every site and pad inside the function.
 fn pads_of(pe: &Pe, img: &[u8], f: &pe::RuntimeFunction, data: u32) -> Vec<Pad> {
@@ -129,13 +130,16 @@ fn pads_of(pe: &Pe, img: &[u8], f: &pe::RuntimeFunction, data: u32) -> Vec<Pad> 
         let o = rva as usize;
         Some(u32::from_le_bytes(img.get(o..o + 4)?.try_into().ok()?))
     };
-    if let Some(lsda) = word(data)
-        && (lsda as usize) < img.len()
-        && let Some(sites) =
-            relift_objfile::unwind::lsda_call_sites(img, lsda as usize, u64::from(f.begin))
-        && !sites.is_empty()
-        && sites.iter().all(|&(s, _, p)| inside(s) && inside(p))
-    {
+    let lsda_at = |at: u32| {
+        relift_objfile::unwind::lsda_call_sites(img, at as usize, u64::from(f.begin))
+            .filter(|s| !s.is_empty() && s.iter().all(|&(s, _, p)| inside(s) && inside(p)))
+    };
+    let sites = lsda_at(data).or_else(|| {
+        word(data)
+            .filter(|&r| (r as usize) < img.len())
+            .and_then(lsda_at)
+    });
+    if let Some(sites) = sites {
         return sites
             .into_iter()
             .map(|(s, len, p)| Pad {
@@ -176,9 +180,81 @@ fn pads_of(pe: &Pe, img: &[u8], f: &pe::RuntimeFunction, data: u32) -> Vec<Pad> 
     out
 }
 
+/// The filter and termination handlers of the `C_SCOPE_TABLE`s in `img`'s
+/// exception data, which the system's `__C_specific_handler` calls: each as
+/// the RVA of its field and the guest function. A scope entry's handler
+/// field holds a filter or `__finally` function, or a constant
+/// (`EXCEPTION_EXECUTE_HANDLER`) that is no code address.
+pub fn scope_handlers(img: &Image) -> Vec<(u32, u64)> {
+    scope_fields(img, 8)
+}
+
+/// The `__except` targets of the `C_SCOPE_TABLE`s in `img`'s exception data,
+/// where the system's unwind jumps with the target frame's registers: each
+/// as the RVA of its field and the guest address.
+pub fn scope_targets(img: &Image) -> Vec<(u32, u64)> {
+    scope_fields(img, 12)
+}
+
+/// The code addresses in field `field` (8 the handler, 12 the target) of
+/// every `C_SCOPE_TABLE` entry, as (field RVA, address).
+fn scope_fields(img: &Image, field: u32) -> Vec<(u32, u64)> {
+    let pe = &img.pe;
+    let bytes = pe.image();
+    let word = |rva: u32| -> Option<u32> {
+        let o = rva as usize;
+        Some(u32::from_le_bytes(bytes.get(o..o + 4)?.try_into().ok()?))
+    };
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for f in pe.runtime_functions() {
+        let Some(u) = pe.unwind_info(f.unwind) else {
+            continue;
+        };
+        let Some(data) = u.handler_data else { continue };
+        if !seen.insert(data) {
+            continue;
+        }
+        let inside = |a: u64| a >= u64::from(f.begin) && a < u64::from(f.end);
+        let is_lsda =
+            relift_objfile::unwind::lsda_call_sites(&bytes, data as usize, u64::from(f.begin))
+                .is_some_and(|s| {
+                    !s.is_empty() && s.iter().all(|&(s, _, p)| inside(s) && inside(p))
+                });
+        if is_lsda {
+            continue;
+        }
+        let Some(n) = word(data).filter(|&n| n > 0 && n <= 4096) else {
+            continue;
+        };
+        let mut entries = Vec::new();
+        let mut ok = true;
+        for i in 0..n {
+            let at = data + 4 + 16 * i;
+            let (Some(b), Some(e), Some(h)) = (word(at), word(at + 4), word(at + field)) else {
+                ok = false;
+                break;
+            };
+            if b < f.begin || b >= f.end || e < b {
+                ok = false;
+                break;
+            }
+            let va = pe.image_base + u64::from(h);
+            if h > 1 && img.is_code(va) {
+                entries.push((at + field, va));
+            }
+        }
+        if ok {
+            out.extend(entries);
+        }
+    }
+    out
+}
+
 /// The code addresses `img` hands out as values: its entry point, its
 /// exports, its TLS callbacks, the language handlers of its exception table
-/// and the code pointers in its relocated data.
+/// with the filters and termination handlers of their scope tables, and the
+/// code pointers in its relocated data.
 pub fn escapes(img: &Image) -> BTreeSet<u64> {
     let pe = &img.pe;
     let base = pe.image_base;
@@ -198,6 +274,7 @@ pub fn escapes(img: &Image) -> BTreeSet<u64> {
     for (_, h, _) in img.handlers() {
         out.insert(base + u64::from(h));
     }
+    out.extend(scope_handlers(img).into_iter().map(|(_, va)| va));
     for (rva, ty) in pe.relocations() {
         let o = rva as usize;
         if ty == REL_DIR64
@@ -291,4 +368,47 @@ pub fn module(img: &Image) -> Module {
 /// The C name of the lifted function at guest address `addr`.
 pub fn host_name(addr: u64) -> String {
     format!("win_{addr:012x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_lsda_in_the_handler_data_gives_its_landing_pads() {
+        let mut img = vec![0u8; 0x200];
+        let lsda = [0xFF, 0xFF, 0x01, 0x04, 0x10, 0x05, 0x20, 0x00];
+        img[0x100..0x108].copy_from_slice(&lsda);
+        let f = pe::RuntimeFunction {
+            begin: 0x10,
+            end: 0x40,
+            unwind: 0,
+        };
+        let pe = Pe::parse(&relift_objfile_tiny()).expect("pe");
+        let pads = pads_of(&pe, &img, &f, 0x100);
+        assert_eq!(
+            pads,
+            vec![Pad {
+                site: pe.image_base + 0x20,
+                len: 5,
+                addr: pe.image_base + 0x30,
+            }]
+        );
+    }
+
+    fn relift_objfile_tiny() -> Vec<u8> {
+        let mut f = vec![0u8; 0x400];
+        f[0] = b'M';
+        f[1] = b'Z';
+        f[0x3C] = 0x80;
+        f[0x80..0x84].copy_from_slice(b"PE\0\0");
+        f[0x84..0x86].copy_from_slice(&pe::MACHINE_AMD64.to_le_bytes());
+        f[0x94..0x96].copy_from_slice(&240u16.to_le_bytes());
+        let o = 0x98;
+        f[o..o + 2].copy_from_slice(&0x20Bu16.to_le_bytes());
+        f[o + 24..o + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
+        f[o + 56..o + 60].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[o + 60..o + 64].copy_from_slice(&0x200u32.to_le_bytes());
+        f
+    }
 }

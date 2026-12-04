@@ -393,8 +393,14 @@ fn build_part(
     (id, implib): ([u8; 32], &Path),
 ) -> Result<Part, BoxError> {
     let stubs: Vec<u64> = escaping.iter().copied().collect();
+    let mut lands: Vec<u64> = relift_windows::program::scope_targets(img)
+        .into_iter()
+        .map(|(_, va)| va)
+        .collect();
+    lands.sort_unstable();
+    lands.dedup();
     let stubs_s = dir.join("stubs.S");
-    relift_cache::write_if_changed(&stubs_s, table::stubs_asm(&stubs).as_bytes())?;
+    relift_cache::write_if_changed(&stubs_s, table::stubs_asm(&stubs, &lands).as_bytes())?;
     let module_c = dir.join("module.c");
     relift_cache::write_if_changed(
         &module_c,
@@ -411,6 +417,7 @@ fn build_part(
     let link = vec![
         "-shared".to_string(),
         "-nostdlib".into(),
+        "-rtlib=compiler-rt".into(),
         format!("-Wl,--image-base={hb:#x}"),
         "-Wl,--entry=rl_win_stubs".into(),
         implib.display().to_string(),
@@ -429,12 +436,20 @@ fn build_part(
         .enumerate()
         .map(|(i, g)| (*g, first + i as u64 * table::STUB_BYTES))
         .collect();
+    let land_first = first + stubs.len() as u64 * table::STUB_BYTES;
+    let land_map: BTreeMap<u64, u64> = lands
+        .iter()
+        .enumerate()
+        .map(|(i, g)| (*g, land_first + i as u64 * table::STUB_BYTES))
+        .collect();
     let desc = export_va(&host_pe, table::DESC_SYMBOL)
         .ok_or("the host part does not export its description")?;
     let merged = image::merge(&image::Merge {
         guest: &img.pe,
+        image: img,
         host: &host_pe,
         stubs: &map,
+        lands: &land_map,
         desc,
     })?;
     let size = Pe::parse(&merged)

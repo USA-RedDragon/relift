@@ -12,6 +12,6 @@ for exe in "$bin"/*.exe; do
         cd "$root/projects/$name"
         "$RELIFT" --cache-dir "$root/cache" import "$exe" >/dev/null
         "$RELIFT" --cache-dir "$root/cache" -q build
-        cp "$root/cache/projects/$name/build/windows-x64/bin/"* "$root/bin/"
+        cp "$root/cache/projects/$name/build/windows-x64/bin/"*.exe "$root/cache/projects/$name/build/windows-x64/bin/"*.dll "$root/bin/"
     )
 done

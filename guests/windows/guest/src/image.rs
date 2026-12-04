@@ -34,10 +34,14 @@ pub fn host_base(guest: &Pe) -> u64 {
 pub struct Merge<'a> {
     /// The guest image.
     pub guest: &'a Pe,
+    /// The same image as the guest reads it.
+    pub image: &'a crate::program::Image,
     /// The host part, linked at [`host_base`].
     pub host: &'a Pe,
     /// The reverse stub of each guest function (VA to VA).
     pub stubs: &'a BTreeMap<u64, u64>,
+    /// The landing stub of each `__except` target (VA to VA).
+    pub lands: &'a BTreeMap<u64, u64>,
     /// The image description's VA in the host part.
     pub desc: u64,
 }
@@ -301,6 +305,22 @@ pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
             let count = (head >> 16) & 0xFF;
             wr32(&mut gsecs, at + 4 + 2 * (count + (count & 1)), s);
         }
+    }
+    for (field, va) in crate::program::scope_handlers(m.image) {
+        let Some(s) = stub_rva(va) else {
+            return Err(format!("scope handler {va:#x} has no reverse stub"));
+        };
+        wr32(&mut gsecs, field, s);
+    }
+    for (field, va) in crate::program::scope_targets(m.image) {
+        let Some(s) = m.lands.get(&va) else {
+            return Err(format!("__except target {va:#x} has no landing stub"));
+        };
+        wr32(
+            &mut gsecs,
+            field,
+            u32::try_from(s - g.image_base).unwrap_or(0),
+        );
     }
     if let Some(t) = g.tls() {
         let base = g.rva_of(t.callbacks_va);
