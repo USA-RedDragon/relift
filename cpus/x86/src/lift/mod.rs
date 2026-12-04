@@ -115,14 +115,6 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     if map == Map::M0f && h.opcode() == 0x05 && h.prefixes == 0 && long {
         return Ok(trap(mode, pc, 2, at(2), TRAP_SYSCALL));
     }
-    if map == Map::M0f
-        && matches!(h.opcode(), 0xA4 | 0xA5 | 0xAC | 0xAD)
-        && h.word & crate::decode::word::OPSIZE != 0
-    {
-        return Err(LiftError::Unmeasured(
-            "16-bit SHLD or SHRD (flags past a count of 16)",
-        ));
-    }
     if map == Map::Base && matches!(h.opcode(), 0xA4..=0xA7 | 0xAA..=0xAF) {
         return string(&h, pc);
     }

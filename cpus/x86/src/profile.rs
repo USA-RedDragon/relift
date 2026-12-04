@@ -208,29 +208,58 @@ pub const UNDEFINED: &[(&str, &str)] = &[
     // CPU), not the formula on the first operand the model keeps.
     (
         "exec_shld#0",
-        "wide[os * 2 - 1 - clamped] ^ wide[os * 2 - clamped]",
+        "if os == 16 & count >= 16 then bitzero else wide[os * 2 - 1 - clamped] ^ wide[os * 2 - clamped]",
     ),
     (
         "exec_shrd#0",
         "wide[os - 1 + clamped] ^ wide[os - 2 + clamped]",
     ),
     // A count past the operand size is reachable only with a 66 prefix
-    // (16 bits), which `lift_bytes` refuses; these placeholders are never
-    // the value of an instruction that lifts.
+    // (16 bits). The Zen 4 shifts the destination, the source and the
+    // source again (SHLD) or the source, the source and the destination
+    // (SHRD) as one word; CF is 0, AF is 1, SF, ZF and PF follow the
+    // result, OF is 0 for SHLD and the last-step formula for SHRD.
     ("exec_shld#1", "bitzero"),
     ("exec_shld#2", "bitzero"),
-    ("exec_shld#3", "bitzero"),
-    ("exec_shld#4", "bitzero"),
-    ("exec_shld#5", "bitzero"),
-    ("exec_shld#6", "bitzero"),
-    ("exec_shld#7", "zeros(os)"),
+    (
+        "exec_shld#3",
+        "if os == 16 then ((d @ s @ s) << count)[(os * 3 - 1)..(os * 2)][os - 1] else bitzero",
+    ),
+    (
+        "exec_shld#4",
+        "if os == 16 then ((0b0 @ ((d @ s @ s) << count)[(os * 3 - 1)..(os * 2)]) - 1)[os] else bitzero",
+    ),
+    (
+        "exec_shld#5",
+        "if os == 16 then compute_PF(((d @ s @ s) << count)[(os * 3 - 1)..(os * 2)][7..0]) else bitzero",
+    ),
+    ("exec_shld#6", "bitone"),
+    (
+        "exec_shld#7",
+        "if os == 16 then ((d @ s @ s) << count)[(os * 3 - 1)..(os * 2)] else zeros(os)",
+    ),
     ("exec_shrd#1", "bitzero"),
-    ("exec_shrd#2", "bitzero"),
-    ("exec_shrd#3", "bitzero"),
-    ("exec_shrd#4", "bitzero"),
-    ("exec_shrd#5", "bitzero"),
-    ("exec_shrd#6", "bitzero"),
-    ("exec_shrd#7", "zeros(os)"),
+    (
+        "exec_shrd#2",
+        "if os == 16 then (s @ s @ d)[count + os - 1] ^ (s @ s @ d)[count + os - 2] else bitzero",
+    ),
+    (
+        "exec_shrd#3",
+        "if os == 16 then ((s @ s @ d) >> count)[(os - 1)..0][os - 1] else bitzero",
+    ),
+    (
+        "exec_shrd#4",
+        "if os == 16 then ((0b0 @ ((s @ s @ d) >> count)[(os - 1)..0]) - 1)[os] else bitzero",
+    ),
+    (
+        "exec_shrd#5",
+        "if os == 16 then compute_PF(((s @ s @ d) >> count)[(os - 1)..0][7..0]) else bitzero",
+    ),
+    ("exec_shrd#6", "bitone"),
+    (
+        "exec_shrd#7",
+        "if os == 16 then ((s @ s @ d) >> count)[(os - 1)..0] else zeros(os)",
+    ),
     ("exec_shld:AF", "bitone"),
     ("exec_shrd:AF", "bitone"),
 ];
