@@ -86,7 +86,7 @@ main() {
   mkdir -p "$logs"
   rm -f "$logs"/*.status "$logs"/*.pgid
 
-  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift tests-relift-e2e-slow tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-rest mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
+  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift tests-relift-e2e-slow tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
   if [ "$(uname -s)" = Linux ]; then
     jobs+=(appimage cross-windows-x64 cross-windows-arm64 cross-android-arm64)
@@ -167,6 +167,7 @@ main() {
     local wf=
     case $1 in
       tests-relift-e2e-*) wf=ci.yaml:tests-relift-e2e ;;
+      tests-i386-corpus-*) wf=ci.yaml:tests-i386-corpus ;;
       lint | tests-workspace | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
       mac-runtime-tests) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
@@ -233,6 +234,7 @@ main() {
   job() {
     case $1 in
       tests-relift-e2e-*) "$ROOT/scripts/ci/tests-relift-e2e.sh" "${1#tests-relift-e2e-}" ;;
+      tests-i386-corpus-*) "$ROOT/scripts/ci/tests-i386-corpus.sh" "${1#tests-i386-corpus-}" ;;
       cross-gba-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-gba-}" --guest gba --jobs 4 ;;
       cross-n64-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-n64-}" --guest n64 --jobs 4 ;;
       cross-sms-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-sms-}" --guest sms --jobs 4 ;;

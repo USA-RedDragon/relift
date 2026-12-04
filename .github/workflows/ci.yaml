@@ -390,6 +390,42 @@ jobs:
       - name: end-to-end tests of relift
         run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
 
+  tests-i386-corpus:
+    name: i386 Linux corpus through relift (part ${{ matrix.part }} of 6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: tests-i386-corpus
+          workspaces: |
+            .
+
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
+          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig for the i386 corpus programs
+        run: scripts/ci/install-zig.sh
+
+      - name: Lift, build and run the i386 corpus programs of this part
+        run: scripts/ci/tests-i386-corpus.sh ${{ matrix.part }} 6
+
   nds-timing-sdk:
     name: Nintendo DS timing test ROM, devkitPro build (${{ matrix.part }})
     runs-on: ubuntu-latest
