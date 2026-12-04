@@ -234,6 +234,53 @@ impl Target for relift_cpu_x86::X86 {
     }
 }
 
+/// `__NR_clone` on x86-64.
+const X64_NR_CLONE: u128 = 56;
+
+/// `__NR_mmap` and `__NR_mprotect` on x86-64.
+const X64_NR_MAP: [u128; 2] = [9, 10];
+
+impl Target for relift_cpu_x86::X64 {
+    fn clone_continuations(&self, a: &relift_analyze::Analysis) -> BTreeSet<u64> {
+        use relift_cpu_x86::regs64::RAX;
+        let mut out = BTreeSet::new();
+        for f in a.functions.values() {
+            for (&pc, i) in &f.insts {
+                let Insn::Lifted(b) = i else { continue };
+                if b.exit.flow == Flow::Trap(relift_cpu_x86::lift::TRAP_SYSCALL)
+                    && x86_constant_before(f, pc, RAX) == Some(X64_NR_CLONE)
+                    && let Next::Const(after) = b.exit.next
+                {
+                    out.insert(after);
+                }
+            }
+        }
+        out
+    }
+
+    fn maps_executable(&self, a: &relift_analyze::Analysis) -> Option<u64> {
+        use relift_cpu_x86::regs64::{RAX, RDX};
+        a.functions.values().find_map(|f| {
+            f.insts.iter().find_map(|(&pc, i)| {
+                let Insn::Lifted(b) = i else { return None };
+                let maps = b.exit.flow == Flow::Trap(relift_cpu_x86::lift::TRAP_SYSCALL)
+                    && x86_constant_before(f, pc, RAX).is_some_and(|n| X64_NR_MAP.contains(&n));
+                (maps && x86_constant_before(f, pc, RDX).is_some_and(|p| p & PROT_EXEC != 0))
+                    .then_some(pc)
+            })
+        })
+    }
+
+    fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
+        module.bytes_at(pc).map_or(0, |b| {
+            let mut w = [0u8; 8];
+            let n = b.len().min(8);
+            w[..n].copy_from_slice(&b[..n]);
+            u64::from_be_bytes(w)
+        })
+    }
+}
+
 /// Why the program needs trampoline mode (`docs/abi.md` section 5.5), or
 /// `None` when direct returns are proven safe: the build forces it, a
 /// segment is writable and executable, a system call maps executable memory,
@@ -273,6 +320,11 @@ fn mode_reason(
 /// The frontend of the program's CPU `cpu`.
 pub fn frontend(cpu: cpu::GuestCpu) -> Arm64 {
     Arm64 { cpu: cpu.cpu() }
+}
+
+/// The x86-64 frontend of the x86-64 programs.
+pub fn frontend_x64() -> relift_cpu_x86::X64 {
+    relift_cpu_x86::X64
 }
 
 /// The IA-32 frontend of the i386 programs.
@@ -319,7 +371,13 @@ pub fn lift_program(
             (force_trampoline, cold),
             sink,
         )),
-        Arch::X64 => Err("the x86-64 frontend (cpus/x86 in 64-bit mode) has not landed".into()),
+        Arch::X64 => Ok(lift_with(
+            &relift_cpu_x86::X64,
+            placed,
+            image_id,
+            (force_trampoline, cold),
+            sink,
+        )),
     }
 }
 
