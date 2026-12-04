@@ -180,6 +180,75 @@ TEST(nvn_module_handles_are_destroyed_after_their_pipelines_and_remade_on_demand
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
+/** @brief The 8 bytes at offset at of path, little-endian; 0 when the file is shorter. */
+static uint64_t file_u64(const char *path, long at)
+{
+    uint8_t b[8] = { 0 };
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        if (fseek(f, at, SEEK_SET) != 0 || fread(b, 1, 8, f) != 8)
+            memset(b, 0, 8);
+        fclose(f);
+    }
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++)
+        v |= (uint64_t)b[i] << (8 * i);
+    return v;
+}
+
+/**
+ * A table program's pipelines go to a cache file of its own (programs/<two digits>/<key>.bin), made for its
+ * translation: the driver holds none of its code after the make. A file for another translation of the program is
+ * started afresh.
+ */
+TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_own_cache_file)
+{
+    char dir[PATH_MAX];
+    CHECK(make_scratch(dir));
+    CHECK(write_handle_tables(dir));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+        return;
+    }
+    char caches[PATH_MAX + 8];
+    snprintf(caches, sizeof caches, "%s/pc", dir);
+    setenv("RELIFT_PIPELINE_CACHE", caches, 1);
+    static const uint8_t zero_uuid[16];
+    nvn_pipe_cache_uuid_for_test(zero_uuid);
+    nvn_pipe_init();
+    CHECK(nvn_draw_layouts());
+    char key[65], why[256] = "";
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
+    nvn_module *m = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
+    CHECK(m != NULL);
+    char path[PATH_MAX + 200];
+    snprintf(path, sizeof path, "%s/00000000000000000000000000000000/programs/a0/%s.bin", caches, key);
+    VkSpecializationMapEntry map[1] = { { 0, 0, 4 } };
+    uint32_t vals[1] = { 0x51 };
+    CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    CHECK(access(path, R_OK) == 0);
+    uint64_t magic = file_u64(path, 0), hash = file_u64(path, 8 + 48), size = file_u64(path, 8 + 48 + 8 + 64);
+    CHECK(!memcmp(&magic, "RLPLP001", 8));
+    CHECK(hash != 0 && size > 0);
+    FILE *f = fopen(path, "r+b");
+    CHECK(f != NULL);
+    if (f) {
+        uint64_t other = hash ^ 1;
+        CHECK(fseek(f, 8 + 48, SEEK_SET) == 0 && fwrite(&other, 1, 8, f) == 8);
+        fclose(f);
+    }
+    vals[0] = 0x52;
+    CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    CHECK_EQ(file_u64(path, 8 + 48), hash);
+    unsetenv("RELIFT_PIPELINE_CACHE");
+    nvn_pipe_cache_uuid_for_test(NULL);
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
 /** A vertex program that reads a vec4 from a storage buffer at set 1 binding 64 (the translation's slot array). */
 static const uint32_t slot_vertex[] = {
     0x07230203u, 0x00010300u, 0x00070000u, 0x00000012u, 0x00000000u, 0x00020011u, 0x00000001u, 0x0003000eu,
