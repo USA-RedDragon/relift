@@ -1218,6 +1218,7 @@ mod tests {
     fn the_shader_math_choice_reaches_the_runtime_at_start() {
         let main = JAVA[0].1;
         assert!(main.contains("args.add(\"gpu.math=\" + launchedMath);"));
+        assert!(main.contains("if (!Maths.AUTO.equals(launchedMath))"));
         let maths = JAVA.iter().find(|j| j.0 == "Maths").unwrap().1;
         assert!(maths.contains("static final String EXACT = \"exact\";"));
         assert!(maths.contains("static final String NATIVE = \"native\";"));

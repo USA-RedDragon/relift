@@ -15,6 +15,8 @@ import android.util.Log;
 final class Maths {
     static final String EXACT = "exact";
     static final String NATIVE = "native";
+    /** No choice made: the runtime picks for this phone's GPU (its hardware profile). */
+    static final String AUTO = "auto";
     /** The setting that holds the choice (runtime/core/settings.c). */
     static final String KEY = "gpu.math";
 
@@ -24,22 +26,23 @@ final class Maths {
         this.settings = SettingsFile.in(ctx.getFilesDir());
         SharedPreferences prefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE);
         try {
-            settings.adopt(KEY, prefs.getString(KEY, null), EXACT);
+            settings.adopt(KEY, prefs.getString(KEY, null), AUTO);
             prefs.edit().remove(KEY).commit();
         } catch (java.io.IOException e) {
             Log.w(Drivers.TAG, "the shader math choice could not be moved into " + settings.file + ": " + e);
         }
     }
 
-    /** The choice: EXACT (the default) or NATIVE. */
+    /** The choice: EXACT or NATIVE when the player made one, else AUTO (the runtime's profile decides). */
     String choice() {
-        return NATIVE.equals(settings.string(KEY)) ? NATIVE : EXACT;
+        String v = settings.string(KEY);
+        return NATIVE.equals(v) ? NATIVE : EXACT.equals(v) ? EXACT : AUTO;
     }
 
-    /** Sets the choice; EXACT puts the setting back to its default. */
+    /** Sets the choice; AUTO puts the setting back to its default, the profile's pick. */
     void setChoice(String mode) {
         try {
-            settings.putString(KEY, NATIVE.equals(mode) ? NATIVE : null);
+            settings.putString(KEY, NATIVE.equals(mode) ? NATIVE : EXACT.equals(mode) ? EXACT : null);
         } catch (java.io.IOException e) {
             Log.w(Drivers.TAG, "the shader math choice could not be saved in " + settings.file + ": " + e);
         }
@@ -47,12 +50,13 @@ final class Maths {
 
     /** The name the settings pages show for a mode. */
     static String name(String mode) {
-        return NATIVE.equals(mode) ? "Fast" : "Exact";
+        return NATIVE.equals(mode) ? "Fast" : EXACT.equals(mode) ? "Exact" : "Automatic";
     }
 
     /** What a mode means for the player. */
     static String sub(String mode) {
         return NATIVE.equals(mode) ? "Faster on most phones. The picture may differ slightly from the console's"
-                : "The same picture as the console";
+                : EXACT.equals(mode) ? "The same picture as the console"
+                : "What suits this phone's GPU: Fast on Qualcomm's Adreno, else Exact";
     }
 }
