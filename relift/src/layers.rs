@@ -428,6 +428,7 @@ pub(crate) fn compile_layers(
             entries.push(shared_lifted(&cc, flags, &store, dir, files, jobs)?);
         }
         n += build_shared(&entries, (ninja.as_deref(), jobs), (ui, row))?;
+        prune_store(&store, STORE_KEEP);
         for e in &entries {
             if time(&e.output) > time(&exe) && exe.exists() {
                 std::fs::remove_file(&exe)?;
@@ -557,6 +558,7 @@ fn shared_lifted(
             stage: 0,
         });
     }
+    relift_cache::write_if_changed(&entry.join(USED_FILE), now_secs().to_string().as_bytes())?;
     let output = entry.join("module.o");
     let pools = crate::build::memory_pools(&mut compiles, jobs);
     Ok(SharedEntry {
@@ -573,6 +575,55 @@ fn shared_lifted(
         output,
         _lock: lock,
     })
+}
+
+/// The file of a store entry that holds when a build last used it, in
+/// seconds since the Unix epoch.
+const USED_FILE: &str = "used";
+
+/// How many entries of a shared lifted store [`prune_store`] keeps: the
+/// libraries of the last few programs built (each entry is one library,
+/// 50 to 300 MB of objects).
+const STORE_KEEP: usize = 48;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Removes all but the `keep` most recently used entries of the shared
+/// lifted store `store` (each key is a content hash, so a store left alone
+/// grows by every library change; one machine's held 277 entries, 43 GB).
+/// An entry another build holds is never removed: its lock is taken
+/// without waiting first, and an entry whose lock is held, this build's
+/// own included, stays. An entry with no use time (older builds) counts as
+/// the oldest. Errors are ignored: pruning never fails a build.
+fn prune_store(store: &Path, keep: usize) {
+    let Ok(dir) = std::fs::read_dir(store) else {
+        return;
+    };
+    let mut entries: Vec<(u64, PathBuf)> = dir
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .map(|p| {
+            let used = std::fs::read_to_string(p.join(USED_FILE))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            (used, p)
+        })
+        .collect();
+    entries.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    for (_, path) in entries.into_iter().skip(keep) {
+        let Ok(lock) = std::fs::File::open(path.join("lock")) else {
+            continue;
+        };
+        if lock.try_lock().is_ok() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
 }
 
 /// What one shared entry takes from the build's budget while it builds:
@@ -746,6 +797,43 @@ mod tests {
             &mut |r| done.extend(r),
         );
         (most.load(Ordering::SeqCst), done)
+    }
+
+    /// A store entry `name` with its object and lock file, last used at
+    /// `used` (no use time when `None`, as older builds left them).
+    fn entry(store: &Path, name: &str, used: Option<u64>) -> PathBuf {
+        let e = store.join(name);
+        std::fs::create_dir_all(&e).unwrap();
+        relift_cache::write_if_changed(&e.join("module.o"), b"o").unwrap();
+        relift_cache::write_if_changed(&e.join("lock"), b"").unwrap();
+        if let Some(u) = used {
+            relift_cache::write_if_changed(&e.join(USED_FILE), u.to_string().as_bytes()).unwrap();
+        }
+        e
+    }
+
+    #[test]
+    fn the_store_keeps_the_newest_entries_and_any_a_build_holds() {
+        let store =
+            std::env::temp_dir().join(format!("relift-layers-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&store);
+        let newest = entry(&store, "a", Some(500));
+        let second = entry(&store, "b", Some(400));
+        let old = entry(&store, "c", Some(100));
+        let held = entry(&store, "d", Some(50));
+        let unknown = entry(&store, "e", None);
+        let lock = std::fs::File::open(held.join("lock")).unwrap();
+        lock.lock().unwrap();
+        prune_store(&store, 2);
+        assert!(newest.exists() && second.exists(), "the two newest stay");
+        assert!(held.exists(), "an entry a build holds stays");
+        assert!(!old.exists() && !unknown.exists(), "older entries go");
+        drop(lock);
+        prune_store(&store, 2);
+        assert!(!held.exists(), "once released it goes too");
+        assert!(newest.exists() && second.exists());
+        prune_store(&store.join("missing"), 2);
+        let _ = std::fs::remove_dir_all(&store);
     }
 
     #[test]
