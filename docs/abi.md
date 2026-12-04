@@ -1373,6 +1373,35 @@ runtime has no slow path for it, so it reports the instruction like an
 undefined one, where hardware raises an alignment fault (SIGBUS).
 [verified: unaligned states against QEMU and the M2]
 
+**Pointer authentication faults (`FEAT_FPAC`, `FEAT_FPACCOMBINE`):** on a
+CPU with `FEAT_FPAC` a failed `AUT*` leaves the block through slow path
+`SLOW_PAC` before it writes anything, and with `FEAT_FPACCOMBINE` so do
+the combined forms (`RETAA`, `RETAB`, `BRAA*`, `BLRAA*`, `LDRAA`,
+`LDRAB`): the instruction takes the pointer authentication fault, which
+the runtime reports as a stop (`rl_pac_fault`) where hardware raises a
+SIGILL. Without them the failed authentication leaves its error code in
+the pointer. The Switch 2's Cortex-A78C has neither
+(`ID_AA64ISAR1_EL1.APA` is 3: `HaveFPAC` and `HaveFPACCombined` are
+false, Arm Cortex-A78C TRM r0p2), so its programs keep the poisoned
+pointer. [verified: the Thor's failed authentications, which fault, in the
+known answers of `cpus/arm64/tests/kat`]
+
+**Branch target identification (`FEAT_BTI`):** with `FEAT_BTI` every
+indirect branch (`BR`, `BLR` and the authenticating forms) calls
+`rl_bti_fault` with its pc, its target and the `BTYPE` it sets (`BR`
+through x16 or x17: 0b01; another `BR`: 0b11 when the branch itself is in
+a guarded page, else 0b01; `BLR`: 0b10; `RET`: 0b00, no check) before it
+writes anything, and leaves through slow path `SLOW_BTI` when the target
+is in a guarded page and its instruction does not accept that `BTYPE`
+(`rl_bti_accepts`: `BTI` of the matching kind, `PACIASP` or `PACIBSP`; the
+runtime reports the branch target exception as a stop where hardware
+raises a SIGILL). The guarded pages are the guest layer's
+(`rl_arm64_set_guarded`; the Linux layer follows `PROT_BTI` of `mmap` and
+`mprotect` and the GNU property note of the executable or the program
+interpreter). Direct branches and calls cannot land on a `BTYPE`, so only
+indirect ones check. The WebAssembly emitter has no guarded pages and
+takes every target.
+
 ## 8.1 LSE atomics
 
 Switch code does not use them, but other A64 guests may, so the helpers are
@@ -1776,7 +1805,7 @@ are also call boundaries. [inferred]
     - out of lifted code into host code that may compute in floating point:
       `rl_svc`, the preemption hook (the Switch scheduler's `preempted`),
       the safe point hook, the dispatch miss and cold paths, `rl_mrs_cntpct`,
-      `rl_brk`, `rl_undefined`, `rl_align_fault`, and every host override
+      `rl_brk`, `rl_undefined`, `rl_align_fault`, `rl_pac_fault`, `rl_bti_stop`, and every host override
       reached through dispatch (`RL_FN_OVERRIDE` entries without
       `RL_FN_LIFTED`: the NVN layer,
       Vulkan forwarding, loader hooks, the DLSS callbacks, which then

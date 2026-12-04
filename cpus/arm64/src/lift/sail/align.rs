@@ -7,8 +7,8 @@
 
 use relift_ir::{BinOp, Builder, CmpOp, Value};
 
-use super::SLOW_ALIGN;
 use super::rt::St;
+use super::{SLOW_ALIGN, SLOW_PAC};
 use crate::decode::Feature;
 
 /// Leaves the block for [`SLOW_ALIGN`] when the `size`-byte access at
@@ -38,4 +38,12 @@ pub fn check(b: &mut Builder, st: &St, addr: Value, size: u32, exclusive: bool) 
 /// check the instruction itself makes (LDXP with 64-bit registers).
 pub fn fault(b: &mut Builder, fault: Value) {
     b.guard(fault, SLOW_ALIGN);
+}
+
+/// Leaves the block for [`SLOW_PAC`] when `fault` holds: an authentication
+/// that failed on a CPU with `FEAT_FPAC` (or `FEAT_FPACCOMBINE` for the
+/// combined forms) takes an exception instead of leaving the error code in
+/// the pointer.
+pub fn pac_fault(b: &mut Builder, fault: Value) {
+    b.guard(fault, SLOW_PAC);
 }

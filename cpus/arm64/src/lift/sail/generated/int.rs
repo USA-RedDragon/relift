@@ -8977,7 +8977,7 @@ pub(super) fn ASRV_64_dp_2src(word: u32, b: &mut Builder, st: &mut St) -> Result
 
 /// `AUTDA_64P_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
 pub(super) fn AUTDA_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTDA_64P_dp_1src;
     let w = u128::from(word);
@@ -9032,6 +9032,8 @@ pub(super) fn AUTDA_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v60 = b.extract(v38, 0, Width::new(61));
     let v61 = b.concat(v59, v60);
     let v62 = b.select(v55, v38, v61);
+    let s63: bool = !s47;
+    let s64: bool = s15 && s63;
     let v65 = b.extract(v16, 39, Width::new(16));
     let v66 = b.extract(v43, 39, Width::new(16));
     let v67 = b.bin(BinOp::Xor, v65, v66);
@@ -9044,83 +9046,95 @@ pub(super) fn AUTDA_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v74 = b.bin(BinOp::Xor, v72, v73);
     let v75 = b.extract(v71, 0, Width::new(56));
     let v76 = b.concat(v74, v75);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s77: bool = st.has(Feature::FPACCOMBINE);
+    let s78: bool = st.has(Feature::FPAC);
+    let s79: bool = s77 || s78;
+    let s80: bool = s64 && s79;
+    let v81 = b.extract(v76, 39, Width::new(25));
+    let v82 = b.extract(v76, 55, Width::new(1));
+    let v83 = b.sext(v82, Width::new(25));
+    let v84 = b.cmp(CmpOp::Ne, v81, v83);
+    if s80 {
+        align::pac_fault(b, v84);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v77 = if s47 { v62 } else { v76 };
+    let v88 = if s47 { v62 } else { v76 };
     if s15 {
-        st.x_set(b, s3 as u32, v77, None);
+        st.x_set(b, s3 as u32, v88, None);
     }
-    let s78: bool = !s12;
-    let s79: bool = s14 && s78;
-    let v80 = st.x_read(b, s3 as u32, 64);
-    let v81 = st.x_read(b, s4 as u32, 64);
-    let v82 = b.get(crate::regs::PacKey::DA.reg(true));
-    let v83 = b.get(crate::regs::PacKey::DA.reg(false));
-    let v84 = b.concat(v82, v83);
+    let s89: bool = !s12;
+    let s90: bool = s14 && s89;
+    let v91 = st.x_read(b, s3 as u32, 64);
+    let v92 = st.x_read(b, s4 as u32, 64);
+    let v93 = b.get(crate::regs::PacKey::DA.reg(true));
+    let v94 = b.get(crate::regs::PacKey::DA.reg(false));
+    let v95 = b.concat(v93, v94);
     st.require_va(ENC, 39, false)?;
-    let v98 = b.extract(v80, 55, Width::new(1));
-    let v99 = b.sext(v98, Width::new(64));
-    let v100 = b.extract(v99, 0, Width::new(25));
-    let v101 = b.extract(v80, 0, Width::new(39));
-    let v102 = b.concat(v100, v101);
-    let v103 = b.extract(v84, 64, Width::new(64));
-    let v104 = b.extract(v84, 0, Width::new(64));
+    let v109 = b.extract(v91, 55, Width::new(1));
+    let v110 = b.sext(v109, Width::new(64));
+    let v111 = b.extract(v110, 0, Width::new(25));
+    let v112 = b.extract(v91, 0, Width::new(39));
+    let v113 = b.concat(v111, v112);
+    let v114 = b.extract(v95, 64, Width::new(64));
+    let v115 = b.extract(v95, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v107 = b.pac(v102, v81, v103, v104);
-    let s110: bool = st.has(Feature::PAuth2);
-    let s111: bool = !s110;
-    let v113 = b.extract(v107, 39, Width::new(16));
-    let v114 = b.extract(v80, 39, Width::new(16));
-    let v115 = b.cmp(CmpOp::Eq, v113, v114);
-    let v116 = b.extract(v107, 56, Width::new(8));
-    let v117 = b.extract(v80, 56, Width::new(8));
-    let v118 = b.cmp(CmpOp::Eq, v116, v117);
-    let v119 = b.and(v115, v118);
-    let v121 = b.extract(v102, 63, Width::new(1));
-    let v122 = b.konst(Width::new(2), 0x1);
-    let v123 = b.concat(v121, v122);
-    let v124 = b.extract(v102, 0, Width::new(61));
-    let v125 = b.concat(v123, v124);
-    let v126 = b.select(v119, v102, v125);
-    let v129 = b.extract(v80, 39, Width::new(16));
-    let v130 = b.extract(v107, 39, Width::new(16));
-    let v131 = b.bin(BinOp::Xor, v129, v130);
-    let v132 = b.extract(v80, 55, Width::new(9));
-    let v133 = b.concat(v132, v131);
-    let v134 = b.extract(v80, 0, Width::new(39));
-    let v135 = b.concat(v133, v134);
-    let v136 = b.extract(v135, 56, Width::new(8));
-    let v137 = b.extract(v107, 56, Width::new(8));
-    let v138 = b.bin(BinOp::Xor, v136, v137);
-    let v139 = b.extract(v135, 0, Width::new(56));
-    let v140 = b.concat(v138, v139);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let v118 = b.pac(v113, v92, v114, v115);
+    let s121: bool = st.has(Feature::PAuth2);
+    let s122: bool = !s121;
+    let v124 = b.extract(v118, 39, Width::new(16));
+    let v125 = b.extract(v91, 39, Width::new(16));
+    let v126 = b.cmp(CmpOp::Eq, v124, v125);
+    let v127 = b.extract(v118, 56, Width::new(8));
+    let v128 = b.extract(v91, 56, Width::new(8));
+    let v129 = b.cmp(CmpOp::Eq, v127, v128);
+    let v130 = b.and(v126, v129);
+    let v132 = b.extract(v113, 63, Width::new(1));
+    let v133 = b.konst(Width::new(2), 0x1);
+    let v134 = b.concat(v132, v133);
+    let v135 = b.extract(v113, 0, Width::new(61));
+    let v136 = b.concat(v134, v135);
+    let v137 = b.select(v130, v113, v136);
+    let s138: bool = !s122;
+    let s139: bool = s90 && s138;
+    let v140 = b.extract(v91, 39, Width::new(16));
+    let v141 = b.extract(v118, 39, Width::new(16));
+    let v142 = b.bin(BinOp::Xor, v140, v141);
+    let v143 = b.extract(v91, 55, Width::new(9));
+    let v144 = b.concat(v143, v142);
+    let v145 = b.extract(v91, 0, Width::new(39));
+    let v146 = b.concat(v144, v145);
+    let v147 = b.extract(v146, 56, Width::new(8));
+    let v148 = b.extract(v118, 56, Width::new(8));
+    let v149 = b.bin(BinOp::Xor, v147, v148);
+    let v150 = b.extract(v146, 0, Width::new(56));
+    let v151 = b.concat(v149, v150);
+    let s152: bool = st.has(Feature::FPACCOMBINE);
+    let s153: bool = st.has(Feature::FPAC);
+    let s154: bool = s152 || s153;
+    let s155: bool = s139 && s154;
+    let v156 = b.extract(v151, 39, Width::new(25));
+    let v157 = b.extract(v151, 55, Width::new(1));
+    let v158 = b.sext(v157, Width::new(25));
+    let v159 = b.cmp(CmpOp::Ne, v156, v158);
+    if s155 {
+        align::pac_fault(b, v159);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
+    let v163 = if s122 { v137 } else { v151 };
+    if s90 {
+        st.x_set(b, s3 as u32, v163, None);
     }
-    let v141 = if s111 { v126 } else { v140 };
-    if s79 {
-        st.x_set(b, s3 as u32, v141, None);
-    }
-    let v146 = b.get(crate::regs::PacKey::DA.reg(true));
-    let v148 = b.get(crate::regs::PacKey::DA.reg(false));
+    let v168 = b.get(crate::regs::PacKey::DA.reg(true));
+    let v170 = b.get(crate::regs::PacKey::DA.reg(false));
     Ok(())
 }
 
 /// `AUTDB_64P_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
 pub(super) fn AUTDB_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTDB_64P_dp_1src;
     let w = u128::from(word);
@@ -9175,6 +9189,8 @@ pub(super) fn AUTDB_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v60 = b.extract(v38, 0, Width::new(61));
     let v61 = b.concat(v59, v60);
     let v62 = b.select(v55, v38, v61);
+    let s63: bool = !s47;
+    let s64: bool = s15 && s63;
     let v65 = b.extract(v16, 39, Width::new(16));
     let v66 = b.extract(v43, 39, Width::new(16));
     let v67 = b.bin(BinOp::Xor, v65, v66);
@@ -9187,83 +9203,95 @@ pub(super) fn AUTDB_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v74 = b.bin(BinOp::Xor, v72, v73);
     let v75 = b.extract(v71, 0, Width::new(56));
     let v76 = b.concat(v74, v75);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s77: bool = st.has(Feature::FPACCOMBINE);
+    let s78: bool = st.has(Feature::FPAC);
+    let s79: bool = s77 || s78;
+    let s80: bool = s64 && s79;
+    let v81 = b.extract(v76, 39, Width::new(25));
+    let v82 = b.extract(v76, 55, Width::new(1));
+    let v83 = b.sext(v82, Width::new(25));
+    let v84 = b.cmp(CmpOp::Ne, v81, v83);
+    if s80 {
+        align::pac_fault(b, v84);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v77 = if s47 { v62 } else { v76 };
+    let v88 = if s47 { v62 } else { v76 };
     if s15 {
-        st.x_set(b, s3 as u32, v77, None);
+        st.x_set(b, s3 as u32, v88, None);
     }
-    let s78: bool = !s12;
-    let s79: bool = s14 && s78;
-    let v80 = st.x_read(b, s3 as u32, 64);
-    let v81 = st.x_read(b, s4 as u32, 64);
-    let v82 = b.get(crate::regs::PacKey::DB.reg(true));
-    let v83 = b.get(crate::regs::PacKey::DB.reg(false));
-    let v84 = b.concat(v82, v83);
+    let s89: bool = !s12;
+    let s90: bool = s14 && s89;
+    let v91 = st.x_read(b, s3 as u32, 64);
+    let v92 = st.x_read(b, s4 as u32, 64);
+    let v93 = b.get(crate::regs::PacKey::DB.reg(true));
+    let v94 = b.get(crate::regs::PacKey::DB.reg(false));
+    let v95 = b.concat(v93, v94);
     st.require_va(ENC, 39, false)?;
-    let v98 = b.extract(v80, 55, Width::new(1));
-    let v99 = b.sext(v98, Width::new(64));
-    let v100 = b.extract(v99, 0, Width::new(25));
-    let v101 = b.extract(v80, 0, Width::new(39));
-    let v102 = b.concat(v100, v101);
-    let v103 = b.extract(v84, 64, Width::new(64));
-    let v104 = b.extract(v84, 0, Width::new(64));
+    let v109 = b.extract(v91, 55, Width::new(1));
+    let v110 = b.sext(v109, Width::new(64));
+    let v111 = b.extract(v110, 0, Width::new(25));
+    let v112 = b.extract(v91, 0, Width::new(39));
+    let v113 = b.concat(v111, v112);
+    let v114 = b.extract(v95, 64, Width::new(64));
+    let v115 = b.extract(v95, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v107 = b.pac(v102, v81, v103, v104);
-    let s110: bool = st.has(Feature::PAuth2);
-    let s111: bool = !s110;
-    let v113 = b.extract(v107, 39, Width::new(16));
-    let v114 = b.extract(v80, 39, Width::new(16));
-    let v115 = b.cmp(CmpOp::Eq, v113, v114);
-    let v116 = b.extract(v107, 56, Width::new(8));
-    let v117 = b.extract(v80, 56, Width::new(8));
-    let v118 = b.cmp(CmpOp::Eq, v116, v117);
-    let v119 = b.and(v115, v118);
-    let v121 = b.extract(v102, 63, Width::new(1));
-    let v122 = b.konst(Width::new(2), 0x2);
-    let v123 = b.concat(v121, v122);
-    let v124 = b.extract(v102, 0, Width::new(61));
-    let v125 = b.concat(v123, v124);
-    let v126 = b.select(v119, v102, v125);
-    let v129 = b.extract(v80, 39, Width::new(16));
-    let v130 = b.extract(v107, 39, Width::new(16));
-    let v131 = b.bin(BinOp::Xor, v129, v130);
-    let v132 = b.extract(v80, 55, Width::new(9));
-    let v133 = b.concat(v132, v131);
-    let v134 = b.extract(v80, 0, Width::new(39));
-    let v135 = b.concat(v133, v134);
-    let v136 = b.extract(v135, 56, Width::new(8));
-    let v137 = b.extract(v107, 56, Width::new(8));
-    let v138 = b.bin(BinOp::Xor, v136, v137);
-    let v139 = b.extract(v135, 0, Width::new(56));
-    let v140 = b.concat(v138, v139);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let v118 = b.pac(v113, v92, v114, v115);
+    let s121: bool = st.has(Feature::PAuth2);
+    let s122: bool = !s121;
+    let v124 = b.extract(v118, 39, Width::new(16));
+    let v125 = b.extract(v91, 39, Width::new(16));
+    let v126 = b.cmp(CmpOp::Eq, v124, v125);
+    let v127 = b.extract(v118, 56, Width::new(8));
+    let v128 = b.extract(v91, 56, Width::new(8));
+    let v129 = b.cmp(CmpOp::Eq, v127, v128);
+    let v130 = b.and(v126, v129);
+    let v132 = b.extract(v113, 63, Width::new(1));
+    let v133 = b.konst(Width::new(2), 0x2);
+    let v134 = b.concat(v132, v133);
+    let v135 = b.extract(v113, 0, Width::new(61));
+    let v136 = b.concat(v134, v135);
+    let v137 = b.select(v130, v113, v136);
+    let s138: bool = !s122;
+    let s139: bool = s90 && s138;
+    let v140 = b.extract(v91, 39, Width::new(16));
+    let v141 = b.extract(v118, 39, Width::new(16));
+    let v142 = b.bin(BinOp::Xor, v140, v141);
+    let v143 = b.extract(v91, 55, Width::new(9));
+    let v144 = b.concat(v143, v142);
+    let v145 = b.extract(v91, 0, Width::new(39));
+    let v146 = b.concat(v144, v145);
+    let v147 = b.extract(v146, 56, Width::new(8));
+    let v148 = b.extract(v118, 56, Width::new(8));
+    let v149 = b.bin(BinOp::Xor, v147, v148);
+    let v150 = b.extract(v146, 0, Width::new(56));
+    let v151 = b.concat(v149, v150);
+    let s152: bool = st.has(Feature::FPACCOMBINE);
+    let s153: bool = st.has(Feature::FPAC);
+    let s154: bool = s152 || s153;
+    let s155: bool = s139 && s154;
+    let v156 = b.extract(v151, 39, Width::new(25));
+    let v157 = b.extract(v151, 55, Width::new(1));
+    let v158 = b.sext(v157, Width::new(25));
+    let v159 = b.cmp(CmpOp::Ne, v156, v158);
+    if s155 {
+        align::pac_fault(b, v159);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
+    let v163 = if s122 { v137 } else { v151 };
+    if s90 {
+        st.x_set(b, s3 as u32, v163, None);
     }
-    let v141 = if s111 { v126 } else { v140 };
-    if s79 {
-        st.x_set(b, s3 as u32, v141, None);
-    }
-    let v146 = b.get(crate::regs::PacKey::DB.reg(true));
-    let v148 = b.get(crate::regs::PacKey::DB.reg(false));
+    let v168 = b.get(crate::regs::PacKey::DB.reg(true));
+    let v170 = b.get(crate::regs::PacKey::DB.reg(false));
     Ok(())
 }
 
 /// `AUTDZA_64Z_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
 pub(super) fn AUTDZA_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTDZA_64Z_dp_1src;
     let w = u128::from(word);
@@ -9313,6 +9341,8 @@ pub(super) fn AUTDZA_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v52 = b.extract(v30, 0, Width::new(61));
     let v53 = b.concat(v51, v52);
     let v54 = b.select(v47, v30, v53);
+    let s55: bool = !s39;
+    let s56: bool = s7 && s55;
     let v57 = b.extract(v8, 39, Width::new(16));
     let v58 = b.extract(v35, 39, Width::new(16));
     let v59 = b.bin(BinOp::Xor, v57, v58);
@@ -9325,24 +9355,29 @@ pub(super) fn AUTDZA_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v66 = b.bin(BinOp::Xor, v64, v65);
     let v67 = b.extract(v63, 0, Width::new(56));
     let v68 = b.concat(v66, v67);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s69: bool = st.has(Feature::FPACCOMBINE);
+    let s70: bool = st.has(Feature::FPAC);
+    let s71: bool = s69 || s70;
+    let s72: bool = s56 && s71;
+    let v73 = b.extract(v68, 39, Width::new(25));
+    let v74 = b.extract(v68, 55, Width::new(1));
+    let v75 = b.sext(v74, Width::new(25));
+    let v76 = b.cmp(CmpOp::Ne, v73, v75);
+    if s72 {
+        align::pac_fault(b, v76);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v69 = if s39 { v54 } else { v68 };
+    let v80 = if s39 { v54 } else { v68 };
     if s7 {
-        st.x_set(b, s2 as u32, v69, None);
+        st.x_set(b, s2 as u32, v80, None);
     }
-    let v72 = b.get(crate::regs::PacKey::DA.reg(true));
-    let v74 = b.get(crate::regs::PacKey::DA.reg(false));
+    let v83 = b.get(crate::regs::PacKey::DA.reg(true));
+    let v85 = b.get(crate::regs::PacKey::DA.reg(false));
     Ok(())
 }
 
 /// `AUTDZB_64Z_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
 pub(super) fn AUTDZB_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTDZB_64Z_dp_1src;
     let w = u128::from(word);
@@ -9392,6 +9427,8 @@ pub(super) fn AUTDZB_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v52 = b.extract(v30, 0, Width::new(61));
     let v53 = b.concat(v51, v52);
     let v54 = b.select(v47, v30, v53);
+    let s55: bool = !s39;
+    let s56: bool = s7 && s55;
     let v57 = b.extract(v8, 39, Width::new(16));
     let v58 = b.extract(v35, 39, Width::new(16));
     let v59 = b.bin(BinOp::Xor, v57, v58);
@@ -9404,24 +9441,29 @@ pub(super) fn AUTDZB_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v66 = b.bin(BinOp::Xor, v64, v65);
     let v67 = b.extract(v63, 0, Width::new(56));
     let v68 = b.concat(v66, v67);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s69: bool = st.has(Feature::FPACCOMBINE);
+    let s70: bool = st.has(Feature::FPAC);
+    let s71: bool = s69 || s70;
+    let s72: bool = s56 && s71;
+    let v73 = b.extract(v68, 39, Width::new(25));
+    let v74 = b.extract(v68, 55, Width::new(1));
+    let v75 = b.sext(v74, Width::new(25));
+    let v76 = b.cmp(CmpOp::Ne, v73, v75);
+    if s72 {
+        align::pac_fault(b, v76);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v69 = if s39 { v54 } else { v68 };
+    let v80 = if s39 { v54 } else { v68 };
     if s7 {
-        st.x_set(b, s2 as u32, v69, None);
+        st.x_set(b, s2 as u32, v80, None);
     }
-    let v72 = b.get(crate::regs::PacKey::DB.reg(true));
-    let v74 = b.get(crate::regs::PacKey::DB.reg(false));
+    let v83 = b.get(crate::regs::PacKey::DB.reg(true));
+    let v85 = b.get(crate::regs::PacKey::DB.reg(false));
     Ok(())
 }
 
 /// `AUTIA_64P_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
 pub(super) fn AUTIA_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTIA_64P_dp_1src;
     let w = u128::from(word);
@@ -9476,6 +9518,8 @@ pub(super) fn AUTIA_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v60 = b.extract(v38, 0, Width::new(61));
     let v61 = b.concat(v59, v60);
     let v62 = b.select(v55, v38, v61);
+    let s63: bool = !s47;
+    let s64: bool = s15 && s63;
     let v65 = b.extract(v16, 39, Width::new(16));
     let v66 = b.extract(v43, 39, Width::new(16));
     let v67 = b.bin(BinOp::Xor, v65, v66);
@@ -9488,83 +9532,95 @@ pub(super) fn AUTIA_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v74 = b.bin(BinOp::Xor, v72, v73);
     let v75 = b.extract(v71, 0, Width::new(56));
     let v76 = b.concat(v74, v75);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s77: bool = st.has(Feature::FPACCOMBINE);
+    let s78: bool = st.has(Feature::FPAC);
+    let s79: bool = s77 || s78;
+    let s80: bool = s64 && s79;
+    let v81 = b.extract(v76, 39, Width::new(25));
+    let v82 = b.extract(v76, 55, Width::new(1));
+    let v83 = b.sext(v82, Width::new(25));
+    let v84 = b.cmp(CmpOp::Ne, v81, v83);
+    if s80 {
+        align::pac_fault(b, v84);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v77 = if s47 { v62 } else { v76 };
+    let v88 = if s47 { v62 } else { v76 };
     if s15 {
-        st.x_set(b, s3 as u32, v77, None);
+        st.x_set(b, s3 as u32, v88, None);
     }
-    let s78: bool = !s12;
-    let s79: bool = s14 && s78;
-    let v80 = st.x_read(b, s3 as u32, 64);
-    let v81 = st.x_read(b, s4 as u32, 64);
-    let v82 = b.get(crate::regs::PacKey::IA.reg(true));
-    let v83 = b.get(crate::regs::PacKey::IA.reg(false));
-    let v84 = b.concat(v82, v83);
+    let s89: bool = !s12;
+    let s90: bool = s14 && s89;
+    let v91 = st.x_read(b, s3 as u32, 64);
+    let v92 = st.x_read(b, s4 as u32, 64);
+    let v93 = b.get(crate::regs::PacKey::IA.reg(true));
+    let v94 = b.get(crate::regs::PacKey::IA.reg(false));
+    let v95 = b.concat(v93, v94);
     st.require_va(ENC, 39, false)?;
-    let v98 = b.extract(v80, 55, Width::new(1));
-    let v99 = b.sext(v98, Width::new(64));
-    let v100 = b.extract(v99, 0, Width::new(25));
-    let v101 = b.extract(v80, 0, Width::new(39));
-    let v102 = b.concat(v100, v101);
-    let v103 = b.extract(v84, 64, Width::new(64));
-    let v104 = b.extract(v84, 0, Width::new(64));
+    let v109 = b.extract(v91, 55, Width::new(1));
+    let v110 = b.sext(v109, Width::new(64));
+    let v111 = b.extract(v110, 0, Width::new(25));
+    let v112 = b.extract(v91, 0, Width::new(39));
+    let v113 = b.concat(v111, v112);
+    let v114 = b.extract(v95, 64, Width::new(64));
+    let v115 = b.extract(v95, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v107 = b.pac(v102, v81, v103, v104);
-    let s110: bool = st.has(Feature::PAuth2);
-    let s111: bool = !s110;
-    let v113 = b.extract(v107, 39, Width::new(16));
-    let v114 = b.extract(v80, 39, Width::new(16));
-    let v115 = b.cmp(CmpOp::Eq, v113, v114);
-    let v116 = b.extract(v107, 56, Width::new(8));
-    let v117 = b.extract(v80, 56, Width::new(8));
-    let v118 = b.cmp(CmpOp::Eq, v116, v117);
-    let v119 = b.and(v115, v118);
-    let v121 = b.extract(v102, 63, Width::new(1));
-    let v122 = b.konst(Width::new(2), 0x1);
-    let v123 = b.concat(v121, v122);
-    let v124 = b.extract(v102, 0, Width::new(61));
-    let v125 = b.concat(v123, v124);
-    let v126 = b.select(v119, v102, v125);
-    let v129 = b.extract(v80, 39, Width::new(16));
-    let v130 = b.extract(v107, 39, Width::new(16));
-    let v131 = b.bin(BinOp::Xor, v129, v130);
-    let v132 = b.extract(v80, 55, Width::new(9));
-    let v133 = b.concat(v132, v131);
-    let v134 = b.extract(v80, 0, Width::new(39));
-    let v135 = b.concat(v133, v134);
-    let v136 = b.extract(v135, 56, Width::new(8));
-    let v137 = b.extract(v107, 56, Width::new(8));
-    let v138 = b.bin(BinOp::Xor, v136, v137);
-    let v139 = b.extract(v135, 0, Width::new(56));
-    let v140 = b.concat(v138, v139);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let v118 = b.pac(v113, v92, v114, v115);
+    let s121: bool = st.has(Feature::PAuth2);
+    let s122: bool = !s121;
+    let v124 = b.extract(v118, 39, Width::new(16));
+    let v125 = b.extract(v91, 39, Width::new(16));
+    let v126 = b.cmp(CmpOp::Eq, v124, v125);
+    let v127 = b.extract(v118, 56, Width::new(8));
+    let v128 = b.extract(v91, 56, Width::new(8));
+    let v129 = b.cmp(CmpOp::Eq, v127, v128);
+    let v130 = b.and(v126, v129);
+    let v132 = b.extract(v113, 63, Width::new(1));
+    let v133 = b.konst(Width::new(2), 0x1);
+    let v134 = b.concat(v132, v133);
+    let v135 = b.extract(v113, 0, Width::new(61));
+    let v136 = b.concat(v134, v135);
+    let v137 = b.select(v130, v113, v136);
+    let s138: bool = !s122;
+    let s139: bool = s90 && s138;
+    let v140 = b.extract(v91, 39, Width::new(16));
+    let v141 = b.extract(v118, 39, Width::new(16));
+    let v142 = b.bin(BinOp::Xor, v140, v141);
+    let v143 = b.extract(v91, 55, Width::new(9));
+    let v144 = b.concat(v143, v142);
+    let v145 = b.extract(v91, 0, Width::new(39));
+    let v146 = b.concat(v144, v145);
+    let v147 = b.extract(v146, 56, Width::new(8));
+    let v148 = b.extract(v118, 56, Width::new(8));
+    let v149 = b.bin(BinOp::Xor, v147, v148);
+    let v150 = b.extract(v146, 0, Width::new(56));
+    let v151 = b.concat(v149, v150);
+    let s152: bool = st.has(Feature::FPACCOMBINE);
+    let s153: bool = st.has(Feature::FPAC);
+    let s154: bool = s152 || s153;
+    let s155: bool = s139 && s154;
+    let v156 = b.extract(v151, 39, Width::new(25));
+    let v157 = b.extract(v151, 55, Width::new(1));
+    let v158 = b.sext(v157, Width::new(25));
+    let v159 = b.cmp(CmpOp::Ne, v156, v158);
+    if s155 {
+        align::pac_fault(b, v159);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
+    let v163 = if s122 { v137 } else { v151 };
+    if s90 {
+        st.x_set(b, s3 as u32, v163, None);
     }
-    let v141 = if s111 { v126 } else { v140 };
-    if s79 {
-        st.x_set(b, s3 as u32, v141, None);
-    }
-    let v146 = b.get(crate::regs::PacKey::IA.reg(true));
-    let v148 = b.get(crate::regs::PacKey::IA.reg(false));
+    let v168 = b.get(crate::regs::PacKey::IA.reg(true));
+    let v170 = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
 /// `AUTIB_64P_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
 pub(super) fn AUTIB_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTIB_64P_dp_1src;
     let w = u128::from(word);
@@ -9619,6 +9675,8 @@ pub(super) fn AUTIB_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v60 = b.extract(v38, 0, Width::new(61));
     let v61 = b.concat(v59, v60);
     let v62 = b.select(v55, v38, v61);
+    let s63: bool = !s47;
+    let s64: bool = s15 && s63;
     let v65 = b.extract(v16, 39, Width::new(16));
     let v66 = b.extract(v43, 39, Width::new(16));
     let v67 = b.bin(BinOp::Xor, v65, v66);
@@ -9631,83 +9689,95 @@ pub(super) fn AUTIB_64P_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v74 = b.bin(BinOp::Xor, v72, v73);
     let v75 = b.extract(v71, 0, Width::new(56));
     let v76 = b.concat(v74, v75);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s77: bool = st.has(Feature::FPACCOMBINE);
+    let s78: bool = st.has(Feature::FPAC);
+    let s79: bool = s77 || s78;
+    let s80: bool = s64 && s79;
+    let v81 = b.extract(v76, 39, Width::new(25));
+    let v82 = b.extract(v76, 55, Width::new(1));
+    let v83 = b.sext(v82, Width::new(25));
+    let v84 = b.cmp(CmpOp::Ne, v81, v83);
+    if s80 {
+        align::pac_fault(b, v84);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v77 = if s47 { v62 } else { v76 };
+    let v88 = if s47 { v62 } else { v76 };
     if s15 {
-        st.x_set(b, s3 as u32, v77, None);
+        st.x_set(b, s3 as u32, v88, None);
     }
-    let s78: bool = !s12;
-    let s79: bool = s14 && s78;
-    let v80 = st.x_read(b, s3 as u32, 64);
-    let v81 = st.x_read(b, s4 as u32, 64);
-    let v82 = b.get(crate::regs::PacKey::IB.reg(true));
-    let v83 = b.get(crate::regs::PacKey::IB.reg(false));
-    let v84 = b.concat(v82, v83);
+    let s89: bool = !s12;
+    let s90: bool = s14 && s89;
+    let v91 = st.x_read(b, s3 as u32, 64);
+    let v92 = st.x_read(b, s4 as u32, 64);
+    let v93 = b.get(crate::regs::PacKey::IB.reg(true));
+    let v94 = b.get(crate::regs::PacKey::IB.reg(false));
+    let v95 = b.concat(v93, v94);
     st.require_va(ENC, 39, false)?;
-    let v98 = b.extract(v80, 55, Width::new(1));
-    let v99 = b.sext(v98, Width::new(64));
-    let v100 = b.extract(v99, 0, Width::new(25));
-    let v101 = b.extract(v80, 0, Width::new(39));
-    let v102 = b.concat(v100, v101);
-    let v103 = b.extract(v84, 64, Width::new(64));
-    let v104 = b.extract(v84, 0, Width::new(64));
+    let v109 = b.extract(v91, 55, Width::new(1));
+    let v110 = b.sext(v109, Width::new(64));
+    let v111 = b.extract(v110, 0, Width::new(25));
+    let v112 = b.extract(v91, 0, Width::new(39));
+    let v113 = b.concat(v111, v112);
+    let v114 = b.extract(v95, 64, Width::new(64));
+    let v115 = b.extract(v95, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v107 = b.pac(v102, v81, v103, v104);
-    let s110: bool = st.has(Feature::PAuth2);
-    let s111: bool = !s110;
-    let v113 = b.extract(v107, 39, Width::new(16));
-    let v114 = b.extract(v80, 39, Width::new(16));
-    let v115 = b.cmp(CmpOp::Eq, v113, v114);
-    let v116 = b.extract(v107, 56, Width::new(8));
-    let v117 = b.extract(v80, 56, Width::new(8));
-    let v118 = b.cmp(CmpOp::Eq, v116, v117);
-    let v119 = b.and(v115, v118);
-    let v121 = b.extract(v102, 63, Width::new(1));
-    let v122 = b.konst(Width::new(2), 0x2);
-    let v123 = b.concat(v121, v122);
-    let v124 = b.extract(v102, 0, Width::new(61));
-    let v125 = b.concat(v123, v124);
-    let v126 = b.select(v119, v102, v125);
-    let v129 = b.extract(v80, 39, Width::new(16));
-    let v130 = b.extract(v107, 39, Width::new(16));
-    let v131 = b.bin(BinOp::Xor, v129, v130);
-    let v132 = b.extract(v80, 55, Width::new(9));
-    let v133 = b.concat(v132, v131);
-    let v134 = b.extract(v80, 0, Width::new(39));
-    let v135 = b.concat(v133, v134);
-    let v136 = b.extract(v135, 56, Width::new(8));
-    let v137 = b.extract(v107, 56, Width::new(8));
-    let v138 = b.bin(BinOp::Xor, v136, v137);
-    let v139 = b.extract(v135, 0, Width::new(56));
-    let v140 = b.concat(v138, v139);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let v118 = b.pac(v113, v92, v114, v115);
+    let s121: bool = st.has(Feature::PAuth2);
+    let s122: bool = !s121;
+    let v124 = b.extract(v118, 39, Width::new(16));
+    let v125 = b.extract(v91, 39, Width::new(16));
+    let v126 = b.cmp(CmpOp::Eq, v124, v125);
+    let v127 = b.extract(v118, 56, Width::new(8));
+    let v128 = b.extract(v91, 56, Width::new(8));
+    let v129 = b.cmp(CmpOp::Eq, v127, v128);
+    let v130 = b.and(v126, v129);
+    let v132 = b.extract(v113, 63, Width::new(1));
+    let v133 = b.konst(Width::new(2), 0x2);
+    let v134 = b.concat(v132, v133);
+    let v135 = b.extract(v113, 0, Width::new(61));
+    let v136 = b.concat(v134, v135);
+    let v137 = b.select(v130, v113, v136);
+    let s138: bool = !s122;
+    let s139: bool = s90 && s138;
+    let v140 = b.extract(v91, 39, Width::new(16));
+    let v141 = b.extract(v118, 39, Width::new(16));
+    let v142 = b.bin(BinOp::Xor, v140, v141);
+    let v143 = b.extract(v91, 55, Width::new(9));
+    let v144 = b.concat(v143, v142);
+    let v145 = b.extract(v91, 0, Width::new(39));
+    let v146 = b.concat(v144, v145);
+    let v147 = b.extract(v146, 56, Width::new(8));
+    let v148 = b.extract(v118, 56, Width::new(8));
+    let v149 = b.bin(BinOp::Xor, v147, v148);
+    let v150 = b.extract(v146, 0, Width::new(56));
+    let v151 = b.concat(v149, v150);
+    let s152: bool = st.has(Feature::FPACCOMBINE);
+    let s153: bool = st.has(Feature::FPAC);
+    let s154: bool = s152 || s153;
+    let s155: bool = s139 && s154;
+    let v156 = b.extract(v151, 39, Width::new(25));
+    let v157 = b.extract(v151, 55, Width::new(1));
+    let v158 = b.sext(v157, Width::new(25));
+    let v159 = b.cmp(CmpOp::Ne, v156, v158);
+    if s155 {
+        align::pac_fault(b, v159);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
+    let v163 = if s122 { v137 } else { v151 };
+    if s90 {
+        st.x_set(b, s3 as u32, v163, None);
     }
-    let v141 = if s111 { v126 } else { v140 };
-    if s79 {
-        st.x_set(b, s3 as u32, v141, None);
-    }
-    let v146 = b.get(crate::regs::PacKey::IB.reg(true));
-    let v148 = b.get(crate::regs::PacKey::IB.reg(false));
+    let v168 = b.get(crate::regs::PacKey::IB.reg(true));
+    let v170 = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 
 /// `AUTIZA_64Z_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
 pub(super) fn AUTIZA_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTIZA_64Z_dp_1src;
     let w = u128::from(word);
@@ -9757,6 +9827,8 @@ pub(super) fn AUTIZA_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v52 = b.extract(v30, 0, Width::new(61));
     let v53 = b.concat(v51, v52);
     let v54 = b.select(v47, v30, v53);
+    let s55: bool = !s39;
+    let s56: bool = s7 && s55;
     let v57 = b.extract(v8, 39, Width::new(16));
     let v58 = b.extract(v35, 39, Width::new(16));
     let v59 = b.bin(BinOp::Xor, v57, v58);
@@ -9769,24 +9841,29 @@ pub(super) fn AUTIZA_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v66 = b.bin(BinOp::Xor, v64, v65);
     let v67 = b.extract(v63, 0, Width::new(56));
     let v68 = b.concat(v66, v67);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s69: bool = st.has(Feature::FPACCOMBINE);
+    let s70: bool = st.has(Feature::FPAC);
+    let s71: bool = s69 || s70;
+    let s72: bool = s56 && s71;
+    let v73 = b.extract(v68, 39, Width::new(25));
+    let v74 = b.extract(v68, 55, Width::new(1));
+    let v75 = b.sext(v74, Width::new(25));
+    let v76 = b.cmp(CmpOp::Ne, v73, v75);
+    if s72 {
+        align::pac_fault(b, v76);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v69 = if s39 { v54 } else { v68 };
+    let v80 = if s39 { v54 } else { v68 };
     if s7 {
-        st.x_set(b, s2 as u32, v69, None);
+        st.x_set(b, s2 as u32, v80, None);
     }
-    let v72 = b.get(crate::regs::PacKey::IA.reg(true));
-    let v74 = b.get(crate::regs::PacKey::IA.reg(false));
+    let v83 = b.get(crate::regs::PacKey::IA.reg(true));
+    let v85 = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
 /// `AUTIZB_64Z_dp_1src`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
 pub(super) fn AUTIZB_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::AUTIZB_64Z_dp_1src;
     let w = u128::from(word);
@@ -9836,6 +9913,8 @@ pub(super) fn AUTIZB_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v52 = b.extract(v30, 0, Width::new(61));
     let v53 = b.concat(v51, v52);
     let v54 = b.select(v47, v30, v53);
+    let s55: bool = !s39;
+    let s56: bool = s7 && s55;
     let v57 = b.extract(v8, 39, Width::new(16));
     let v58 = b.extract(v35, 39, Width::new(16));
     let v59 = b.bin(BinOp::Xor, v57, v58);
@@ -9848,18 +9927,23 @@ pub(super) fn AUTIZB_64Z_dp_1src(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v66 = b.bin(BinOp::Xor, v64, v65);
     let v67 = b.extract(v63, 0, Width::new(56));
     let v68 = b.concat(v66, v67);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s69: bool = st.has(Feature::FPACCOMBINE);
+    let s70: bool = st.has(Feature::FPAC);
+    let s71: bool = s69 || s70;
+    let s72: bool = s56 && s71;
+    let v73 = b.extract(v68, 39, Width::new(25));
+    let v74 = b.extract(v68, 55, Width::new(1));
+    let v75 = b.sext(v74, Width::new(25));
+    let v76 = b.cmp(CmpOp::Ne, v73, v75);
+    if s72 {
+        align::pac_fault(b, v76);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v69 = if s39 { v54 } else { v68 };
+    let v80 = if s39 { v54 } else { v68 };
     if s7 {
-        st.x_set(b, s2 as u32, v69, None);
+        st.x_set(b, s2 as u32, v80, None);
     }
-    let v72 = b.get(crate::regs::PacKey::IB.reg(true));
-    let v74 = b.get(crate::regs::PacKey::IB.reg(false));
+    let v83 = b.get(crate::regs::PacKey::IB.reg(true));
+    let v85 = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 

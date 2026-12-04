@@ -40,13 +40,11 @@ pub const DATA_SIZE: usize = 0x4000;
 /// 8 Gen 2), from its ID registers: `ID_AA64ISAR0_EL1` 0x0021111110212120,
 /// `ISAR1` 0x0010101101211052, `PFR0` 0x0001000000110011, `PFR1` 1,
 /// `MMFR2` 0x100000000. No SVE (`ZFR0` is absent), MTE, MOPS, CSSC, RNG,
-/// LOR, LRCPC3, SPECRES, WFxT or FP8. FPAC and FPACCOMBINE are left out
-/// too (the Thor has them): the authenticating templates refuse a CPU with
-/// FPAC, so a failed authentication lifts as the poisoned pointer and the
-/// Thor's fault is a named gap in the replays. BTI is left out of the set the lifter
+/// LOR, LRCPC3, SPECRES, WFxT or FP8. It has FPAC and FPACCOMBINE (ID_AA64ISAR1_EL1.APA is 5): a
+/// failed authentication faults. BTI is left out of the set the lifter
 /// is given: the Thor has it, but the harness's pages are not guarded and
 /// the templates refuse a CPU with a feature they do not model.
-pub const THOR_FEATURES: &str = "FP,AdvSIMD,AES,PMULL,SHA1,SHA256,SHA512,SHA3,SM3,SM4,CRC32,LSE,RDM,DotProd,FHM,FlagM,FlagM2,FP16,JSCVT,FCMA,LRCPC,LRCPC2,PAuth,PAuth2,PACQARMA5,FRINTTS,SB,BF16,I8MM,DPB,DPB2,DIT,LSE2";
+pub const THOR_FEATURES: &str = "FP,AdvSIMD,AES,PMULL,SHA1,SHA256,SHA512,SHA3,SM3,SM4,CRC32,LSE,RDM,DotProd,FHM,FlagM,FlagM2,FP16,JSCVT,FCMA,LRCPC,LRCPC2,PAuth,PAuth2,PACQARMA5,FPAC,FPACCOMBINE,FRINTTS,SB,BF16,I8MM,DPB,DPB2,DIT,LSE2";
 
 /// The value of `x<n>` when a case does not name it.
 pub fn canary_x(n: usize) -> u64 {

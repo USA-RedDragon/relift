@@ -557,6 +557,93 @@ TEST(arm64_a_fetch_from_a_non_canonical_address_is_an_instruction_abort)
     CHECK(strstr(out, "missed code") == NULL);
 }
 
+TEST(arm64_bti_accepts_follows_the_branch_type_table)
+{
+    static const struct {
+        uint32_t insn;
+        int accepts[4];
+    } rows[] = {
+        { 0xD503241Fu, { 1, 0, 0, 0 } }, /* BTI */
+        { 0xD503245Fu, { 1, 1, 1, 0 } }, /* BTI c */
+        { 0xD503249Fu, { 1, 1, 0, 1 } }, /* BTI j */
+        { 0xD50324DFu, { 1, 1, 1, 1 } }, /* BTI jc */
+        { 0xD503233Fu, { 1, 1, 1, 1 } }, /* PACIASP */
+        { 0xD503237Fu, { 1, 1, 1, 1 } }, /* PACIBSP */
+        { 0xD503201Fu, { 1, 0, 0, 0 } }, /* NOP */
+        { 0xD503213Fu, { 1, 0, 0, 0 } }, /* PACIA1716 */
+        { 0xD65F03C0u, { 1, 0, 0, 0 } }, /* RET */
+        { 0xD2800020u, { 1, 0, 0, 0 } }, /* MOVZ */
+        { 0xD4200000u, { 1, 0, 0, 0 } }, /* BRK */
+    };
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+        for (unsigned bt = 0; bt < 4; bt++)
+            CHECK_EQ(rl_bti_accepts(rows[i].insn, bt), rows[i].accepts[bt]);
+}
+
+TEST(arm64_bti_fault_checks_only_guarded_targets_and_sets_btype_from_the_branch)
+{
+    static _Alignas(16) uint8_t mem[0x2000];
+    const uint64_t page = 0, plain = 0x1000;
+    uint32_t words[4] = { 0xD50324DFu, 0xD503249Fu, 0xD503245Fu, 0xD2800020u };
+    memcpy(mem + page, words, sizeof words);
+    memcpy(mem + plain, words, sizeof words);
+    CHECK(!rl_arm64_guarded(page));
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 12, RL_BTI_BLR), 0);
+    rl_arm64_set_guarded(page, 4096, 1);
+    CHECK(rl_arm64_guarded(page));
+    CHECK(rl_arm64_guarded(page + 4095));
+    CHECK(!rl_arm64_guarded(page + 4096));
+    CHECK(!rl_arm64_guarded(plain));
+    CHECK_EQ(rl_bti_fault(mem, plain, plain + 12, RL_BTI_BLR), 0);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 0, RL_BTI_BLR), 0);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 4, RL_BTI_BLR), 1);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 8, RL_BTI_BLR), 0);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 12, RL_BTI_BLR), 1);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 4, RL_BTI_BR_X16), 0);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 8, RL_BTI_BR_X16), 0);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 8, RL_BTI_BR), 0);
+    CHECK_EQ(rl_bti_fault(mem, plain, page + 4, RL_BTI_BR), 0);
+    CHECK_EQ(rl_bti_fault(mem, page, page + 4, RL_BTI_BR), 0);
+    CHECK_EQ(rl_bti_fault(mem, page, page + 8, RL_BTI_BR), 1);
+    CHECK_EQ(rl_bti_fault(mem, page, page + 8, RL_BTI_BR_X16), 0);
+    CHECK_EQ(rl_bti_fault(mem, page, page + 0, RL_BTI_BR), 0);
+    CHECK_EQ(rl_bti_fault(mem, page, page + 12, RL_BTI_BR), 1);
+    rl_arm64_set_guarded(page, 4096, 0);
+    CHECK(!rl_arm64_guarded(page));
+    CHECK_EQ(rl_bti_fault(mem, page, page + 12, RL_BTI_BR), 0);
+}
+
+TEST(arm64_bti_stop_names_the_branch_and_pc)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int fds[2];
+    static char out[32768];
+    int saved = capture_begin(fds);
+    CHECK(saved >= 0);
+    int rc = rl_bti_stop(c, rl_mem_base(), 0x8124e4c, 0xd63f0020u);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK(strstr(out, "kind: branch target exception\nsummary: branch target exception: the indirect branch 0xd63f0020 at guest pc 0x8124e4c ") != NULL);
+}
+
+TEST(arm64_pac_fault_names_the_authentication_and_pc)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int fds[2];
+    static char out[32768];
+    int saved = capture_begin(fds);
+    CHECK(saved >= 0);
+    int rc = rl_pac_fault(c, rl_mem_base(), 0x8124e4c, 0xdac11821u);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK(strstr(out, "kind: pointer authentication fault\nsummary: pointer authentication fault: the authentication 0xdac11821 "
+                      "failed on a CPU with FEAT_FPAC, at guest pc 0x8124e4c\n") != NULL);
+}
+
 TEST(arm64_align_fault_names_the_base_register_and_pc)
 {
     rl_ctx *c = boot();

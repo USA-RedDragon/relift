@@ -104,6 +104,7 @@ impl Frontend for Arm64 {
             system::CACHE_MAINT => format!("rl_cache_maint({})", arg(0)),
             system::WFE => "rl_wfe(c)".into(),
             system::SEV => "rl_sev()".into(),
+            system::BTI_FAULT => format!("rl_bti_fault(mem, {}, {}, {})", arg(0), arg(1), arg(2)),
             system::SVC_SITE => format!("rl_svc_site(c, {})", arg(0)),
             system::MRS_FPSR => format!("rl_mrs_fpsr_flags({})", arg(0)),
             system::MSR_FPSR => "rl_msr_fpsr_flags()".into(),
@@ -124,6 +125,7 @@ impl Frontend for Arm64 {
         Some(match name {
             system::CNTPCT | system::CNTFRQ | system::WFE => WasmIntrinsic::Import,
             system::CTR => WasmIntrinsic::Const(CTR_EL0),
+            system::BTI_FAULT => WasmIntrinsic::Const(0),
             system::DCZID => WasmIntrinsic::Const(DCZID_EL0),
             system::DC_ZVA => WasmIntrinsic::ZeroBlock(DC_ZVA_BYTES),
             system::CACHE_MAINT | system::SEV | system::SVC_SITE | system::MSR_FPCR => {
@@ -265,6 +267,12 @@ impl Frontend for Arm64 {
             }
             sail::SLOW_ALIGN => Some(format!(
                 "rl_align_fault(c, mem, UINT64_C({pc:#x}), {insn:#x}u)"
+            )),
+            sail::SLOW_BTI => Some(format!(
+                "rl_bti_stop(c, mem, UINT64_C({pc:#x}), {insn:#x}u)"
+            )),
+            sail::SLOW_PAC => Some(format!(
+                "rl_pac_fault(c, mem, UINT64_C({pc:#x}), {insn:#x}u)"
             )),
             _ => None,
         }
@@ -422,6 +430,10 @@ mod tests {
         assert_eq!(
             f.guard_slow(sail::SLOW_ALIGN, 0x40, 0xb829_0108).as_deref(),
             Some("rl_align_fault(c, mem, UINT64_C(0x40), 0xb8290108u)")
+        );
+        assert_eq!(
+            f.guard_slow(sail::SLOW_PAC, 0x40, 0xd71f_0a41).as_deref(),
+            Some("rl_pac_fault(c, mem, UINT64_C(0x40), 0xd71f0a41u)")
         );
         assert_eq!(f.guard_slow(1, 0x40, 0), None);
         assert_eq!(f.guard_flag(regs::FPCR, "r68"), "RL_FPCR_GUARD(r68)");

@@ -93,7 +93,7 @@ pub(super) fn BC_only_condbranch(word: u32, b: &mut Builder, st: &mut St) -> Res
 
 /// `BLRAAZ_64_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, X_read, X_set.
 pub(super) fn BLRAAZ_64_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -145,6 +145,8 @@ pub(super) fn BLRAAZ_64_branch_reg(
     let v50 = b.extract(v28, 0, Width::new(61));
     let v51 = b.concat(v49, v50);
     let v52 = b.select(v45, v28, v51);
+    let s53: bool = !s37;
+    let s54: bool = s5 && s53;
     let v55 = b.extract(v6, 39, Width::new(16));
     let v56 = b.extract(v33, 39, Width::new(16));
     let v57 = b.bin(BinOp::Xor, v55, v56);
@@ -157,27 +159,30 @@ pub(super) fn BLRAAZ_64_branch_reg(
     let v64 = b.bin(BinOp::Xor, v62, v63);
     let v65 = b.extract(v61, 0, Width::new(56));
     let v66 = b.concat(v64, v65);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s67: bool = st.has(Feature::FPACCOMBINE);
+    let s69: bool = s54 && s67;
+    let v70 = b.extract(v66, 39, Width::new(25));
+    let v71 = b.extract(v66, 55, Width::new(1));
+    let v72 = b.sext(v71, Width::new(25));
+    let v73 = b.cmp(CmpOp::Ne, v70, v72);
+    if s69 {
+        align::pac_fault(b, v73);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v67 = if s37 { v52 } else { v66 };
-    let s68: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    let v69 = b.konst(Width::new(64), s68);
+    let v77 = if s37 { v52 } else { v66 };
+    let s78: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let v79 = b.konst(Width::new(64), s78);
     if s5 {
-        st.x_set(b, 30, v69, None);
+        st.x_set(b, 30, v79, None);
     }
     if s5 {
-        st.branch(b, Target::Dynamic(v67), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v77), Kind::Call, None);
     }
     Ok(())
 }
 
 /// `BLRAA_64P_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, SP_read, X_read, X_set.
 pub(super) fn BLRAA_64P_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -234,6 +239,8 @@ pub(super) fn BLRAA_64P_branch_reg(
     let v58 = b.extract(v36, 0, Width::new(61));
     let v59 = b.concat(v57, v58);
     let v60 = b.select(v53, v36, v59);
+    let s61: bool = !s45;
+    let s62: bool = s8 && s61;
     let v63 = b.extract(v9, 39, Width::new(16));
     let v64 = b.extract(v41, 39, Width::new(16));
     let v65 = b.bin(BinOp::Xor, v63, v64);
@@ -246,27 +253,30 @@ pub(super) fn BLRAA_64P_branch_reg(
     let v72 = b.bin(BinOp::Xor, v70, v71);
     let v73 = b.extract(v69, 0, Width::new(56));
     let v74 = b.concat(v72, v73);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s62 && s75;
+    let v78 = b.extract(v74, 39, Width::new(25));
+    let v79 = b.extract(v74, 55, Width::new(1));
+    let v80 = b.sext(v79, Width::new(25));
+    let v81 = b.cmp(CmpOp::Ne, v78, v80);
+    if s77 {
+        align::pac_fault(b, v81);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v75 = if s45 { v60 } else { v74 };
-    let s76: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    let v77 = b.konst(Width::new(64), s76);
+    let v85 = if s45 { v60 } else { v74 };
+    let s86: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let v87 = b.konst(Width::new(64), s86);
     if s8 {
-        st.x_set(b, 30, v77, None);
+        st.x_set(b, 30, v87, None);
     }
     if s8 {
-        st.branch(b, Target::Dynamic(v75), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v85), Kind::Call, None);
     }
     Ok(())
 }
 
 /// `BLRABZ_64_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, X_read, X_set.
 pub(super) fn BLRABZ_64_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -318,6 +328,8 @@ pub(super) fn BLRABZ_64_branch_reg(
     let v50 = b.extract(v28, 0, Width::new(61));
     let v51 = b.concat(v49, v50);
     let v52 = b.select(v45, v28, v51);
+    let s53: bool = !s37;
+    let s54: bool = s5 && s53;
     let v55 = b.extract(v6, 39, Width::new(16));
     let v56 = b.extract(v33, 39, Width::new(16));
     let v57 = b.bin(BinOp::Xor, v55, v56);
@@ -330,27 +342,30 @@ pub(super) fn BLRABZ_64_branch_reg(
     let v64 = b.bin(BinOp::Xor, v62, v63);
     let v65 = b.extract(v61, 0, Width::new(56));
     let v66 = b.concat(v64, v65);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s67: bool = st.has(Feature::FPACCOMBINE);
+    let s69: bool = s54 && s67;
+    let v70 = b.extract(v66, 39, Width::new(25));
+    let v71 = b.extract(v66, 55, Width::new(1));
+    let v72 = b.sext(v71, Width::new(25));
+    let v73 = b.cmp(CmpOp::Ne, v70, v72);
+    if s69 {
+        align::pac_fault(b, v73);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v67 = if s37 { v52 } else { v66 };
-    let s68: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    let v69 = b.konst(Width::new(64), s68);
+    let v77 = if s37 { v52 } else { v66 };
+    let s78: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let v79 = b.konst(Width::new(64), s78);
     if s5 {
-        st.x_set(b, 30, v69, None);
+        st.x_set(b, 30, v79, None);
     }
     if s5 {
-        st.branch(b, Target::Dynamic(v67), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v77), Kind::Call, None);
     }
     Ok(())
 }
 
 /// `BLRAB_64P_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, SP_read, X_read, X_set.
 pub(super) fn BLRAB_64P_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -407,6 +422,8 @@ pub(super) fn BLRAB_64P_branch_reg(
     let v58 = b.extract(v36, 0, Width::new(61));
     let v59 = b.concat(v57, v58);
     let v60 = b.select(v53, v36, v59);
+    let s61: bool = !s45;
+    let s62: bool = s8 && s61;
     let v63 = b.extract(v9, 39, Width::new(16));
     let v64 = b.extract(v41, 39, Width::new(16));
     let v65 = b.bin(BinOp::Xor, v63, v64);
@@ -419,20 +436,23 @@ pub(super) fn BLRAB_64P_branch_reg(
     let v72 = b.bin(BinOp::Xor, v70, v71);
     let v73 = b.extract(v69, 0, Width::new(56));
     let v74 = b.concat(v72, v73);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s62 && s75;
+    let v78 = b.extract(v74, 39, Width::new(25));
+    let v79 = b.extract(v74, 55, Width::new(1));
+    let v80 = b.sext(v79, Width::new(25));
+    let v81 = b.cmp(CmpOp::Ne, v78, v80);
+    if s77 {
+        align::pac_fault(b, v81);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v75 = if s45 { v60 } else { v74 };
-    let s76: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    let v77 = b.konst(Width::new(64), s76);
+    let v85 = if s45 { v60 } else { v74 };
+    let s86: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let v87 = b.konst(Width::new(64), s86);
     if s8 {
-        st.x_set(b, 30, v77, None);
+        st.x_set(b, 30, v87, None);
     }
     if s8 {
-        st.branch(b, Target::Dynamic(v75), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v85), Kind::Call, None);
     }
     Ok(())
 }
@@ -474,7 +494,7 @@ pub(super) fn BL_only_branch_imm(word: u32, b: &mut Builder, st: &mut St) -> Res
 
 /// `BRAAZ_64_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read.
 pub(super) fn BRAAZ_64_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -526,6 +546,8 @@ pub(super) fn BRAAZ_64_branch_reg(
     let v50 = b.extract(v28, 0, Width::new(61));
     let v51 = b.concat(v49, v50);
     let v52 = b.select(v45, v28, v51);
+    let s53: bool = !s37;
+    let s54: bool = s5 && s53;
     let v55 = b.extract(v6, 39, Width::new(16));
     let v56 = b.extract(v33, 39, Width::new(16));
     let v57 = b.bin(BinOp::Xor, v55, v56);
@@ -538,22 +560,25 @@ pub(super) fn BRAAZ_64_branch_reg(
     let v64 = b.bin(BinOp::Xor, v62, v63);
     let v65 = b.extract(v61, 0, Width::new(56));
     let v66 = b.concat(v64, v65);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s67: bool = st.has(Feature::FPACCOMBINE);
+    let s69: bool = s54 && s67;
+    let v70 = b.extract(v66, 39, Width::new(25));
+    let v71 = b.extract(v66, 55, Width::new(1));
+    let v72 = b.sext(v71, Width::new(25));
+    let v73 = b.cmp(CmpOp::Ne, v70, v72);
+    if s69 {
+        align::pac_fault(b, v73);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v67 = if s37 { v52 } else { v66 };
+    let v77 = if s37 { v52 } else { v66 };
     if s5 {
-        st.branch(b, Target::Dynamic(v67), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v77), Kind::Jump, None);
     }
     Ok(())
 }
 
 /// `BRAA_64P_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
 pub(super) fn BRAA_64P_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -610,6 +635,8 @@ pub(super) fn BRAA_64P_branch_reg(
     let v58 = b.extract(v36, 0, Width::new(61));
     let v59 = b.concat(v57, v58);
     let v60 = b.select(v53, v36, v59);
+    let s61: bool = !s45;
+    let s62: bool = s8 && s61;
     let v63 = b.extract(v9, 39, Width::new(16));
     let v64 = b.extract(v41, 39, Width::new(16));
     let v65 = b.bin(BinOp::Xor, v63, v64);
@@ -622,22 +649,25 @@ pub(super) fn BRAA_64P_branch_reg(
     let v72 = b.bin(BinOp::Xor, v70, v71);
     let v73 = b.extract(v69, 0, Width::new(56));
     let v74 = b.concat(v72, v73);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s62 && s75;
+    let v78 = b.extract(v74, 39, Width::new(25));
+    let v79 = b.extract(v74, 55, Width::new(1));
+    let v80 = b.sext(v79, Width::new(25));
+    let v81 = b.cmp(CmpOp::Ne, v78, v80);
+    if s77 {
+        align::pac_fault(b, v81);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v75 = if s45 { v60 } else { v74 };
+    let v85 = if s45 { v60 } else { v74 };
     if s8 {
-        st.branch(b, Target::Dynamic(v75), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v85), Kind::Jump, None);
     }
     Ok(())
 }
 
 /// `BRABZ_64_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read.
 pub(super) fn BRABZ_64_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -689,6 +719,8 @@ pub(super) fn BRABZ_64_branch_reg(
     let v50 = b.extract(v28, 0, Width::new(61));
     let v51 = b.concat(v49, v50);
     let v52 = b.select(v45, v28, v51);
+    let s53: bool = !s37;
+    let s54: bool = s5 && s53;
     let v55 = b.extract(v6, 39, Width::new(16));
     let v56 = b.extract(v33, 39, Width::new(16));
     let v57 = b.bin(BinOp::Xor, v55, v56);
@@ -701,22 +733,25 @@ pub(super) fn BRABZ_64_branch_reg(
     let v64 = b.bin(BinOp::Xor, v62, v63);
     let v65 = b.extract(v61, 0, Width::new(56));
     let v66 = b.concat(v64, v65);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s67: bool = st.has(Feature::FPACCOMBINE);
+    let s69: bool = s54 && s67;
+    let v70 = b.extract(v66, 39, Width::new(25));
+    let v71 = b.extract(v66, 55, Width::new(1));
+    let v72 = b.sext(v71, Width::new(25));
+    let v73 = b.cmp(CmpOp::Ne, v70, v72);
+    if s69 {
+        align::pac_fault(b, v73);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v67 = if s37 { v52 } else { v66 };
+    let v77 = if s37 { v52 } else { v66 };
     if s5 {
-        st.branch(b, Target::Dynamic(v67), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v77), Kind::Jump, None);
     }
     Ok(())
 }
 
 /// `BRAB_64P_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
 pub(super) fn BRAB_64P_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -773,6 +808,8 @@ pub(super) fn BRAB_64P_branch_reg(
     let v58 = b.extract(v36, 0, Width::new(61));
     let v59 = b.concat(v57, v58);
     let v60 = b.select(v53, v36, v59);
+    let s61: bool = !s45;
+    let s62: bool = s8 && s61;
     let v63 = b.extract(v9, 39, Width::new(16));
     let v64 = b.extract(v41, 39, Width::new(16));
     let v65 = b.bin(BinOp::Xor, v63, v64);
@@ -785,15 +822,18 @@ pub(super) fn BRAB_64P_branch_reg(
     let v72 = b.bin(BinOp::Xor, v70, v71);
     let v73 = b.extract(v69, 0, Width::new(56));
     let v74 = b.concat(v72, v73);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s62 && s75;
+    let v78 = b.extract(v74, 39, Width::new(25));
+    let v79 = b.extract(v74, 55, Width::new(1));
+    let v80 = b.sext(v79, Width::new(25));
+    let v81 = b.cmp(CmpOp::Ne, v78, v80);
+    if s77 {
+        align::pac_fault(b, v81);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v75 = if s45 { v60 } else { v74 };
+    let v85 = if s45 { v60 } else { v74 };
     if s8 {
-        st.branch(b, Target::Dynamic(v75), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v85), Kind::Jump, None);
     }
     Ok(())
 }
@@ -984,7 +1024,7 @@ pub(super) fn CBZ_64_compbranch(word: u32, b: &mut Builder, st: &mut St) -> Resu
 
 /// `RETAA_64E_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
 pub(super) fn RETAA_64E_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -1034,6 +1074,8 @@ pub(super) fn RETAA_64E_branch_reg(
     let v48 = b.extract(v26, 0, Width::new(61));
     let v49 = b.concat(v47, v48);
     let v50 = b.select(v43, v26, v49);
+    let s51: bool = !s35;
+    let s52: bool = s3 && s51;
     let v53 = b.extract(v4, 39, Width::new(16));
     let v54 = b.extract(v31, 39, Width::new(16));
     let v55 = b.bin(BinOp::Xor, v53, v54);
@@ -1046,22 +1088,25 @@ pub(super) fn RETAA_64E_branch_reg(
     let v62 = b.bin(BinOp::Xor, v60, v61);
     let v63 = b.extract(v59, 0, Width::new(56));
     let v64 = b.concat(v62, v63);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s65: bool = st.has(Feature::FPACCOMBINE);
+    let s67: bool = s52 && s65;
+    let v68 = b.extract(v64, 39, Width::new(25));
+    let v69 = b.extract(v64, 55, Width::new(1));
+    let v70 = b.sext(v69, Width::new(25));
+    let v71 = b.cmp(CmpOp::Ne, v68, v70);
+    if s67 {
+        align::pac_fault(b, v71);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v65 = if s35 { v50 } else { v64 };
+    let v75 = if s35 { v50 } else { v64 };
     if s3 {
-        st.branch(b, Target::Dynamic(v65), Kind::Return, None);
+        st.branch(b, Target::Dynamic(v75), Kind::Return, None);
     }
     Ok(())
 }
 
 /// `RETAB_64E_branch_reg`.
 ///
-/// Cut: BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
+/// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
 pub(super) fn RETAB_64E_branch_reg(
     word: u32,
     b: &mut Builder,
@@ -1111,6 +1156,8 @@ pub(super) fn RETAB_64E_branch_reg(
     let v48 = b.extract(v26, 0, Width::new(61));
     let v49 = b.concat(v47, v48);
     let v50 = b.select(v43, v26, v49);
+    let s51: bool = !s35;
+    let s52: bool = s3 && s51;
     let v53 = b.extract(v4, 39, Width::new(16));
     let v54 = b.extract(v31, 39, Width::new(16));
     let v55 = b.bin(BinOp::Xor, v53, v54);
@@ -1123,15 +1170,18 @@ pub(super) fn RETAB_64E_branch_reg(
     let v62 = b.bin(BinOp::Xor, v60, v61);
     let v63 = b.extract(v59, 0, Width::new(56));
     let v64 = b.concat(v62, v63);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s65: bool = st.has(Feature::FPACCOMBINE);
+    let s67: bool = s52 && s65;
+    let v68 = b.extract(v64, 39, Width::new(25));
+    let v69 = b.extract(v64, 55, Width::new(1));
+    let v70 = b.sext(v69, Width::new(25));
+    let v71 = b.cmp(CmpOp::Ne, v68, v70);
+    if s67 {
+        align::pac_fault(b, v71);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v65 = if s35 { v50 } else { v64 };
+    let v75 = if s35 { v50 } else { v64 };
     if s3 {
-        st.branch(b, Target::Dynamic(v65), Kind::Return, None);
+        st.branch(b, Target::Dynamic(v75), Kind::Return, None);
     }
     Ok(())
 }

@@ -45,6 +45,18 @@ pub const SEV: &str = "arm64.sev";
 /// one operand, the address, and no result.
 pub const SVC_SITE: &str = "arm64.svc_site";
 
+/// Intrinsic: the branch target check of FEAT_BTI, run before an indirect branch on a CPU that has it; pure (it only
+/// reads the guarded pages), so the guard on its result may follow it. Operands: the
+/// address of the branch, its target and the branch kind (`BTI_BR_X16`, `BTI_BR`, `BTI_BLR`); the one-bit result is 1
+/// when the target is an instruction of a guarded page that does not accept the branch.
+pub const BTI_FAULT: &str = "arm64.pure_bti_fault";
+/// Branch kind of [`BTI_FAULT`]: `BR` through x16 or x17 (`BTYPE` 0b01).
+pub const BTI_BR_X16: u128 = 1;
+/// Branch kind of [`BTI_FAULT`]: `BR` through another register (`BTYPE` 0b11 in a guarded page, else 0b01).
+pub const BTI_BR: u128 = 2;
+/// Branch kind of [`BTI_FAULT`]: `BLR` (`BTYPE` 0b10).
+pub const BTI_BLR: u128 = 3;
+
 /// The `relift-ir` interpreter's view of the intrinsics that have no effect
 /// a single-threaded interpreter can see: `WFE` and `SEV` (an event wait
 /// that may return at once, and its signal), cache maintenance and the SM4
@@ -59,7 +71,7 @@ impl relift_ir::interp::Intrinsics for InterpIntrinsics {
         args: &[u128],
     ) -> Result<u128, relift_ir::interp::Error> {
         match name {
-            WFE | SEV | CACHE_MAINT | SVC_SITE | MSR_FPCR => Ok(0),
+            WFE | SEV | CACHE_MAINT | SVC_SITE | MSR_FPCR | BTI_FAULT => Ok(0),
             super::sm4::SBOX => Ok(u128::from(super::sm4::sbox(args[0] as u8))),
             _ => Err(relift_ir::interp::Error::UnknownIntrinsic(name)),
         }
