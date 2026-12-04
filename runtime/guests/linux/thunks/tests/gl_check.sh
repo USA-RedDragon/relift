@@ -18,7 +18,7 @@ mkdir -p "$out"
 
 "$zig" cc -target x86-linux-gnu -O2 -idirafter /usr/include -o "$out/gl_native" \
     "$here/gl_native.c" "$lib32/libEGL.so.1" -Wl,-rpath,"$lib32"
-"$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -o "$out/gl_harness" \
+"$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -I"$root/runtime/core" -o "$out/gl_harness" \
     "$here/gl_harness.c" "$here/../tg.c" "$here/../gl_hand.c" "$here/../gen/gl/tg_gl.c" -lEGL -ldl -lpthread
 
 vendor=
