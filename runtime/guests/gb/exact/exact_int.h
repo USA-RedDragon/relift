@@ -36,8 +36,8 @@ enum rl_gbx_native {
 };
 
 /**
- * @brief Why the run met an instruction with no lifted code; a build without
- * the interpreter (RL_GB_LIFTED_ONLY, a release build) stops there. The
+ * @brief Why the run met an instruction with no lifted code; a release build
+ * (RL_GB_LIFTED_ONLY) stops there unless it is code written at run time. The
  * first values are the enum rl_gbx_native reasons the instruction would have
  * run on the library's CPU for.
  */
