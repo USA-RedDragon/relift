@@ -93,6 +93,9 @@ typedef struct sdl_win {
 } sdl_win;
 
 static const rl_window_backend g_sdl;
+static void pad_rumble(uint32_t player, float low, float high);
+static void pad_speaker(float volume);
+static const rl_pad_hw g_pad_hw = { pad_rumble, pad_speaker };
 static SDL_ThreadID g_loop;
 static Uint32 g_wake_event;
 static const char **g_exts;
@@ -826,8 +829,6 @@ static void pad_speaker(float volume)
         return;
     }
 }
-
-static const rl_pad_hw g_pad_hw = { pad_rumble, pad_speaker };
 
 static void pad_event(const SDL_Event *e)
 {
