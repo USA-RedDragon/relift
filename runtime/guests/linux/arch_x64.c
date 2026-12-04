@@ -365,6 +365,26 @@ int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
     return 0;
 }
 
+bool lx_arch_has_guarded_pages(const rl_linux_program *p)
+{
+    (void)p;
+    return false;
+}
+
+void lx_arch_set_guarded(uint64_t addr, uint64_t size, bool on)
+{
+    (void)addr;
+    (void)size;
+    (void)on;
+}
+
+void lx_arch_copy_guarded(uint64_t dst, uint64_t src, uint64_t size)
+{
+    (void)dst;
+    (void)src;
+    (void)size;
+}
+
 void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
 {
     rl_x64_regs r;
