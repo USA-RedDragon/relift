@@ -6,5 +6,13 @@
 
 # Dev builds: the release build of relift (fat LTO over the x86 lifter)
 # took most of the job, and the cases run in about a minute either way.
-cargo test --locked -p relift-cpu-arm64 --test kat
-cargo test --locked -p relift --test emit_a64_kat
+# PART interp or emit: the hosted job's two halves; none runs both.
+case ${1:-all} in
+  interp) cargo test --locked -p relift-cpu-arm64 --test kat ;;
+  emit) cargo test --locked -p relift --test emit_a64_kat ;;
+  all)
+    cargo test --locked -p relift-cpu-arm64 --test kat
+    cargo test --locked -p relift --test emit_a64_kat
+    ;;
+  *) echo "usage: a64-kat.sh [interp|emit]" >&2; exit 2 ;;
+esac
