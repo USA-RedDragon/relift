@@ -351,15 +351,31 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
             break;
         }
         let states = consts::in_states(&insts, &tables, entry, &preserved);
-        let known = |a: u64| states.get(&a).cloned().unwrap_or_default();
         let bounds = ranges::in_states(&insts, &tables, entry, &preserved);
         let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
         let sp = lifter.fe.stack_pointer();
         let stack = std::cell::OnceCell::new();
+        let frames = || {
+            stack.get_or_init(|| {
+                sp.map(|r| consts::stack_frames(&insts, &tables, entry, &preserved, r))
+                    .unwrap_or_default()
+            })
+        };
+        let pc_regs = std::cell::OnceCell::new();
+        let known = |a: u64| {
+            let mut regs = states.get(&a).cloned().unwrap_or_default();
+            if let Some(r) = sp {
+                let more = pc_regs.get_or_init(|| consts::regs_of(frames(), r));
+                for (k, v) in more.get(&a).into_iter().flatten() {
+                    regs.entry(*k).or_insert(*v);
+                }
+            }
+            regs
+        };
+        let slots = std::cell::OnceCell::new();
         let frame = |r: Reg, at: u64| {
             if Some(r) == sp {
-                let s = stack
-                    .get_or_init(|| consts::stack_slots(&insts, &tables, entry, &preserved, r));
+                let s = slots.get_or_init(|| consts::slots_of(frames(), r));
                 let mut slots = consts::frame_slots(&insts, &states, r);
                 slots.extend(s.get(&at).cloned().unwrap_or_default());
                 slots

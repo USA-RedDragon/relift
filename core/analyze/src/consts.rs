@@ -253,14 +253,14 @@ pub(crate) fn in_states(
     ins
 }
 
-/// Where [`stack_slots`] puts the stack pointer at the function's entry:
+/// Where [`stack_frames`] puts the stack pointer at the function's entry:
 /// far from any module, with room below for any frame.
 const STACK: u128 = 1 << 61;
 
 /// Constant registers and stack slots when one instruction starts.
 #[derive(Clone, Default)]
-struct Frame {
-    regs: HashMap<Reg, u128>,
+pub(crate) struct Frame {
+    pub(crate) regs: HashMap<Reg, u128>,
     /// By address relative to [`STACK`]-based `sp`, the bytes stored there.
     slots: BTreeMap<u128, Vec<u8>>,
 }
@@ -270,6 +270,40 @@ fn meet_frame(into: &mut Frame, from: &Frame) -> bool {
     let before = into.slots.len();
     into.slots.retain(|a, v| from.slots.get(a) == Some(v));
     changed || into.slots.len() != before
+}
+
+/// The constant stack slots of each instruction of `frames`, relative to `sp`.
+pub(crate) fn slots_of(
+    frames: &HashMap<u64, Frame>,
+    sp: Reg,
+) -> HashMap<u64, BTreeMap<u64, Vec<u8>>> {
+    frames
+        .iter()
+        .filter_map(|(&pc, f)| {
+            let at = *f.regs.get(&sp)?;
+            let slots: BTreeMap<u64, Vec<u8>> = f
+                .slots
+                .iter()
+                .filter_map(|(a, v)| Some((u64::try_from(a.checked_sub(at)?).ok()?, v.clone())))
+                .collect();
+            (!slots.is_empty()).then_some((pc, slots))
+        })
+        .collect()
+}
+
+/// The registers `frames` knows constant at each instruction other than
+/// the stack pointer `sp`: what `pop` loads from a slot a call to the next
+/// instruction stored (x86's `call 1f; 1: pop reg`, the program counter).
+pub(crate) fn regs_of(frames: &HashMap<u64, Frame>, sp: Reg) -> HashMap<u64, HashMap<Reg, u128>> {
+    frames
+        .iter()
+        .map(|(&pc, f)| {
+            let mut regs = f.regs.clone();
+            regs.remove(&sp);
+            (pc, regs)
+        })
+        .filter(|(_, r)| !r.is_empty())
+        .collect()
 }
 
 /// The constant stack slots of the function at `entry` when each
@@ -283,17 +317,27 @@ fn meet_frame(into: &mut Frame, from: &Frame) -> bool {
 /// one is caught (jump table targets must be code). Unlike
 /// [`frame_slots`], a slot reused for other values counts where the paths
 /// that reach the instruction all stored the same one.
-pub(crate) fn stack_slots(
+pub(crate) fn stack_frames(
     insts: &BTreeMap<u64, Insn>,
     tables: &BTreeMap<u64, Vec<u64>>,
     entry: u64,
     preserved: &[Reg],
     sp: Reg,
-) -> HashMap<u64, BTreeMap<u64, Vec<u8>>> {
-    let near = |a: u128| a.abs_diff(STACK) < 1 << 32;
+) -> HashMap<u64, Frame> {
+    let bits = insts
+        .get(&entry)
+        .and_then(|i| match i {
+            Insn::Lifted(b) => Some(b.regs.width(sp).bits()),
+            Insn::Failed(_) => None,
+        })
+        .unwrap_or(64)
+        .clamp(8, 64);
+    let stack = if bits >= 64 { STACK } else { 1 << (bits - 1) };
+    let reach: u128 = if bits >= 64 { 1 << 32 } else { 1 << (bits - 2) };
+    let near = |a: u128| a.abs_diff(stack) < reach;
     let mut ins: HashMap<u64, Frame> = HashMap::new();
     let mut start = Frame::default();
-    start.regs.insert(sp, STACK);
+    start.regs.insert(sp, stack);
     ins.insert(entry, start);
     let mut work = BTreeSet::from([entry]);
     let mut steps = 0usize;
@@ -400,17 +444,7 @@ pub(crate) fn stack_slots(
             }
         }
     }
-    ins.into_iter()
-        .filter_map(|(pc, f)| {
-            let at = *f.regs.get(&sp)?;
-            let slots: BTreeMap<u64, Vec<u8>> = f
-                .slots
-                .into_iter()
-                .filter_map(|(a, v)| Some((u64::try_from(a.checked_sub(at)?).ok()?, v)))
-                .collect();
-            (!slots.is_empty()).then_some((pc, slots))
-        })
-        .collect()
+    ins
 }
 
 /// The register and constant offset that make up address `v`: a register

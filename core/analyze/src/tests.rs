@@ -862,7 +862,7 @@ fn a_pad_whose_site_is_in_no_function_is_ignored() {
 }
 
 #[test]
-fn stack_slots_follow_the_stack_pointer_across_calls() {
+fn stack_frames_follow_the_stack_pointer_across_calls() {
     let code = [
         word(0x09, 2, 0xFFC0),
         word(0x04, 0, 8),
@@ -882,7 +882,11 @@ fn stack_slots_follow_the_stack_pointer_across_calls() {
             (pc, Insn::Lifted(Arc::new(b)))
         })
         .collect();
-    let s = consts::stack_slots(&insts, &BTreeMap::new(), BASE, &Toy.preserved(), Reg(2));
+    let frames = consts::stack_frames(&insts, &BTreeMap::new(), BASE, &Toy.preserved(), Reg(2));
+    let s = consts::slots_of(&frames, Reg(2));
+    let regs = consts::regs_of(&frames, Reg(2));
+    assert_eq!(regs[&(BASE + 0x10)][&Reg(1)], 0x1234);
+    assert!(!regs[&(BASE + 0x10)].contains_key(&Reg(2)));
     assert!(!s.contains_key(&(BASE + 0x10)));
     let v = 0x1234u64.to_le_bytes().to_vec();
     assert_eq!(
