@@ -156,7 +156,7 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
                 *a = as_callback(*a);
                 break;
             case RL_WIN_CB_ARG_IF:
-                if ((int64_t)*arg_at(c, cb->arg2) == cb->value)
+                if ((int32_t)*arg_at(c, cb->arg2) == (int32_t)cb->value)
                     *a = as_callback(*a);
                 break;
             case RL_WIN_CB_FIELD:
