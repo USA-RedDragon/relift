@@ -478,6 +478,14 @@ typedef struct state {
         uint32_t coverageModulationTableCount;
         const float *pCoverageModulationTable;
     } cm;
+    float cm_table[16];
+    /** @brief VkPipelineCoverageReductionStateCreateInfoNV (VK_NV_coverage_reduction_mode). */
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkFlags flags;
+        int coverageReductionMode;
+    } cr;
     /** @brief VkPipelineCoverageToColorStateCreateInfoNV (VK_NV_fragment_coverage_to_color). */
     struct {
         VkStructureType sType;
@@ -645,7 +653,21 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
         s->cm.sType = (VkStructureType)1000152000; /* VK_STRUCTURE_TYPE_PIPELINE_COVERAGE_MODULATION_STATE_CREATE_INFO_NV */
         s->cm.pNext = s->ms.pNext;
         s->cm.coverageModulationMode = (int)k->coverage_modulation;
+        if (k->modulation_count) {
+            for (uint32_t i = 0; i < k->modulation_count && i < 16; i++)
+                s->cm_table[i] = (float)k->modulation_table[i] / 16.0f;
+            s->cm.coverageModulationTableEnable = VK_TRUE;
+            s->cm.coverageModulationTableCount = k->modulation_count;
+            s->cm.pCoverageModulationTable = s->cm_table;
+        }
         s->ms.pNext = &s->cm;
+        if (k->coverage_truncate) {
+            memset(&s->cr, 0, sizeof s->cr);
+            s->cr.sType = (VkStructureType)1000250001; /* VK_STRUCTURE_TYPE_PIPELINE_COVERAGE_REDUCTION_STATE_CREATE_INFO_NV */
+            s->cr.pNext = s->ms.pNext;
+            s->cr.coverageReductionMode = 1; /* VK_COVERAGE_REDUCTION_MODE_TRUNCATE_NV */
+            s->ms.pNext = &s->cr;
+        }
     }
     if (k->coverage_to_color) {
         memset(&s->c2c, 0, sizeof s->c2c);
@@ -700,8 +722,8 @@ typedef struct stage_key {
     /** @brief The pre-raster stage's library has the shading-rate image on (its viewport state). */
     uint32_t shading_rate;
     uint32_t samples, alpha_to_coverage, sample_shading, has_locations, raster_samples,
-        coverage_modulation, coverage_to_color;
-    uint8_t locations[16];
+        coverage_modulation, coverage_to_color, coverage_truncate, modulation_count;
+    uint8_t locations[16], modulation_table[16];
 } stage_key;
 
 typedef struct fo_key {
@@ -709,8 +731,8 @@ typedef struct fo_key {
     VkFormat color[MAX_RT], depth, stencil;
     VkPipelineColorBlendAttachmentState blend[MAX_RT];
     uint32_t sample_mask, samples, alpha_to_coverage, sample_shading, has_locations, raster_samples,
-        coverage_modulation, coverage_to_color;
-    uint8_t locations[16];
+        coverage_modulation, coverage_to_color, coverage_truncate, modulation_count;
+    uint8_t locations[16], modulation_table[16];
 } fo_key;
 
 static void vi_of(const nvn_pipe_key *k, vi_key *o)
@@ -739,8 +761,12 @@ static void stage_of(const nvn_pipe_key *k, uint32_t s, stage_key *o)
     o->raster_samples = s == 1 ? k->raster_samples : 0;
     o->coverage_modulation = s == 1 ? k->coverage_modulation : 0;
     o->coverage_to_color = s == 1 ? k->coverage_to_color : 0;
-    if (s == 1)
+    o->coverage_truncate = s == 1 ? k->coverage_truncate : 0;
+    o->modulation_count = s == 1 ? k->modulation_count : 0;
+    if (s == 1) {
         memcpy(o->locations, k->locations, sizeof o->locations);
+        memcpy(o->modulation_table, k->modulation_table, sizeof o->modulation_table);
+    }
     memcpy(o->map, k->spec_map[s], k->nspec[s] * sizeof o->map[0]);
     memcpy(o->val, k->spec[s], k->nspec[s] * sizeof o->val[0]);
     nvn_spec_sort(&o->nspec, o->map, o->val);
@@ -770,7 +796,10 @@ static void fo_of(const nvn_pipe_key *k, fo_key *o)
     o->raster_samples = k->raster_samples;
     o->coverage_modulation = k->coverage_modulation;
     o->coverage_to_color = k->coverage_to_color;
+    o->coverage_truncate = k->coverage_truncate;
+    o->modulation_count = k->modulation_count;
     memcpy(o->locations, k->locations, sizeof o->locations);
+    memcpy(o->modulation_table, k->modulation_table, sizeof o->modulation_table);
     memcpy(o->blend, k->blend, k->ncolor * sizeof o->blend[0]);
 }
 

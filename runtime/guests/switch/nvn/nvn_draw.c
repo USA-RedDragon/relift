@@ -1152,6 +1152,8 @@ typedef struct ms_read {
     bool a2c, dither, locations_on;
     /** @brief Raster samples (0 when not set), coverage modulation mode, coverage to color enable and target. */
     uint32_t raster, modulation, c2c, c2c_target;
+    /** @brief Coverage truncation: the color samples take the first raster samples' coverage, not the merged one. */
+    bool truncation;
     /** @brief The programmable sample locations (x | y << 4 in 1/16 pixel), the same for every pixel. */
     uint8_t locations[16];
 } ms_read;
@@ -1265,9 +1267,7 @@ static int read_multisample(replay *r, ms_read *out)
     out->a2c = (v[1] & 0xff) != 0;
     out->dither = (v[2] & 0xff) != 0;
     log_multisample(out, (uint32_t)v[6] & 0xff, (uint32_t)v[7] & 0xff);
-    if ((uint32_t)v[6] & 0xff)
-        return nvn_vk_stop(r, "multisample state with %s %u, which is not replayed yet", getters[6] + 23,
-                           (uint32_t)v[6] & 0xff);
+    out->truncation = ((uint32_t)v[6] & 0xff) != 0;
     memcpy(last, st->multisample, sizeof last);
     last_read = *out;
     have = true;
@@ -1278,11 +1278,13 @@ static int read_multisample(replay *r, ms_read *out)
  * @brief NVN's target independent rasterization and coverage to color, as the driver's BindMultisampleState programs
  * them (SDK 22.2.8 sdk 0x69a370 to 0x69a440; clc797.h): with raster samples above the state's samples it sets
  * SET_ANTI_ALIAS_RASTER to the raster samples' mode, SET_TIR on and SET_TIR_CONTROL to reduce coverage with alpha to
- * coverage and the Z pass count on raster samples (affinity map reduction; truncation stops before this), and
+ * coverage and the Z pass count on raster samples (affinity map reduction, or the truncating reduction), and
  * SET_TIR_MODULATION to the modulation mode (0 none, 1 RGB, 2 alpha, 3 RGBA); SET_COVERAGE_TO_COLOR takes the enable
  * and the target. The NV extensions give the same hardware states (VK_NV_framebuffer_mixed_samples, whose
- * reduction is that merge, and VK_NV_fragment_coverage_to_color), so only NVIDIA hosts with them take these; the
- * modulation table (nvnCommandBufferBindCoverageModulationTable) stops at a draw that modulates with one bound.
+ * reduction is that merge, VK_NV_coverage_reduction_mode for the truncation, and VK_NV_fragment_coverage_to_color),
+ * so only NVIDIA hosts with them take these. A bound modulation table (nvnCommandBufferBindCoverageModulationTable)
+ * gives the first raster / color samples entries, each as the driver stores it (clamped, times 16 plus a half,
+ * truncated; measured on the RTX 3090: entry k is the factor of k covered samples); truncation turns modulation off.
  */
 static int nvn_tir(replay *r, const ms_read *m, pipe_key *k, uint32_t *raster)
 {
@@ -1293,12 +1295,23 @@ static int nvn_tir(replay *r, const ms_read *m, pipe_key *k, uint32_t *raster)
                                m->raster, m->samples);
         if (m->raster != 2 && m->raster != 4 && m->raster != 8 && m->raster != 16)
             return nvn_vk_stop(r, "%u raster samples", m->raster);
-        if (m->modulation && r->st->modulation_table)
-            return nvn_vk_stop(r, "coverage modulation through a table (nvnCommandBufferBindCoverageModulationTable), "
-                                  "which is not replayed yet");
         *raster = m->raster;
         k->raster_samples = m->raster;
-        k->coverage_modulation = m->modulation;
+        if (m->truncation) {
+            if (!g.coverage_reduction)
+                return nvn_vk_stop(r, "coverage truncation on a host without NVIDIA's coverage reduction mode");
+            k->coverage_truncate = 1;
+        } else {
+            k->coverage_modulation = m->modulation;
+            if (m->modulation && r->st->modulation_table) {
+                k->modulation_count = m->raster / m->samples;
+                for (uint32_t i = 0; i < 16; i++) {
+                    float v = r->st->modulation_values[i];
+                    v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+                    k->modulation_table[i] = (uint8_t)(uint32_t)(v * 16.0f + 0.5f);
+                }
+            }
+        }
     }
     if (m->c2c) {
         if (!g.coverage_to_color)
@@ -1387,6 +1400,8 @@ static int fixed_state(replay *r, pipe_key *k)
     bool a2c_on = false, a2c_dither = false;
     k->has_locations = 0;
     k->raster_samples = k->coverage_modulation = k->coverage_to_color = 0;
+    k->coverage_truncate = k->modulation_count = 0;
+    memset(k->modulation_table, 0, sizeof k->modulation_table);
     uint32_t raster = 0;
     if (st->have_multisample) {
         ms_read m;

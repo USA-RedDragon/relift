@@ -68,6 +68,13 @@ typedef struct nvn_pipe_key {
      */
     uint32_t raster_samples, coverage_modulation, coverage_to_color;
     /**
+     * @brief Coverage truncation (the color samples take the first raster samples' coverage, not the merged one), and
+     * the coverage modulation table: its entry count (raster samples over color samples, 0 for the linear default)
+     * and the entries in sixteenths, as the driver stores them (nvnCommandBufferBindCoverageModulationTable).
+     */
+    uint32_t coverage_truncate, modulation_count;
+    uint8_t modulation_table[16];
+    /**
      * @brief The samples of a draw with alpha to coverage, plus NVN_A2C_DITHER with the dither, 0 without: the
      * host's own where it is the console's (nvn_a2c_native), the fragment program's (A2C_SPEC) elsewhere.
      */

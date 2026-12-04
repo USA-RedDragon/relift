@@ -1227,7 +1227,14 @@ static void tir_image(VkFormat f, VkImage *img, VkDeviceMemory *mem, VkImageView
  * R32_UINT one that coverage to color writes, and an RGBA8 one of white modulated by coverage (RGBA). Out: the mask
  * and the modulated red byte.
  */
-static void tir_draw(uint32_t n, float e, uint32_t *mask, uint32_t *red)
+/** @brief What a tir_draw adds to the multisample state: a modulation table and the coverage reduction mode (1 truncates). */
+typedef struct tir_extra {
+    const float *table;
+    uint32_t table_count;
+    int reduction;
+} tir_extra;
+
+static void tir_draw(uint32_t n, float e, const tir_extra *x, uint32_t *mask, uint32_t *red)
 {
     VkImage img[2];
     VkDeviceMemory mem[2];
@@ -1277,9 +1284,16 @@ static void tir_draw(uint32_t n, float e, uint32_t *mask, uint32_t *red)
         VkBool32 table;
         uint32_t count;
         const float *values;
-    } cm = { (VkStructureType)1000152000, &c2c, 0, 3, VK_FALSE, 0, NULL };
+    } cm = { (VkStructureType)1000152000, &c2c, 0, 3, x && x->table, x ? x->table_count : 0, x ? x->table : NULL };
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkFlags flags;
+        int mode;
+    } cr = { (VkStructureType)1000250001, &cm, 0, x ? x->reduction : 0 };
     VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-                                                .pNext = &cm, .rasterizationSamples = (VkSampleCountFlagBits)n };
+                                                .pNext = x && x->reduction ? (void *)&cr : (void *)&cm,
+                                                .rasterizationSamples = (VkSampleCountFlagBits)n };
     VkPipelineColorBlendAttachmentState ba[2] = { { .colorWriteMask = 0xf }, { .colorWriteMask = 0xf } };
     VkPipelineColorBlendStateCreateInfo cbs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
                                                 .attachmentCount = 2, .pAttachments = ba };
@@ -1387,7 +1401,7 @@ TEST(nvn_raster_samples_give_coverage_to_color_and_modulation_by_standard_positi
         uint32_t n = 2u << c;
         for (uint32_t e = 0; e <= 16; e++) {
             uint32_t mask, red, want = 0;
-            tir_draw(n, ((float)e + 0.5f) / 16.0f, &mask, &red);
+            tir_draw(n, ((float)e + 0.5f) / 16.0f, NULL, &mask, &red);
             for (uint32_t s = 0; s < n; s++)
                 want |= (uint32_t)(standard[c][s] <= e) << s;
             CHECK_EQ(mask, want);
@@ -1399,4 +1413,41 @@ TEST(nvn_raster_samples_give_coverage_to_color_and_modulation_by_standard_positi
     }
     if (out)
         fclose(out);
+}
+
+TEST(nvn_coverage_modulation_tables_and_truncation_by_standard_positions)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!g.mixed_samples || !g.coverage_to_color || !g.coverage_reduction) {
+        fprintf(stderr, "nvn_coverage_modulation_tables_and_truncation: no NVIDIA mixed samples, skipped\n");
+        return;
+    }
+    static const uint8_t standard[3][8] = { { 12, 4 }, { 6, 14, 2, 10 }, { 9, 7, 13, 5, 3, 1, 11, 15 } };
+    /* The entry k - 1 of a table is the factor of k covered samples, kept in sixteenths as the driver does. */
+    static const float tables[3][8] = { { 0.1f, 0.9f },
+                                        { 0.1f, 0.3f, 0.6f, 0.9f },
+                                        { 0.05f, 0.15f, 0.25f, 0.35f, 0.55f, 0.7f, 0.85f, 1.0f } };
+    for (uint32_t c = 0; c < 3; c++) {
+        uint32_t n = 2u << c;
+        uint8_t sixteenths[8];
+        for (uint32_t i = 0; i < n; i++)
+            sixteenths[i] = (uint8_t)(uint32_t)(tables[c][i] * 16.0f + 0.5f);
+        for (uint32_t e = 0; e <= 16; e++) {
+            uint32_t want = 0, mask, red, tmask, tred;
+            for (uint32_t s = 0; s < n; s++)
+                want |= (uint32_t)(standard[c][s] <= e) << s;
+            tir_extra x = { tables[c], n, 0 };
+            tir_draw(n, ((float)e + 0.5f) / 16.0f, &x, &mask, &red);
+            uint32_t k = (uint32_t)__builtin_popcount(want);
+            CHECK_EQ(mask, want);
+            CHECK_EQ(red, k ? (255u * sixteenths[k - 1] + 7u) / 16u : 0u);
+            tir_extra t = { NULL, 0, 1 };
+            tir_draw(n, ((float)e + 0.5f) / 16.0f, &t, &tmask, &tred);
+            bool first = (want & 1u) != 0;
+            CHECK_EQ(tmask, first ? want : 0u);
+            CHECK_EQ(tred, first ? 255u : 0u);
+        }
+    }
 }
