@@ -81,7 +81,7 @@ enum rl_win_cb_kind {
     RL_WIN_CB_FIELD = 2,
     /** @brief Arguments arg and arg2 are the first and the end of an array of functions. */
     RL_WIN_CB_ARRAY = 3,
-    /** @brief Argument arg is the function when argument arg2 equals value. */
+    /** @brief Argument arg is the function when argument arg2, an int, equals value. */
     RL_WIN_CB_ARG_IF = 4,
 };
 
