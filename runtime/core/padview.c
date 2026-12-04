@@ -223,12 +223,29 @@ void rl_padview_pad_word(unsigned model, const char *token, char *out, size_t si
     snprintf(out, size, "%s", word);
 }
 
+void rl_padview_mouse_word(const char *name, char *out, size_t size)
+{
+    static const struct {
+        const char *n, *w;
+    } m[] = { { "left", "Left click" },   { "right", "Right click" }, { "middle", "Middle click" },
+              { "back", "Mouse back" },   { "forward", "Mouse forward" }, { "look_x", "Mouse" },
+              { "look_y", "Mouse" } };
+    if (!out || !size)
+        return;
+    for (size_t i = 0; name && i < sizeof m / sizeof m[0]; i++)
+        if (!strcmp(name, m[i].n)) {
+            snprintf(out, size, "%s", m[i].w);
+            return;
+        }
+    snprintf(out, size, "Mouse %s", name ? name : "");
+}
+
 const char *rl_padview_name(unsigned model)
 {
     static const char *const names[RL_PAD_MODEL_COUNT] = {
         [RL_PAD_KBM] = "Keyboard and mouse",
         [RL_PAD_XBOX360] = "Xbox 360 pad",
-        [RL_PAD_XBOXONE] = "Xbox One / Series pad",
+        [RL_PAD_XBOXONE] = "Xbox One pad",
         [RL_PAD_XBOXSERIES] = "Xbox Series pad",
         [RL_PAD_DS4] = "DualShock 4 pad",
         [RL_PAD_DUALSENSE] = "DualSense pad",

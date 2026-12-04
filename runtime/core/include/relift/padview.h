@@ -39,7 +39,13 @@ RL_RUNTIME_API unsigned rl_padview_targets(unsigned model, const char *binding, 
  */
 RL_RUNTIME_API void rl_padview_pad_word(unsigned model, const char *token, char *out, size_t n);
 
-/** @brief The picture's name on its card: "Xbox One / Series pad", "Keyboard and mouse". */
+/**
+ * @brief The word for a `mouse:` input of a binding ("Left click", "Mouse back"); mouse movement (look_x, look_y) is
+ * "Mouse". An unknown name gives "Mouse <name>". Always writes a word.
+ */
+RL_RUNTIME_API void rl_padview_mouse_word(const char *name, char *out, size_t n);
+
+/** @brief The picture's name on its card: "Xbox One pad", "Xbox Series pad", "Keyboard and mouse". */
 RL_RUNTIME_API const char *rl_padview_name(unsigned model);
 
 #endif

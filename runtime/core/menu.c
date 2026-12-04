@@ -595,15 +595,7 @@ static void binding_words(unsigned model, const char *b, char *keys, size_t kn, 
                 if (!strstr(keys, w))
                     snprintf(keys + strlen(keys), kn - strlen(keys), "%s%s", *keys ? ", " : "", w);
             } else if (!strcmp(tok, "mouse")) {
-                static const struct {
-                    const char *n, *w;
-                } m[] = { { "left", "Left click" },   { "right", "Right click" }, { "middle", "Middle click" },
-                          { "back", "Mouse back" },   { "forward", "Mouse forward" }, { "look_x", "Mouse look" },
-                          { "look_y", "Mouse look" } };
-                snprintf(w, sizeof w, "Mouse %s", name);
-                for (size_t i = 0; i < sizeof m / sizeof m[0]; i++)
-                    if (!strcmp(name, m[i].n))
-                        snprintf(w, sizeof w, "%s", m[i].w);
+                rl_padview_mouse_word(name, w, sizeof w);
                 if (!strstr(keys, w))
                     snprintf(keys + strlen(keys), kn - strlen(keys), "%s%s", *keys ? ", " : "", w);
             } else if (!strncmp(tok, "gamepad", 7)) {
