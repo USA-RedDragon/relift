@@ -3631,6 +3631,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
             return nvn_vk_stop(r, "program %s has no room for its alpha test constant", mods[1]->key);
         k.spec_map[1][k.nspec[1]] = (VkSpecializationMapEntry){ ALPHA_FUNC_SPEC, 4 * k.nspec[1], 4 };
         k.spec[1][k.nspec[1]++] = (uint32_t)func;
+        /* sorted by id like the warm-up's key: the driver's cache key hashes the specialization info in order */
+        nvn_spec_sort(&k.nspec[1], k.spec_map[1], k.spec[1]);
     }
     if (!mods[0])
         return nvn_vk_stop(r, "draw without a vertex program");
@@ -4019,6 +4021,7 @@ static int mesh_alpha(replay *r, pipe_key *k, module *frag)
         return nvn_vk_stop(r, "program %s has no room for its alpha test constant", frag->key);
     k->spec_map[1][k->nspec[1]] = (VkSpecializationMapEntry){ ALPHA_FUNC_SPEC, 4 * k->nspec[1], 4 };
     k->spec[1][k->nspec[1]++] = (uint32_t)func;
+    nvn_spec_sort(&k->nspec[1], k->spec_map[1], k->spec[1]);
     return RL_OK;
 }
 

@@ -890,6 +890,18 @@ VkShaderModule nvn_module_acquire(nvn_shader_id id)
     return have;
 }
 
+bool nvn_module_key(nvn_shader_id id, char key[65])
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    if (m)
+        memcpy(key, m->key, 65);
+    pthread_mutex_unlock(&g_lock);
+    return m && !m->external;
+}
+
 void nvn_module_release(nvn_shader_id id)
 {
     VkShaderModule *h;
