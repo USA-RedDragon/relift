@@ -3484,8 +3484,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
                      .base = base, .iaddr = iaddr };
     if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
         return rc;
-    if ((rc = mark_stage_writes(r, st, mods, 0, 4)) != RL_OK)
-        return rc;
+    mark_stage_writes(st, mods, 0, 4);
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     if (indexed && !nvn_vk_reading_guest(nvn_gpu_guest(iaddr), (uint64_t)count * (itype == 0 ? 1 : itype == 1 ? 2 : 4)))
