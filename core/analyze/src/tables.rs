@@ -319,8 +319,9 @@ fn frame_base(
 }
 
 /// The targets of the computed jump `jump` at `pc`, or `None` when it is not
-/// a jump table this recognizes. `block_at` lifts the instruction at an
-/// address; `entering` gives the conditional branch of the function that
+/// a jump table this recognizes. `block_at` gives the instruction that
+/// ends at an address (its address and block): a discovered one, or for a
+/// fixed-length instruction set the one a granule before; `entering` gives the conditional branch of the function that
 /// jumps to an address; `known` gives the registers known to be constant at
 /// an address and the constant frame slots of a register. The body may
 /// store to stack slots of `fe`'s stack pointer.
@@ -329,7 +330,7 @@ pub(crate) fn resolve(
     pc: u64,
     jump: &Block,
     fe: &dyn Frontend,
-    block_at: &mut dyn FnMut(u64) -> Option<Arc<Block>>,
+    block_at: &mut dyn FnMut(u64) -> Option<(u64, Arc<Block>)>,
     entering: &dyn Fn(u64) -> Option<Arc<Block>>,
     known: &Known<'_>,
 ) -> Option<Vec<u64>> {
@@ -349,9 +350,7 @@ pub(crate) fn resolve(
         if body.len() > RUN_BACK {
             return None;
         }
-        let prev = at
-            .checked_sub(granule)
-            .and_then(|a| block_at(a).map(|b| (a, b)));
+        let prev = block_at(at);
         match prev {
             Some((a, b)) if falls_into(&b, at) && !matches!(b.exit.next, Next::Select { .. }) => {
                 if !stores_to_stack(&b, sp) {
@@ -430,10 +429,7 @@ pub(crate) fn resolve(
         let mut back = branch.pc;
         let mut skipped = 0;
         while check.len() <= CMP_BACK && skipped <= SKIP_BACK {
-            let Some(prev) = back.checked_sub(granule) else {
-                break;
-            };
-            let Some(b) = block_at(prev) else {
+            let Some((prev, b)) = block_at(back) else {
                 break;
             };
             if !falls_into(&b, back) || writes(&b, r) {
@@ -466,10 +462,7 @@ pub(crate) fn resolve(
             let mut window = Vec::new();
             let mut back = check[0].pc;
             while window.len() < COPY_BACK {
-                let Some(prev) = back.checked_sub(granule) else {
-                    break;
-                };
-                let Some(b) = block_at(prev) else {
+                let Some((prev, b)) = block_at(back) else {
                     break;
                 };
                 if !falls_into(&b, back) {

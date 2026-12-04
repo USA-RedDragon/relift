@@ -373,9 +373,24 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         let mut found = false;
         let mut resolved = Vec::new();
         for (pc, b) in jumps {
-            let mut at = |a: u64| match lifter.get(a) {
-                Insn::Lifted(b) => Some(b),
-                Insn::Failed(_) => None,
+            let granule = fe.granule();
+            let mut at = |next: u64| {
+                let known = insts
+                    .range(..next)
+                    .rev()
+                    .take(16)
+                    .find_map(|(&a, i)| match i {
+                        Insn::Lifted(b) if a + u64::from(b.len) == next => Some((a, b.clone())),
+                        _ => None,
+                    });
+                if known.is_some() || granule == 1 {
+                    return known;
+                }
+                let a = next.checked_sub(granule)?;
+                match lifter.get(a) {
+                    Insn::Lifted(b) => Some((a, b)),
+                    Insn::Failed(_) => None,
+                }
             };
             let entering = |a: u64| {
                 insts.values().find_map(|i| match i {
