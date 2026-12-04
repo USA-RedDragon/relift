@@ -681,10 +681,21 @@ pub(super) fn out(c: &mut Ctx, i: &Inst) -> Res<()> {
     };
     let emit = i.has("EMIT") || i.has("EMIT_THEN_CUT");
     let cut = i.has("CUT") || i.has("EMIT_THEN_CUT");
+    if c.gs_compute && stream != 0 && c.sph().output_topology() != 1 {
+        return bad("a geometry program as a compute shader that emits strips to another stream");
+    }
     if emit {
         c.xfb_emit(stream);
     }
     if c.gs_compute {
+        if stream == 0 {
+            if emit {
+                c.gs_emit()?;
+            }
+            if cut {
+                c.gs_cut();
+            }
+        }
     } else if stream == 0 {
         if emit {
             c.m.emit_void(OP_EMIT_VERTEX, &[]);
@@ -834,10 +845,11 @@ pub(crate) fn modes(c: &mut Ctx, main: u32) -> Res<()> {
         Stage::Geometry if c.gs_compute => {
             let sph = c.sph();
             c.iface.output_vertices = sph.max_output_vertices().max(1);
-            if sph.output_topology() != 1 {
-                return bad(
-                    "a geometry program as a compute shader with other than a point list output",
-                );
+            if !matches!(sph.output_topology(), 1 | 6 | 7) {
+                return bad(format!(
+                    "a geometry program as a compute shader with output topology {}",
+                    sph.output_topology()
+                ));
             }
         }
         Stage::Geometry => {

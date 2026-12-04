@@ -36,6 +36,7 @@
 #include <relift/frame.h>
 
 #include "nvn_capture.h"
+#include "nvn_gs_table.h"
 #include "nvn_module.h"
 #include "nvn_pipe.h"
 #include <relift/progconst.h>
@@ -96,7 +97,7 @@ static void memrep_anywhere(const nvn_module *m)
  * in any stage the written-page bitmap's address.
  */
 #define FIXED_STAGES                                                                                                   \
-    (VK_SHADER_STAGE_ALL_GRAPHICS | (g.draw_mesh_tasks ? VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT : 0))
+    (VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_COMPUTE_BIT | (g.draw_mesh_tasks ? VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT : 0))
 /**
  * @brief Whether the global stores of the programs that make batches write anywhere can reach program code: the guest
  * range [lowest base, highest base + 4 GiB) of the 64-bit words of their c[0] tables (a base plus a 32-bit offset,
@@ -323,11 +324,24 @@ typedef struct fixed_push {
     uint64_t written_pages;
     /** @brief The device address of a memory path capture's records (nvn_xfb.c), at PUSH_XFB_SCRATCH. */
     uint64_t xfb_scratch;
-    /**
-     * @brief The device address of an indirect mesh draw's first tasks, one u32 per draw by DrawIndex, at
-     * PUSH_FIRST_TASKS (draw_mesh_gpu); 0 for every other draw.
-     */
-    uint64_t first_tasks;
+    union {
+        /**
+         * @brief The device address of an indirect mesh draw's first tasks, one u32 per draw by DrawIndex, at
+         * PUSH_FIRST_TASKS (draw_mesh_gpu); 0 for every other draw.
+         */
+        uint64_t first_tasks;
+        /**
+         * @brief A geometry program run as compute (gscomp.rs), whose push words from offset 32 are not a mesh
+         * program's: the device addresses of the vertex pass's records (PUSH_GS_RECORDS), of the primitive vertex
+         * table (PUSH_GS_TABLE), the invocations of the dispatch, or for the vertex pass the first vertex index its
+         * records start from (PUSH_GS_COUNT), and the rasterized output rows (PUSH_GS_OUT).
+         */
+        struct {
+            uint64_t gs_records, gs_table;
+            uint32_t gs_count, gs_pad;
+            uint64_t gs_out;
+        };
+    };
 } fixed_push;
 
 typedef nvn_module module;
@@ -610,7 +624,7 @@ static bool layouts(void)
     VkDescriptorSetLayoutBinding ub[USER_BINDINGS * NVN_STAGES], db[(DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * NVN_STAGES];
     static const VkShaderStageFlags stage_bits[NVN_STAGES] = { VK_SHADER_STAGE_VERTEX_BIT,
                                                                VK_SHADER_STAGE_FRAGMENT_BIT,
-                                                               VK_SHADER_STAGE_GEOMETRY_BIT,
+                                                               VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
                                                                VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
                                                                VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT,
                                                                0,
@@ -3125,9 +3139,9 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
  */
 static int geometry_draw(replay *r, const module *gs, uint32_t mode)
 {
-    if (!g.geometry_shader)
+    if (!g.geometry_shader && !gs->gs_row_words)
         return nvn_vk_stop(r, "geometry program %s: the host device has no geometry shaders", gs->key);
-    if (gs->writes_viewport)
+    if (gs->writes_viewport && !gs->gs_row_words)
         return nvn_vk_stop(r, "geometry program %s writes the viewport index", gs->key);
     if (!nvn_draw_geometry_input_ok(mode))
         return nvn_vk_stop(r, "geometry program %s after primitive mode %u, which no geometry program takes", gs->key,
@@ -3284,6 +3298,221 @@ static state_memo *state_memo_find(const nvn_gfx *st, const pipe_key *k, module 
     return m;
 }
 
+
+/** @brief Bytes of one vertex's record in the vertex pass's output (the translator's gscomp::RECORD_BYTES). */
+#define GS_RECORD_BYTES 0x400u
+/** @brief Most bytes of records or output rows a geometry draw run as compute makes. */
+#define GS_MAX_BYTES (256ull << 20)
+
+/** @brief The buffers of the geometry-as-compute passes, shared by every such draw: each waits for the device first. */
+static struct {
+    staging records, table, rows;
+    uint64_t records_gpu, table_gpu, rows_gpu;
+} gsb;
+
+/** @brief Grows s to hold bytes, with a device address in *gpu. */
+static bool gs_buffer(staging *s, uint64_t *gpu, uint64_t bytes)
+{
+    if (s->size >= bytes) {
+        VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = s->buf };
+        *gpu = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
+        return true;
+    }
+    if (s->buf)
+        nvn_vk_staging_free(s);
+    return nvn_vk_xfb_scratch_new(s, bytes < 4096 ? 4096 : bytes, gpu);
+}
+
+/** @brief The draw index value of vertex i of a draw (an index plus the base vertex, else the vertex number). */
+static int gs_index(replay *r, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first, uint32_t i,
+                    int64_t *v)
+{
+    if (!indexed) {
+        *v = (int64_t)first + i;
+        return RL_OK;
+    }
+    const uint8_t *ip = r->mem + nvn_gpu_guest(iaddr);
+    uint32_t x = itype == 0 ? ip[i] : itype == 1 ? (uint32_t)ip[2 * i] | (uint32_t)ip[2 * i + 1] << 8 : rl_ld32(ip, 4ull * i);
+    *v = (int64_t)x + base;
+    return RL_OK;
+}
+
+/** @brief The draw run for a geometry program as compute (gscomp.rs): see the comments inside. */
+static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode, bool indexed, uint32_t itype,
+                           uint64_t iaddr, int32_t base, uint32_t first, uint32_t count, fixed_push *fp)
+{
+    nvn_gfx *st = r->st;
+    module *gs = mods[2];
+    int rc;
+    module *gbase = module_of(r, st->code[2], 2);
+    if (!gbase)
+        return RL_PENDING;
+    module *stash = module_helper(r, "stash", mods[0], 0), *pass = module_helper(r, "pass", gbase, 0);
+    if (!stash || !pass)
+        return RL_PENDING;
+    if (pass->other_sets || stash->other_sets)
+        return nvn_vk_stop(r, "a helper of geometry program %s uses a set the layer does not bind", gs->key);
+    if (k->primitive_restart && indexed)
+        return nvn_vk_stop(r, "geometry program %s after an indexed draw with primitive restart", gs->key);
+    if (st->inst_count != 1)
+        return nvn_vk_stop(r, "geometry program %s in a draw of %u instances, which the compute back end does not take",
+                           gs->key, st->inst_count);
+    uint32_t nprims;
+    if (!nvn_xfb_primitives(mode, count, &nprims) || !nvn_gs_corners(mode))
+        return nvn_vk_stop(r, "geometry program %s after primitive mode %u", gs->key, mode);
+    uint32_t corners = nvn_gs_corners(mode), inv = gs->gs_invocations ? gs->gs_invocations : 1;
+    uint64_t threads = (uint64_t)nprims * inv, slots = threads * gs->gs_max_vertices;
+    uint64_t out_corners = gs->gs_topology == 6 ? 2 : gs->gs_topology == 7 ? 3 : 1;
+    if (!nprims || !count)
+        return RL_OK;
+    if (threads > 65535ull * 64)
+        return nvn_vk_stop(r, "geometry program %s over %u primitives, past what one dispatch covers", gs->key, nprims);
+    if (slots * 4ull * gs->gs_row_words > GS_MAX_BYTES)
+        return nvn_vk_stop(r, "geometry program %s output of %llu vertices is past the %llu MiB of rows", gs->key,
+                           (unsigned long long)slots, (unsigned long long)(GS_MAX_BYTES >> 20));
+    const module *lm[5] = { pass, mods[1], NULL, NULL, NULL };
+    nvn_shader_id link[5] = { 0 };
+    if (!nvn_module_link((module *const *)lm, link))
+        return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings geometry program %s writes",
+                           mods[1] ? mods[1]->key : "none", gs->key);
+    pipe_key kp = *k, kv = *k;
+    kp.mods[0] = link[0] ? link[0] : pass->id;
+    if (mods[1])
+        kp.mods[1] = link[1];
+    kp.mods[2] = 0;
+    kp.nattr = kp.nbind = kp.nint = 0;
+    kp.nspec[0] = kp.nspec[2] = 0;
+    static const uint32_t list[8] = { 0, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, 0, 0, 0, 0, VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+                                      VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+    kp.topology = list[gs->gs_topology & 7];
+    kp.primitive_restart = 0;
+    kv.mods[0] = stash->id;
+    kv.mods[1] = kv.mods[2] = 0;
+    kv.nspec[1] = kv.nspec[2] = 0;
+    kv.rasterizer_discard = 1;
+    kv.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+    kv.primitive_restart = 0;
+    kv.sample_shading = 0;
+    kv.alpha_to_coverage = 0;
+    nvn_core_leave();
+    VkPipeline pv = nvn_pipe_graphics(&kv), pp = nvn_pipe_graphics(&kp);
+    if (!pv || !pp)
+        return nvn_vk_stop(r, "the host driver cannot make a pipeline for geometry program %s run as compute: %s",
+                           gs->key, nvn_pipe_why());
+    uint32_t n_spec = k->nspec[2];
+    VkSpecializationMapEntry smap[MAX_SPECS];
+    uint32_t sval[MAX_SPECS];
+    memcpy(smap, k->spec_map[2], n_spec * sizeof smap[0]);
+    memcpy(sval, k->spec[2], n_spec * sizeof sval[0]);
+    nvn_spec_sort(&n_spec, smap, sval);
+    VkPipeline pg = nvn_pipe_gs_compute(gs->id, n_spec, smap, sval);
+    if (!pg)
+        return nvn_vk_stop(r, "the host driver cannot make a compute pipeline for geometry program %s: %s", gs->key,
+                           nvn_pipe_why());
+    const char *program_keys[5] = { stash->key, mods[1] ? mods[1]->key : NULL, gs->key, NULL, NULL };
+    nvn_pipe_record_graphics(program_keys, &kp);
+    note_last("draw", mods, 5);
+    check_slots(st, mods, 0, 4);
+    draw_data dd = { .k = &kv, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
+                     .base = base, .iaddr = iaddr };
+    if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
+        return rc;
+    if ((rc = mark_stage_writes(r, st, mods, 0, 4)) != RL_OK)
+        return rc;
+    if (!nvn_vk_flush(r))
+        return nvn_vk_stop(r, "the host device failed a submit");
+    if (indexed && !nvn_vk_reading_guest(nvn_gpu_guest(iaddr), (uint64_t)count * (itype == 0 ? 1 : itype == 1 ? 2 : 4)))
+        return nvn_vk_stop(r, "the host device failed a submit");
+    int64_t lo = INT64_MAX, hi = -1;
+    for (uint32_t i = 0; i < count; i++) {
+        int64_t v;
+        gs_index(r, indexed, itype, iaddr, base, first, i, &v);
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+    }
+    if (lo < 0 || (uint64_t)(hi - lo + 1) * GS_RECORD_BYTES > GS_MAX_BYTES)
+        return nvn_vk_stop(r, "geometry program %s over vertices %lld to %lld, past the records the pass keeps", gs->key,
+                           (long long)lo, (long long)hi);
+    uint64_t span = (uint64_t)(hi - lo + 1);
+    if (!gs_buffer(&gsb.records, &gsb.records_gpu, span * GS_RECORD_BYTES) ||
+        !gs_buffer(&gsb.table, &gsb.table_gpu, 4ull * nprims * corners) ||
+        !gs_buffer(&gsb.rows, &gsb.rows_gpu, slots * 4ull * gs->gs_row_words))
+        return nvn_vk_stop(r, "cannot make the buffers of geometry program %s run as compute", gs->key);
+    uint32_t *tab = (uint32_t *)gsb.table.map;
+    for (uint32_t p = 0; p < nprims; p++)
+        for (uint32_t c = 0; c < corners; c++) {
+            int64_t v;
+            gs_index(r, indexed, itype, iaddr, base, first, nvn_gs_vertex_at(mode, p, c, count), &v);
+            tab[p * corners + c] = (uint32_t)(v - lo);
+        }
+    nvn_xfb_draw xd;
+    memset(&xd, 0, sizeof xd);
+    if ((rc = nvn_xfb_draw_prepare(r, gs, mode, count, &xd)) != RL_OK)
+        return rc;
+    uint64_t scratch = xd.scratch;
+    if (!scratch && gs->xfb_record && !nvn_xfb_scratch(r, (uint64_t)nprims * gs->xfb_slots * gs->xfb_record, &scratch))
+        return nvn_vk_stop(r, "cannot make the capture records of geometry program %s", gs->key);
+    memset(gsb.rows.map, 0, slots * 4ull * gs->gs_row_words);
+    memset(gsb.records.map, 0, span * GS_RECORD_BYTES);
+    fixed_push vfp = *fp, gfp = *fp, pfp = *fp;
+    vfp.xfb_scratch = gfp.xfb_scratch = pfp.xfb_scratch = scratch;
+    vfp.gs_records = gfp.gs_records = pfp.gs_records = gsb.records_gpu;
+    gfp.gs_table = gsb.table_gpu;
+    vfp.gs_count = (uint32_t)lo;
+    gfp.gs_count = (uint32_t)threads;
+    gfp.gs_out = pfp.gs_out = vfp.gs_out = gsb.rows_gpu;
+    VkRect2D area;
+    if ((rc = nvn_counters_prepare(r)) != RL_OK)
+        return rc;
+    bool layered = pass->writes_layer;
+    if (!nvn_vk_begin_rendering_layered(r, &area, layered))
+        return nvn_vk_stop(r, "draw without render targets (%u color, first %p, depth %p)", st->ncolor,
+                           st->ncolor ? (void *)st->color[0].v : NULL, (void *)st->depth.v);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pv);
+    nvn_pipe_set_dynamic(g.cb, &kv);
+    nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
+    bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
+    nvn_cmd_push(d.layout, FIXED_STAGES, sizeof vfp, &vfp);
+    dynamic_state(r, area);
+    for (uint32_t i = 0; i < dd.nb; i++)
+        nvn_cmd_bind_vertex(dd.binding[i], dd.vbuf[i], dd.offs[i]);
+    if (dd.has_def)
+        nvn_cmd_bind_vertex(DEFAULT_BINDING, g.arena.buf, dd.def_off);
+    for (uint32_t j = 0; j < kv.nint; j++)
+        nvn_cmd_bind_vertex(NVN_VERTEX_BUFFERS + j, g.arena.buf, dd.int_off[j]);
+    if (indexed) {
+        nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
+        VK(vkCmdDrawIndexed)(g.cb, count, 1, 0, base, 0);
+    } else {
+        VK(vkCmdDraw)(g.cb, count, 1, first, 0);
+    }
+    nvn_vk_end_rendering();
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pg);
+    nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.layout, 0, 3, dd.sets);
+    bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.layout, d.set_layout[4]);
+    nvn_cmd_push(d.layout, FIXED_STAGES, sizeof gfp, &gfp);
+    VK(vkCmdDispatch)(g.cb, (uint32_t)((threads + 63) / 64), 1, 1);
+    nvn_vk_barrier(g.cb);
+    if (!nvn_vk_begin_rendering_layered(r, &area, layered))
+        return nvn_vk_stop(r, "draw without render targets after geometry program %s", gs->key);
+    uint32_t counted = nvn_counters_begin(st, false, false);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pp);
+    nvn_pipe_set_dynamic(g.cb, &kp);
+    if (kp.shading_rate)
+        nvn_shading_rate_bind(st);
+    nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
+    bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
+    nvn_cmd_push(d.layout, FIXED_STAGES, sizeof pfp, &pfp);
+    dynamic_state(r, area);
+    VK(vkCmdDraw)(g.cb, (uint32_t)(slots * out_corners), 1, 0, 0);
+    nvn_vk_pass_drew(pass->key, mods[1] ? mods[1]->key : NULL, (uint32_t)(slots * out_corners));
+    nvn_texset_uses_recorded();
+    nvn_counters_end(counted);
+    if (xd.mem && (rc = nvn_xfb_draw_finish(r, &xd)) != RL_OK)
+        return rc;
+    return RL_OK;
+}
+
 /** @brief A draw: mode, then indexed (index type, index address, base vertex) or not (first vertex), and count. */
 static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first,
                 uint32_t count)
@@ -3346,7 +3575,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (mods[2] && (rc = geometry_draw(r, mods[2], mode)) != RL_OK)
         return rc;
     const module *last = nvn_module_last_stage(mods);
-    if (!nvn_module_link(mods, k.mods))
+    bool gsc = mods[2] && mods[2]->gs_row_words;
+    if (!gsc && !nvn_module_link(mods, k.mods))
         return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings the stage before it writes",
                            mods[1]->key);
     fixed_push fp = {
@@ -3380,6 +3610,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
             sm->valid = true;
         }
     }
+    if (gsc)
+        return draw_gs_compute(r, &k, mods, mode, indexed, itype, iaddr, base, first, count, &fp);
     if (ph.on > 0)
         ph_mark(PH_VERTEX_KEY);
     k.capture_stats = g.pipe_exec && nvn_pipe_stats_wants(mods[1] ? mods[1]->key : NULL);

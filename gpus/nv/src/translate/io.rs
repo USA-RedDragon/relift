@@ -158,6 +158,7 @@ pub(crate) struct State {
     pub vtg: vtg::State,
     pub mesh: mesh::State,
     pub xfb: xfb::State,
+    pub gs: gscomp::State,
 }
 
 /// Records how each fragment input is sampled before any code is emitted.
@@ -633,15 +634,14 @@ impl Ctx {
         }
         let f = self.f32t();
         let u = self.u32t();
-        let xfb = self.xfb_memory() || self.gs_compute;
+        let gs = self.gs_compute || self.vs_stash;
+        let xfb = self.xfb_memory() || gs;
         let v2 = self.m.t_vec(u, 2);
         let first_tasks = self.io.mesh.first_tasks();
         // A geometry program as compute is never a mesh program: their
         // push words from offset 32 do not meet.
-        let st = if self.gs_compute {
-            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2, v2, u])
-        } else if first_tasks {
-            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2])
+        let st = if gs {
+            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2, v2, u, v2])
         } else if xfb {
             self.m.t_struct_unique(&[f, f, u, u, v2, v2])
         } else if self.host.mirror_writes {
@@ -660,10 +660,11 @@ impl Ctx {
         if xfb || first_tasks {
             self.m.member_deco(st, 5, 35, &[xfb::PUSH_XFB_SCRATCH]);
         }
-        if self.gs_compute {
+        if gs {
             self.m.member_deco(st, 6, 35, &[gscomp::PUSH_GS_RECORDS]);
             self.m.member_deco(st, 7, 35, &[gscomp::PUSH_GS_TABLE]);
             self.m.member_deco(st, 8, 35, &[gscomp::PUSH_GS_COUNT]);
+            self.m.member_deco(st, 9, 35, &[gscomp::PUSH_GS_OUT]);
         } else if first_tasks {
             self.m.member_deco(st, 6, 35, &[PUSH_FIRST_TASKS]);
         }
@@ -1034,6 +1035,7 @@ fn ast(c: &mut Ctx, i: &Inst) -> Res<()> {
         let u = c.load_reg(tuple_reg(s, k)?);
         c.store_slot(&slot, u);
         c.xfb_store(off + 4 * k, u);
+        c.stash_store(off + 4 * k, u);
     }
     Ok(())
 }

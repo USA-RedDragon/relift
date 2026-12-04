@@ -1057,6 +1057,13 @@ bool nvn_shader_find_kernel(uint32_t name_hash, char key[65]);
 #define NVN_IFACE_XFB 15u
 /** @brief Record kind: the program captures through memory, `bank` bytes a record, `offset` records an input primitive. */
 #define NVN_IFACE_XFB_MEMORY 16u
+/**
+ * @brief Record kind: the program is a geometry program run as a compute shader (the table's RECORD_GS_COMPUTE):
+ * `bank` words in a row of its rasterized output, `offset` vertices an invocation may emit, and in `spec` the output
+ * topology (1 point list, 6 line strip, 7 triangle strip) in the low byte and the invocations an input primitive
+ * runs over it.
+ */
+#define NVN_IFACE_GS_COMPUTE 21u
 /** @brief Record kind: memory capture buffer `bank`'s words from `offset` take the four select bytes of `spec`. */
 #define NVN_IFACE_XFB_SELECT 17u
 /**

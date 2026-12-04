@@ -35,6 +35,7 @@ pub use host::{
     MeshLimits, SEGMENT_COUNT_DEFAULT, SEGMENT_COUNT_SPEC, SEGMENT_SHIFT_DEFAULT,
     SEGMENT_SHIFT_SPEC, Warp, WarpPath,
 };
+pub use io::gscomp::{Comp as GsComp, GsOut, pass_vertex as gs_pass_vertex};
 pub use io::mesh::{
     Component, MESH_FIRST_TASK_OFFSET, MeshPath, MeshPipeline, MeshTopology,
     fallback as mesh_fallback, mesh_components,
@@ -137,6 +138,9 @@ pub struct Interface {
     /// The translation captures through memory instead of the host's
     /// transform feedback (see the `io::xfb` module), with this record form.
     pub xfb_memory: Option<XfbMemory>,
+    /// A geometry program running as a compute shader: the rows it stores
+    /// for the rasterizer.
+    pub gs_compute: Option<io::gscomp::GsOut>,
     pub inputs: BTreeMap<u32, Option<Interp>>,
     pub outputs: BTreeSet<u32>,
     /// Constant banks read, by bank number (see [`cbuf_binding`]).
@@ -346,6 +350,10 @@ pub struct Options {
     /// with geometry shaders (a host without them always does): see
     /// [`io::xfb`].
     pub gs_compute: bool,
+    /// Translate a vertex program to store the attributes it writes to
+    /// the record of its vertex too, for a geometry program that runs as
+    /// a compute shader after it ([`io::gscomp`]).
+    pub vs_stash: bool,
     /// Compute back end: guest task or mesh workgroups to run in one
     /// workgroup, each in its own 32 invocations (1, 2 or 4; 0 takes the
     /// host's [`HostProfile::mesh_slots`]), so that a workgroup fills a host
@@ -413,6 +421,8 @@ pub(crate) struct Code {
 pub(crate) struct Ctx {
     /// A geometry program running as a compute shader ([`Options::gs_compute`]).
     pub(crate) gs_compute: bool,
+    /// A vertex program that stashes its outputs ([`Options::vs_stash`]).
+    pub(crate) vs_stash: bool,
     pub m: Module,
     pub glsl: u32,
     pub stage: Stage,
@@ -1356,6 +1366,7 @@ impl Ctx {
             math: o.math,
             host: o.host.clone(),
             gs_compute: stage == Stage::Geometry && (o.gs_compute || !o.host.geometry_shader),
+            vs_stash: stage == Stage::Vertex && o.vs_stash,
             denorm: denorm::State::default(),
             funcs: Vec::new(),
             clock_vars: None,
@@ -1378,9 +1389,17 @@ impl Ctx {
     /// A context for a module the translator builds without a guest
     /// program (the helper passes of a back end).
     pub(crate) fn bare(stage: Stage) -> Ctx {
+        Ctx::bare_for(stage, &HostProfile::default())
+    }
+
+    /// As [`Ctx::bare`], for a host.
+    pub(crate) fn bare_for(stage: Stage, host: &HostProfile) -> Ctx {
         Ctx::new(
             stage,
-            &Options::default(),
+            &Options {
+                host: host.clone(),
+                ..Options::default()
+            },
             tex::Prep::new(&Code {
                 insts: Vec::new(),
                 asserts: HashSet::new(),
@@ -1409,6 +1428,10 @@ impl Ctx {
     /// The module of a helper whose `main` is complete: execution model
     /// `model`, with a local size for compute.
     pub(crate) fn helper_finish(mut self, main: u32, model: u32, local: &[u32]) -> Vec<u32> {
+        if self.iface.global_memory {
+            self.cap(5347);
+            self.exts.insert("SPV_KHR_physical_storage_buffer");
+        }
         for &cap in &self.caps {
             crate::spirv::inst(&mut self.m.caps, op::CAPABILITY, &[cap]);
         }
@@ -1418,7 +1441,8 @@ impl Ctx {
         let mut e = vec![self.glsl];
         e.extend(crate::spirv::str_words("GLSL.std.450"));
         crate::spirv::inst(&mut self.m.ext, op::EXT_INST_IMPORT, &e);
-        crate::spirv::inst(&mut self.m.head, op::MEMORY_MODEL, &[0, 1]);
+        let addressing = if self.iface.global_memory { 5348 } else { 0 };
+        crate::spirv::inst(&mut self.m.head, op::MEMORY_MODEL, &[addressing, 1]);
         let mut ep = vec![model, main];
         ep.extend(crate::spirv::str_words("main"));
         ep.extend(self.outputs.values());
@@ -1500,6 +1524,7 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     io::vtg::modes(&mut c, entry)?;
     if c.gs_compute {
         io::gscomp::lower(&mut c);
+        c.iface.gs_compute = io::gscomp::out_layout(&c.sph_words).ok();
     }
     let mut iface: Vec<u32> = Vec::new();
     iface.extend(c.inputs.values());

@@ -966,10 +966,11 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65])
 
 void nvn_shader_helper_key(const char *kind, const char *key, char hkey[65])
 {
-    static const char scan[] = "relift mesh scan", vertex[] = "relift mesh vertex";
-    const char *what = !strcmp(kind, "scan") ? scan : vertex;
+    static const char scan[] = "relift mesh scan", vertex[] = "relift mesh vertex", stash[] = "relift vs stash",
+                      pass[] = "relift gs pass";
+    const char *what = !strcmp(kind, "scan") ? scan : !strcmp(kind, "stash") ? stash : !strcmp(kind, "pass") ? pass : vertex;
     size_t n = strlen(what);
-    uint8_t buf[sizeof vertex + 32];
+    uint8_t buf[sizeof pass + sizeof stash + sizeof vertex + 32];
     memcpy(buf, what, n);
     for (uint32_t i = 0; i < 32; i++) {
         int hi = hexv(key[2 * i]), lo = hexv(key[2 * i + 1]);
