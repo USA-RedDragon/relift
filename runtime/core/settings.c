@@ -91,6 +91,7 @@ static const char *const g_upscale_quality_choices[] = {
 static const char *const g_dlss_model_choices[] = { "auto", "k", "m", "l", "default", "e", "f" };
 static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
+    "fsr4", "xess",
 };
 
 static const char *const g_ui_video_present_mode_labels[] = {
@@ -127,6 +128,8 @@ static const char *const g_ui_picture_upscaler_labels[] = {
     "AMD FSR 3",
     "relift's own",
     "NVIDIA DLSS",
+    "AMD FSR 4",
+    "Intel XeSS",
 };
 static const char *const g_ui_picture_upscaler_help[] = {
     "The game's own where this device can run it, else the best one for this GPU",
@@ -141,6 +144,8 @@ static const char *const g_ui_picture_upscaler_help[] = {
     "Sharper over time. Needs a stronger GPU",
     "Sharper over time, for any GPU",
     "NVIDIA graphics cards only",
+    "Needs AMD's library beside the program; runs FSR 2 without it",
+    "Needs Intel's library beside the program; runs FSR 2 without it",
 };
 static const char *const g_ui_picture_aa_labels[] = { "Off", "Light", "Strong" };
 static const char *const g_ui_picture_aa_help[] = {
@@ -810,11 +815,11 @@ from its mods). Anything but off changes the picture from the console's",
                        "RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives "
                        "depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else "
                        "bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and "
-                       "NVIDIA's DLSS library beside the program, else fsr2. Every choice but game changes the "
+                       "NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2. Every choice but game changes the "
                        "picture from the console's",
         .env = "RELIFT_UPSCALER",
         .choices = g_upscaler_choices,
-        .nchoices = 12,
+        .nchoices = 14,
         .page = "Picture",
         .order = 20,
         .help = "Makes the game's picture bigger and sharper",
