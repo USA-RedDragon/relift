@@ -5,13 +5,14 @@
 //!
 //! The model holds file formats only and no operating system concepts:
 //! it says where bytes load and what the file says about them, never how a
-//! system starts a program. ELF is the one format read so far ([`elf`]);
-//! PE and Mach-O fit the same model. Addresses are the file's own virtual
+//! system starts a program. ELF ([`elf`]) and Mach-O with its fat
+//! container ([`macho`]) are read; PE fits the same model. Addresses are the file's own virtual
 //! addresses; [`Object::rebase`] moves a position-independent file to the
 //! address a guest places it at.
 
 pub mod elf;
 pub mod gopclntab;
+pub mod macho;
 pub mod pe;
 pub mod synth;
 pub mod unwind;
@@ -39,6 +40,8 @@ pub(crate) fn err<T>(msg: impl Into<String>) -> Result<T, Error> {
 pub enum Format {
     /// ELF.
     Elf,
+    /// Mach-O.
+    MachO,
 }
 
 /// The instruction set a file holds code for.
