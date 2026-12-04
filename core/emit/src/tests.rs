@@ -2245,7 +2245,29 @@ fn alternatives_are_chosen_by_switches_and_merge_back_exactly() {
         at(0x110).contains("    if (rl_s0) {\n    if (RL_UNLIKELY(rl_time_spent(&c->time)))\n        rl_preempt(c);\n    }\n    RL_LOOP_FENCE();"),
         "{s}"
     );
-    assert_eq!(s.matches("rl_time_spent").count(), 1, "{s}");
+    assert_eq!(s.matches("rl_time_spent").count(), 2, "{s}");
+    let ver = |v: u64, pc: u64| (v << 52) | (1 << 63) | pc;
+    assert!(
+        at(0x100).contains(&format!(
+            "    if (rl_v1) goto L_{:x};\n    if (rl_v2) goto L_{:x};\n    if (rl_v3) goto L_{:x};",
+            ver(1, 0x100),
+            ver(2, 0x100),
+            ver(3, 0x100)
+        )),
+        "{s}"
+    );
+    assert!(s.contains("const int rl_v2 = rl_s0 && !(rl_s1);"), "{s}");
+    assert!(!at(ver(1, 0x110)).contains("rl_time_spent"), "{s}");
+    assert!(!at(ver(3, 0x110)).contains("rl_time_spent"), "{s}");
+    assert!(
+        at(ver(2, 0x110)).contains("rl_preempt(c);\n    RL_LOOP_FENCE();\n    goto L_"),
+        "{s}"
+    );
+    assert!(
+        at(ver(2, 0x100)).contains(&format!("goto L_{:x};", ver(2, alt_key(0x104, 1)))),
+        "{s}"
+    );
+    assert!(!at(ver(1, 0x104)).contains("rl_s"), "{s}");
     assert!(s.contains("uint64_t r3 = rl_e_ld64(&c->x[3]);"), "{s}");
     assert!(at(0x114).contains("c->x[3] = r3;"), "{s}");
     assert!(
