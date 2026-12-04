@@ -625,6 +625,10 @@ impl<'a> St<'a> {
         match self.lock {
             Lock::No => {}
             Lock::Armed => self.lock = Lock::Loaded { addr: a, old: v },
+            Lock::Loaded { addr, old } if same(b, addr, a) && b.width(old).bits() != n => {
+                self.lock = Lock::Loaded { addr: a, old: v };
+            }
+            Lock::Swapped { addr, new, .. } if same(b, addr, a) && b.width(new).bits() != n => {}
             Lock::Loaded { .. } | Lock::Swapped { .. } => {
                 self.bad = Some("a locked instruction that loads two words");
             }
