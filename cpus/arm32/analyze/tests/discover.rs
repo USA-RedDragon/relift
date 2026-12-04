@@ -1056,6 +1056,29 @@ fn each_function_of_a_table_a_writer_copies_to_fast_ram_is_found_there() {
     );
 }
 
+/// The timing ROM's unrolled loops: about 4100 instructions in a row that
+/// only go on to the next one, then the loop branch.
+#[test]
+fn an_unrolled_loop_a_word_names_is_a_function() {
+    let mut m = Machine::new(Profile::V5te);
+    let body = BASE + 0x1000;
+    for i in 1..6 {
+        m.segment(BASE + 0x1000 * i);
+    }
+    m.arm(BASE, &[a_ldr_lit(0, BASE, BASE + 0x100), A_BX_LR]);
+    m.arm(BASE + 0x100, &[body]);
+    let mut code = vec![A_PUSH_R4_LR];
+    code.extend([0xE081_1002; 4100]);
+    code.extend([
+        0xE250_0001,
+        0x1A00_0000 | ((-4103i32) as u32 & 0x00FF_FFFF),
+        A_POP_R4_PC,
+    ]);
+    m.arm(body, &code);
+    let r = m.run(all(), arm(BASE));
+    assert!(found(&r, arm(body)));
+}
+
 /// The timing ROM's ITCM loop: table code copied to fast RAM whose ARM part
 /// ends in a `bx r12` to Thumb code. Nothing calls the copies, so a guess
 /// (the table's words) makes their functions.
@@ -1428,7 +1451,7 @@ fn big(m: &mut Machine, n: usize) {
 #[test]
 fn a_candidate_that_runs_on_without_a_branch_for_long_is_rejected() {
     let mut m = Machine::new(Profile::V4t);
-    let n = 5000;
+    let n = 20_000;
     big(&mut m, 2 * n + 0x100);
     scanned(&mut m, OTHER);
     m.thumb(OTHER, &[T_PUSH_LR]);
