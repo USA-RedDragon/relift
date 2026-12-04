@@ -111,6 +111,9 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         section: String::new(),
         owner: String::new(),
         shown_when: String::new(),
+        locked_when: String::new(),
+        locked_note: String::new(),
+        number_format: String::new(),
     };
     let switch = |mut u: SettingUi| {
         u.guests = vec!["switch".into()];
@@ -2151,6 +2154,9 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
         "section",
         "mod",
         "shown_when",
+        "locked_when",
+        "locked_note",
+        "number_format",
         "button",
         "opens",
     ];
@@ -2342,6 +2348,9 @@ fn ui_fields(t: &toml::Table, kind: &SettingKind, what: &str) -> Result<SettingU
         section: text(t, "section", what)?,
         owner: text(t, "mod", what)?,
         shown_when: text(t, "shown_when", what)?,
+        locked_when: text(t, "locked_when", what)?,
+        locked_note: text(t, "locked_note", what)?,
+        number_format: text(t, "number_format", what)?,
     })
 }
 
@@ -2909,6 +2918,15 @@ pub fn generate_c(settings: &[Setting]) -> String {
         }
         if !u.shown_when.is_empty() {
             let _ = write!(s, ", .shown_when = {}", c_str(&u.shown_when));
+        }
+        if !u.locked_when.is_empty() {
+            let _ = write!(s, ", .locked_when = {}", c_str(&u.locked_when));
+        }
+        if !u.locked_note.is_empty() {
+            let _ = write!(s, ", .locked_note = {}", c_str(&u.locked_note));
+        }
+        if !u.number_format.is_empty() {
+            let _ = write!(s, ", .number_format = {}", c_str(&u.number_format));
         }
         if !u.choice_labels.is_empty() {
             let _ = write!(s, ", .choice_labels = rl_game_labels_{i}");

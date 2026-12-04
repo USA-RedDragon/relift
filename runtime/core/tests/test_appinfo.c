@@ -85,3 +85,14 @@ TEST(a_program_is_not_a_game_until_it_says_so)
     CHECK(rl_app_is_game() == 1);
     rl_app_set_game(0);
 }
+
+TEST(the_area_is_what_the_game_last_reported_and_empty_before)
+{
+    char a[8];
+    CHECK_EQ(rl_app_area(a, sizeof a), 0);
+    rl_app_set_area("KokiriForest_Child");
+    CHECK_EQ(rl_app_area(a, sizeof a), 7);
+    CHECK(strcmp(a, "KokiriF") == 0);
+    rl_app_set_area(NULL);
+    CHECK_EQ(rl_app_area(a, sizeof a), 0);
+}

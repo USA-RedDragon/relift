@@ -3027,6 +3027,12 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             put_field(&k, "mod", d->owner);
         if (d->shown_when && *d->shown_when)
             put_field(&k, "shown_when", d->shown_when);
+        if (d->locked_when && *d->locked_when)
+            put_field(&k, "locked_when", d->locked_when);
+        if (d->locked_note && *d->locked_note)
+            put_field(&k, "locked_note", d->locked_note);
+        if (d->number_format && *d->number_format)
+            put_field(&k, "number_format", d->number_format);
         if (d->env)
             put_field(&k, "env", d->env);
         puts_(&k, "}");

@@ -908,7 +908,7 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
     case K_SLIDER: {
         rect(d, x, y, w, h, 28, c->card, 1, ring, rsw);
         text(d, x + 44, y + 56, r->title, 40, c->text, AL, false);
-        text(d, x + w - 44, y + 56, r->value, 34, c->acc, AR, false);
+        text(d, x + w - 44, y + 56, r->value, 34, r->locked ? c->sub : c->acc, AR, false);
         float yy = y + 56;
         if (*r->sub) {
             yy += 48;
@@ -973,7 +973,7 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
         }
     }
     if (r->value[0])
-        text(d, x + w - (nav ? 90 : 44), mid, r->value, 34, c->acc, AR, false);
+        text(d, x + w - (nav ? 90 : 44), mid, r->value, 34, r->locked ? c->sub : c->acc, AR, false);
     if (focusable(r))
         add_hit(d, x, y, w, h, H_ROW, index);
 }

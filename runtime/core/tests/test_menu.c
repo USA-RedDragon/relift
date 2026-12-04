@@ -650,6 +650,42 @@ TEST(menu_a_row_with_shown_when_shows_only_while_that_setting_has_the_value)
     cleanup();
 }
 
+TEST(menu_a_locked_row_shows_its_note_takes_no_input_and_formats_its_number)
+{
+    fresh(false, "locked");
+    static const char *const states[] = { "none", "preset", "edited" };
+    static const rl_setting_def defs[] = {
+        { .key = "area_state", .type = RL_SETTING_ENUM, .label = "Area state", .apply = RL_APPLY_LIVE,
+          .choices = states, .nchoices = 3, .page = "Debug", .order = 10 },
+        { .key = "area_fade", .type = RL_SETTING_FLOAT, .label = "Fade start", .apply = RL_APPLY_LIVE,
+          .min_float = 0, .max_float = 64.9, .step_float = 0.1, .page = "Debug", .order = 20,
+          .locked_when = "area_state=none", .locked_note = "Load an area", .number_format = "0.0" },
+        { .key = "area_reset", .type = RL_SETTING_ACTION, .label = "Reset", .apply = RL_APPLY_LIVE, .page = "Debug",
+          .order = 30, .locked_when = "area_state=none;area_state=preset",
+          .locked_note = "Load an area;Using preset" },
+    };
+    CHECK_EQ(rl_settings_declare(defs, 3), 3);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Debug"); p++) {
+        look();
+        if (strcmp(g_title, "Debug"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    char v[96];
+    CHECK_EQ(rl_menu_test_row_value("Fade start", v, sizeof v), 1);
+    CHECK(strcmp(v, "Load an area") == 0);
+    CHECK_EQ(rl_menu_test_row_value("Reset", v, sizeof v), 1);
+    CHECK(strcmp(v, "Load an area") == 0);
+    CHECK_EQ(rl_settings_set("area_state", "preset"), RL_SETTING_OK);
+    CHECK_EQ(rl_menu_test_row_value("Fade start", v, sizeof v), 0);
+    CHECK(strcmp(v, "0.0") == 0);
+    CHECK_EQ(rl_menu_test_row_value("Reset", v, sizeof v), 1);
+    CHECK(strcmp(v, "Using preset") == 0);
+    CHECK_EQ(rl_settings_set("area_state", "edited"), RL_SETTING_OK);
+    CHECK_EQ(rl_menu_test_row_value("Reset", v, sizeof v), 0);
+    cleanup();
+}
+
 TEST(menu_sound_output_is_a_choice_of_the_backends_outputs_with_any_window_host)
 {
     fresh(false, "output");
