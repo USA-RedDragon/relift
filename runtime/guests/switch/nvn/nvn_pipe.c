@@ -7,17 +7,18 @@
  * build's shader table index), the SHA-256 of the driver's cache data, and
  * that data. Any difference discards the file.
  *
- * What the driver compiles of one program (its stage libraries, compute
- * pipelines and whole pipelines) is kept in a cache of its own, a file per
- * program under programs/ in the driver's folder: "RLPLP001", the device and
- * driver identity, a hash of the program's translation, the SHA-256 of the
- * data, its size and the data. A make opens the program's file into a
- * driver cache, and once the pipeline is made writes the file again when the
- * driver added to it and destroys the cache. The driver then holds no
- * program's code once its pipelines are made: one cache of every program
- * Ocarina warms held 6.7 GB of host memory in the driver for the whole run.
- * A changed translation starts its program's file afresh, so a file never
- * keeps code no table has. The file above keeps the rest: linked pipelines
+ * What the driver compiles of a program (its stage libraries, compute
+ * pipelines and whole pipelines) is kept in the cache of its group, the
+ * programs whose keys start with the same byte: a file per group under
+ * programs/ ("RLPLP002", the device and driver identity, the SHA-256 of the
+ * data, its size and the data). During the warm-up a group's cache stays
+ * open once a make opened it; at the warm-up's end every group is written
+ * and destroyed, and after it a make opens its group, writes it when the
+ * driver added to it and destroys it. The driver then holds no program's
+ * code in play: one cache of every program Ocarina warms held 6.7 GB of host
+ * memory for the whole run. A file per program instead would repeat about
+ * 2 MB the driver puts in every cache (measured on the RTX 3090), 80 GB for
+ * Ocarina's 41,000 programs. The file above keeps the rest: linked pipelines
  * and the vertex input and fragment output libraries.
  */
 #include "nvn_module.h"
@@ -290,15 +291,14 @@ int nvn_pipe_last_result(void) { return (int)t_last_result; }
 
 /** @brief One program's cache (see the file comment), open for one make. */
 typedef struct prog_cache {
-    VkPipelineCache cache;
-    size_t loaded;
-    pthread_mutex_t *lock;
-    uint64_t hash;
-    char path[1100];
+    uint32_t group;
+    bool held;
 } prog_cache;
 
 static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc);
 static void prog_close(prog_cache *pc);
+static void groups_close(void);
+static void groups_write(void);
 
 static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out,
                                 VkPipelineCache cache)
@@ -1541,6 +1541,7 @@ const nvn_pipe_rec *nvn_pipe_recorded_at(uint32_t i) { return i < P.nold ? &P.ol
 void nvn_pipe_warmed(void)
 {
     P.warmed = true;
+    groups_close();
     nvn_module_release_idle();
     atomic_fetch_add_explicit(&g_gen, 1, memory_order_release);
     nvn_pipe_save();
@@ -1641,54 +1642,62 @@ static bool cache_path(char *out, size_t n)
     return snprintf(out, n, "%s/pipeline-cache.bin", dir) < (int)n;
 }
 
-#define PROG_MAGIC "RLPLP001"
-/** @brief A program file's header: magic, the device and driver part of the identity, the translation's hash, the data's SHA-256 and size. */
+#define PROG_MAGIC "RLPLP002"
+/** @brief A group file's header: magic, the device and driver part of the identity, the data's SHA-256 and size. */
 #define PROG_IDENTITY 48u
-#define PROG_HEAD (8u + PROG_IDENTITY + 8u + 64u + 8u)
-/** @brief Locks that keep two makes of one program from writing its file at once, by a hash of the key. */
-#define PROG_LOCKS 1024u
-static pthread_mutex_t g_prog_lock[PROG_LOCKS];
-static pthread_once_t g_prog_once = PTHREAD_ONCE_INIT;
+#define PROG_HEAD (8u + PROG_IDENTITY + 64u + 8u)
+/** @brief Program groups: by the first byte of the program key. */
+#define PROG_GROUPS 256u
 
-static void prog_locks_init(void)
+/** @brief One group's driver cache while it is open, guarded by its lock. */
+static struct {
+    pthread_mutex_t lock;
+    VkPipelineCache cache;
+    /** @brief The data size at the last read or write of its file. */
+    size_t saved;
+    /** @brief Makes using the cache now: it is closed only when none is. */
+    uint32_t users;
+} g_group[PROG_GROUPS];
+static pthread_once_t g_group_once = PTHREAD_ONCE_INIT;
+
+static void group_locks_init(void)
 {
-    for (uint32_t i = 0; i < PROG_LOCKS; i++)
-        pthread_mutex_init(&g_prog_lock[i], NULL);
+    for (uint32_t i = 0; i < PROG_GROUPS; i++)
+        pthread_mutex_init(&g_group[i].lock, NULL);
 }
 
-/** @brief The file of the program with key: programs/<first two digits>/<key>.bin in the driver's folder; makes its folder. */
-static bool prog_path(const char key[65], char *out, size_t n)
+/** @brief The file of group i: programs/<two digits>.bin in the driver's folder; makes the folder. */
+static bool group_path(uint32_t i, char *out, size_t n)
 {
     char dir[1100], hex[33];
     cache_root(dir, sizeof dir);
     cache_uuid_hex(hex);
     size_t l = strlen(dir);
-    snprintf(dir + l, sizeof dir - l, "/%s/programs/%.2s", hex, key);
+    snprintf(dir + l, sizeof dir - l, "/%s/programs", hex);
     nvn_mkdirs(dir);
-    return snprintf(out, n, "%s/%s.bin", dir, key) < (int)n;
+    return snprintf(out, n, "%s/%02x.bin", dir, i) < (int)n;
 }
 
-/** @brief The data of pc's file when it was made for this device and driver and this translation, else NULL. */
-static void *prog_read(const prog_cache *pc, size_t *len)
+/** @brief The data of group i's file when it was made for this device and driver, else NULL. */
+static void *group_read(uint32_t i, size_t *len)
 {
     *len = 0;
-    FILE *f = fopen(pc->path, "rb");
+    char path[1200];
+    FILE *f = group_path(i, path, sizeof path) ? fopen(path, "rb") : NULL;
     if (!f)
         return NULL;
     uint8_t head[PROG_HEAD];
-    uint64_t hash = 0, n = 0;
+    uint64_t n = 0;
     bool ok = fread(head, 1, PROG_HEAD, f) == PROG_HEAD && !memcmp(head, PROG_MAGIC, 8) &&
               !memcmp(head + 8, P.identity, PROG_IDENTITY);
-    for (int i = 0; ok && i < 8; i++) {
-        hash |= (uint64_t)head[8 + PROG_IDENTITY + i] << (8 * i);
-        n |= (uint64_t)head[8 + PROG_IDENTITY + 8 + 64 + i] << (8 * i);
-    }
-    ok = ok && hash == pc->hash && n && n < (1ull << 30);
+    for (int k = 0; ok && k < 8; k++)
+        n |= (uint64_t)head[8 + PROG_IDENTITY + 64 + k] << (8 * k);
+    ok = ok && n && n < (8ull << 30);
     void *buf = ok ? malloc((size_t)n) : NULL;
     if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n) {
         char sha[65];
         rl_data_sha256(buf, (size_t)n, sha);
-        if (!memcmp(sha, head + 8 + PROG_IDENTITY + 8, 64)) {
+        if (!memcmp(sha, head + 8 + PROG_IDENTITY, 64)) {
             fclose(f);
             *len = (size_t)n;
             return buf;
@@ -1699,75 +1708,132 @@ static void *prog_read(const prog_cache *pc, size_t *len)
     return NULL;
 }
 
+/** @brief Writes group i's file when its open cache grew since the last read or write; its lock held. */
+static void group_write(uint32_t i)
+{
+    size_t n = 0;
+    VkPipelineCache c = g_group[i].cache;
+    if (VK(vkGetPipelineCacheData)(g.dev, c, &n, NULL) != VK_SUCCESS || !n || n == g_group[i].saved)
+        return;
+    uint8_t *buf = malloc(PROG_HEAD + n);
+    char path[1200], tmp[1260];
+    if (!buf || VK(vkGetPipelineCacheData)(g.dev, c, &n, buf + PROG_HEAD) != VK_SUCCESS ||
+        !group_path(i, path, sizeof path)) {
+        free(buf);
+        return;
+    }
+    memset(buf, 0, PROG_HEAD);
+    memcpy(buf, PROG_MAGIC, 8);
+    memcpy(buf + 8, P.identity, PROG_IDENTITY);
+    char sha[65];
+    rl_data_sha256(buf + PROG_HEAD, n, sha);
+    memcpy(buf + 8 + PROG_IDENTITY, sha, 64);
+    for (int k = 0; k < 8; k++)
+        buf[8 + PROG_IDENTITY + 64 + k] = (uint8_t)((uint64_t)n >> (8 * k));
+    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+    bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
+    if (rl_file_save_end(f, tmp, path, ok))
+        g_group[i].saved = n;
+    else
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));
+    free(buf);
+}
+
+/** @brief Writes group i's file if it grew and destroys its cache, so the driver holds none of it; its lock held. */
+static void group_close(uint32_t i)
+{
+    if (!g_group[i].cache || g_group[i].users)
+        return;
+    group_write(i);
+    VK(vkDestroyPipelineCache)(g.dev, g_group[i].cache, NULL);
+    g_group[i].cache = NULL;
+}
+
+/** @brief Writes every open group's file that grew (group_write), keeping the groups open. */
+static void groups_write(void)
+{
+    pthread_once(&g_group_once, group_locks_init);
+    for (uint32_t i = 0; i < PROG_GROUPS; i++) {
+        pthread_mutex_lock(&g_group[i].lock);
+        if (g_group[i].cache)
+            group_write(i);
+        pthread_mutex_unlock(&g_group[i].lock);
+    }
+}
+
+/** @brief Closes every open group (group_close). */
+static void groups_close(void)
+{
+    pthread_once(&g_group_once, group_locks_init);
+    for (uint32_t i = 0; i < PROG_GROUPS; i++) {
+        pthread_mutex_lock(&g_group[i].lock);
+        group_close(i);
+        pthread_mutex_unlock(&g_group[i].lock);
+    }
+}
+
 /**
- * @brief The driver cache to make a pipeline of program id in: the program's own (see the file comment), opened from
- * its file, with pc holding it (prog_close writes and destroys it); P.cache for a program the build's shader table
- * does not hold (a module the caller made) or when caching is off.
+ * @brief The driver cache to make a pipeline of program id in: its group's (see the file comment), opened from the
+ * group's file when it is not open, with pc holding the group until prog_close; P.cache for a program the build's
+ * shader table does not hold (a module the caller made) or when caching is off.
  */
 static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc)
 {
     memset(pc, 0, sizeof *pc);
     char key[65];
-    if (!id || !P.cache || !nvn_module_identity(id, key, &pc->hash) || !prog_path(key, pc->path, sizeof pc->path))
+    if (!id || !P.cache || !nvn_module_key(id, key))
         return P.cache;
-    pthread_once(&g_prog_once, prog_locks_init);
-    pc->lock = &g_prog_lock[hash_bytes(key, 64) % PROG_LOCKS];
-    pthread_mutex_lock(pc->lock);
-    size_t len;
-    void *data = prog_read(pc, &len);
-    VkPipelineCacheCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
-                                     .initialDataSize = len,
-                                     .pInitialData = data };
-    if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &pc->cache) != VK_SUCCESS) {
-        pc->cache = NULL;
-        ci.initialDataSize = 0;
-        ci.pInitialData = NULL;
-        if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &pc->cache) != VK_SUCCESS)
-            pc->cache = NULL;
-    }
-    free(data);
-    if (!pc->cache || VK(vkGetPipelineCacheData)(g.dev, pc->cache, &pc->loaded, NULL) != VK_SUCCESS) {
-        if (pc->cache)
-            VK(vkDestroyPipelineCache)(g.dev, pc->cache, NULL);
-        pthread_mutex_unlock(pc->lock);
-        memset(pc, 0, sizeof *pc);
+    unsigned v = 0;
+    if (sscanf(key, "%2x", &v) != 1)
         return P.cache;
+    pthread_once(&g_group_once, group_locks_init);
+    pc->group = v;
+    pthread_mutex_lock(&g_group[v].lock);
+    if (!g_group[v].cache) {
+        size_t len;
+        void *data = group_read(v, &len);
+        VkPipelineCacheCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+                                         .initialDataSize = len,
+                                         .pInitialData = data };
+        if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &g_group[v].cache) != VK_SUCCESS) {
+            g_group[v].cache = NULL;
+            ci.initialDataSize = 0;
+            ci.pInitialData = NULL;
+            if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &g_group[v].cache) != VK_SUCCESS)
+                g_group[v].cache = NULL;
+        }
+        free(data);
+        g_group[v].saved = len;
+        if (!g_group[v].cache) {
+            pthread_mutex_unlock(&g_group[v].lock);
+            return P.cache;
+        }
     }
-    return pc->cache;
+    pc->held = true;
+    g_group[v].users++;
+    VkPipelineCache c = g_group[v].cache;
+    pthread_mutex_unlock(&g_group[v].lock);
+    return c;
 }
 
-/** @brief Writes pc's file when the driver added to its cache, then destroys the cache: the driver keeps none of it. */
+/**
+ * @brief Ends a make in pc's group: after the warm-up the group is closed (written and destroyed) once no make uses
+ * it; during the warm-up it is kept open. The group's lock is not held while the driver makes the pipeline: a make
+ * waits in the compile gate (nvn_gate_enter), which a warm-up worker enters before it asks for a group.
+ */
 static void prog_close(prog_cache *pc)
 {
-    if (!pc->lock)
+    if (!pc->held)
         return;
-    size_t n = 0;
-    uint8_t *buf = NULL;
-    if (VK(vkGetPipelineCacheData)(g.dev, pc->cache, &n, NULL) == VK_SUCCESS && n && n != pc->loaded &&
-        (buf = malloc(PROG_HEAD + n)) && VK(vkGetPipelineCacheData)(g.dev, pc->cache, &n, buf + PROG_HEAD) == VK_SUCCESS) {
-        memset(buf, 0, PROG_HEAD);
-        memcpy(buf, PROG_MAGIC, 8);
-        memcpy(buf + 8, P.identity, PROG_IDENTITY);
-        char sha[65];
-        rl_data_sha256(buf + PROG_HEAD, n, sha);
-        memcpy(buf + 8 + PROG_IDENTITY + 8, sha, 64);
-        for (int i = 0; i < 8; i++) {
-            buf[8 + PROG_IDENTITY + i] = (uint8_t)(pc->hash >> (8 * i));
-            buf[8 + PROG_IDENTITY + 8 + 64 + i] = (uint8_t)((uint64_t)n >> (8 * i));
-        }
-        char tmp[1160];
-        FILE *f = rl_file_save_begin(pc->path, tmp, sizeof tmp);
-        bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
-        if (!rl_file_save_end(f, tmp, pc->path, ok))
-            rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", pc->path, strerror(errno));
-    }
-    free(buf);
-    VK(vkDestroyPipelineCache)(g.dev, pc->cache, NULL);
-    pthread_mutex_unlock(pc->lock);
-    pc->lock = NULL;
+    pthread_mutex_lock(&g_group[pc->group].lock);
+    g_group[pc->group].users--;
+    if (P.warmed)
+        group_close(pc->group);
+    pthread_mutex_unlock(&g_group[pc->group].lock);
+    pc->held = false;
 }
 
-/** @brief Removes the program files of a driver folder (programs/<two digits>/<key>.bin) and their folders. */
+/** @brief Removes the group files of a driver folder (programs/<two digits>.bin and their temporaries) and the folder. */
 static void prog_remove_all(const char *folder)
 {
     char base[1200];
@@ -1777,20 +1843,9 @@ static void prog_remove_all(const char *folder)
     while (dp && (e = readdir(dp))) {
         if (e->d_name[0] == '.')
             continue;
-        char sub[1300];
-        snprintf(sub, sizeof sub, "%s/%s", base, e->d_name);
-        DIR *d2 = opendir(sub);
-        struct dirent *e2;
-        while (d2 && (e2 = readdir(d2))) {
-            if (e2->d_name[0] == '.')
-                continue;
-            char file[1600];
-            snprintf(file, sizeof file, "%s/%s", sub, e2->d_name);
-            remove(file);
-        }
-        if (d2)
-            closedir(d2);
-        rmdir(sub);
+        char file[1600];
+        snprintf(file, sizeof file, "%s/%s", base, e->d_name);
+        remove(file);
     }
     if (dp)
         closedir(dp);
@@ -1975,6 +2030,7 @@ uint64_t nvn_pipe_cache_bytes(void) { return P.loaded; }
 
 void nvn_pipe_init(void)
 {
+    groups_close();
     make_identity();
     if (P.cache)
         VK(vkDestroyPipelineCache)(g.dev, P.cache, NULL);
@@ -2088,6 +2144,7 @@ static void save_locked(void);
 void nvn_pipe_save(void)
 {
     pthread_mutex_lock(&P.save_lock);
+    groups_write();
     save_locked();
     pthread_mutex_unlock(&P.save_lock);
 }

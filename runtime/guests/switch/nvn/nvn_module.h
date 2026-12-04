@@ -37,8 +37,6 @@ typedef struct nvn_module {
     uint32_t refs;
     /** @brief The handle was made by the caller (nvn_module_wrap) and is never destroyed or remade. */
     bool external;
-    /** @brief nvn_module_identity's hash of the translation, 0 until it is first asked for. */
-    uint64_t spirv_hash;
     /** @brief User banks (bit n: c[3 + n]) and driver banks (bit n: c[n]) the program reads. */
     uint32_t user, driver;
     /** @brief Input locations (vertex attributes) the program reads. */
@@ -233,12 +231,8 @@ VkShaderModule nvn_module_acquire(nvn_shader_id id);
 /** @brief Drops one holder of module id's handle; the last one destroys it (the id stays valid). */
 void nvn_module_release(nvn_shader_id id);
 
-/**
- * @brief The program key of module id and a 64-bit FNV-1a hash of its translation's SPIR-V words (the build's shader
- * table's, before the module's own patches and variants, which follow from them). False when id is unknown or the
- * table has no translation for it. Safe from any thread.
- */
-bool nvn_module_identity(nvn_shader_id id, char key[65], uint64_t *spirv_hash);
+/** @brief The program key of module id; false when id is unknown or names a module the caller made (nvn_module_wrap). */
+bool nvn_module_key(nvn_shader_id id, char key[65]);
 
 /** @brief Destroys every handle no pipeline creation holds: the ones made for a module and never used. */
 void nvn_module_release_idle(void);

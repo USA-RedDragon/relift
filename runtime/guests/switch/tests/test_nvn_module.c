@@ -197,11 +197,10 @@ static uint64_t file_u64(const char *path, long at)
 }
 
 /**
- * A table program's pipelines go to a cache file of its own (programs/<two digits>/<key>.bin), made for its
- * translation: the driver holds none of its code after the make. A file for another translation of the program is
- * started afresh.
+ * A table program's pipelines go to its group's cache file (programs/<first key byte>.bin): during the warm-up the
+ * group stays open and is written at its end; after it, each make writes the group and the driver keeps none of it.
  */
-TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_own_cache_file)
+TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
 {
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
@@ -218,6 +217,7 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_own_cache_file)
     setenv("RELIFT_PIPELINE_CACHE", caches, 1);
     static const uint8_t zero_uuid[16];
     nvn_pipe_cache_uuid_for_test(zero_uuid);
+    nvn_pipe_set_warmed(false);
     nvn_pipe_init();
     CHECK(nvn_draw_layouts());
     char key[65], why[256] = "";
@@ -226,24 +226,20 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_own_cache_file)
     nvn_module *m = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
     CHECK(m != NULL);
     char path[PATH_MAX + 200];
-    snprintf(path, sizeof path, "%s/00000000000000000000000000000000/programs/a0/%s.bin", caches, key);
+    snprintf(path, sizeof path, "%s/00000000000000000000000000000000/programs/a0.bin", caches);
     VkSpecializationMapEntry map[1] = { { 0, 0, 4 } };
     uint32_t vals[1] = { 0x51 };
     CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    CHECK(access(path, R_OK) != 0);
+    nvn_pipe_warmed();
     CHECK(access(path, R_OK) == 0);
-    uint64_t magic = file_u64(path, 0), hash = file_u64(path, 8 + 48), size = file_u64(path, 8 + 48 + 8 + 64);
-    CHECK(!memcmp(&magic, "RLPLP001", 8));
-    CHECK(hash != 0 && size > 0);
-    FILE *f = fopen(path, "r+b");
-    CHECK(f != NULL);
-    if (f) {
-        uint64_t other = hash ^ 1;
-        CHECK(fseek(f, 8 + 48, SEEK_SET) == 0 && fwrite(&other, 1, 8, f) == 8);
-        fclose(f);
-    }
+    uint64_t magic = file_u64(path, 0), size = file_u64(path, 8 + 48 + 64);
+    CHECK(!memcmp(&magic, "RLPLP002", 8));
+    CHECK(size > 0);
     vals[0] = 0x52;
     CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
-    CHECK_EQ(file_u64(path, 8 + 48), hash);
+    CHECK(file_u64(path, 8 + 48 + 64) > size);
+    nvn_pipe_set_warmed(false);
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
     nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
