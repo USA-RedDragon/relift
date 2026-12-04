@@ -14,6 +14,7 @@
 #include "framegen.h"
 #include "png.h"
 #include "present.h"
+#include "lowlat.h"
 
 #include <relift/frame.h>
 #include <relift/post.h>
@@ -494,6 +495,7 @@ static bool make_swapchain(rl_present *p)
         .presentMode = mode,
         .clipped = 1,
         .oldSwapchain = old,
+        .pNext = rl_lowlat_swapchain_chain(),
     };
     r = d->vkCreateSwapchainKHR(d->device, &ci, NULL, &p->swapchain);
     if (old)
@@ -504,6 +506,7 @@ static bool make_swapchain(rl_present *p)
             drop_surface(p);
         return fail("vkCreateSwapchainKHR", r);
     }
+    rl_lowlat_swapchain_made(d, p->swapchain);
     uint32_t n = MAX_IMAGES;
     r = d->vkGetSwapchainImagesKHR(d->device, p->swapchain, &n, p->images);
     if (r < RLVK_SUCCESS)
@@ -1610,7 +1613,7 @@ static bool draw(rl_present *p, bool capture, bool frame)
         uint32_t swapchainCount;
         const uint64_t *pPresentIds;
     } pid = { 1000294000, NULL, 1, &(uint64_t){ 0 } };
-    uint64_t id = trace_on(d) ? ++p->present_ids : 0;
+    uint64_t id = trace_on(d) || rl_lowlat_wants_present_id() || rl_lowlat_active() == RL_LOWLAT_ANTILAG ? ++p->present_ids : 0;
     pid.pPresentIds = &id;
     rlvk_present_info pi = {
         .sType = RLVK_ST_PRESENT_INFO_KHR,
@@ -1624,8 +1627,10 @@ static bool draw(rl_present *p, bool capture, bool frame)
     uint64_t queued_ns = rl_clock_ns();
     rl_vkdev_queue_lock();
     r = d->vkQueueSubmit(d->queue, 1, &sub, p->fence);
+    rl_lowlat_present_begin(d, p->swapchain, id);
     rlvk_result pr = r == RLVK_SUCCESS ? d->vkQueuePresentKHR(d->queue, &pi) : r;
     rl_vkdev_queue_unlock();
+    rl_lowlat_present_end(d, p->swapchain, id);
     if (r != RLVK_SUCCESS) {
         rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO, .flags = RLVK_FENCE_CREATE_SIGNALED_BIT };
         d->vkDestroyFence(d->device, p->fence, NULL);
