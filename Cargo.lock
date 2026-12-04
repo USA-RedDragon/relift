@@ -1861,6 +1861,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-macos"
+version = "0.1.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cpu-arm64",
+ "relift-guest",
+ "relift-macos-formats",
+ "relift-objfile",
+ "relift-proc",
+]
+
+[[package]]
 name = "relift-macos-formats"
 version = "0.1.0"
 dependencies = [
