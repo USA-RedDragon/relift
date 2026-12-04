@@ -713,19 +713,20 @@ TEST(nvn_pipe_only_a_compile_a_draw_waits_for_after_the_warm_up_is_late)
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
     CHECK(vs && fs);
     nvn_pipe_set_warmed(true);
-    /* Constants no other test uses, so the driver's cache cannot answer them. */
+    /* Constants no other test or earlier run uses, so no pipeline cache can answer them. */
     nvn_pipe_key a;
+    uint32_t fresh = (uint32_t)rl_clock_ns() | 1u;
     make_key(&g_other_key, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
     g_other_key.nspec[1] = 1;
     g_other_key.spec_map[1][0] = (VkSpecializationMapEntry){ 0x7001, 0, 4 };
-    g_other_key.spec[1][0] = 0x5eed;
+    g_other_key.spec[1][0] = fresh;
     pthread_t t;
     CHECK_EQ(pthread_create(&t, NULL, make_quietly, NULL), 0);
     pthread_join(t, NULL);
     CHECK(g_other_ok);
     CHECK_EQ(g_quiet_late, 0u);
     a = g_other_key;
-    a.spec[1][0] = 0x5eee;
+    a.spec[1][0] = fresh + 2;
     uint64_t made, ns, late0, late1, lns;
     nvn_pipe_stats(&made, &ns, &late0, &lns);
     CHECK(nvn_pipe_warm_fragment(&a));
