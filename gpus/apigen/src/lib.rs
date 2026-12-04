@@ -1,7 +1,9 @@
 //! relift-gpu-apigen: generates the GPU-API forwarding of the runtime from
 //! the pinned Khronos registries, for each guest ABI ([`abi`]): Vulkan for
 //! the AArch64 guest (`runtime/gpuapi/vk/gen/`), and Vulkan, OpenGL,
-//! GLX and EGL for an i386 guest (`runtime/gpuapi/*/gen/i386/`).
+//! GLX and EGL for an i386 guest (`runtime/gpuapi/*/gen/i386/`), and
+//! OpenGL and EGL for x86-64 and AArch64 Linux guests
+//! (`runtime/gpuapi/*/gen/{x86_64,aarch64}/`).
 //!
 //! A guest that calls Vulkan through `vkGetInstanceProcAddr` gets guest
 //! addresses of thunks. Each thunk has the lifted-code signature, reads its
@@ -17,6 +19,7 @@ pub mod config;
 pub mod emit_c;
 pub mod emit_gl;
 pub mod emit_i386;
+pub mod emit_lp64;
 pub mod emit_types;
 pub mod glreg;
 pub mod model;
@@ -87,10 +90,10 @@ pub fn generate_from(files: &[String], cfg: &Config) -> Result<Vec<File>, Error>
     if cfg.api.is_empty() || cfg.api == "vulkan" {
         return generate(xml, cfg);
     }
-    if cfg.abi != "i386" {
+    if !["i386", "x86_64", "aarch64"].contains(&cfg.abi.as_str()) {
         return Err(Error(format!(
-            "{} forwarding is only for an i386 guest",
-            cfg.api
+            "{} forwarding is for an i386, x86_64 or aarch64 guest, not {}",
+            cfg.api, cfg.abi
         )));
     }
     pinned(main, xml, &cfg.registry_sha256)?;
@@ -123,7 +126,11 @@ pub fn generate_from(files: &[String], cfg: &Config) -> Result<Vec<File>, Error>
     };
     Ok(vec![File {
         name,
-        text: emit_gl::emit(&api, cfg, &cfg.registry_tag)?,
+        text: if cfg.abi == "i386" {
+            emit_gl::emit(&api, cfg, &cfg.registry_tag)?
+        } else {
+            emit_lp64::emit(&api, cfg, &cfg.registry_tag)?
+        },
     }])
 }
 

@@ -39,3 +39,12 @@ for check in gl:libEGL.so.1 glx:libGL.so.1 vulkan:libvulkan.so.1; do
   fi
   sh runtime/gpuapi/i386/tests/${name}_check.sh "$work/$name"
 done
+
+if [ "$(uname -m)" = x86_64 ] && [ -e /usr/lib/libEGL.so.1 -o -e /usr/lib/x86_64-linux-gnu/libEGL.so.1 ]; then
+  sh runtime/gpuapi/lp64/tests/gl64_check.sh "$work/gl64"
+elif [ -n "${RELIFT_REQUIRE_NATIVE:-}" ]; then
+  echo "gpuapi: gl64 needs an x86-64 host with libEGL" >&2
+  exit 1
+else
+  echo "gpuapi: gl64 skipped (no x86-64 libEGL)"
+fi
