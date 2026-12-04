@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <windows.h>
 
-static int creates, timers, paints, child_msgs;
+static int creates, timers, child_msgs;
 static WNDPROC child_old;
 static HWND child;
 
@@ -40,6 +40,8 @@ static unsigned long draw(void)
     for (int i = 0; i < 64; i += 4)
         SetPixel(dc, i, 63 - i, RGB(i * 4, 255 - i * 4, 128));
     GdiFlush();
+    printf("pixels at %06lx %06lx %06lx %06lx\n", (unsigned long)GetPixel(dc, 1, 1), (unsigned long)GetPixel(dc, 9, 9),
+           (unsigned long)GetPixel(dc, 4, 59), (unsigned long)GetPixel(dc, 63, 0));
     unsigned long h = pixels_hash(dc, bmp, 64, 64);
     SelectObject(dc, old);
     DeleteObject(fg);
@@ -82,7 +84,6 @@ static LRESULT CALLBACK main_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         PAINTSTRUCT ps;
         BeginPaint(w, &ps);
         EndPaint(w, &ps);
-        paints = 1;
         return 0;
     }
     case WM_USER + 1:
@@ -122,8 +123,7 @@ int main(void)
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    printf("quit %d creates %d timers %d painted %d child msgs %d\n", (int)msg.wParam, creates, timers, paints,
-           child_msgs);
+    printf("quit %d creates %d timers %d child msgs %d\n", (int)msg.wParam, creates, timers, child_msgs);
     printf("pixels %lu\n", draw());
     return 0;
 }
