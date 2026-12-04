@@ -14,1303 +14,6 @@ use relift_cpu_x86_rt::regs;
 
 use relift_cpu_x86_t32_shared as xh;
 
-/// `Op0fC4`.
-///
-/// Split on the word bits `0x000dc000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub fn Op0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 45];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 34];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 29];
-    const ENC: Encoding = Encoding::Op0fC4;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x000dc000 {
-        0x00000000 | 0x00004000 | 0x00008000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1573(
-                b,
-                st,
-                w,
-                &[11, 12, 13, 14, 15],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            s_u128[16] = st.imm(0);
-            s_u128[17] = (s_u128[16] >> 0) & 0x3;
-            s_i128[18] = s_u128[17] as i128;
-            v[19] = st.get(b, regs::st((s_i128[13]) as u32));
-            v[20] = b.extract(v[19], 0, Width::new(64));
-            s_i128[21] = s_i128[18].wrapping_mul((16i128));
-            v[22] = st.seg_base(b, (s_i128[14]) as u32);
-            v[23] = b.bin(BinOp::Add, v[15], v[22]);
-            v[24] = b.extract(v[23], 0, Width::new(32));
-            v[25] = b.zext(v[24], Width::new(64));
-            v[26] = st.load(b, v[25], 16, None);
-            xh::h764(
-                b,
-                st,
-                &[
-                    27, 21, 28, 29, 30, 20, 31, 26, 32, 33, 34, 35, 36, 13, 37, 38, 39, 40, 41, 42,
-                    43,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            v[44] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[44], None);
-            Ok(())
-        }
-        0x0000c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1574(b, st, w, &[11, 12, 13, 14, 15], &mut s_u128, &mut s_i128);
-            s_u128[16] = st.byte(3);
-            s_u128[17] = (s_u128[16] >> 0) & 0x3;
-            s_i128[18] = s_u128[17] as i128;
-            v[19] = st.get(b, regs::st((s_i128[13]) as u32));
-            v[20] = b.extract(v[19], 0, Width::new(64));
-            s_i128[21] = s_i128[18].wrapping_mul((16i128));
-            v[22] = st.gpr(b, (s_i128[15]) as u32, 16, true);
-            xh::h764(
-                b,
-                st,
-                &[
-                    23, 21, 24, 25, 26, 20, 27, 22, 28, 29, 30, 31, 32, 13, 33, 34, 35, 36, 37, 38,
-                    39,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            v[40] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[40], None);
-            Ok(())
-        }
-        0x00010000 | 0x00014000 | 0x00018000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.used(2);
-            xh::h1072(
-                b,
-                st,
-                w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            v[21] = b.zext(v[20], Width::new(64));
-            v[22] = st.load(b, v[21], 16, None);
-            xh::h966(
-                b,
-                st,
-                &[
-                    23, 17, 24, 25, 26, 27, 28, 14, 30, 31, 32, 22, 33, 34, 35, 36, 38,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            st.set(b, regs::xmm((s_i128[14]) as u32), v[36], None);
-            st.set(b, regs::ymmh((s_i128[14]) as u32), v[38], None);
-            Ok(())
-        }
-        0x0001c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1369(
-                b,
-                st,
-                w,
-                &[11, 12, 13, 14, 15, 16, 17],
-                &mut s_u128,
-                &mut s_i128,
-            );
-            v[18] = st.gpr(b, (s_i128[16]) as u32, 16, true);
-            xh::h966(
-                b,
-                st,
-                &[
-                    19, 17, 20, 21, 22, 23, 24, 14, 26, 27, 28, 18, 29, 30, 31, 32, 34,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            st.set(b, regs::xmm((s_i128[14]) as u32), v[32], None);
-            st.set(b, regs::ymmh((s_i128[14]) as u32), v[34], None);
-            Ok(())
-        }
-        0x00040000 | 0x00044000 | 0x00048000 | 0x0004c000 | 0x00050000 | 0x00054000
-        | 0x00058000 | 0x0005c000 | 0x00080000 | 0x00084000 | 0x00088000 | 0x0008c000
-        | 0x00090000 | 0x00094000 | 0x00098000 | 0x0009c000 | 0x000c0000 | 0x000c4000
-        | 0x000c8000 | 0x000cc000 | 0x000d0000 | 0x000d4000 | 0x000d8000 | 0x000dc000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fC5`.
-///
-/// Split on the word bits `0x000dc000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE.
-pub fn Op0fC5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 37];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 12];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 28];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 26];
-    const ENC: Encoding = Encoding::Op0fC5;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x000dc000 {
-        0x00000000 | 0x00004000 | 0x00008000 | 0x0000c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_u128[6] = (w >> 8) & 0xff;
-            s_u128[7] = (s_u128[6] >> 6) & 0x3;
-            s_bool[8] = s_u128[7] == 0x3u128;
-            s_bool[11] = !s_bool[8];
-            if s_bool[11] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.used(2);
-            s_u128[13] = (w >> 8) & 0xff;
-            s_u128[14] = (s_u128[13] >> 3) & 0x7;
-            s_u128[15] = (0x0u128 << 3) | s_u128[14];
-            s_i128[16] = s_u128[15] as i128;
-            s_u128[17] = (s_u128[13] >> 0) & 0x7;
-            s_i128[18] = s_u128[17] as i128;
-            s_u128[19] = st.byte(3);
-            s_u128[20] = (s_u128[19] >> 0) & 0x3;
-            s_i128[21] = s_u128[20] as i128;
-            v[22] = st.get(b, regs::st((s_i128[18]) as u32));
-            v[23] = b.extract(v[22], 0, Width::new(64));
-            s_i128[24] = s_i128[21].wrapping_mul((16i128));
-            v[25] = b.konst(Width::new(128), (s_i128[24]) as u128);
-            v[26] = b.bin(BinOp::LShr, v[23], v[25]);
-            v[27] = b.extract(v[26], 0, Width::new(16));
-            v[28] = b.zext(v[27], Width::new(32));
-            st.set_gpr(b, (s_i128[16]) as u32, v[28], true, None);
-            v[29] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[30, 29, 31, 32, 33, 34, 35, 36], &mut v);
-            Ok(())
-        }
-        0x00010000 | 0x00014000 | 0x00018000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_u128[6] = (w >> 8) & 0xff;
-            s_u128[7] = (s_u128[6] >> 6) & 0x3;
-            s_bool[8] = s_u128[7] == 0x3u128;
-            s_bool[11] = !s_bool[8];
-            if s_bool[11] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.used(2);
-            v[18] = st.ea(b);
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0001c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_u128[6] = (w >> 8) & 0xff;
-            s_u128[7] = (s_u128[6] >> 6) & 0x3;
-            s_bool[8] = s_u128[7] == 0x3u128;
-            s_bool[11] = !s_bool[8];
-            if s_bool[11] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.used(2);
-            xh::h1338(
-                b,
-                st,
-                w,
-                &[13, 14, 15, 16, 19, 20, 21, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            s_u128[24] = st.byte(3);
-            s_u128[25] = (s_u128[24] >> 0) & 0x7;
-            s_i128[26] = s_u128[25] as i128;
-            s_i128[27] = s_i128[26].wrapping_mul((16i128));
-            v[28] = b.konst(Width::new(128), (s_i128[27]) as u128);
-            v[29] = b.bin(BinOp::LShr, v[22], v[28]);
-            v[30] = b.extract(v[29], 0, Width::new(16));
-            v[31] = b.zext(v[30], Width::new(32));
-            st.set_gpr(b, (s_i128[16]) as u32, v[31], true, None);
-            Ok(())
-        }
-        0x00040000 | 0x00044000 | 0x00048000 | 0x0004c000 | 0x00050000 | 0x00054000
-        | 0x00058000 | 0x0005c000 | 0x00080000 | 0x00084000 | 0x00088000 | 0x0008c000
-        | 0x00090000 | 0x00094000 | 0x00098000 | 0x0009c000 | 0x000c0000 | 0x000c4000
-        | 0x000c8000 | 0x000cc000 | 0x000d0000 | 0x000d4000 | 0x000d8000 | 0x000dc000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fC6`.
-///
-/// Split on the word bits `0x0000c000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub fn Op0fC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 156];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 158];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 130];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 151];
-    const ENC: Encoding = Encoding::Op0fC6;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0000c000 {
-        0x00000000 | 0x00004000 | 0x00008000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            s_bool[3] = (w & 0x80000) != 0;
-            s_bool[4] = (w & 0x40000) != 0;
-            s_bool[6] = (w & 0x10000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1064(
-                b,
-                st,
-                w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 26, 40, 42],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
-            );
-            s_bool[43] = s_i128[42] == (0i128);
-            if s_bool[43] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[44] = !s_bool[43];
-            s_bool[45] = s_i128[42] == (1i128);
-            s_bool[46] = s_bool[44] && s_bool[45];
-            s_bool[47] = !s_bool[11];
-            s_bool[48] = s_bool[46] && s_bool[47];
-            if s_bool[48] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[51] = !s_bool[45];
-            s_bool[52] = s_bool[44] && s_bool[51];
-            s_bool[53] = s_i128[42] == (2i128);
-            s_bool[54] = s_bool[52] && s_bool[53];
-            s_bool[55] = s_bool[54] && s_bool[11];
-            if s_bool[55] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1101(
-                b,
-                st,
-                w,
-                &[74, 6, 75, 4, 76, 3, 77, 78, 79, 80, 81, 82],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            s_u128[83] = st.imm(0);
-            xh::h638(
-                b,
-                st,
-                &[
-                    84, 85, 86, 87, 88, 81, 89, 82, 90, 91, 92, 93, 94, 95, 96, 97, 101, 102, 103,
-                    104, 105,
-                ],
-                &mut s_i128,
-                &mut v,
-            );
-            xh::h382(
-                b,
-                st,
-                &[
-                    106, 76, 107, 80, 109, 83, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119,
-                    120, 121, 122, 123, 124, 125, 105, 126, 127, 128, 129, 130, 131, 132, 133, 134,
-                    135, 137, 138, 139, 140, 141, 143, 144, 145, 146, 147, 148, 149, 150, 151,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            v[152] = if s_bool[151] { v[149] } else { v[148] };
-            xh::h1526(
-                b,
-                st,
-                &[153, 152, 147, 155, 80, 140, 156, 139, 157, 138],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            if s_bool[157] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            Ok(())
-        }
-        0x0000c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            s_bool[3] = (w & 0x80000) != 0;
-            s_bool[4] = (w & 0x40000) != 0;
-            s_bool[6] = (w & 0x10000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1064(
-                b,
-                st,
-                w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 26, 40, 42],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
-            );
-            s_bool[43] = s_i128[42] == (0i128);
-            if s_bool[43] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[44] = !s_bool[43];
-            s_bool[45] = s_i128[42] == (1i128);
-            s_bool[46] = s_bool[44] && s_bool[45];
-            s_bool[47] = !s_bool[11];
-            s_bool[48] = s_bool[46] && s_bool[47];
-            if s_bool[48] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[51] = !s_bool[45];
-            s_bool[52] = s_bool[44] && s_bool[51];
-            s_bool[53] = s_i128[42] == (2i128);
-            s_bool[54] = s_bool[52] && s_bool[53];
-            s_bool[55] = s_bool[54] && s_bool[11];
-            if s_bool[55] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1065(
-                b,
-                st,
-                w,
-                &[74, 6, 75, 4, 76, 3, 77, 78, 79, 80, 83, 84],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
-            );
-            s_i128[85] = s_u128[84] as i128;
-            s_u128[86] = st.byte(3);
-            v[87] = st.get(b, regs::xmm((s_i128[85]) as u32));
-            xh::h382(
-                b,
-                st,
-                &[
-                    89, 76, 90, 80, 92, 86, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
-                    105, 106, 107, 108, 87, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 120,
-                    121, 122, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            v[135] = if s_bool[134] { v[132] } else { v[131] };
-            xh::h1526(
-                b,
-                st,
-                &[136, 135, 130, 138, 80, 123, 139, 122, 140, 121],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            if s_bool[140] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fC7`.
-///
-/// Split on the word bits `0x0000c000`.
-/// 1 of 4 arms are unsupported: no definition for __rdrand64.
-///
-/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub fn Op0fC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 141];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 146];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 23];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 10];
-    const ENC: Encoding = Encoding::Op0fC7;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0000c000 {
-        0x00000000 | 0x00004000 | 0x00008000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            s_bool[3] = (w & 0x80000) != 0;
-            s_bool[4] = (w & 0x40000) != 0;
-            s_bool[6] = (w & 0x10000) != 0;
-            st.used(1);
-            xh::h1459(
-                b,
-                st,
-                w,
-                &[8, 9, 10, 11, 12, 20, 6, 21, 4],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            s_i128[22] = if s_bool[3] { (2i128) } else { s_i128[21] };
-            s_bool[23] = s_i128[10] == (1i128);
-            s_bool[25] = (3i128) <= s_i128[10];
-            s_bool[26] = s_i128[10] <= (5i128);
-            s_bool[27] = s_bool[25] && s_bool[26];
-            s_bool[29] = s_i128[22] == (0i128);
-            s_bool[32] = s_i128[10] == (6i128);
-            s_bool[34] = s_i128[22] != (2i128);
-            s_bool[38] = s_i128[10] == (7i128);
-            s_bool[40] = s_i128[22] == (0i128);
-            s_bool[44] = if s_bool[38] { s_bool[40] } else { false };
-            s_bool[45] = if s_bool[32] { s_bool[34] } else { s_bool[44] };
-            s_bool[46] = if s_bool[27] { s_bool[29] } else { s_bool[45] };
-            s_bool[47] = if s_bool[23] { true } else { s_bool[46] };
-            s_bool[48] = !s_bool[47];
-            s_bool[49] = s_i128[10] != (1i128);
-            s_bool[50] = s_bool[2] && s_bool[49];
-            s_bool[51] = s_bool[48] || s_bool[50];
-            if s_bool[51] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[53] = s_i128[10] == (1i128);
-            v[54] = st.seg_base(b, (s_i128[11]) as u32);
-            v[55] = b.bin(BinOp::Add, v[12], v[54]);
-            v[56] = b.extract(v[55], 0, Width::new(32));
-            v[57] = b.zext(v[56], Width::new(64));
-            v[58] = if s_bool[53] {
-                st.load(b, v[57], 64, None)
-            } else {
-                b.konst(Width::new(64), 0)
-            };
-            v[59] = b.extract(v[58], 0, Width::new(32));
-            v[60] = b.extract(v[58], 32, Width::new(32));
-            v[61] = st.gpr(b, 0, 32, false);
-            v[62] = b.bin(BinOp::Xor, v[61], v[59]);
-            v[63] = b.konst(Width::new(32), 0x0);
-            v[64] = b.cmp(CmpOp::Ne, v[62], v[63]);
-            v[65] = b.not(v[64]);
-            v[66] = st.gpr(b, 2, 32, false);
-            v[67] = b.bin(BinOp::Xor, v[66], v[60]);
-            v[68] = b.konst(Width::new(32), 0x0);
-            v[69] = b.cmp(CmpOp::Ne, v[67], v[68]);
-            v[70] = b.not(v[69]);
-            v[71] = b.and(v[65], v[70]);
-            v[72] = st.gpr(b, 1, 32, false);
-            v[73] = st.gpr(b, 3, 32, false);
-            v[74] = b.concat(v[72], v[73]);
-            v[75] = b.select(v[71], v[74], v[58]);
-            v[76] = st.seg_base(b, (s_i128[11]) as u32);
-            v[77] = b.bin(BinOp::Add, v[12], v[76]);
-            v[78] = b.extract(v[77], 0, Width::new(32));
-            v[79] = b.zext(v[78], Width::new(64));
-            if s_bool[53] {
-                st.store(b, v[79], v[75], None);
-            }
-            if s_bool[53] {
-                st.set(b, regs::ZF, v[71], None);
-            }
-            v[80] = st.gpr(b, 0, 32, false);
-            v[81] = b.select(v[71], v[80], v[59]);
-            if s_bool[53] {
-                st.set_gpr(b, 0, v[81], false, None);
-            }
-            v[82] = st.gpr(b, 2, 32, false);
-            v[83] = b.select(v[71], v[82], v[60]);
-            if s_bool[53] {
-                st.set_gpr(b, 2, v[83], false, None);
-            }
-            s_bool[84] = !s_bool[53];
-            s_bool[85] = s_i128[10] == (3i128);
-            s_bool[86] = s_bool[84] && s_bool[85];
-            if s_bool[86] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            if s_bool[86] {
-                st.fault(b, 13u8, None);
-            }
-            v[87] = st.gpr(b, 2, 32, false);
-            v[88] = st.gpr(b, 0, 32, false);
-            v[90] = st.seg_base(b, (s_i128[11]) as u32);
-            if s_bool[86] {
-                return Err(LiftError::Unsupported(ENC));
-            }
-            s_bool[94] = !s_bool[85];
-            s_bool[95] = s_bool[84] && s_bool[94];
-            s_bool[96] = s_i128[10] == (4i128);
-            s_bool[97] = s_bool[95] && s_bool[96];
-            v[98] = st.gpr(b, 2, 32, false);
-            v[99] = st.gpr(b, 0, 32, false);
-            v[101] = st.seg_base(b, (s_i128[11]) as u32);
-            if s_bool[97] {
-                return Err(LiftError::Unsupported(ENC));
-            }
-            s_bool[105] = !s_bool[96];
-            s_bool[106] = s_bool[95] && s_bool[105];
-            s_bool[107] = s_i128[10] == (5i128);
-            s_bool[108] = s_bool[106] && s_bool[107];
-            if s_bool[108] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            if s_bool[108] {
-                st.fault(b, 13u8, None);
-            }
-            v[109] = st.gpr(b, 2, 32, false);
-            v[110] = st.gpr(b, 0, 32, false);
-            v[112] = st.seg_base(b, (s_i128[11]) as u32);
-            if s_bool[108] {
-                return Err(LiftError::Unsupported(ENC));
-            }
-            s_bool[116] = !s_bool[107];
-            s_bool[117] = s_bool[106] && s_bool[116];
-            s_bool[118] = s_i128[10] == (6i128);
-            s_bool[119] = s_bool[117] && s_bool[118];
-            v[126] = st.seg_base(b, (s_i128[11]) as u32);
-            s_bool[130] = s_bool[119] && s_bool[4];
-            if s_bool[130] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[131] = !s_bool[4];
-            s_bool[132] = s_bool[119] && s_bool[131];
-            s_bool[133] = s_bool[132] && s_bool[6];
-            if s_bool[133] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[134] = !s_bool[6];
-            s_bool[135] = s_bool[132] && s_bool[134];
-            if s_bool[135] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[136] = !s_bool[118];
-            s_bool[137] = s_bool[117] && s_bool[136];
-            s_bool[138] = s_i128[10] == (7i128);
-            s_bool[139] = s_bool[137] && s_bool[138];
-            v[140] = st.seg_base(b, (s_i128[11]) as u32);
-            if s_bool[139] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[144] = !s_bool[138];
-            s_bool[145] = s_bool[137] && s_bool[144];
-            if s_bool[145] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            Ok(())
-        }
-        0x0000c000 => {
-            return Err(LiftError::Unsupported(ENC));
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fC8`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fC8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fC8;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 0, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 0, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fC8/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 0, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fC9`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fC9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fC9;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 1, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 1, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fC9/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 1, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fCA`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fCA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fCA;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 2, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 2, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fCA/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 2, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fCB`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fCB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fCB;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 3, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 3, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fCB/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 3, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fCC`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fCC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fCC;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 4, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 4, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fCC/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 4, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fCD`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fCD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fCD;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 5, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 5, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fCD/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 5, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fCE`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fCE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fCE;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 6, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 6, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fCE/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 6, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fCF`.
-///
-/// Split on the word bits `0x00010000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub fn Op0fCF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    const ENC: Encoding = Encoding::Op0fCF;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x00010000 {
-        0x00000000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            v[8] = st.gpr(b, 7, 32, false);
-            xh::h1518(b, st, &[9, 8, 10, 11, 12, 13, 14], &mut v);
-            v[15] = b.concat(v[9], v[14]);
-            st.set_gpr(b, 7, v[15], false, None);
-            Ok(())
-        }
-        0x00010000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.unmeasured("Op0fCF/dispatch_2byte_gpr#0")?;
-            v[8] = st.undefined(b, 16);
-            st.set_gpr(b, 7, v[8], false, None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fD0`.
-///
-/// Split on the word bits `0x0000c000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub fn Op0fD0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 148];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 150];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 87];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 86];
-    const ENC: Encoding = Encoding::Op0fD0;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0000c000 {
-        0x00000000 | 0x00004000 | 0x00008000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            s_bool[3] = (w & 0x80000) != 0;
-            s_bool[4] = (w & 0x40000) != 0;
-            s_bool[6] = (w & 0x10000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1086(
-                b,
-                st,
-                w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 26, 30, 39],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
-            );
-            s_i128[41] = if s_bool[26] { (3i128) } else { s_i128[39] };
-            s_i128[43] = if s_bool[24] { (0i128) } else { s_i128[41] };
-            s_bool[44] = s_i128[43] == (0i128);
-            if s_bool[44] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[45] = !s_bool[44];
-            s_bool[46] = s_i128[43] == (1i128);
-            s_bool[47] = s_bool[45] && s_bool[46];
-            s_bool[48] = !s_bool[11];
-            s_bool[49] = s_bool[47] && s_bool[48];
-            if s_bool[49] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[52] = !s_bool[46];
-            s_bool[53] = s_bool[45] && s_bool[52];
-            s_bool[54] = s_i128[43] == (2i128);
-            s_bool[55] = s_bool[53] && s_bool[54];
-            s_bool[56] = s_bool[55] && s_bool[11];
-            if s_bool[56] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h457(
-                b,
-                st,
-                w,
-                &[
-                    75, 6, 76, 4, 77, 3, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
-                    92, 93, 94, 95, 96, 97, 101, 102, 103, 104, 105,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            xh::h544(
-                b,
-                st,
-                &[
-                    106, 77, 107, 81, 109, 110, 111, 112, 105, 113, 114, 115, 116, 117, 118, 119,
-                    120, 121, 122, 123, 124, 125, 126, 127, 129, 130, 131, 132, 133, 135, 136,
-                ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            xh::h967(
-                b,
-                st,
-                &[
-                    137, 138, 105, 139, 136, 140, 141, 132, 142, 143, 144, 145, 147, 81, 148, 131,
-                    149, 130,
-                ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            if s_bool[149] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            Ok(())
-        }
-        0x0000c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            s_bool[3] = (w & 0x80000) != 0;
-            s_bool[4] = (w & 0x40000) != 0;
-            s_bool[6] = (w & 0x10000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1086(
-                b,
-                st,
-                w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 26, 30, 39],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
-            );
-            s_i128[41] = if s_bool[26] { (3i128) } else { s_i128[39] };
-            s_i128[43] = if s_bool[24] { (0i128) } else { s_i128[41] };
-            s_bool[44] = s_i128[43] == (0i128);
-            if s_bool[44] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[45] = !s_bool[44];
-            s_bool[46] = s_i128[43] == (1i128);
-            s_bool[47] = s_bool[45] && s_bool[46];
-            s_bool[48] = !s_bool[11];
-            s_bool[49] = s_bool[47] && s_bool[48];
-            if s_bool[49] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            s_bool[52] = !s_bool[46];
-            s_bool[53] = s_bool[45] && s_bool[52];
-            s_bool[54] = s_i128[43] == (2i128);
-            s_bool[55] = s_bool[53] && s_bool[54];
-            s_bool[56] = s_bool[55] && s_bool[11];
-            if s_bool[56] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1065(
-                b,
-                st,
-                w,
-                &[75, 6, 76, 4, 77, 3, 78, 79, 80, 81, 84, 85],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
-            );
-            s_i128[86] = s_u128[85] as i128;
-            v[87] = st.get(b, regs::xmm((s_i128[86]) as u32));
-            xh::h544(
-                b,
-                st,
-                &[
-                    89, 77, 90, 81, 92, 93, 94, 95, 87, 96, 97, 98, 99, 100, 101, 102, 103, 104,
-                    105, 106, 107, 108, 109, 110, 112, 113, 114, 115, 116, 118, 119,
-                ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            xh::h967(
-                b,
-                st,
-                &[
-                    120, 121, 87, 122, 119, 123, 124, 115, 125, 126, 127, 128, 130, 81, 131, 114,
-                    132, 113,
-                ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
-            );
-            if s_bool[132] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// `Op0fD1`.
-///
-/// Split on the word bits `0x000dc000`.
-///
-/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub fn Op0fD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 110];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 20];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 19];
-    const ENC: Encoding = Encoding::Op0fD1;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x000dc000 {
-        0x00000000 | 0x00004000 | 0x00008000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.used(2);
-            xh::h1059(
-                b,
-                st,
-                w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            xh::h383(
-                b,
-                st,
-                &[
-                    21, 20, 22, 13, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64,
-                ],
-                &mut s_i128,
-                &mut v,
-            );
-            v[65] = b.konst(Width::new(16), 0x0);
-            st.set(b, regs::FTW, v[65], None);
-            v[66] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[66], None);
-            Ok(())
-        }
-        0x0000c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            xh::h1343(
-                b,
-                st,
-                w,
-                &[11, 12, 13, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            xh::h383(
-                b,
-                st,
-                &[
-                    20, 19, 21, 13, 22, 23, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63,
-                ],
-                &mut s_i128,
-                &mut v,
-            );
-            v[64] = b.konst(Width::new(16), 0x0);
-            st.set(b, regs::FTW, v[64], None);
-            v[65] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[65], None);
-            Ok(())
-        }
-        0x00010000 | 0x00014000 | 0x00018000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.used(2);
-            xh::h639(
-                b,
-                st,
-                w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            st.fault(b, 13u8, Some(v[30]));
-            xh::h256(
-                b,
-                st,
-                &[
-                    34, 15, 35, 16, 36, 37, 38, 39, 40, 41, 14, 43, 44, 46, 47, 48, 49, 50, 51, 52,
-                    53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
-                    73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
-                    93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
-                ],
-                &mut s_i128,
-                &mut v,
-            );
-            v[104] = b.extract(v[103], 0, Width::new(16));
-            v[105] = b.bin(BinOp::LShr, v[104], v[47]);
-            v[106] = b.extract(v[101], 0, Width::new(112));
-            v[107] = b.concat(v[105], v[106]);
-            v[109] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            st.set(b, regs::xmm((s_i128[14]) as u32), v[107], None);
-            st.set(b, regs::ymmh((s_i128[14]) as u32), v[109], None);
-            Ok(())
-        }
-        0x0001c000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            st.used(2);
-            s_u128[11] = (w >> 8) & 0xff;
-            s_u128[12] = (s_u128[11] >> 3) & 0x7;
-            s_u128[13] = (0x0u128 << 3) | s_u128[12];
-            s_i128[14] = s_u128[13] as i128;
-            xh::h257(
-                b,
-                st,
-                &[
-                    17, 11, 18, 19, 20, 22, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37,
-                    38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
-                    58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
-                    78, 79, 80, 81, 82, 83, 84, 85, 86, 87,
-                ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-            );
-            v[88] = b.bin(BinOp::LShr, v[87], v[30]);
-            v[89] = b.extract(v[84], 0, Width::new(112));
-            v[90] = b.concat(v[88], v[89]);
-            v[92] = st.get(b, regs::ymmh((s_i128[14]) as u32));
-            st.set(b, regs::xmm((s_i128[14]) as u32), v[90], None);
-            st.set(b, regs::ymmh((s_i128[14]) as u32), v[92], None);
-            Ok(())
-        }
-        0x00040000 | 0x00044000 | 0x00048000 | 0x0004c000 | 0x00050000 | 0x00054000
-        | 0x00058000 | 0x0005c000 | 0x00080000 | 0x00084000 | 0x00088000 | 0x0008c000
-        | 0x00090000 | 0x00094000 | 0x00098000 | 0x0009c000 | 0x000c0000 | 0x000c4000
-        | 0x000c8000 | 0x000cc000 | 0x000d0000 | 0x000d4000 | 0x000d8000 | 0x000dc000 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            st.used(1);
-            if s_bool[2] {
-                return Err(LiftError::Undefined(ENC));
-            }
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
 /// `Op0fD2`.
 ///
 /// Split on the word bits `0x000dc000`.
@@ -1332,24 +35,29 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1059(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+            ) = xh::h1059(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19], v[20]],
             );
-            xh::h545(
+            (
+                v[21], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49],
+            ) = xh::h545(
                 b,
                 st,
-                &[
-                    21, 20, 22, 13, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                [
+                    v[21], v[20], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::FTW, v[49], None);
             v[50] = b.konst(Width::new(1), 0x1);
@@ -1362,24 +70,27 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1343(
+            (s_u128[11], s_u128[12], s_i128[13], v[18], v[19]) = xh::h1343(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[16]],
+                [s_i128[13], s_i128[17]],
+                [v[18], v[19]],
             );
-            xh::h545(
+            (
+                v[20], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                v[45], v[46], v[47], v[48],
+            ) = xh::h545(
                 b,
                 st,
-                &[
-                    20, 19, 21, 13, 22, 23, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
+                [
+                    v[20], v[19], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::FTW, v[48], None);
             v[49] = b.konst(Width::new(1), 0x1);
@@ -1392,17 +103,20 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h468(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[23], v[24], v[26],
+                v[27], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+            ) = xh::h468(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 40, 41,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+                    v[41],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.konst(Width::new(128), 32u128);
             v[44] = b.cmp(CmpOp::Slt, v[43], v[40]);
@@ -1434,9 +148,10 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             xh::h1462(
                 b,
                 st,
-                &[71, 41, 70, 72, 73, 47, 74, 69, 75, 77, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[71], v[41], v[70], v[72], v[73], v[47], v[74], v[69], v[75], v[77],
+                ],
+                [s_i128[14]],
             );
             Ok(())
         }
@@ -1447,31 +162,38 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1338(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_u128[17], s_u128[18], s_i128[19],
+                v[20],
+            ) = xh::h1338(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20]],
             );
-            xh::h469(
+            (
+                v[22], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53],
+            ) = xh::h469(
                 b,
                 st,
-                &[
-                    22, 20, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                [
+                    v[22], v[20], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33],
+                    v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                    v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             xh::h1462(
                 b,
                 st,
-                &[54, 24, 53, 55, 56, 30, 57, 52, 58, 60, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[54], v[24], v[53], v[55], v[56], v[30], v[57], v[52], v[58], v[60],
+                ],
+                [s_i128[14]],
             );
             Ok(())
         }
@@ -1511,24 +233,30 @@ pub fn Op0fD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h765(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+                v[21], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30],
+            ) = xh::h765(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [
+                    v[15], v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25],
+                    v[27], v[28], v[29], v[30],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[31] = b.bin(BinOp::LShr, v[30], v[28]);
-            xh::h857(
+            (
+                v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+            ) = xh::h857(
                 b,
                 st,
-                &[32, 33, 31, 13, 34, 35, 36, 37, 38, 39, 40, 41],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[32], v[33], v[31], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -1538,25 +266,30 @@ pub fn Op0fD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h968(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[18], v[19], v[20], v[21], v[22], v[23],
+                v[24], v[26],
+            ) = xh::h968(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[16]],
+                [s_i128[13], s_i128[17]],
+                [v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[26]],
             );
             v[27] = b.select(v[24], v[26], v[20]);
             v[28] = b.konst(Width::new(128), 0u128);
             v[29] = b.bin(BinOp::LShr, v[22], v[28]);
             v[30] = b.bin(BinOp::LShr, v[29], v[27]);
-            xh::h857(
+            (
+                v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+            ) = xh::h857(
                 b,
                 st,
-                &[31, 32, 30, 13, 33, 34, 35, 36, 37, 38, 39, 40],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[31], v[32], v[30], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -1566,28 +299,35 @@ pub fn Op0fD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h468(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[23], v[24], v[26],
+                v[27], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+            ) = xh::h468(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 40, 41,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+                    v[41],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.konst(Width::new(128), 64u128);
             v[44] = b.cmp(CmpOp::Slt, v[43], v[40]);
             v[46] = b.konst(Width::new(128), 64u128);
             v[47] = b.select(v[44], v[46], v[40]);
             v[48] = b.konst(Width::new(128), 0u128);
-            xh::h1241(
+            (
+                v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+            ) = xh::h1241(
                 b,
                 st,
-                &[49, 41, 48, 50, 51, 47, 52, 53, 54, 55, 56, 57, 58],
-                &mut v,
+                [
+                    v[49], v[41], v[48], v[50], v[51], v[47], v[52], v[53], v[54], v[55], v[56],
+                    v[57], v[58],
+                ],
             );
             v[59] = b.concat(v[57], v[58]);
             v[61] = st.get(b, regs::ymmh((s_i128[14]) as u32));
@@ -1606,16 +346,18 @@ pub fn Op0fD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_u128[12] = (s_u128[11] >> 3) & 0x7;
             s_u128[13] = (0x0u128 << 3) | s_u128[12];
             s_i128[14] = s_u128[13] as i128;
-            xh::h766(
+            (
+                s_u128[17], s_u128[18], s_i128[19], v[20], v[22], v[23], v[24], v[26], v[27],
+                v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39],
+            ) = xh::h766(
                 b,
                 st,
-                &[
-                    17, 11, 18, 19, 20, 22, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37,
-                    38, 39,
+                [s_u128[17], s_u128[11], s_u128[18]],
+                [s_i128[19], s_i128[14]],
+                [
+                    v[20], v[22], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33],
+                    v[34], v[35], v[36], v[37], v[38], v[39],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[40] = b.bin(BinOp::LShr, v[39], v[30]);
             v[41] = b.extract(v[36], 0, Width::new(64));
@@ -1661,25 +403,32 @@ pub fn Op0fD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h969(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+                v[21], v[22], v[23],
+            ) = xh::h969(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [
+                    v[15], v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23],
+                ],
             );
             v[24] = b.bin(BinOp::LShr, v[17], v[23]);
             v[25] = b.konst(Width::new(128), 0u128);
             v[26] = b.bin(BinOp::LShr, v[22], v[25]);
             v[27] = b.bin(BinOp::Add, v[24], v[26]);
-            xh::h857(
+            (
+                v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37],
+            ) = xh::h857(
                 b,
                 st,
-                &[28, 29, 27, 13, 30, 31, 32, 33, 34, 35, 36, 37],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[28], v[29], v[27], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -1689,22 +438,27 @@ pub fn Op0fD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h970(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21], v[22], v[23], v[24], v[25],
+            ) = xh::h970(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21], v[22], v[23], v[24], v[25]],
             );
             v[26] = b.bin(BinOp::Add, v[23], v[25]);
-            xh::h857(
+            (
+                v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36],
+            ) = xh::h857(
                 b,
                 st,
-                &[27, 28, 26, 13, 29, 30, 31, 32, 33, 34, 35, 36],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[27], v[28], v[26], v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -1714,25 +468,28 @@ pub fn Op0fD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
-            xh::h971(
+            (v[43], v[49], v[56]) = xh::h971(
                 b,
                 st,
-                &[
-                    43, 42, 44, 45, 38, 46, 47, 48, 49, 50, 51, 39, 52, 53, 54, 55, 56,
+                [
+                    v[43], v[42], v[44], v[45], v[38], v[46], v[47], v[48], v[49], v[50], v[51],
+                    v[39], v[52], v[53], v[54], v[55], v[56],
                 ],
-                &mut v,
             );
             v[57] = b.extract(v[49], 0, Width::new(64));
             v[58] = b.concat(v[56], v[57]);
@@ -1747,24 +504,23 @@ pub fn Op0fD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
             v[24] = b.konst(Width::new(128), 0u128);
             v[25] = b.bin(BinOp::LShr, v[22], v[24]);
-            xh::h971(
+            (v[26], v[32], v[39]) = xh::h971(
                 b,
                 st,
-                &[
-                    26, 25, 27, 28, 20, 29, 30, 31, 32, 33, 34, 22, 35, 36, 37, 38, 39,
+                [
+                    v[26], v[25], v[27], v[28], v[20], v[29], v[30], v[31], v[32], v[33], v[34],
+                    v[22], v[35], v[36], v[37], v[38], v[39],
                 ],
-                &mut v,
             );
             v[40] = b.extract(v[32], 0, Width::new(64));
             v[41] = b.concat(v[39], v[40]);
@@ -1809,37 +565,46 @@ pub fn Op0fD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h384(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67],
+            ) = xh::h384(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67],
                 ],
-                &mut v,
             );
-            xh::h767(
+            (
+                v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79],
+                v[80], v[81], v[82], v[83], v[84],
+            ) = xh::h767(
                 b,
                 st,
-                &[
-                    68, 67, 69, 65, 70, 71, 72, 73, 62, 74, 75, 76, 13, 77, 78, 79, 80, 81, 82, 83,
-                    84,
+                [
+                    v[68], v[67], v[69], v[65], v[70], v[71], v[72], v[73], v[62], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[84], None);
             Ok(())
@@ -1850,34 +615,44 @@ pub fn Op0fD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h384(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+            ) = xh::h384(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66],
                 ],
-                &mut v,
             );
-            xh::h767(
+            (
+                v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78],
+                v[79], v[80], v[81], v[82], v[83],
+            ) = xh::h767(
                 b,
                 st,
-                &[
-                    67, 66, 68, 64, 69, 70, 71, 72, 61, 73, 74, 75, 13, 76, 77, 78, 79, 80, 81, 82,
-                    83,
+                [
+                    v[67], v[66], v[68], v[64], v[69], v[70], v[71], v[72], v[61], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[83], None);
             Ok(())
@@ -1889,47 +664,64 @@ pub fn Op0fD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h150(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h150(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h1242(
+            (v[150],) = xh::h1242(
                 b,
                 st,
-                &[
-                    141, 38, 140, 142, 143, 139, 144, 145, 146, 147, 136, 148, 150, 14,
+                [
+                    v[141], v[38], v[140], v[142], v[143], v[139], v[144], v[145], v[146], v[147],
+                    v[136], v[148], v[150],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[150], None);
             Ok(())
@@ -1940,36 +732,48 @@ pub fn Op0fD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h150(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h150(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h1242(
+            (v[133],) = xh::h1242(
                 b,
                 st,
-                &[
-                    124, 20, 123, 125, 126, 122, 127, 128, 129, 130, 119, 131, 133, 14,
+                [
+                    v[124], v[20], v[123], v[125], v[126], v[122], v[127], v[128], v[129], v[130],
+                    v[119], v[131], v[133],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[133], None);
             Ok(())
@@ -2019,14 +823,15 @@ pub fn Op0fD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h939(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[21], v[22], v[23],
+            ) = xh::h939(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16], v[17], v[19], v[20], v[21], v[22], v[23]],
             );
             Ok(())
         }
@@ -2037,14 +842,13 @@ pub fn Op0fD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1243(
+            (s_u128[13], s_u128[17], s_i128[19], v[22], v[23]) = xh::h1243(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22, 23],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22], v[23]],
             );
             v[25] = st.get(b, regs::ymmh((s_i128[19]) as u32));
             st.set(b, regs::xmm((s_i128[19]) as u32), v[23], None);
@@ -2067,15 +871,18 @@ pub fn Op0fD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             st.used(2);
             s_u128[13] = (w >> 8) & 0xff;
             v[15] = st.ea(b);
-            xh::h768(
+            (
+                s_u128[16], s_u128[17], s_i128[18], s_u128[19], s_i128[20], v[21], v[22], v[23],
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[33],
+            ) = xh::h768(
                 b,
                 st,
-                &[
-                    16, 13, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33,
+                [s_u128[16], s_u128[13], s_u128[17], s_u128[19]],
+                [s_i128[18], s_i128[20]],
+                [
+                    v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31],
+                    v[33],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             st.set(b, regs::xmm((s_i128[18]) as u32), v[31], None);
             st.set(b, regs::ymmh((s_i128[18]) as u32), v[33], None);
@@ -2096,15 +903,18 @@ pub fn Op0fD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             }
             st.used(2);
             s_u128[13] = (w >> 8) & 0xff;
-            xh::h768(
+            (
+                s_u128[16], s_u128[17], s_i128[18], s_u128[19], s_i128[20], v[21], v[22], v[23],
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[33],
+            ) = xh::h768(
                 b,
                 st,
-                &[
-                    16, 13, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33,
+                [s_u128[16], s_u128[13], s_u128[17], s_u128[19]],
+                [s_i128[18], s_i128[20]],
+                [
+                    v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31],
+                    v[33],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             st.set(b, regs::xmm((s_i128[18]) as u32), v[31], None);
             st.set(b, regs::ymmh((s_i128[18]) as u32), v[33], None);
@@ -2150,7 +960,11 @@ pub fn Op0fD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_u128[19] = (s_u128[13] >> 3) & 0x7;
             s_i128[20] = s_u128[19] as i128;
             v[21] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[22, 21, 23, 24, 25, 26, 27, 28], &mut v);
+            (v[22], v[23], v[24], v[25], v[26], v[27], v[28]) = xh::h1062(
+                b,
+                st,
+                [v[22], v[21], v[23], v[24], v[25], v[26], v[27], v[28]],
+            );
             v[29] = st.get(b, regs::xmm((s_i128[18]) as u32));
             v[31] = b.extract(v[29], 0, Width::new(64));
             v[32] = b.konst(Width::new(16), 0xffff);
@@ -2237,7 +1051,11 @@ pub fn Op0fD7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[57] = b.zext(v[56], Width::new(32));
             st.set_gpr(b, (s_i128[16]) as u32, v[57], true, None);
             v[58] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[59, 58, 60, 61, 62, 63, 64, 65], &mut v);
+            (v[59], v[60], v[61], v[62], v[63], v[64], v[65]) = xh::h1062(
+                b,
+                st,
+                [v[59], v[58], v[60], v[61], v[62], v[63], v[64], v[65]],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -2272,14 +1090,16 @@ pub fn Op0fD7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1338(
+            (
+                s_u128[13], s_u128[14], s_u128[15], s_i128[16], s_u128[19], s_u128[20], s_i128[21],
+                v[22],
+            ) = xh::h1338(
                 b,
                 st,
                 w,
-                &[13, 14, 15, 16, 19, 20, 21, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[13], s_u128[14], s_u128[15], s_u128[19], s_u128[20]],
+                [s_i128[16], s_i128[21]],
+                [v[22]],
             );
             v[24] = b.extract(v[22], 7, Width::new(1));
             v[25] = b.konst(Width::new(15), 0x0);
@@ -2397,34 +1217,55 @@ pub fn Op0fD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h114(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125],
+                v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135],
+                v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
+                v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
+                v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
+                v[166], v[167], v[168], v[169], v[170], v[171],
+            ) = xh::h114(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    164, 13, 165, 166, 167, 168, 169, 170, 171,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127],
+                    v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137],
+                    v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147],
+                    v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157],
+                    v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167],
+                    v[168], v[169], v[170], v[171],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[172] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[172], None);
@@ -2436,31 +1277,53 @@ pub fn Op0fD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h114(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
+                v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
+                v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144],
+                v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154],
+                v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164],
+                v[165], v[166], v[167], v[168], v[169], v[170],
+            ) = xh::h114(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    13, 164, 165, 166, 167, 168, 169, 170,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                    v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                    v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                    v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                    v[167], v[168], v[169], v[170],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[171] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[171], None);
@@ -2473,66 +1336,106 @@ pub fn Op0fD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h60(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+            ) = xh::h60(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268],
                 ],
-                &mut v,
             );
-            xh::h342(
+            (
+                v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278],
+                v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288],
+                v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298],
+                v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308],
+                v[309], v[310], v[311], v[312], v[313],
+            ) = xh::h342(
                 b,
                 st,
-                &[
-                    269, 254, 270, 268, 271, 272, 273, 274, 39, 275, 276, 277, 38, 278, 279, 280,
-                    281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296,
-                    297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312,
-                    313,
+                [
+                    v[269], v[254], v[270], v[268], v[271], v[272], v[273], v[274], v[39], v[275],
+                    v[276], v[277], v[38], v[278], v[279], v[280], v[281], v[282], v[283], v[284],
+                    v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294],
+                    v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304],
+                    v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
                 ],
-                &mut v,
             );
             xh::h972(
                 b,
                 st,
-                &[
-                    314, 313, 315, 311, 316, 317, 318, 319, 320, 321, 322, 323, 308, 324, 326, 14,
+                [
+                    v[314], v[313], v[315], v[311], v[316], v[317], v[318], v[319], v[320], v[321],
+                    v[322], v[323], v[308], v[324], v[326],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             Ok(())
         }
@@ -2542,55 +1445,91 @@ pub fn Op0fD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h60(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251],
+            ) = xh::h60(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251],
                 ],
-                &mut v,
             );
-            xh::h342(
+            (
+                v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261],
+                v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271],
+                v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281],
+                v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291],
+                v[292], v[293], v[294], v[295], v[296],
+            ) = xh::h342(
                 b,
                 st,
-                &[
-                    252, 237, 253, 251, 254, 255, 256, 257, 22, 258, 259, 260, 20, 261, 262, 263,
-                    264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279,
-                    280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295,
-                    296,
+                [
+                    v[252], v[237], v[253], v[251], v[254], v[255], v[256], v[257], v[22], v[258],
+                    v[259], v[260], v[20], v[261], v[262], v[263], v[264], v[265], v[266], v[267],
+                    v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277],
+                    v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287],
+                    v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296],
                 ],
-                &mut v,
             );
             xh::h972(
                 b,
                 st,
-                &[
-                    297, 296, 298, 294, 299, 300, 301, 302, 303, 304, 305, 306, 291, 307, 309, 14,
+                [
+                    v[297], v[296], v[298], v[294], v[299], v[300], v[301], v[302], v[303], v[304],
+                    v[305], v[306], v[291], v[307], v[309],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             Ok(())
         }
@@ -2630,35 +1569,48 @@ pub fn Op0fD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h258(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90],
+            ) = xh::h258(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90],
                 ],
-                &mut v,
             );
-            xh::h857(
+            (
+                v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100],
+            ) = xh::h857(
                 b,
                 st,
-                &[91, 92, 90, 13, 93, 94, 95, 96, 97, 98, 99, 100],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[91], v[92], v[90], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -2668,32 +1620,46 @@ pub fn Op0fD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h258(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89],
+            ) = xh::h258(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89],
                 ],
-                &mut v,
             );
-            xh::h857(
+            (
+                v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+            ) = xh::h857(
                 b,
                 st,
-                &[90, 91, 89, 13, 92, 93, 94, 95, 96, 97, 98, 99],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[90], v[91], v[89], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -2704,56 +1670,79 @@ pub fn Op0fD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h151(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h151(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h470(
+            (
+                v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+                v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160],
+                v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169], v[170],
+            ) = xh::h470(
                 b,
                 st,
-                &[
-                    141, 140, 142, 138, 143, 128, 144, 145, 146, 147, 148, 39, 149, 150, 151, 38,
-                    152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167,
-                    168, 169, 170,
+                [
+                    v[141], v[140], v[142], v[138], v[143], v[128], v[144], v[145], v[146], v[147],
+                    v[148], v[39], v[149], v[150], v[151], v[38], v[152], v[153], v[154], v[155],
+                    v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
+                    v[166], v[167], v[168], v[169], v[170],
                 ],
-                &mut v,
             );
-            xh::h1109(
+            (
+                v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179], v[180],
+            ) = xh::h1109(
                 b,
                 st,
-                &[
-                    171, 167, 172, 170, 173, 174, 175, 176, 177, 178, 179, 164, 180,
+                [
+                    v[171], v[167], v[172], v[170], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[164], v[180],
                 ],
-                &mut v,
             );
             v[182] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[180], None);
@@ -2766,45 +1755,63 @@ pub fn Op0fD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h151(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h151(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h470(
+            (
+                v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+            ) = xh::h470(
                 b,
                 st,
-                &[
-                    124, 123, 125, 121, 126, 111, 127, 128, 129, 130, 131, 22, 132, 133, 134, 20,
-                    135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150,
-                    151, 152, 153,
+                [
+                    v[124], v[123], v[125], v[121], v[126], v[111], v[127], v[128], v[129], v[130],
+                    v[131], v[22], v[132], v[133], v[134], v[20], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153],
                 ],
-                &mut v,
             );
-            xh::h1109(
+            (
+                v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+            ) = xh::h1109(
                 b,
                 st,
-                &[
-                    154, 150, 155, 153, 156, 157, 158, 159, 160, 161, 162, 147, 163,
+                [
+                    v[154], v[150], v[155], v[153], v[156], v[157], v[158], v[159], v[160], v[161],
+                    v[162], v[147], v[163],
                 ],
-                &mut v,
             );
             v[165] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[163], None);
@@ -2847,40 +1854,59 @@ pub fn Op0fDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h185(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122],
+            ) = xh::h185(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122],
                 ],
-                &mut v,
             );
-            xh::h546(
+            (
+                v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132],
+                v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142],
+                v[143], v[144], v[145], v[146], v[147], v[148],
+            ) = xh::h546(
                 b,
                 st,
-                &[
-                    123, 122, 121, 124, 110, 125, 126, 127, 17, 128, 129, 130, 22, 131, 132, 133,
-                    134, 135, 136, 137, 138, 139, 140, 13, 141, 142, 143, 144, 145, 146, 147, 148,
+                [
+                    v[123], v[122], v[121], v[124], v[110], v[125], v[126], v[127], v[17], v[128],
+                    v[129], v[130], v[22], v[131], v[132], v[133], v[134], v[135], v[136], v[137],
+                    v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147],
+                    v[148],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -2890,37 +1916,57 @@ pub fn Op0fDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h185(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121],
+            ) = xh::h185(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121],
                 ],
-                &mut v,
             );
-            xh::h546(
+            (
+                v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131],
+                v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141],
+                v[142], v[143], v[144], v[145], v[146], v[147],
+            ) = xh::h546(
                 b,
                 st,
-                &[
-                    122, 121, 120, 123, 109, 124, 125, 126, 17, 127, 128, 129, 21, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 13, 140, 141, 142, 143, 144, 145, 146, 147,
+                [
+                    v[122], v[121], v[120], v[123], v[109], v[124], v[125], v[126], v[17], v[127],
+                    v[128], v[129], v[21], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                    v[147],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -2931,55 +1977,89 @@ pub fn Op0fDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h61(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+            ) = xh::h61(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268],
                 ],
-                &mut v,
             );
-            xh::h1244(
+            (v[278],) = xh::h1244(
                 b,
                 st,
-                &[
-                    269, 268, 270, 271, 266, 272, 273, 274, 275, 263, 276, 278, 14,
+                [
+                    v[269], v[268], v[270], v[271], v[266], v[272], v[273], v[274], v[275], v[263],
+                    v[276], v[278],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[278], None);
             Ok(())
@@ -2990,44 +2070,74 @@ pub fn Op0fDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h61(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251],
+            ) = xh::h61(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251],
                 ],
-                &mut v,
             );
-            xh::h1244(
+            (v[261],) = xh::h1244(
                 b,
                 st,
-                &[
-                    252, 251, 253, 254, 249, 255, 256, 257, 258, 246, 259, 261, 14,
+                [
+                    v[252], v[251], v[253], v[254], v[249], v[255], v[256], v[257], v[258], v[246],
+                    v[259], v[261],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[261], None);
             Ok(())
@@ -3068,23 +2178,25 @@ pub fn Op0fDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1553(
+            (s_u128[11], s_u128[12], s_i128[13], v[14], v[15]) = xh::h1553(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13]],
+                [v[14], v[15]],
             );
-            xh::h769(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[31], v[32],
+            ) = xh::h769(
                 b,
                 st,
-                &[
-                    16, 17, 18, 19, 20, 21, 22, 23, 15, 24, 25, 13, 26, 27, 28, 29, 30, 31, 32,
+                [s_i128[16], s_i128[13]],
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[15], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[31], v[32],
                 ],
-                &mut s_i128,
-                &mut v,
             );
             v[33] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[33], None);
@@ -3096,22 +2208,27 @@ pub fn Op0fDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[14], v[15], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[14], v[15], v[20], v[21]],
             );
             v[22] = b.bin(BinOp::And, v[15], v[21]);
-            xh::h857(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+            ) = xh::h857(
                 b,
                 st,
-                &[23, 24, 22, 13, 25, 26, 27, 28, 29, 30, 31, 32],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[23], v[24], v[22], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -3121,37 +2238,52 @@ pub fn Op0fDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.extract(v[42], 0, Width::new(32));
             v[44] = b.konst(Width::new(128), 0u128);
             v[45] = b.bin(BinOp::LShr, v[38], v[44]);
             v[46] = b.extract(v[45], 0, Width::new(32));
             v[47] = b.bin(BinOp::And, v[43], v[46]);
-            xh::h1370(b, st, &[48, 49, 47, 50, 51, 39, 52, 53, 54, 38, 55], &mut v);
-            v[56] = b.bin(BinOp::And, v[52], v[55]);
-            xh::h1093(
+            (v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55]) = xh::h1370(
                 b,
                 st,
-                &[57, 49, 58, 56, 59, 60, 61, 62, 39, 63, 64, 65, 38, 66],
-                &mut v,
+                [
+                    v[48], v[49], v[47], v[50], v[51], v[39], v[52], v[53], v[54], v[38], v[55],
+                ],
+            );
+            v[56] = b.bin(BinOp::And, v[52], v[55]);
+            (
+                v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[65], v[66],
+            ) = xh::h1093(
+                b,
+                st,
+                [
+                    v[57], v[49], v[58], v[56], v[59], v[60], v[61], v[62], v[39], v[63], v[64],
+                    v[65], v[38], v[66],
+                ],
             );
             v[67] = b.bin(BinOp::And, v[63], v[66]);
-            xh::h1094(
+            (v[71], v[74], v[77]) = xh::h1094(
                 b,
                 st,
-                &[68, 60, 69, 67, 70, 71, 72, 73, 39, 74, 75, 76, 38, 77],
-                &mut v,
+                [
+                    v[68], v[60], v[69], v[67], v[70], v[71], v[72], v[73], v[39], v[74], v[75],
+                    v[76], v[38], v[77],
+                ],
             );
             v[78] = b.bin(BinOp::And, v[74], v[77]);
             v[79] = b.extract(v[71], 0, Width::new(96));
@@ -3167,29 +2299,36 @@ pub fn Op0fDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h471(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53],
+            ) = xh::h471(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
                 ],
-                &mut v,
             );
-            xh::h1110(
+            (
+                v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+            ) = xh::h1110(
                 b,
                 st,
-                &[54, 52, 53, 55, 56, 22, 57, 58, 59, 20, 60, 61, 62, 63],
-                &mut v,
+                [
+                    v[54], v[52], v[53], v[55], v[56], v[22], v[57], v[58], v[59], v[20], v[60],
+                    v[61], v[62], v[63],
+                ],
             );
             v[65] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[63], None);
@@ -3232,41 +2371,62 @@ pub fn Op0fDC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h186(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122],
+            ) = xh::h186(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122],
                 ],
-                &mut v,
             );
-            xh::h385(
+            (
+                v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132],
+                v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142],
+                v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152],
+                v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162],
+                v[163], v[164],
+            ) = xh::h385(
                 b,
                 st,
-                &[
-                    123, 124, 17, 125, 126, 127, 22, 128, 129, 130, 131, 132, 133, 134, 135, 136,
-                    122, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151,
-                    152, 153, 154, 155, 156, 13, 157, 158, 159, 160, 161, 162, 163, 164,
+                [
+                    v[123], v[124], v[17], v[125], v[126], v[127], v[22], v[128], v[129], v[130],
+                    v[131], v[132], v[133], v[134], v[135], v[136], v[122], v[137], v[138], v[139],
+                    v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                    v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                    v[160], v[161], v[162], v[163], v[164],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[164], None);
             Ok(())
@@ -3277,38 +2437,60 @@ pub fn Op0fDC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h186(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121],
+            ) = xh::h186(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121],
                 ],
-                &mut v,
             );
-            xh::h385(
+            (
+                v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131],
+                v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141],
+                v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151],
+                v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161],
+                v[162], v[163],
+            ) = xh::h385(
                 b,
                 st,
-                &[
-                    122, 123, 17, 124, 125, 126, 21, 127, 128, 129, 130, 131, 132, 133, 134, 135,
-                    121, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150,
-                    151, 152, 153, 154, 155, 13, 156, 157, 158, 159, 160, 161, 162, 163,
+                [
+                    v[122], v[123], v[17], v[124], v[125], v[126], v[21], v[127], v[128], v[129],
+                    v[130], v[131], v[132], v[133], v[134], v[135], v[121], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[163], None);
             Ok(())
@@ -3320,64 +2502,104 @@ pub fn Op0fDC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h62(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+            ) = xh::h62(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268],
                 ],
-                &mut v,
             );
-            xh::h472(
+            (
+                v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278],
+                v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288],
+                v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298],
+            ) = xh::h472(
                 b,
                 st,
-                &[
-                    269, 268, 270, 271, 272, 273, 259, 274, 275, 276, 277, 278, 39, 279, 280, 281,
-                    38, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296,
-                    297, 298,
+                [
+                    v[269], v[268], v[270], v[271], v[272], v[273], v[259], v[274], v[275], v[276],
+                    v[277], v[278], v[39], v[279], v[280], v[281], v[38], v[282], v[283], v[284],
+                    v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294],
+                    v[295], v[296], v[297], v[298],
                 ],
-                &mut v,
             );
-            xh::h1111(
+            (
+                v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308],
+            ) = xh::h1111(
                 b,
                 st,
-                &[
-                    299, 298, 300, 296, 301, 302, 303, 304, 305, 306, 307, 293, 308,
+                [
+                    v[299], v[298], v[300], v[296], v[301], v[302], v[303], v[304], v[305], v[306],
+                    v[307], v[293], v[308],
                 ],
-                &mut v,
             );
             v[310] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[308], None);
@@ -3390,53 +2612,89 @@ pub fn Op0fDC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h62(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251],
+            ) = xh::h62(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251],
                 ],
-                &mut v,
             );
-            xh::h472(
+            (
+                v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261],
+                v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271],
+                v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281],
+            ) = xh::h472(
                 b,
                 st,
-                &[
-                    252, 251, 253, 254, 255, 256, 242, 257, 258, 259, 260, 261, 22, 262, 263, 264,
-                    20, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279,
-                    280, 281,
+                [
+                    v[252], v[251], v[253], v[254], v[255], v[256], v[242], v[257], v[258], v[259],
+                    v[260], v[261], v[22], v[262], v[263], v[264], v[20], v[265], v[266], v[267],
+                    v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277],
+                    v[278], v[279], v[280], v[281],
                 ],
-                &mut v,
             );
-            xh::h1111(
+            (
+                v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291],
+            ) = xh::h1111(
                 b,
                 st,
-                &[
-                    282, 281, 283, 279, 284, 285, 286, 287, 288, 289, 290, 276, 291,
+                [
+                    v[282], v[281], v[283], v[279], v[284], v[285], v[286], v[287], v[288], v[289],
+                    v[290], v[276], v[291],
                 ],
-                &mut v,
             );
             v[293] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[291], None);
@@ -3479,31 +2737,45 @@ pub fn Op0fDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h259(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89],
+            ) = xh::h259(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 13, 89,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
-            xh::h1062(b, st, &[90, 89, 91, 92, 93, 94, 95, 96], &mut v);
+            (v[90], v[91], v[92], v[93], v[94], v[95], v[96]) = xh::h1062(
+                b,
+                st,
+                [v[90], v[89], v[91], v[92], v[93], v[94], v[95], v[96]],
+            );
             Ok(())
         }
         0x0000c000 => {
@@ -3512,28 +2784,43 @@ pub fn Op0fDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h259(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+            ) = xh::h259(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 13, 88,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
-            xh::h1062(b, st, &[89, 88, 90, 91, 92, 93, 94, 95], &mut v);
+            (v[89], v[90], v[91], v[92], v[93], v[94], v[95]) = xh::h1062(
+                b,
+                st,
+                [v[89], v[88], v[90], v[91], v[92], v[93], v[94], v[95]],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -3543,48 +2830,69 @@ pub fn Op0fDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h152(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h152(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h473(
+            (
+                v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+                v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160],
+                v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169], v[170],
+            ) = xh::h473(
                 b,
                 st,
-                &[
-                    141, 142, 39, 143, 144, 145, 38, 146, 147, 148, 149, 150, 151, 152, 153, 154,
-                    140, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169,
-                    170,
+                [
+                    v[141], v[142], v[39], v[143], v[144], v[145], v[38], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[140], v[155], v[156], v[157],
+                    v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167],
+                    v[168], v[169], v[170],
                 ],
-                &mut v,
             );
             v[171] = b.extract(v[157], 0, Width::new(112));
             v[172] = b.concat(v[170], v[171]);
@@ -3599,37 +2907,53 @@ pub fn Op0fDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h152(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h152(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h473(
+            (
+                v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+            ) = xh::h473(
                 b,
                 st,
-                &[
-                    124, 125, 22, 126, 127, 128, 20, 129, 130, 131, 132, 133, 134, 135, 136, 137,
-                    123, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152,
-                    153,
+                [
+                    v[124], v[125], v[22], v[126], v[127], v[128], v[20], v[129], v[130], v[131],
+                    v[132], v[133], v[134], v[135], v[136], v[137], v[123], v[138], v[139], v[140],
+                    v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+                    v[151], v[152], v[153],
                 ],
-                &mut v,
             );
             v[154] = b.extract(v[140], 0, Width::new(112));
             v[155] = b.concat(v[153], v[154]);
@@ -3674,40 +2998,59 @@ pub fn Op0fDE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h187(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122],
+            ) = xh::h187(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122],
                 ],
-                &mut v,
             );
-            xh::h547(
+            (
+                v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132],
+                v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142],
+                v[143], v[144], v[145], v[146], v[147], v[148],
+            ) = xh::h547(
                 b,
                 st,
-                &[
-                    123, 122, 121, 124, 110, 125, 126, 127, 17, 128, 129, 130, 22, 131, 132, 133,
-                    134, 135, 136, 137, 138, 139, 140, 13, 141, 142, 143, 144, 145, 146, 147, 148,
+                [
+                    v[123], v[122], v[121], v[124], v[110], v[125], v[126], v[127], v[17], v[128],
+                    v[129], v[130], v[22], v[131], v[132], v[133], v[134], v[135], v[136], v[137],
+                    v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147],
+                    v[148],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -3717,37 +3060,57 @@ pub fn Op0fDE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h187(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121],
+            ) = xh::h187(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121],
                 ],
-                &mut v,
             );
-            xh::h547(
+            (
+                v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131],
+                v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141],
+                v[142], v[143], v[144], v[145], v[146], v[147],
+            ) = xh::h547(
                 b,
                 st,
-                &[
-                    122, 121, 120, 123, 109, 124, 125, 126, 17, 127, 128, 129, 21, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 13, 140, 141, 142, 143, 144, 145, 146, 147,
+                [
+                    v[122], v[121], v[120], v[123], v[109], v[124], v[125], v[126], v[17], v[127],
+                    v[128], v[129], v[21], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                    v[147],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -3758,55 +3121,89 @@ pub fn Op0fDE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h63(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+            ) = xh::h63(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268],
                 ],
-                &mut v,
             );
-            xh::h1245(
+            (v[278],) = xh::h1245(
                 b,
                 st,
-                &[
-                    269, 268, 270, 266, 271, 272, 273, 274, 275, 263, 276, 278, 14,
+                [
+                    v[269], v[268], v[270], v[266], v[271], v[272], v[273], v[274], v[275], v[263],
+                    v[276], v[278],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[278], None);
             Ok(())
@@ -3817,44 +3214,74 @@ pub fn Op0fDE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h63(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251],
+            ) = xh::h63(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251],
                 ],
-                &mut v,
             );
-            xh::h1245(
+            (v[261],) = xh::h1245(
                 b,
                 st,
-                &[
-                    252, 251, 253, 249, 254, 255, 256, 257, 258, 246, 259, 261, 14,
+                [
+                    v[252], v[251], v[253], v[249], v[254], v[255], v[256], v[257], v[258], v[246],
+                    v[259], v[261],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[261], None);
             Ok(())
@@ -3895,24 +3322,26 @@ pub fn Op0fDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1553(
+            (s_u128[11], s_u128[12], s_i128[13], v[14], v[15]) = xh::h1553(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13]],
+                [v[14], v[15]],
             );
             v[16] = b.not(v[15]);
-            xh::h769(
+            (
+                v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29],
+                v[30], v[31], v[32], v[33],
+            ) = xh::h769(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 22, 23, 24, 16, 25, 26, 13, 27, 28, 29, 30, 31, 32, 33,
+                [s_i128[17], s_i128[13]],
+                [
+                    v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[16], v[25], v[26], v[27],
+                    v[28], v[29], v[30], v[31], v[32], v[33],
                 ],
-                &mut s_i128,
-                &mut v,
             );
             v[34] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[34], None);
@@ -3924,14 +3353,13 @@ pub fn Op0fDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1553(
+            (s_u128[11], s_u128[12], s_i128[13], v[14], v[15]) = xh::h1553(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13]],
+                [v[14], v[15]],
             );
             v[16] = b.not(v[15]);
             s_u128[19] = (s_u128[11] >> 0) & 0x7;
@@ -3939,12 +3367,15 @@ pub fn Op0fDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[21] = st.get(b, regs::st((s_i128[20]) as u32));
             v[22] = b.extract(v[21], 0, Width::new(64));
             v[23] = b.bin(BinOp::And, v[16], v[22]);
-            xh::h857(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+            ) = xh::h857(
                 b,
                 st,
-                &[24, 25, 23, 13, 26, 27, 28, 29, 30, 31, 32, 33],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[24], v[25], v[23], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -3955,35 +3386,43 @@ pub fn Op0fDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
-            xh::h386(
+            (
+                v[39], v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51],
+                v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                v[64], v[65], v[66], v[67], v[69], v[84],
+            ) = xh::h386(
                 b,
                 st,
-                &[
-                    39, 14, 41, 42, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
-                    58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
-                    78, 79, 80, 81, 82, 83, 84,
+                [
+                    v[39], v[41], v[42], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             v[86] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[84], None);
@@ -3997,25 +3436,32 @@ pub fn Op0fDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1338(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_u128[17], s_u128[18], s_i128[19],
+                v[20],
+            ) = xh::h1338(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20]],
             );
-            xh::h386(
+            (
+                v[22], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[52], v[67],
+            ) = xh::h386(
                 b,
                 st,
-                &[
-                    22, 14, 24, 25, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67,
+                [
+                    v[22], v[24], v[25], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             v[69] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[67], None);
@@ -4058,43 +3504,67 @@ pub fn Op0fE0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h188(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122],
+            ) = xh::h188(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122],
                 ],
-                &mut v,
             );
-            xh::h548(
+            (
+                v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132],
+                v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142],
+                v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151],
+            ) = xh::h548(
                 b,
                 st,
-                &[
-                    123, 119, 124, 122, 125, 126, 127, 128, 129, 116, 130, 131, 132, 133, 134, 17,
-                    135, 136, 137, 22, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 13,
-                    149, 150, 151,
+                [
+                    v[123], v[119], v[124], v[122], v[125], v[126], v[127], v[128], v[129], v[116],
+                    v[130], v[131], v[132], v[133], v[134], v[17], v[135], v[136], v[137], v[22],
+                    v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147],
+                    v[148], v[149], v[150], v[151],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
-            xh::h1352(b, st, &[152, 150, 151, 153, 149, 154, 155, 156], &mut v);
+            (v[152], v[153], v[154], v[155], v[156]) = xh::h1352(
+                b,
+                st,
+                [
+                    v[152], v[150], v[151], v[153], v[149], v[154], v[155], v[156],
+                ],
+            );
             Ok(())
         }
         0x0000c000 => {
@@ -4103,40 +3573,65 @@ pub fn Op0fE0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h188(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121],
+            ) = xh::h188(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121],
                 ],
-                &mut v,
             );
-            xh::h548(
+            (
+                v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131],
+                v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141],
+                v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+            ) = xh::h548(
                 b,
                 st,
-                &[
-                    122, 118, 123, 121, 124, 125, 126, 127, 128, 115, 129, 130, 131, 132, 133, 17,
-                    134, 135, 136, 21, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 13,
-                    148, 149, 150,
+                [
+                    v[122], v[118], v[123], v[121], v[124], v[125], v[126], v[127], v[128], v[115],
+                    v[129], v[130], v[131], v[132], v[133], v[17], v[134], v[135], v[136], v[21],
+                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                    v[147], v[148], v[149], v[150],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
-            xh::h1352(b, st, &[151, 149, 150, 152, 148, 153, 154, 155], &mut v);
+            (v[151], v[152], v[153], v[154], v[155]) = xh::h1352(
+                b,
+                st,
+                [
+                    v[151], v[149], v[150], v[152], v[148], v[153], v[154], v[155],
+                ],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -4146,55 +3641,92 @@ pub fn Op0fE0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h64(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+            ) = xh::h64(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268],
                 ],
-                &mut v,
             );
-            xh::h678(
+            (
+                v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278],
+                v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288],
+            ) = xh::h678(
                 b,
                 st,
-                &[
-                    269, 265, 270, 268, 271, 272, 273, 274, 275, 262, 276, 277, 278, 279, 280, 39,
-                    281, 282, 283, 38, 284, 285, 286, 287, 288,
+                [
+                    v[269], v[265], v[270], v[268], v[271], v[272], v[273], v[274], v[275], v[262],
+                    v[276], v[277], v[278], v[279], v[280], v[39], v[281], v[282], v[283], v[38],
+                    v[284], v[285], v[286], v[287], v[288],
                 ],
-                &mut v,
             );
             v[289] = b.bin(BinOp::Add, v[287], v[288]);
             v[290] = b.extract(v[289], 1, Width::new(8));
@@ -4211,44 +3743,77 @@ pub fn Op0fE0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h64(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251],
+            ) = xh::h64(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251],
                 ],
-                &mut v,
             );
-            xh::h678(
+            (
+                v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261],
+                v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271],
+            ) = xh::h678(
                 b,
                 st,
-                &[
-                    252, 248, 253, 251, 254, 255, 256, 257, 258, 245, 259, 260, 261, 262, 263, 22,
-                    264, 265, 266, 20, 267, 268, 269, 270, 271,
+                [
+                    v[252], v[248], v[253], v[251], v[254], v[255], v[256], v[257], v[258], v[245],
+                    v[259], v[260], v[261], v[262], v[263], v[22], v[264], v[265], v[266], v[20],
+                    v[267], v[268], v[269], v[270], v[271],
                 ],
-                &mut v,
             );
             v[272] = b.bin(BinOp::Add, v[270], v[271]);
             v[273] = b.extract(v[272], 1, Width::new(8));
@@ -4296,26 +3861,36 @@ pub fn Op0fE1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1059(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+            ) = xh::h1059(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19], v[20]],
             );
-            xh::h260(
+            (
+                v[21], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+            ) = xh::h260(
                 b,
                 st,
-                &[
-                    21, 20, 22, 13, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88,
+                [
+                    v[21], v[20], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::FSW, v[88], None);
             v[89] = b.konst(Width::new(16), 0x0);
@@ -4330,26 +3905,34 @@ pub fn Op0fE1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1343(
+            (s_u128[11], s_u128[12], s_i128[13], v[18], v[19]) = xh::h1343(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[16]],
+                [s_i128[13], s_i128[17]],
+                [v[18], v[19]],
             );
-            xh::h260(
+            (
+                v[20], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56],
+                v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68],
+                v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80],
+                v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+            ) = xh::h260(
                 b,
                 st,
-                &[
-                    20, 19, 21, 13, 22, 23, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87,
+                [
+                    v[20], v[19], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::FSW, v[87], None);
             v[88] = b.konst(Width::new(16), 0x0);
@@ -4365,47 +3948,66 @@ pub fn Op0fE1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
-            xh::h153(
+            (
+                v[39], v[40], v[41], v[43], v[44], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h153(
                 b,
                 st,
-                &[
-                    39, 38, 40, 41, 14, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[39], v[38], v[40], v[41], v[43], v[44], v[46], v[47], v[48], v[49], v[50],
+                    v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
+                    v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72],
+                    v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                    v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                    v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                    v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                    v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
+                    v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
+                    v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
-            xh::h882(
+            (
+                v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+                v[151], v[152], v[153], v[154],
+            ) = xh::h882(
                 b,
                 st,
-                &[
-                    141, 140, 139, 142, 129, 143, 144, 145, 41, 146, 147, 148, 149, 150, 151, 47,
-                    152, 153, 154,
+                [
+                    v[141], v[140], v[139], v[142], v[129], v[143], v[144], v[145], v[41], v[146],
+                    v[147], v[148], v[149], v[150], v[151], v[47], v[152], v[153], v[154],
                 ],
-                &mut v,
             );
             v[155] = b.concat(v[153], v[154]);
             v[157] = st.get(b, regs::ymmh((s_i128[14]) as u32));
@@ -4420,37 +4022,54 @@ pub fn Op0fE1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1338(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_u128[17], s_u128[18], s_i128[19],
+                v[20],
+            ) = xh::h1338(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20]],
             );
-            xh::h153(
+            (
+                v[22], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h153(
                 b,
                 st,
-                &[
-                    22, 20, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[22], v[20], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33],
+                    v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                    v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55],
+                    v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+                    v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77],
+                    v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                    v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                    v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                    v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                    v[120], v[121], v[122], v[123],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
-            xh::h882(
+            (
+                v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                v[134], v[135], v[136], v[137],
+            ) = xh::h882(
                 b,
                 st,
-                &[
-                    124, 123, 122, 125, 112, 126, 127, 128, 24, 129, 130, 131, 132, 133, 134, 30,
-                    135, 136, 137,
+                [
+                    v[124], v[123], v[122], v[125], v[112], v[126], v[127], v[128], v[24], v[129],
+                    v[130], v[131], v[132], v[133], v[134], v[30], v[135], v[136], v[137],
                 ],
-                &mut v,
             );
             v[138] = b.concat(v[136], v[137]);
             v[140] = st.get(b, regs::ymmh((s_i128[14]) as u32));
@@ -4495,25 +4114,31 @@ pub fn Op0fE2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1059(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+            ) = xh::h1059(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19], v[20]],
             );
-            xh::h387(
+            (
+                v[21], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62],
+            ) = xh::h387(
                 b,
                 st,
-                &[
-                    21, 20, 22, 13, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62,
+                [
+                    v[21], v[20], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -4523,25 +4148,29 @@ pub fn Op0fE2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1343(
+            (s_u128[11], s_u128[12], s_i128[13], v[18], v[19]) = xh::h1343(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[16]],
+                [s_i128[13], s_i128[17]],
+                [v[18], v[19]],
             );
-            xh::h387(
+            (
+                v[20], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56],
+                v[57], v[58], v[59], v[60], v[61],
+            ) = xh::h387(
                 b,
                 st,
-                &[
-                    20, 19, 21, 13, 22, 23, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61,
+                [
+                    v[20], v[19], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -4552,43 +4181,55 @@ pub fn Op0fE2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
-            xh::h343(
+            (
+                v[39], v[40], v[41], v[43], v[44], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+            ) = xh::h343(
                 b,
                 st,
-                &[
-                    39, 38, 40, 41, 14, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85,
+                [
+                    v[39], v[38], v[40], v[41], v[43], v[44], v[46], v[47], v[48], v[49], v[50],
+                    v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
+                    v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72],
+                    v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                    v[84], v[85],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
-            xh::h883(
+            (
+                v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                v[98], v[99],
+            ) = xh::h883(
                 b,
                 st,
-                &[
-                    86, 73, 87, 85, 88, 89, 41, 90, 91, 92, 93, 94, 95, 47, 96, 97, 98, 99,
+                [
+                    v[86], v[73], v[87], v[85], v[88], v[89], v[41], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[47], v[96], v[97], v[98], v[99],
                 ],
-                &mut v,
             );
             v[101] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[99], None);
@@ -4602,33 +4243,44 @@ pub fn Op0fE2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1338(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_u128[17], s_u128[18], s_i128[19],
+                v[20],
+            ) = xh::h1338(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20]],
             );
-            xh::h343(
+            (
+                v[22], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68],
+            ) = xh::h343(
                 b,
                 st,
-                &[
-                    22, 20, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68,
+                [
+                    v[22], v[20], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33],
+                    v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                    v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55],
+                    v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+                    v[67], v[68],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
-            xh::h883(
+            (
+                v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80],
+                v[81], v[82],
+            ) = xh::h883(
                 b,
                 st,
-                &[
-                    69, 56, 70, 68, 71, 72, 24, 73, 74, 75, 76, 77, 78, 30, 79, 80, 81, 82,
+                [
+                    v[69], v[56], v[70], v[68], v[71], v[72], v[24], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[30], v[79], v[80], v[81], v[82],
                 ],
-                &mut v,
             );
             v[84] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[82], None);
@@ -4671,31 +4323,41 @@ pub fn Op0fE3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h261(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89],
+            ) = xh::h261(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 13, 85, 86, 87, 88, 89,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
-            xh::h1516(b, st, &[90, 88, 89, 91, 92], &mut v);
+            (v[90], v[91], v[92]) = xh::h1516(b, st, [v[90], v[88], v[89], v[91], v[92]]);
             Ok(())
         }
         0x0000c000 => {
@@ -4704,28 +4366,39 @@ pub fn Op0fE3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h261(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+            ) = xh::h261(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 13, 84, 85, 86, 87, 88,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
-            xh::h1516(b, st, &[89, 87, 88, 90, 91], &mut v);
+            (v[89], v[90], v[91]) = xh::h1516(b, st, [v[89], v[87], v[88], v[90], v[91]]);
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -4735,47 +4408,67 @@ pub fn Op0fE3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h154(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h154(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h679(
+            (
+                v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+                v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160],
+            ) = xh::h679(
                 b,
                 st,
-                &[
-                    141, 137, 142, 140, 143, 144, 145, 146, 147, 134, 148, 149, 150, 151, 152, 39,
-                    153, 154, 155, 38, 156, 157, 158, 159, 160,
+                [
+                    v[141], v[137], v[142], v[140], v[143], v[144], v[145], v[146], v[147], v[134],
+                    v[148], v[149], v[150], v[151], v[152], v[39], v[153], v[154], v[155], v[38],
+                    v[156], v[157], v[158], v[159], v[160],
                 ],
-                &mut v,
             );
             v[161] = b.bin(BinOp::Add, v[159], v[160]);
             v[162] = b.extract(v[161], 1, Width::new(16));
@@ -4792,36 +4485,51 @@ pub fn Op0fE3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h154(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h154(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h679(
+            (
+                v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+            ) = xh::h679(
                 b,
                 st,
-                &[
-                    124, 120, 125, 123, 126, 127, 128, 129, 130, 117, 131, 132, 133, 134, 135, 22,
-                    136, 137, 138, 20, 139, 140, 141, 142, 143,
+                [
+                    v[124], v[120], v[125], v[123], v[126], v[127], v[128], v[129], v[130], v[117],
+                    v[131], v[132], v[133], v[134], v[135], v[22], v[136], v[137], v[138], v[20],
+                    v[139], v[140], v[141], v[142], v[143],
                 ],
-                &mut v,
             );
             v[144] = b.bin(BinOp::Add, v[142], v[143]);
             v[145] = b.extract(v[144], 1, Width::new(16));
@@ -4868,37 +4576,46 @@ pub fn Op0fE4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h388(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67],
+            ) = xh::h388(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67],
                 ],
-                &mut v,
             );
-            xh::h770(
+            (
+                v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79],
+                v[80], v[81], v[82], v[83], v[84],
+            ) = xh::h770(
                 b,
                 st,
-                &[
-                    68, 67, 69, 65, 70, 71, 72, 73, 62, 74, 75, 76, 13, 77, 78, 79, 80, 81, 82, 83,
-                    84,
+                [
+                    v[68], v[67], v[69], v[65], v[70], v[71], v[72], v[73], v[62], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[84], None);
             Ok(())
@@ -4909,34 +4626,44 @@ pub fn Op0fE4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h388(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+            ) = xh::h388(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66],
                 ],
-                &mut v,
             );
-            xh::h770(
+            (
+                v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78],
+                v[79], v[80], v[81], v[82], v[83],
+            ) = xh::h770(
                 b,
                 st,
-                &[
-                    67, 66, 68, 64, 69, 70, 71, 72, 61, 73, 74, 75, 13, 76, 77, 78, 79, 80, 81, 82,
-                    83,
+                [
+                    v[67], v[66], v[68], v[64], v[69], v[70], v[71], v[72], v[61], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[83], None);
             Ok(())
@@ -4948,47 +4675,64 @@ pub fn Op0fE4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h155(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h155(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h1246(
+            (v[150],) = xh::h1246(
                 b,
                 st,
-                &[
-                    141, 38, 140, 142, 143, 139, 144, 145, 146, 147, 136, 148, 150, 14,
+                [
+                    v[141], v[38], v[140], v[142], v[143], v[139], v[144], v[145], v[146], v[147],
+                    v[136], v[148], v[150],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[150], None);
             Ok(())
@@ -4999,36 +4743,48 @@ pub fn Op0fE4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h155(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h155(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h1246(
+            (v[133],) = xh::h1246(
                 b,
                 st,
-                &[
-                    124, 20, 123, 125, 126, 122, 127, 128, 129, 130, 119, 131, 133, 14,
+                [
+                    v[124], v[20], v[123], v[125], v[126], v[122], v[127], v[128], v[129], v[130],
+                    v[119], v[131], v[133],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[133], None);
             Ok(())
@@ -5069,37 +4825,46 @@ pub fn Op0fE5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h389(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67],
+            ) = xh::h389(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67],
                 ],
-                &mut v,
             );
-            xh::h771(
+            (
+                v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79],
+                v[80], v[81], v[82], v[83], v[84],
+            ) = xh::h771(
                 b,
                 st,
-                &[
-                    68, 67, 69, 65, 70, 71, 72, 73, 62, 74, 75, 76, 13, 77, 78, 79, 80, 81, 82, 83,
-                    84,
+                [
+                    v[68], v[67], v[69], v[65], v[70], v[71], v[72], v[73], v[62], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[84], None);
             Ok(())
@@ -5110,34 +4875,44 @@ pub fn Op0fE5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h389(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+            ) = xh::h389(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66],
                 ],
-                &mut v,
             );
-            xh::h771(
+            (
+                v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78],
+                v[79], v[80], v[81], v[82], v[83],
+            ) = xh::h771(
                 b,
                 st,
-                &[
-                    67, 66, 68, 64, 69, 70, 71, 72, 61, 73, 74, 75, 13, 76, 77, 78, 79, 80, 81, 82,
-                    83,
+                [
+                    v[67], v[66], v[68], v[64], v[69], v[70], v[71], v[72], v[61], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::MMX_LAST, v[83], None);
             Ok(())
@@ -5149,47 +4924,64 @@ pub fn Op0fE5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h156(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h156(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h1247(
+            (v[150],) = xh::h1247(
                 b,
                 st,
-                &[
-                    141, 38, 140, 142, 143, 139, 144, 145, 146, 147, 136, 148, 150, 14,
+                [
+                    v[141], v[38], v[140], v[142], v[143], v[139], v[144], v[145], v[146], v[147],
+                    v[136], v[148], v[150],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[150], None);
             Ok(())
@@ -5200,36 +4992,48 @@ pub fn Op0fE5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h156(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h156(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h1247(
+            (v[133],) = xh::h1247(
                 b,
                 st,
-                &[
-                    124, 20, 123, 125, 126, 122, 127, 128, 129, 130, 119, 131, 133, 14,
+                [
+                    v[124], v[20], v[123], v[125], v[126], v[122], v[127], v[128], v[129], v[130],
+                    v[119], v[131], v[133],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[133], None);
             Ok(())
@@ -5273,14 +5077,16 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1463(
+            (
+                s_u128[9], s_u128[10], s_bool[11], s_i128[19], s_i128[20], s_i128[21], s_bool[24],
+                s_i128[41],
+            ) = xh::h1463(
                 b,
                 st,
                 w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 41],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
+                [s_u128[9], s_u128[10]],
+                [s_bool[11], s_bool[6], s_bool[4], s_bool[3], s_bool[24]],
+                [s_i128[19], s_i128[20], s_i128[21], s_i128[41]],
             );
             s_bool[42] = s_i128[41] == (0i128);
             if s_bool[42] {
@@ -5302,15 +5108,17 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[54] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h941(
+            (
+                s_i128[73], s_i128[74], s_i128[75], s_u128[76], s_u128[77], s_u128[78], s_i128[79],
+                s_i128[80], v[81], s_bool[82], v[83], v[84], v[85],
+            ) = xh::h941(
                 b,
                 st,
                 w,
-                &[73, 6, 74, 4, 75, 3, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_i128[73], s_i128[74], s_i128[75], s_i128[79], s_i128[80]],
+                [s_bool[6], s_bool[4], s_bool[3], s_bool[82]],
+                [s_u128[76], s_u128[77], s_u128[78]],
+                [v[81], v[83], v[84], v[85]],
             );
             v[86] = b.zext(v[85], Width::new(64));
             v[87] = if s_bool[82] {
@@ -5318,55 +5126,73 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             } else {
                 b.konst(Width::new(64), 0)
             };
-            xh::h1248(
+            (v[88], v[89], v[90], v[91], v[92], s_bool[95], s_bool[96]) = xh::h1248(
                 b,
                 st,
-                &[88, 87, 89, 82, 90, 91, 92, 94, 79, 95, 96, 75],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [v[88], v[87], v[89], v[90], v[91], v[92], v[94]],
+                [s_bool[82], s_bool[95], s_bool[96]],
+                [s_i128[79], s_i128[75]],
             );
             s_bool[97] = s_bool[95] && s_bool[96];
-            xh::h674(
+            (
+                v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                v[108], v[109], v[110], v[111], v[115], v[116], v[117], v[118], v[119],
+            ) = xh::h674(
                 b,
                 st,
-                &[
-                    98, 99, 100, 101, 102, 80, 103, 81, 104, 105, 106, 107, 108, 109, 110, 111, 97,
-                    115, 116, 117, 118, 119,
+                [
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[81], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[115], v[116], v[117], v[118], v[119],
                 ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_i128[80]],
+                [s_bool[97]],
             );
-            xh::h973(
+            (
+                v[120],
+                v[121],
+                v[122],
+                v[124],
+                s_bool[130],
+                s_bool[131],
+                s_bool[132],
+            ) = xh::h973(
                 b,
                 st,
-                &[
-                    120, 119, 121, 97, 122, 123, 124, 125, 126, 128, 79, 129, 96, 130, 95, 131, 75,
-                    132,
+                [
+                    v[120], v[119], v[121], v[122], v[123], v[124], v[125], v[126], v[128],
                 ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [
+                    s_bool[97],
+                    s_bool[129],
+                    s_bool[96],
+                    s_bool[130],
+                    s_bool[95],
+                    s_bool[131],
+                    s_bool[132],
+                ],
+                [s_i128[79], s_i128[75]],
             );
-            xh::h674(
+            (
+                v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142],
+                v[143], v[144], v[145], v[146], v[150], v[151], v[152], v[153], v[154],
+            ) = xh::h674(
                 b,
                 st,
-                &[
-                    133, 134, 135, 136, 137, 80, 138, 81, 139, 140, 141, 142, 143, 144, 145, 146,
-                    132, 150, 151, 152, 153, 154,
+                [
+                    v[133], v[134], v[135], v[136], v[137], v[138], v[81], v[139], v[140], v[141],
+                    v[142], v[143], v[144], v[145], v[146], v[150], v[151], v[152], v[153], v[154],
                 ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_i128[80]],
+                [s_bool[132]],
             );
             xh::h1249(
                 b,
                 st,
-                &[155, 154, 156, 132, 157, 158, 159, 160, 161, 163, 79],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [
+                    v[155], v[154], v[156], v[157], v[158], v[159], v[160], v[161], v[163],
+                ],
+                [s_bool[132]],
+                [s_i128[79]],
             );
             s_bool[164] = !s_bool[131];
             s_bool[165] = s_bool[130] && s_bool[164];
@@ -5384,14 +5210,16 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1463(
+            (
+                s_u128[9], s_u128[10], s_bool[11], s_i128[19], s_i128[20], s_i128[21], s_bool[24],
+                s_i128[41],
+            ) = xh::h1463(
                 b,
                 st,
                 w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 41],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
+                [s_u128[9], s_u128[10]],
+                [s_bool[11], s_bool[6], s_bool[4], s_bool[3], s_bool[24]],
+                [s_i128[19], s_i128[20], s_i128[21], s_i128[41]],
             );
             s_bool[42] = s_i128[41] == (0i128);
             if s_bool[42] {
@@ -5413,48 +5241,61 @@ pub fn Op0fE6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[54] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1065(
+            (s_i128[75], s_i128[79], s_u128[83]) = xh::h1065(
                 b,
                 st,
                 w,
-                &[73, 6, 74, 4, 75, 3, 76, 77, 78, 79, 82, 83],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
+                [s_i128[73], s_i128[74], s_i128[75], s_i128[79]],
+                [s_bool[6], s_bool[4], s_bool[3]],
+                [s_u128[76], s_u128[77], s_u128[78], s_u128[82], s_u128[83]],
             );
             s_i128[84] = s_u128[83] as i128;
             s_bool[85] = s_i128[75] == (3i128);
             v[86] = st.get(b, regs::xmm((s_i128[84]) as u32));
             v[88] = b.extract(v[86], 0, Width::new(64));
-            xh::h1248(
+            (v[89], v[90], v[91], v[92], v[93], s_bool[96], s_bool[97]) = xh::h1248(
                 b,
                 st,
-                &[89, 88, 90, 85, 91, 92, 93, 95, 79, 96, 97, 75],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [v[89], v[88], v[90], v[91], v[92], v[93], v[95]],
+                [s_bool[85], s_bool[96], s_bool[97]],
+                [s_i128[79], s_i128[75]],
             );
             s_bool[98] = s_bool[96] && s_bool[97];
             v[99] = st.get(b, regs::xmm((s_i128[84]) as u32));
-            xh::h973(
+            (
+                v[101],
+                v[102],
+                v[103],
+                v[105],
+                s_bool[111],
+                s_bool[112],
+                s_bool[113],
+            ) = xh::h973(
                 b,
                 st,
-                &[
-                    101, 99, 102, 98, 103, 104, 105, 106, 107, 109, 79, 110, 97, 111, 96, 112, 75,
-                    113,
+                [
+                    v[101], v[99], v[102], v[103], v[104], v[105], v[106], v[107], v[109],
                 ],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [
+                    s_bool[98],
+                    s_bool[110],
+                    s_bool[97],
+                    s_bool[111],
+                    s_bool[96],
+                    s_bool[112],
+                    s_bool[113],
+                ],
+                [s_i128[79], s_i128[75]],
             );
             v[114] = st.get(b, regs::xmm((s_i128[84]) as u32));
             xh::h1249(
                 b,
                 st,
-                &[116, 114, 117, 113, 118, 119, 120, 121, 122, 124, 79],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [
+                    v[116], v[114], v[117], v[118], v[119], v[120], v[121], v[122], v[124],
+                ],
+                [s_bool[113]],
+                [s_i128[79]],
             );
             s_bool[125] = !s_bool[112];
             s_bool[126] = s_bool[111] && s_bool[125];
@@ -5493,16 +5334,19 @@ pub fn Op0fE7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[8] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h758(
+            (
+                s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[17], v[18], v[19], v[20], v[21],
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+            ) = xh::h758(
                 b,
                 st,
                 w,
-                &[
-                    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+                [s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[29] = b.konst(Width::new(16), 0x0);
             st.set(b, regs::FTW, v[29], None);
@@ -5539,16 +5383,19 @@ pub fn Op0fE7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h677(
+            (
+                s_u128[12], s_u128[13], s_u128[14], s_i128[15], s_i128[16], v[17], v[18], v[19],
+                v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[28], v[30], v[31], v[32],
+            ) = xh::h677(
                 b,
                 st,
                 w,
-                &[
-                    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 30, 31, 32,
+                [s_u128[12], s_u128[13], s_u128[14]],
+                [s_i128[15], s_i128[16]],
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[28],
+                    v[30], v[31], v[32],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[33] = b.zext(v[32], Width::new(64));
             st.store(b, v[33], v[28], None);
@@ -5590,47 +5437,78 @@ pub fn Op0fE8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h115(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125],
+                v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135],
+                v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
+                v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
+                v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
+                v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174],
+            ) = xh::h115(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127],
+                    v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137],
+                    v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147],
+                    v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157],
+                    v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167],
+                    v[168], v[169], v[170], v[171], v[172], v[173], v[174],
                 ],
-                &mut v,
             );
-            xh::h549(
+            (
+                v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184],
+                v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194],
+                v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204],
+            ) = xh::h549(
                 b,
                 st,
-                &[
-                    175, 176, 174, 177, 171, 168, 178, 158, 179, 180, 181, 182, 183, 17, 184, 185,
-                    186, 22, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200,
-                    201, 202, 203, 204,
+                [
+                    v[175], v[176], v[174], v[177], v[171], v[168], v[178], v[158], v[179], v[180],
+                    v[181], v[182], v[183], v[17], v[184], v[185], v[186], v[22], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204],
                 ],
-                &mut v,
             );
             st.set(b, regs::st((s_i128[13]) as u32), v[204], None);
             v[205] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[206, 205, 207, 208, 209, 210, 211, 212], &mut v);
+            (v[206], v[207], v[208], v[209], v[210], v[211], v[212]) = xh::h1062(
+                b,
+                st,
+                [
+                    v[206], v[205], v[207], v[208], v[209], v[210], v[211], v[212],
+                ],
+            );
             Ok(())
         }
         0x0000c000 => {
@@ -5639,44 +5517,76 @@ pub fn Op0fE8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h115(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
+                v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
+                v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144],
+                v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154],
+                v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164],
+                v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+            ) = xh::h115(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                    v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                    v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                    v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                    v[167], v[168], v[169], v[170], v[171], v[172], v[173],
                 ],
-                &mut v,
             );
-            xh::h549(
+            (
+                v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+            ) = xh::h549(
                 b,
                 st,
-                &[
-                    174, 175, 173, 176, 170, 167, 177, 157, 178, 179, 180, 181, 182, 17, 183, 184,
-                    185, 21, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199,
-                    200, 201, 202, 203,
+                [
+                    v[174], v[175], v[173], v[176], v[170], v[167], v[177], v[157], v[178], v[179],
+                    v[180], v[181], v[182], v[17], v[183], v[184], v[185], v[21], v[186], v[187],
+                    v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197],
+                    v[198], v[199], v[200], v[201], v[202], v[203],
                 ],
-                &mut v,
             );
             st.set(b, regs::st((s_i128[13]) as u32), v[203], None);
             v[204] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[205, 204, 206, 207, 208, 209, 210, 211], &mut v);
+            (v[205], v[206], v[207], v[208], v[209], v[210], v[211]) = xh::h1062(
+                b,
+                st,
+                [
+                    v[205], v[204], v[206], v[207], v[208], v[209], v[210], v[211],
+                ],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -5686,69 +5596,123 @@ pub fn Op0fE8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h30(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269],
+                v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279],
+                v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289],
+                v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299],
+                v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[309],
+                v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318], v[319],
+                v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328], v[329],
+                v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338], v[339],
+                v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348], v[349],
+                v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358], v[359],
+                v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367], v[368], v[369],
+                v[370], v[371], v[372], v[373], v[374], v[375], v[376], v[377], v[378], v[379],
+                v[380],
+            ) = xh::h30(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274,
-                    275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290,
-                    291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306,
-                    307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322,
-                    323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338,
-                    339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354,
-                    355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370,
-                    371, 372, 373, 374, 375, 376, 377, 378, 379, 380,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273],
+                    v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281], v[282], v[283],
+                    v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293],
+                    v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303],
+                    v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
+                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
+                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333],
+                    v[334], v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343],
+                    v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352], v[353],
+                    v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363],
+                    v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
+                    v[374], v[375], v[376], v[377], v[378], v[379], v[380],
                 ],
-                &mut v,
             );
-            xh::h680(
+            (
+                v[381], v[382], v[383], v[384], v[385], v[386], v[387], v[388], v[389], v[390],
+                v[391], v[392], v[393], v[394], v[395], v[396], v[397], v[398], v[399], v[400],
+            ) = xh::h680(
                 b,
                 st,
-                &[
-                    381, 380, 379, 382, 360, 383, 384, 385, 39, 386, 387, 388, 38, 389, 390, 391,
-                    392, 393, 394, 395, 396, 397, 398, 399, 400,
+                [
+                    v[381], v[380], v[379], v[382], v[360], v[383], v[384], v[385], v[39], v[386],
+                    v[387], v[388], v[38], v[389], v[390], v[391], v[392], v[393], v[394], v[395],
+                    v[396], v[397], v[398], v[399], v[400],
                 ],
-                &mut v,
             );
-            xh::h1555(
+            (v[406],) = xh::h1555(
                 b,
                 st,
-                &[401, 400, 399, 402, 396, 393, 403, 383, 404, 406, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[401], v[400], v[399], v[402], v[396], v[393], v[403], v[383], v[404], v[406],
+                ],
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[406], None);
             Ok(())
@@ -5759,58 +5723,107 @@ pub fn Op0fE8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h30(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256],
+                v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266],
+                v[267], v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276],
+                v[277], v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286],
+                v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296],
+                v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306],
+                v[307], v[308], v[309], v[310], v[311], v[312], v[313], v[314], v[315], v[316],
+                v[317], v[318], v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326],
+                v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336],
+                v[337], v[338], v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346],
+                v[347], v[348], v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356],
+                v[357], v[358], v[359], v[360], v[361], v[362], v[363],
+            ) = xh::h30(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
-                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
-                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
-                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
-                    309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324,
-                    325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340,
-                    341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356,
-                    357, 358, 359, 360, 361, 362, 363,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258],
+                    v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+                    v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278],
+                    v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288],
+                    v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298],
+                    v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308],
+                    v[309], v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318],
+                    v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328],
+                    v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338],
+                    v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348],
+                    v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358],
+                    v[359], v[360], v[361], v[362], v[363],
                 ],
-                &mut v,
             );
-            xh::h680(
+            (
+                v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
+                v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383],
+            ) = xh::h680(
                 b,
                 st,
-                &[
-                    364, 363, 362, 365, 343, 366, 367, 368, 22, 369, 370, 371, 20, 372, 373, 374,
-                    375, 376, 377, 378, 379, 380, 381, 382, 383,
+                [
+                    v[364], v[363], v[362], v[365], v[343], v[366], v[367], v[368], v[22], v[369],
+                    v[370], v[371], v[20], v[372], v[373], v[374], v[375], v[376], v[377], v[378],
+                    v[379], v[380], v[381], v[382], v[383],
                 ],
-                &mut v,
             );
-            xh::h1555(
+            (v[389],) = xh::h1555(
                 b,
                 st,
-                &[384, 383, 382, 385, 379, 376, 386, 366, 387, 389, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[384], v[383], v[382], v[385], v[379], v[376], v[386], v[366], v[387], v[389],
+                ],
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[389], None);
             Ok(())
@@ -5851,31 +5864,45 @@ pub fn Op0fE9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h189(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119],
+            ) = xh::h189(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 13, 113, 114,
-                    115, 116, 117, 118, 119,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[120] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[120], None);
@@ -5887,28 +5914,43 @@ pub fn Op0fE9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h189(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118],
+            ) = xh::h189(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 13, 112, 113, 114,
-                    115, 116, 117, 118,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[119] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[119], None);
@@ -5921,52 +5963,79 @@ pub fn Op0fE9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h99(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192],
+            ) = xh::h99(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192],
                 ],
-                &mut v,
             );
-            xh::h550(
+            (
+                v[193], v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202],
+                v[203], v[205], v[222],
+            ) = xh::h550(
                 b,
                 st,
-                &[
-                    193, 194, 192, 195, 189, 186, 196, 176, 197, 198, 199, 200, 201, 39, 202, 203,
-                    204, 38, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218,
-                    219, 220, 222, 14,
+                [
+                    v[193], v[194], v[192], v[195], v[189], v[186], v[196], v[176], v[197], v[198],
+                    v[199], v[200], v[201], v[39], v[202], v[203], v[204], v[38], v[205], v[206],
+                    v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                    v[217], v[218], v[219], v[220], v[222],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[222], None);
             Ok(())
@@ -5977,41 +6046,63 @@ pub fn Op0fE9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h99(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175],
+            ) = xh::h99(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175],
                 ],
-                &mut v,
             );
-            xh::h550(
+            (
+                v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185],
+                v[186], v[188], v[205],
+            ) = xh::h550(
                 b,
                 st,
-                &[
-                    176, 177, 175, 178, 172, 169, 179, 159, 180, 181, 182, 183, 184, 22, 185, 186,
-                    187, 20, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201,
-                    202, 203, 205, 14,
+                [
+                    v[176], v[177], v[175], v[178], v[172], v[169], v[179], v[159], v[180], v[181],
+                    v[182], v[183], v[184], v[22], v[185], v[186], v[187], v[20], v[188], v[189],
+                    v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                    v[200], v[201], v[202], v[203], v[205],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[205], None);
             Ok(())
@@ -6052,29 +6143,39 @@ pub fn Op0fEA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h262(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87],
+            ) = xh::h262(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    13, 81, 82, 83, 84, 85, 86, 87,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[88] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[88], None);
@@ -6086,26 +6187,37 @@ pub fn Op0fEA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h262(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86],
+            ) = xh::h262(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    13, 80, 81, 82, 83, 84, 85, 86,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[87] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[87], None);
@@ -6118,47 +6230,66 @@ pub fn Op0fEA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h157(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h157(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h884(
+            (
+                v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+                v[151], v[152], v[153], v[154],
+            ) = xh::h884(
                 b,
                 st,
-                &[
-                    141, 140, 139, 142, 128, 143, 144, 145, 39, 146, 147, 148, 38, 149, 150, 151,
-                    152, 153, 154,
+                [
+                    v[141], v[140], v[139], v[142], v[128], v[143], v[144], v[145], v[39], v[146],
+                    v[147], v[148], v[38], v[149], v[150], v[151], v[152], v[153], v[154],
                 ],
-                &mut v,
             );
             v[155] = b.extract(v[143], 0, Width::new(112));
             v[156] = b.concat(v[154], v[155]);
@@ -6173,36 +6304,50 @@ pub fn Op0fEA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h157(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h157(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h884(
+            (
+                v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                v[134], v[135], v[136], v[137],
+            ) = xh::h884(
                 b,
                 st,
-                &[
-                    124, 123, 122, 125, 111, 126, 127, 128, 22, 129, 130, 131, 20, 132, 133, 134,
-                    135, 136, 137,
+                [
+                    v[124], v[123], v[122], v[125], v[111], v[126], v[127], v[128], v[22], v[129],
+                    v[130], v[131], v[20], v[132], v[133], v[134], v[135], v[136], v[137],
                 ],
-                &mut v,
             );
             v[138] = b.extract(v[126], 0, Width::new(112));
             v[139] = b.concat(v[137], v[138]);
@@ -6247,25 +6392,29 @@ pub fn Op0fEB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1250(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[14], v[15], v[17], v[18], v[19],
+            ) = xh::h1250(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[16]],
+                [v[14], v[15], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
             v[23] = b.bin(BinOp::Or, v[15], v[22]);
-            xh::h857(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+            ) = xh::h857(
                 b,
                 st,
-                &[24, 25, 23, 13, 26, 27, 28, 29, 30, 31, 32, 33],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[24], v[25], v[23], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -6275,22 +6424,27 @@ pub fn Op0fEB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[14], v[15], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[14], v[15], v[20], v[21]],
             );
             v[22] = b.bin(BinOp::Or, v[15], v[21]);
-            xh::h857(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+            ) = xh::h857(
                 b,
                 st,
-                &[23, 24, 22, 13, 25, 26, 27, 28, 29, 30, 31, 32],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[23], v[24], v[22], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -6300,37 +6454,52 @@ pub fn Op0fEB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.extract(v[42], 0, Width::new(32));
             v[44] = b.konst(Width::new(128), 0u128);
             v[45] = b.bin(BinOp::LShr, v[38], v[44]);
             v[46] = b.extract(v[45], 0, Width::new(32));
             v[47] = b.bin(BinOp::Or, v[43], v[46]);
-            xh::h1370(b, st, &[48, 49, 47, 50, 51, 39, 52, 53, 54, 38, 55], &mut v);
-            v[56] = b.bin(BinOp::Or, v[52], v[55]);
-            xh::h1093(
+            (v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55]) = xh::h1370(
                 b,
                 st,
-                &[57, 49, 58, 56, 59, 60, 61, 62, 39, 63, 64, 65, 38, 66],
-                &mut v,
+                [
+                    v[48], v[49], v[47], v[50], v[51], v[39], v[52], v[53], v[54], v[38], v[55],
+                ],
+            );
+            v[56] = b.bin(BinOp::Or, v[52], v[55]);
+            (
+                v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[65], v[66],
+            ) = xh::h1093(
+                b,
+                st,
+                [
+                    v[57], v[49], v[58], v[56], v[59], v[60], v[61], v[62], v[39], v[63], v[64],
+                    v[65], v[38], v[66],
+                ],
             );
             v[67] = b.bin(BinOp::Or, v[63], v[66]);
-            xh::h1094(
+            (v[71], v[74], v[77]) = xh::h1094(
                 b,
                 st,
-                &[68, 60, 69, 67, 70, 71, 72, 73, 39, 74, 75, 76, 38, 77],
-                &mut v,
+                [
+                    v[68], v[60], v[69], v[67], v[70], v[71], v[72], v[73], v[39], v[74], v[75],
+                    v[76], v[38], v[77],
+                ],
             );
             v[78] = b.bin(BinOp::Or, v[74], v[77]);
             v[79] = b.extract(v[71], 0, Width::new(96));
@@ -6346,29 +6515,36 @@ pub fn Op0fEB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h474(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53],
+            ) = xh::h474(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
                 ],
-                &mut v,
             );
-            xh::h1112(
+            (
+                v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+            ) = xh::h1112(
                 b,
                 st,
-                &[54, 52, 53, 55, 56, 22, 57, 58, 59, 20, 60, 61, 62, 63],
-                &mut v,
+                [
+                    v[54], v[52], v[53], v[55], v[56], v[22], v[57], v[58], v[59], v[20], v[60],
+                    v[61], v[62], v[63],
+                ],
             );
             v[65] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[63], None);
@@ -6411,47 +6587,78 @@ pub fn Op0fEC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h116(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125],
+                v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135],
+                v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
+                v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
+                v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
+                v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174],
+            ) = xh::h116(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127],
+                    v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137],
+                    v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147],
+                    v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157],
+                    v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167],
+                    v[168], v[169], v[170], v[171], v[172], v[173], v[174],
                 ],
-                &mut v,
             );
-            xh::h551(
+            (
+                v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184],
+                v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194],
+                v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204],
+            ) = xh::h551(
                 b,
                 st,
-                &[
-                    175, 176, 174, 177, 171, 168, 178, 158, 179, 180, 181, 182, 183, 17, 184, 185,
-                    186, 22, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200,
-                    201, 202, 203, 204,
+                [
+                    v[175], v[176], v[174], v[177], v[171], v[168], v[178], v[158], v[179], v[180],
+                    v[181], v[182], v[183], v[17], v[184], v[185], v[186], v[22], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204],
                 ],
-                &mut v,
             );
             st.set(b, regs::st((s_i128[13]) as u32), v[204], None);
             v[205] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[206, 205, 207, 208, 209, 210, 211, 212], &mut v);
+            (v[206], v[207], v[208], v[209], v[210], v[211], v[212]) = xh::h1062(
+                b,
+                st,
+                [
+                    v[206], v[205], v[207], v[208], v[209], v[210], v[211], v[212],
+                ],
+            );
             Ok(())
         }
         0x0000c000 => {
@@ -6460,44 +6667,76 @@ pub fn Op0fEC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h116(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
+                v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
+                v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144],
+                v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154],
+                v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164],
+                v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+            ) = xh::h116(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                    v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                    v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                    v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                    v[167], v[168], v[169], v[170], v[171], v[172], v[173],
                 ],
-                &mut v,
             );
-            xh::h551(
+            (
+                v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+            ) = xh::h551(
                 b,
                 st,
-                &[
-                    174, 175, 173, 176, 170, 167, 177, 157, 178, 179, 180, 181, 182, 17, 183, 184,
-                    185, 21, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199,
-                    200, 201, 202, 203,
+                [
+                    v[174], v[175], v[173], v[176], v[170], v[167], v[177], v[157], v[178], v[179],
+                    v[180], v[181], v[182], v[17], v[183], v[184], v[185], v[21], v[186], v[187],
+                    v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197],
+                    v[198], v[199], v[200], v[201], v[202], v[203],
                 ],
-                &mut v,
             );
             st.set(b, regs::st((s_i128[13]) as u32), v[203], None);
             v[204] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[205, 204, 206, 207, 208, 209, 210, 211], &mut v);
+            (v[205], v[206], v[207], v[208], v[209], v[210], v[211]) = xh::h1062(
+                b,
+                st,
+                [
+                    v[205], v[204], v[206], v[207], v[208], v[209], v[210], v[211],
+                ],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -6507,69 +6746,123 @@ pub fn Op0fEC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h31(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269],
+                v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279],
+                v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289],
+                v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299],
+                v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[309],
+                v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318], v[319],
+                v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328], v[329],
+                v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338], v[339],
+                v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348], v[349],
+                v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358], v[359],
+                v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367], v[368], v[369],
+                v[370], v[371], v[372], v[373], v[374], v[375], v[376], v[377], v[378], v[379],
+                v[380],
+            ) = xh::h31(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274,
-                    275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290,
-                    291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306,
-                    307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322,
-                    323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338,
-                    339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354,
-                    355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370,
-                    371, 372, 373, 374, 375, 376, 377, 378, 379, 380,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273],
+                    v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281], v[282], v[283],
+                    v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293],
+                    v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303],
+                    v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
+                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
+                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333],
+                    v[334], v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343],
+                    v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352], v[353],
+                    v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363],
+                    v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
+                    v[374], v[375], v[376], v[377], v[378], v[379], v[380],
                 ],
-                &mut v,
             );
-            xh::h681(
+            (
+                v[381], v[382], v[383], v[384], v[385], v[386], v[387], v[388], v[389], v[390],
+                v[391], v[392], v[393], v[394], v[395], v[396], v[397], v[398], v[399], v[400],
+            ) = xh::h681(
                 b,
                 st,
-                &[
-                    381, 380, 379, 382, 360, 383, 384, 385, 39, 386, 387, 388, 38, 389, 390, 391,
-                    392, 393, 394, 395, 396, 397, 398, 399, 400,
+                [
+                    v[381], v[380], v[379], v[382], v[360], v[383], v[384], v[385], v[39], v[386],
+                    v[387], v[388], v[38], v[389], v[390], v[391], v[392], v[393], v[394], v[395],
+                    v[396], v[397], v[398], v[399], v[400],
                 ],
-                &mut v,
             );
-            xh::h1555(
+            (v[406],) = xh::h1555(
                 b,
                 st,
-                &[401, 400, 399, 402, 396, 393, 403, 383, 404, 406, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[401], v[400], v[399], v[402], v[396], v[393], v[403], v[383], v[404], v[406],
+                ],
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[406], None);
             Ok(())
@@ -6580,58 +6873,107 @@ pub fn Op0fEC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h31(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256],
+                v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266],
+                v[267], v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276],
+                v[277], v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286],
+                v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296],
+                v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306],
+                v[307], v[308], v[309], v[310], v[311], v[312], v[313], v[314], v[315], v[316],
+                v[317], v[318], v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326],
+                v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336],
+                v[337], v[338], v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346],
+                v[347], v[348], v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356],
+                v[357], v[358], v[359], v[360], v[361], v[362], v[363],
+            ) = xh::h31(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
-                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
-                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
-                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
-                    309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324,
-                    325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340,
-                    341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356,
-                    357, 358, 359, 360, 361, 362, 363,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258],
+                    v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+                    v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278],
+                    v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288],
+                    v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298],
+                    v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308],
+                    v[309], v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318],
+                    v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328],
+                    v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338],
+                    v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348],
+                    v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358],
+                    v[359], v[360], v[361], v[362], v[363],
                 ],
-                &mut v,
             );
-            xh::h681(
+            (
+                v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
+                v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383],
+            ) = xh::h681(
                 b,
                 st,
-                &[
-                    364, 363, 362, 365, 343, 366, 367, 368, 22, 369, 370, 371, 20, 372, 373, 374,
-                    375, 376, 377, 378, 379, 380, 381, 382, 383,
+                [
+                    v[364], v[363], v[362], v[365], v[343], v[366], v[367], v[368], v[22], v[369],
+                    v[370], v[371], v[20], v[372], v[373], v[374], v[375], v[376], v[377], v[378],
+                    v[379], v[380], v[381], v[382], v[383],
                 ],
-                &mut v,
             );
-            xh::h1555(
+            (v[389],) = xh::h1555(
                 b,
                 st,
-                &[384, 383, 382, 385, 379, 376, 386, 366, 387, 389, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[384], v[383], v[382], v[385], v[379], v[376], v[386], v[366], v[387], v[389],
+                ],
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[389], None);
             Ok(())
@@ -6672,31 +7014,45 @@ pub fn Op0fED(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h190(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119],
+            ) = xh::h190(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 13, 113, 114,
-                    115, 116, 117, 118, 119,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[120] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[120], None);
@@ -6708,28 +7064,43 @@ pub fn Op0fED(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h190(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118],
+            ) = xh::h190(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 13, 112, 113, 114,
-                    115, 116, 117, 118,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[119] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[119], None);
@@ -6742,52 +7113,79 @@ pub fn Op0fED(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h100(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192],
+            ) = xh::h100(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192],
                 ],
-                &mut v,
             );
-            xh::h552(
+            (
+                v[193], v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202],
+                v[203], v[205], v[222],
+            ) = xh::h552(
                 b,
                 st,
-                &[
-                    193, 194, 192, 195, 189, 186, 196, 176, 197, 198, 199, 200, 201, 39, 202, 203,
-                    204, 38, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218,
-                    219, 220, 222, 14,
+                [
+                    v[193], v[194], v[192], v[195], v[189], v[186], v[196], v[176], v[197], v[198],
+                    v[199], v[200], v[201], v[39], v[202], v[203], v[204], v[38], v[205], v[206],
+                    v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                    v[217], v[218], v[219], v[220], v[222],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[222], None);
             Ok(())
@@ -6798,41 +7196,63 @@ pub fn Op0fED(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h100(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175],
+            ) = xh::h100(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175],
                 ],
-                &mut v,
             );
-            xh::h552(
+            (
+                v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185],
+                v[186], v[188], v[205],
+            ) = xh::h552(
                 b,
                 st,
-                &[
-                    176, 177, 175, 178, 172, 169, 179, 159, 180, 181, 182, 183, 184, 22, 185, 186,
-                    187, 20, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201,
-                    202, 203, 205, 14,
+                [
+                    v[176], v[177], v[175], v[178], v[172], v[169], v[179], v[159], v[180], v[181],
+                    v[182], v[183], v[184], v[22], v[185], v[186], v[187], v[20], v[188], v[189],
+                    v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                    v[200], v[201], v[202], v[203], v[205],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[205], None);
             Ok(())
@@ -6873,29 +7293,39 @@ pub fn Op0fEE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h263(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87],
+            ) = xh::h263(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    13, 81, 82, 83, 84, 85, 86, 87,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[88] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[88], None);
@@ -6907,26 +7337,37 @@ pub fn Op0fEE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h263(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86],
+            ) = xh::h263(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    13, 80, 81, 82, 83, 84, 85, 86,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[87] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[87], None);
@@ -6939,47 +7380,66 @@ pub fn Op0fEE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h158(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140],
+            ) = xh::h158(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140],
                 ],
-                &mut v,
             );
-            xh::h885(
+            (
+                v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150],
+                v[151], v[152], v[153], v[154],
+            ) = xh::h885(
                 b,
                 st,
-                &[
-                    141, 140, 139, 142, 128, 143, 144, 145, 39, 146, 147, 148, 38, 149, 150, 151,
-                    152, 153, 154,
+                [
+                    v[141], v[140], v[139], v[142], v[128], v[143], v[144], v[145], v[39], v[146],
+                    v[147], v[148], v[38], v[149], v[150], v[151], v[152], v[153], v[154],
                 ],
-                &mut v,
             );
             v[155] = b.extract(v[143], 0, Width::new(112));
             v[156] = b.concat(v[154], v[155]);
@@ -6994,36 +7454,50 @@ pub fn Op0fEE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h158(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+            ) = xh::h158(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123],
                 ],
-                &mut v,
             );
-            xh::h885(
+            (
+                v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                v[134], v[135], v[136], v[137],
+            ) = xh::h885(
                 b,
                 st,
-                &[
-                    124, 123, 122, 125, 111, 126, 127, 128, 22, 129, 130, 131, 20, 132, 133, 134,
-                    135, 136, 137,
+                [
+                    v[124], v[123], v[122], v[125], v[111], v[126], v[127], v[128], v[22], v[129],
+                    v[130], v[131], v[20], v[132], v[133], v[134], v[135], v[136], v[137],
                 ],
-                &mut v,
             );
             v[138] = b.extract(v[126], 0, Width::new(112));
             v[139] = b.concat(v[137], v[138]);
@@ -7068,25 +7542,29 @@ pub fn Op0fEF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1250(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[14], v[15], v[17], v[18], v[19],
+            ) = xh::h1250(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[16]],
+                [v[14], v[15], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
             v[23] = b.bin(BinOp::Xor, v[15], v[22]);
-            xh::h857(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+            ) = xh::h857(
                 b,
                 st,
-                &[24, 25, 23, 13, 26, 27, 28, 29, 30, 31, 32, 33],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[24], v[25], v[23], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -7096,22 +7574,27 @@ pub fn Op0fEF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[14], v[15], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[14], v[15], v[20], v[21]],
             );
             v[22] = b.bin(BinOp::Xor, v[15], v[21]);
-            xh::h857(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+            ) = xh::h857(
                 b,
                 st,
-                &[23, 24, 22, 13, 25, 26, 27, 28, 29, 30, 31, 32],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[23], v[24], v[22], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -7121,37 +7604,52 @@ pub fn Op0fEF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.extract(v[42], 0, Width::new(32));
             v[44] = b.konst(Width::new(128), 0u128);
             v[45] = b.bin(BinOp::LShr, v[38], v[44]);
             v[46] = b.extract(v[45], 0, Width::new(32));
             v[47] = b.bin(BinOp::Xor, v[43], v[46]);
-            xh::h1370(b, st, &[48, 49, 47, 50, 51, 39, 52, 53, 54, 38, 55], &mut v);
-            v[56] = b.bin(BinOp::Xor, v[52], v[55]);
-            xh::h1093(
+            (v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55]) = xh::h1370(
                 b,
                 st,
-                &[57, 49, 58, 56, 59, 60, 61, 62, 39, 63, 64, 65, 38, 66],
-                &mut v,
+                [
+                    v[48], v[49], v[47], v[50], v[51], v[39], v[52], v[53], v[54], v[38], v[55],
+                ],
+            );
+            v[56] = b.bin(BinOp::Xor, v[52], v[55]);
+            (
+                v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[65], v[66],
+            ) = xh::h1093(
+                b,
+                st,
+                [
+                    v[57], v[49], v[58], v[56], v[59], v[60], v[61], v[62], v[39], v[63], v[64],
+                    v[65], v[38], v[66],
+                ],
             );
             v[67] = b.bin(BinOp::Xor, v[63], v[66]);
-            xh::h1094(
+            (v[71], v[74], v[77]) = xh::h1094(
                 b,
                 st,
-                &[68, 60, 69, 67, 70, 71, 72, 73, 39, 74, 75, 76, 38, 77],
-                &mut v,
+                [
+                    v[68], v[60], v[69], v[67], v[70], v[71], v[72], v[73], v[39], v[74], v[75],
+                    v[76], v[38], v[77],
+                ],
             );
             v[78] = b.bin(BinOp::Xor, v[74], v[77]);
             v[79] = b.extract(v[71], 0, Width::new(96));
@@ -7167,29 +7665,36 @@ pub fn Op0fEF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h475(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53],
+            ) = xh::h475(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
                 ],
-                &mut v,
             );
-            xh::h1113(
+            (
+                v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+            ) = xh::h1113(
                 b,
                 st,
-                &[54, 52, 53, 55, 56, 22, 57, 58, 59, 20, 60, 61, 62, 63],
-                &mut v,
+                [
+                    v[54], v[52], v[53], v[55], v[56], v[22], v[57], v[58], v[59], v[20], v[60],
+                    v[61], v[62], v[63],
+                ],
             );
             v[65] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[63], None);
@@ -7235,14 +7740,18 @@ pub fn Op0fF0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1251(
+            (
+                s_u128[9], s_u128[10], s_bool[11], s_i128[19], s_i128[20], s_i128[21], s_bool[24],
+                s_bool[26], s_bool[30], s_i128[39],
+            ) = xh::h1251(
                 b,
                 st,
                 w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 26, 30, 39],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
+                [s_u128[9], s_u128[10]],
+                [
+                    s_bool[11], s_bool[6], s_bool[4], s_bool[3], s_bool[24], s_bool[26], s_bool[30],
+                ],
+                [s_i128[19], s_i128[20], s_i128[21], s_i128[39]],
             );
             s_i128[41] = if s_bool[26] { (0i128) } else { s_i128[39] };
             s_i128[43] = if s_bool[24] { (0i128) } else { s_i128[41] };
@@ -7266,14 +7775,13 @@ pub fn Op0fF0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[56] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h950(
+            (s_i128[71], v[80]) = xh::h950(
                 b,
                 st,
                 w,
-                &[68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 80],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[68], s_u128[69], s_u128[70]],
+                [s_i128[71], s_i128[72]],
+                [v[73], v[74], v[75], v[76], v[77], v[78], v[80]],
             );
             st.set(b, regs::ymmh((s_i128[71]) as u32), v[80], None);
             Ok(())
@@ -7287,14 +7795,18 @@ pub fn Op0fF0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1251(
+            (
+                s_u128[9], s_u128[10], s_bool[11], s_i128[19], s_i128[20], s_i128[21], s_bool[24],
+                s_bool[26], s_bool[30], s_i128[39],
+            ) = xh::h1251(
                 b,
                 st,
                 w,
-                &[9, 10, 11, 19, 6, 20, 4, 21, 3, 24, 26, 30, 39],
-                &mut s_u128,
-                &mut s_i128,
-                &mut s_bool,
+                [s_u128[9], s_u128[10]],
+                [
+                    s_bool[11], s_bool[6], s_bool[4], s_bool[3], s_bool[24], s_bool[26], s_bool[30],
+                ],
+                [s_i128[19], s_i128[20], s_i128[21], s_i128[39]],
             );
             s_i128[41] = if s_bool[26] { (0i128) } else { s_i128[39] };
             s_i128[43] = if s_bool[24] { (0i128) } else { s_i128[41] };
@@ -7347,25 +7859,31 @@ pub fn Op0fF1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1059(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+            ) = xh::h1059(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19], v[20]],
             );
-            xh::h390(
+            (
+                v[21], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+            ) = xh::h390(
                 b,
                 st,
-                &[
-                    21, 20, 22, 13, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64,
+                [
+                    v[21], v[20], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[65] = b.konst(Width::new(16), 0x0);
             st.set(b, regs::FTW, v[65], None);
@@ -7379,25 +7897,29 @@ pub fn Op0fF1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1343(
+            (s_u128[11], s_u128[12], s_i128[13], v[18], v[19]) = xh::h1343(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[16]],
+                [s_i128[13], s_i128[17]],
+                [v[18], v[19]],
             );
-            xh::h390(
+            (
+                v[20], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56],
+                v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+            ) = xh::h390(
                 b,
                 st,
-                &[
-                    20, 19, 21, 13, 22, 23, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63,
+                [
+                    v[20], v[19], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[64] = b.konst(Width::new(16), 0x0);
             st.set(b, regs::FTW, v[64], None);
@@ -7412,29 +7934,41 @@ pub fn Op0fF1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h639(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16], v[20], v[22],
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30],
+            ) = xh::h639(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             st.fault(b, 13u8, Some(v[30]));
-            xh::h264(
+            (
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[43], v[44], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+            ) = xh::h264(
                 b,
                 st,
-                &[
-                    34, 15, 35, 16, 36, 37, 38, 39, 40, 41, 14, 43, 44, 46, 47, 48, 49, 50, 51, 52,
-                    53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
-                    73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
-                    93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+                [
+                    v[34], v[35], v[16], v[36], v[37], v[38], v[39], v[40], v[41], v[43], v[44],
+                    v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56],
+                    v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67],
+                    v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78],
+                    v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89],
+                    v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100],
+                    v[101], v[102], v[103],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15], s_i128[14]],
             );
             v[104] = b.extract(v[103], 0, Width::new(16));
             v[105] = b.bin(BinOp::Shl, v[104], v[47]);
@@ -7456,18 +7990,26 @@ pub fn Op0fF1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_u128[12] = (s_u128[11] >> 3) & 0x7;
             s_u128[13] = (0x0u128 << 3) | s_u128[12];
             s_i128[14] = s_u128[13] as i128;
-            xh::h265(
+            (
+                s_u128[17], s_u128[18], s_i128[19], v[20], v[22], v[23], v[24], v[26], v[27],
+                v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+            ) = xh::h265(
                 b,
                 st,
-                &[
-                    17, 11, 18, 19, 20, 22, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37,
-                    38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
-                    58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
-                    78, 79, 80, 81, 82, 83, 84, 85, 86, 87,
+                [s_u128[17], s_u128[11], s_u128[18]],
+                [s_i128[19], s_i128[14]],
+                [
+                    v[20], v[22], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33],
+                    v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                    v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55],
+                    v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+                    v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77],
+                    v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[88] = b.bin(BinOp::Shl, v[87], v[30]);
             v[89] = b.extract(v[84], 0, Width::new(112));
@@ -7514,24 +8056,29 @@ pub fn Op0fF2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1059(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+            ) = xh::h1059(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19], v[20]],
             );
-            xh::h553(
+            (
+                v[21], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49],
+            ) = xh::h553(
                 b,
                 st,
-                &[
-                    21, 20, 22, 13, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                [
+                    v[21], v[20], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::FTW, v[49], None);
             v[50] = b.konst(Width::new(1), 0x1);
@@ -7544,24 +8091,27 @@ pub fn Op0fF2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1343(
+            (s_u128[11], s_u128[12], s_i128[13], v[18], v[19]) = xh::h1343(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[16]],
+                [s_i128[13], s_i128[17]],
+                [v[18], v[19]],
             );
-            xh::h553(
+            (
+                v[20], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
+                v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                v[45], v[46], v[47], v[48],
+            ) = xh::h553(
                 b,
                 st,
-                &[
-                    20, 19, 21, 13, 22, 23, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
+                [
+                    v[20], v[19], v[21], v[22], v[23], v[24], v[26], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             st.set(b, regs::FTW, v[48], None);
             v[49] = b.konst(Width::new(1), 0x1);
@@ -7574,17 +8124,20 @@ pub fn Op0fF2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h468(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[23], v[24], v[26],
+                v[27], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+            ) = xh::h468(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 40, 41,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+                    v[41],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.konst(Width::new(128), 32u128);
             v[44] = b.cmp(CmpOp::Slt, v[43], v[40]);
@@ -7616,9 +8169,10 @@ pub fn Op0fF2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             xh::h1464(
                 b,
                 st,
-                &[71, 41, 70, 72, 73, 47, 74, 69, 75, 77, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[71], v[41], v[70], v[72], v[73], v[47], v[74], v[69], v[75], v[77],
+                ],
+                [s_i128[14]],
             );
             Ok(())
         }
@@ -7629,31 +8183,38 @@ pub fn Op0fF2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1338(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_u128[17], s_u128[18], s_i128[19],
+                v[20],
+            ) = xh::h1338(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20]],
             );
-            xh::h476(
+            (
+                v[22], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53],
+            ) = xh::h476(
                 b,
                 st,
-                &[
-                    22, 20, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                [
+                    v[22], v[20], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33],
+                    v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
+                    v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             xh::h1464(
                 b,
                 st,
-                &[54, 24, 53, 55, 56, 30, 57, 52, 58, 60, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[54], v[24], v[53], v[55], v[56], v[30], v[57], v[52], v[58], v[60],
+                ],
+                [s_i128[14]],
             );
             Ok(())
         }
@@ -7693,24 +8254,30 @@ pub fn Op0fF3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h765(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+                v[21], v[22], v[23], v[24], v[25], v[27], v[28], v[29], v[30],
+            ) = xh::h765(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [
+                    v[15], v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25],
+                    v[27], v[28], v[29], v[30],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[31] = b.bin(BinOp::Shl, v[30], v[28]);
-            xh::h857(
+            (
+                v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+            ) = xh::h857(
                 b,
                 st,
-                &[32, 33, 31, 13, 34, 35, 36, 37, 38, 39, 40, 41],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[32], v[33], v[31], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -7720,25 +8287,30 @@ pub fn Op0fF3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h968(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[18], v[19], v[20], v[21], v[22], v[23],
+                v[24], v[26],
+            ) = xh::h968(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[16]],
+                [s_i128[13], s_i128[17]],
+                [v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[26]],
             );
             v[27] = b.select(v[24], v[26], v[20]);
             v[28] = b.konst(Width::new(128), 0u128);
             v[29] = b.bin(BinOp::LShr, v[22], v[28]);
             v[30] = b.bin(BinOp::Shl, v[29], v[27]);
-            xh::h857(
+            (
+                v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+            ) = xh::h857(
                 b,
                 st,
-                &[31, 32, 30, 13, 33, 34, 35, 36, 37, 38, 39, 40],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[31], v[32], v[30], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -7748,28 +8320,35 @@ pub fn Op0fF3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h468(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[23], v[24], v[26],
+                v[27], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+            ) = xh::h468(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 40, 41,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
+                    v[41],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.konst(Width::new(128), 64u128);
             v[44] = b.cmp(CmpOp::Slt, v[43], v[40]);
             v[46] = b.konst(Width::new(128), 64u128);
             v[47] = b.select(v[44], v[46], v[40]);
             v[48] = b.konst(Width::new(128), 0u128);
-            xh::h1252(
+            (
+                v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+            ) = xh::h1252(
                 b,
                 st,
-                &[49, 41, 48, 50, 51, 47, 52, 53, 54, 55, 56, 57, 58],
-                &mut v,
+                [
+                    v[49], v[41], v[48], v[50], v[51], v[47], v[52], v[53], v[54], v[55], v[56],
+                    v[57], v[58],
+                ],
             );
             v[59] = b.concat(v[57], v[58]);
             v[61] = st.get(b, regs::ymmh((s_i128[14]) as u32));
@@ -7788,16 +8367,18 @@ pub fn Op0fF3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_u128[12] = (s_u128[11] >> 3) & 0x7;
             s_u128[13] = (0x0u128 << 3) | s_u128[12];
             s_i128[14] = s_u128[13] as i128;
-            xh::h772(
+            (
+                s_u128[17], s_u128[18], s_i128[19], v[20], v[22], v[23], v[24], v[26], v[27],
+                v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39],
+            ) = xh::h772(
                 b,
                 st,
-                &[
-                    17, 11, 18, 19, 20, 22, 23, 24, 14, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37,
-                    38, 39,
+                [s_u128[17], s_u128[11], s_u128[18]],
+                [s_i128[19], s_i128[14]],
+                [
+                    v[20], v[22], v[23], v[24], v[26], v[27], v[29], v[30], v[31], v[32], v[33],
+                    v[34], v[35], v[36], v[37], v[38], v[39],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[40] = b.bin(BinOp::Shl, v[39], v[30]);
             v[41] = b.extract(v[36], 0, Width::new(64));
@@ -7843,27 +8424,30 @@ pub fn Op0fF4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h773(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40],
+            ) = xh::h773(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 22, 27, 28, 29, 30, 31, 32, 33, 34, 13, 35, 36, 37, 38, 39,
-                    40,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[22], v[27], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[41] = b.konst(Width::new(16), 0x0);
             st.set(b, regs::FTW, v[41], None);
@@ -7877,24 +8461,28 @@ pub fn Op0fF4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h773(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39],
+            ) = xh::h773(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 21, 26, 27, 28, 29, 30, 31, 32, 33, 13, 34, 35, 36, 37, 38,
-                    39,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[21], v[26], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[40] = b.konst(Width::new(16), 0x0);
             st.set(b, regs::FTW, v[40], None);
@@ -7908,33 +8496,40 @@ pub fn Op0fF4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
-            xh::h774(
+            (
+                v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[53], v[54], v[60],
+                v[62],
+            ) = xh::h774(
                 b,
                 st,
-                &[
-                    43, 42, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 39, 57, 58, 59,
-                    60, 61, 62,
+                [
+                    v[43], v[42], v[44], v[45], v[38], v[46], v[47], v[48], v[49], v[50], v[51],
+                    v[52], v[53], v[54], v[55], v[56], v[39], v[57], v[58], v[59], v[60], v[61],
+                    v[62],
                 ],
-                &mut v,
             );
-            xh::h1465(
+            (v[70],) = xh::h1465(
                 b,
                 st,
-                &[63, 60, 64, 65, 62, 66, 67, 54, 68, 70, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[63], v[60], v[64], v[65], v[62], v[66], v[67], v[54], v[68], v[70],
+                ],
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[70], None);
             Ok(())
@@ -7945,32 +8540,35 @@ pub fn Op0fF4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
             v[24] = b.konst(Width::new(128), 0u128);
             v[25] = b.bin(BinOp::LShr, v[22], v[24]);
-            xh::h774(
+            (
+                v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[36], v[37], v[43],
+                v[45],
+            ) = xh::h774(
                 b,
                 st,
-                &[
-                    26, 25, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 22, 40, 41, 42,
-                    43, 44, 45,
+                [
+                    v[26], v[25], v[27], v[28], v[20], v[29], v[30], v[31], v[32], v[33], v[34],
+                    v[35], v[36], v[37], v[38], v[39], v[22], v[40], v[41], v[42], v[43], v[44],
+                    v[45],
                 ],
-                &mut v,
             );
-            xh::h1465(
+            (v[53],) = xh::h1465(
                 b,
                 st,
-                &[46, 43, 47, 48, 45, 49, 50, 37, 51, 53, 14],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[46], v[43], v[47], v[48], v[45], v[49], v[50], v[37], v[51], v[53],
+                ],
+                [s_i128[14]],
             );
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[53], None);
             Ok(())
@@ -8011,31 +8609,42 @@ pub fn Op0fF5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h391(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+            ) = xh::h391(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 13, 65, 66,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[67] = b.konst(Width::new(3), 0x0);
-            xh::h1352(b, st, &[68, 66, 67, 69, 65, 70, 71, 72], &mut v);
+            (v[68], v[69], v[70], v[71], v[72]) = xh::h1352(
+                b,
+                st,
+                [v[68], v[66], v[67], v[69], v[65], v[70], v[71], v[72]],
+            );
             Ok(())
         }
         0x0000c000 => {
@@ -8044,28 +8653,40 @@ pub fn Op0fF5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h391(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+            ) = xh::h391(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 13, 64, 65,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[66] = b.konst(Width::new(3), 0x0);
-            xh::h1352(b, st, &[67, 65, 66, 68, 64, 69, 70, 71], &mut v);
+            (v[67], v[68], v[69], v[70], v[71]) = xh::h1352(
+                b,
+                st,
+                [v[67], v[65], v[66], v[68], v[64], v[69], v[70], v[71]],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -8075,45 +8696,59 @@ pub fn Op0fF5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h224(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+            ) = xh::h224(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108],
                 ],
-                &mut v,
             );
-            xh::h886(
+            (
+                v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                v[119], v[120], v[121], v[122],
+            ) = xh::h886(
                 b,
                 st,
-                &[
-                    109, 38, 108, 110, 111, 107, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121,
-                    122,
+                [
+                    v[109], v[38], v[108], v[110], v[111], v[107], v[112], v[113], v[114], v[115],
+                    v[116], v[117], v[118], v[119], v[120], v[121], v[122],
                 ],
-                &mut v,
             );
             v[123] = b.extract(v[104], 0, Width::new(96));
             v[124] = b.concat(v[122], v[123]);
@@ -8128,33 +8763,44 @@ pub fn Op0fF5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h224(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91],
+            ) = xh::h224(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91],
                 ],
-                &mut v,
             );
-            xh::h886(
+            (
+                v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102],
+                v[103], v[104], v[105],
+            ) = xh::h886(
                 b,
                 st,
-                &[
-                    92, 20, 91, 93, 94, 90, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105,
+                [
+                    v[92], v[20], v[91], v[93], v[94], v[90], v[95], v[96], v[97], v[98], v[99],
+                    v[100], v[101], v[102], v[103], v[104], v[105],
                 ],
-                &mut v,
             );
             v[106] = b.extract(v[87], 0, Width::new(96));
             v[107] = b.concat(v[105], v[106]);
@@ -8199,54 +8845,84 @@ pub fn Op0fF6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h117(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
+                v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
+                v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125],
+                v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135],
+                v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
+                v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
+                v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
+                v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174],
+            ) = xh::h117(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[22], v[27], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
+                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
+                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
+                    v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127],
+                    v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137],
+                    v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147],
+                    v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157],
+                    v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167],
+                    v[168], v[169], v[170], v[171], v[172], v[173], v[174],
                 ],
-                &mut v,
             );
-            xh::h392(
+            (
+                v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184],
+                v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194],
+                v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204],
+                v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214],
+                v[215], v[216], v[217], v[218], v[219],
+            ) = xh::h392(
                 b,
                 st,
-                &[
-                    175, 150, 174, 176, 24, 177, 26, 178, 179, 180, 181, 182, 183, 184, 185, 186,
-                    187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202,
-                    203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218,
-                    219,
+                [
+                    v[175], v[150], v[174], v[176], v[24], v[177], v[26], v[178], v[179], v[180],
+                    v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189], v[190],
+                    v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199], v[200],
+                    v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209], v[210],
+                    v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
                 ],
-                &mut v,
             );
-            xh::h775(
+            (
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+            ) = xh::h775(
                 b,
                 st,
-                &[
-                    220, 219, 215, 221, 212, 222, 218, 223, 224, 225, 200, 226, 227, 228, 229, 13,
-                    230, 231, 232, 233, 234, 235, 236,
+                [
+                    v[220], v[219], v[215], v[221], v[212], v[222], v[218], v[223], v[224], v[225],
+                    v[200], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234],
+                    v[235], v[236],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[237] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[237], None);
@@ -8258,51 +8934,82 @@ pub fn Op0fF6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h117(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
+                v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
+                v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
+                v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144],
+                v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154],
+                v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164],
+                v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+            ) = xh::h117(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 21, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
-                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
-                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163,
-                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[21], v[26], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96],
+                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                    v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                    v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                    v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                    v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                    v[167], v[168], v[169], v[170], v[171], v[172], v[173],
                 ],
-                &mut v,
             );
-            xh::h392(
+            (
+                v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                v[214], v[215], v[216], v[217], v[218],
+            ) = xh::h392(
                 b,
                 st,
-                &[
-                    174, 149, 173, 175, 23, 176, 25, 177, 178, 179, 180, 181, 182, 183, 184, 185,
-                    186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201,
-                    202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217,
-                    218,
+                [
+                    v[174], v[149], v[173], v[175], v[23], v[176], v[25], v[177], v[178], v[179],
+                    v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                    v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                    v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                    v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
                 ],
-                &mut v,
             );
-            xh::h775(
+            (
+                v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                v[229], v[230], v[231], v[232], v[233], v[234], v[235],
+            ) = xh::h775(
                 b,
                 st,
-                &[
-                    219, 218, 214, 220, 211, 221, 217, 222, 223, 224, 199, 225, 226, 227, 228, 13,
-                    229, 230, 231, 232, 233, 234, 235,
+                [
+                    v[219], v[218], v[214], v[220], v[211], v[221], v[217], v[222], v[223], v[224],
+                    v[199], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[236] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[236], None);
@@ -8315,75 +9022,135 @@ pub fn Op0fF6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h32(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198], v[199],
+                v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
+                v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
+                v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
+                v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
+                v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
+                v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269],
+                v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279],
+                v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289],
+                v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299],
+                v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[309],
+                v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318], v[319],
+                v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328], v[329],
+                v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338], v[339],
+                v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348], v[349],
+                v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358], v[359],
+                v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367], v[368], v[369],
+                v[370], v[371], v[372], v[373], v[374], v[375], v[376], v[377], v[378], v[379],
+                v[380],
+            ) = xh::h32(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
-                    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210,
-                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
-                    227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242,
-                    243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258,
-                    259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274,
-                    275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290,
-                    291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306,
-                    307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322,
-                    323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338,
-                    339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354,
-                    355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370,
-                    371, 372, 373, 374, 375, 376, 377, 378, 379, 380,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                    v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203],
+                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
+                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
+                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
+                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
+                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
+                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
+                    v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273],
+                    v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281], v[282], v[283],
+                    v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293],
+                    v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303],
+                    v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
+                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
+                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333],
+                    v[334], v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343],
+                    v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352], v[353],
+                    v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363],
+                    v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
+                    v[374], v[375], v[376], v[377], v[378], v[379], v[380],
                 ],
-                &mut v,
             );
             v[381] = b.extract(v[255], 16, Width::new(8));
-            xh::h220(
+            (
+                v[382], v[383], v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[391],
+                v[392], v[393], v[394], v[395], v[396], v[397], v[398], v[399], v[400], v[401],
+                v[402], v[403], v[404], v[405], v[406], v[407], v[408], v[409], v[410], v[411],
+                v[412], v[413], v[414], v[415], v[416], v[417], v[418], v[419], v[420], v[421],
+                v[422], v[423], v[424], v[425], v[426], v[427], v[428], v[429], v[430], v[431],
+                v[432], v[433], v[434], v[435], v[436], v[437], v[438], v[439], v[440], v[441],
+                v[442], v[443], v[444], v[445], v[446], v[447], v[448], v[449],
+            ) = xh::h220(
                 b,
                 st,
-                &[
-                    382, 383, 380, 384, 385, 381, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395,
-                    396, 397, 398, 399, 400, 401, 402, 403, 404, 379, 405, 252, 406, 255, 407, 408,
-                    409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424,
-                    425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440,
-                    441, 442, 443, 444, 445, 446, 447, 448, 449,
+                [
+                    v[382], v[383], v[380], v[384], v[385], v[381], v[386], v[387], v[388], v[389],
+                    v[390], v[391], v[392], v[393], v[394], v[395], v[396], v[397], v[398], v[399],
+                    v[400], v[401], v[402], v[403], v[404], v[379], v[405], v[252], v[406], v[255],
+                    v[407], v[408], v[409], v[410], v[411], v[412], v[413], v[414], v[415], v[416],
+                    v[417], v[418], v[419], v[420], v[421], v[422], v[423], v[424], v[425], v[426],
+                    v[427], v[428], v[429], v[430], v[431], v[432], v[433], v[434], v[435], v[436],
+                    v[437], v[438], v[439], v[440], v[441], v[442], v[443], v[444], v[445], v[446],
+                    v[447], v[448], v[449],
                 ],
-                &mut v,
             );
-            xh::h1253(
+            (v[458], v[460]) = xh::h1253(
                 b,
                 st,
-                &[
-                    450, 441, 451, 447, 452, 449, 453, 454, 429, 455, 456, 457, 249, 458, 460, 14,
+                [
+                    v[450], v[441], v[451], v[447], v[452], v[449], v[453], v[454], v[429], v[455],
+                    v[456], v[457], v[249], v[458], v[460],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::xmm((s_i128[14]) as u32), v[458], None);
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[460], None);
@@ -8395,64 +9162,119 @@ pub fn Op0fF6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h32(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
+                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
+                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
+                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
+                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
+                v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
+                v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
+                v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
+                v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256],
+                v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266],
+                v[267], v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276],
+                v[277], v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286],
+                v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296],
+                v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306],
+                v[307], v[308], v[309], v[310], v[311], v[312], v[313], v[314], v[315], v[316],
+                v[317], v[318], v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326],
+                v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336],
+                v[337], v[338], v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346],
+                v[347], v[348], v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356],
+                v[357], v[358], v[359], v[360], v[361], v[362], v[363],
+            ) = xh::h32(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
-                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
-                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
-                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228,
-                    229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
-                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
-                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
-                    277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
-                    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308,
-                    309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324,
-                    325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340,
-                    341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356,
-                    357, 358, 359, 360, 361, 362, 363,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
+                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
+                    v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
+                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                    v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218],
+                    v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228],
+                    v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238],
+                    v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248],
+                    v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258],
+                    v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268],
+                    v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278],
+                    v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288],
+                    v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298],
+                    v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308],
+                    v[309], v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318],
+                    v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328],
+                    v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338],
+                    v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348],
+                    v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358],
+                    v[359], v[360], v[361], v[362], v[363],
                 ],
-                &mut v,
             );
             v[364] = b.extract(v[238], 16, Width::new(8));
-            xh::h220(
+            (
+                v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373], v[374],
+                v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383], v[384],
+                v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393], v[394],
+                v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403], v[404],
+                v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413], v[414],
+                v[415], v[416], v[417], v[418], v[419], v[420], v[421], v[422], v[423], v[424],
+                v[425], v[426], v[427], v[428], v[429], v[430], v[431], v[432],
+            ) = xh::h220(
                 b,
                 st,
-                &[
-                    365, 366, 363, 367, 368, 364, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378,
-                    379, 380, 381, 382, 383, 384, 385, 386, 387, 362, 388, 235, 389, 238, 390, 391,
-                    392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407,
-                    408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423,
-                    424, 425, 426, 427, 428, 429, 430, 431, 432,
+                [
+                    v[365], v[366], v[363], v[367], v[368], v[364], v[369], v[370], v[371], v[372],
+                    v[373], v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382],
+                    v[383], v[384], v[385], v[386], v[387], v[362], v[388], v[235], v[389], v[238],
+                    v[390], v[391], v[392], v[393], v[394], v[395], v[396], v[397], v[398], v[399],
+                    v[400], v[401], v[402], v[403], v[404], v[405], v[406], v[407], v[408], v[409],
+                    v[410], v[411], v[412], v[413], v[414], v[415], v[416], v[417], v[418], v[419],
+                    v[420], v[421], v[422], v[423], v[424], v[425], v[426], v[427], v[428], v[429],
+                    v[430], v[431], v[432],
                 ],
-                &mut v,
             );
-            xh::h1253(
+            (v[441], v[443]) = xh::h1253(
                 b,
                 st,
-                &[
-                    433, 424, 434, 430, 435, 432, 436, 437, 412, 438, 439, 440, 232, 441, 443, 14,
+                [
+                    v[433], v[424], v[434], v[430], v[435], v[432], v[436], v[437], v[412], v[438],
+                    v[439], v[440], v[232], v[441], v[443],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[14]],
             );
             st.set(b, regs::xmm((s_i128[14]) as u32), v[441], None);
             st.set(b, regs::ymmh((s_i128[14]) as u32), v[443], None);
@@ -8536,17 +9358,16 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[27] = b.extract(v[21], 0, Width::new(8));
             v[28] = st.gpr(b, 7, 64, false);
             v[29] = b.konst(Width::new(64), 0x0);
-            xh::h865(
+            (v[30], v[36], v[41], v[54]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    30, 28, 29, 31, 4, 33, 34, 35, 36, 38, 40, 41, 49, 51, 52, 53, 54,
+                [
+                    v[30], v[28], v[29], v[35], v[36], v[40], v[41], v[49], v[51], v[53], v[54],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[31], s_bool[34], s_bool[38]],
+                [s_u128[4]],
+                [s_i128[33], s_i128[52]],
             );
             v[55] = b.extract(v[54], 0, Width::new(32));
             v[56] = b.zext(v[55], Width::new(64));
@@ -8557,17 +9378,16 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[61] = b.extract(v[21], 8, Width::new(8));
             v[62] = st.gpr(b, 7, 64, false);
             v[63] = b.konst(Width::new(64), 0x1);
-            xh::h865(
+            (v[64], v[70], v[75], v[88]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    64, 62, 63, 65, 4, 67, 68, 69, 70, 72, 74, 75, 83, 85, 86, 87, 88,
+                [
+                    v[64], v[62], v[63], v[69], v[70], v[74], v[75], v[83], v[85], v[87], v[88],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[65], s_bool[68], s_bool[72]],
+                [s_u128[4]],
+                [s_i128[67], s_i128[86]],
             );
             v[89] = b.extract(v[88], 0, Width::new(32));
             v[90] = b.zext(v[89], Width::new(64));
@@ -8578,17 +9398,17 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[95] = b.extract(v[21], 16, Width::new(8));
             v[96] = st.gpr(b, 7, 64, false);
             v[97] = b.konst(Width::new(64), 0x2);
-            xh::h865(
+            (v[98], v[104], v[109], v[122]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    98, 96, 97, 99, 4, 101, 102, 103, 104, 106, 108, 109, 117, 119, 120, 121, 122,
+                [
+                    v[98], v[96], v[97], v[103], v[104], v[108], v[109], v[117], v[119], v[121],
+                    v[122],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[99], s_bool[102], s_bool[106]],
+                [s_u128[4]],
+                [s_i128[101], s_i128[120]],
             );
             v[123] = b.extract(v[122], 0, Width::new(32));
             v[124] = b.zext(v[123], Width::new(64));
@@ -8599,18 +9419,17 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[129] = b.extract(v[21], 24, Width::new(8));
             v[130] = st.gpr(b, 7, 64, false);
             v[131] = b.konst(Width::new(64), 0x3);
-            xh::h865(
+            (v[132], v[138], v[143], v[156]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    132, 130, 131, 133, 4, 135, 136, 137, 138, 140, 142, 143, 151, 153, 154, 155,
-                    156,
+                [
+                    v[132], v[130], v[131], v[137], v[138], v[142], v[143], v[151], v[153], v[155],
+                    v[156],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[133], s_bool[136], s_bool[140]],
+                [s_u128[4]],
+                [s_i128[135], s_i128[154]],
             );
             v[157] = b.extract(v[156], 0, Width::new(32));
             v[158] = b.zext(v[157], Width::new(64));
@@ -8621,18 +9440,17 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[163] = b.extract(v[21], 32, Width::new(8));
             v[164] = st.gpr(b, 7, 64, false);
             v[165] = b.konst(Width::new(64), 0x4);
-            xh::h865(
+            (v[166], v[172], v[177], v[190]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    166, 164, 165, 167, 4, 169, 170, 171, 172, 174, 176, 177, 185, 187, 188, 189,
-                    190,
+                [
+                    v[166], v[164], v[165], v[171], v[172], v[176], v[177], v[185], v[187], v[189],
+                    v[190],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[167], s_bool[170], s_bool[174]],
+                [s_u128[4]],
+                [s_i128[169], s_i128[188]],
             );
             v[191] = b.extract(v[190], 0, Width::new(32));
             v[192] = b.zext(v[191], Width::new(64));
@@ -8643,18 +9461,17 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[197] = b.extract(v[21], 40, Width::new(8));
             v[198] = st.gpr(b, 7, 64, false);
             v[199] = b.konst(Width::new(64), 0x5);
-            xh::h865(
+            (v[200], v[206], v[211], v[224]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    200, 198, 199, 201, 4, 203, 204, 205, 206, 208, 210, 211, 219, 221, 222, 223,
-                    224,
+                [
+                    v[200], v[198], v[199], v[205], v[206], v[210], v[211], v[219], v[221], v[223],
+                    v[224],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[201], s_bool[204], s_bool[208]],
+                [s_u128[4]],
+                [s_i128[203], s_i128[222]],
             );
             v[225] = b.extract(v[224], 0, Width::new(32));
             v[226] = b.zext(v[225], Width::new(64));
@@ -8665,18 +9482,17 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[231] = b.extract(v[21], 48, Width::new(8));
             v[232] = st.gpr(b, 7, 64, false);
             v[233] = b.konst(Width::new(64), 0x6);
-            xh::h865(
+            (v[234], v[240], v[245], v[258]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    234, 232, 233, 235, 4, 237, 238, 239, 240, 242, 244, 245, 253, 255, 256, 257,
-                    258,
+                [
+                    v[234], v[232], v[233], v[239], v[240], v[244], v[245], v[253], v[255], v[257],
+                    v[258],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[235], s_bool[238], s_bool[242]],
+                [s_u128[4]],
+                [s_i128[237], s_i128[256]],
             );
             v[259] = b.extract(v[258], 0, Width::new(32));
             v[260] = b.zext(v[259], Width::new(64));
@@ -8687,24 +9503,29 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[265] = b.extract(v[21], 56, Width::new(8));
             v[266] = st.gpr(b, 7, 64, false);
             v[267] = b.konst(Width::new(64), 0x7);
-            xh::h865(
+            (v[268], v[274], v[279], v[292]) = xh::h865(
                 b,
                 st,
                 w,
-                &[
-                    268, 266, 267, 269, 4, 271, 272, 273, 274, 276, 278, 279, 287, 289, 290, 291,
-                    292,
+                [
+                    v[268], v[266], v[267], v[273], v[274], v[278], v[279], v[287], v[289], v[291],
+                    v[292],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_bool[269], s_bool[272], s_bool[276]],
+                [s_u128[4]],
+                [s_i128[271], s_i128[290]],
             );
             v[293] = b.extract(v[292], 0, Width::new(32));
             v[294] = b.zext(v[293], Width::new(64));
             st.store(b, v[294], v[265], Some(v[264]));
             v[296] = st.get(b, regs::FSW);
-            xh::h1062(b, st, &[297, 296, 298, 299, 300, 301, 302, 303], &mut v);
+            (v[297], v[298], v[299], v[300], v[301], v[302], v[303]) = xh::h1062(
+                b,
+                st,
+                [
+                    v[297], v[296], v[298], v[299], v[300], v[301], v[302], v[303],
+                ],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -8739,66 +9560,146 @@ pub fn Op0fF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[11] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[16], v[22], v[24]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[13, 14, 15, 16, 19, 20, 21, 22, 24],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[13], s_u128[14], s_u128[15], s_u128[19], s_u128[20]],
+                [s_i128[16], s_i128[21]],
+                [v[22], v[24]],
             );
-            xh::h34(
+            (v[504], v[528], s_i128[529], v[530]) = xh::h34(
                 b,
                 st,
                 w,
-                &[
-                    26, 22, 27, 28, 29, 30, 31, 32, 4, 34, 35, 36, 37, 39, 41, 42, 50, 52, 53, 54,
-                    24, 55, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 68, 69, 70, 71, 73, 75, 76, 84,
-                    86, 87, 88, 89, 90, 91, 92, 94, 95, 96, 97, 98, 99, 100, 102, 103, 104, 105,
-                    107, 109, 110, 118, 120, 121, 122, 123, 124, 125, 126, 128, 129, 130, 131, 132,
-                    133, 134, 136, 137, 138, 139, 141, 143, 144, 152, 154, 155, 156, 157, 158, 159,
-                    160, 162, 163, 164, 165, 166, 167, 168, 170, 171, 172, 173, 175, 177, 178, 186,
-                    188, 189, 190, 191, 192, 193, 194, 196, 197, 198, 199, 200, 201, 202, 204, 205,
-                    206, 207, 209, 211, 212, 220, 222, 223, 224, 225, 226, 227, 228, 230, 231, 232,
-                    233, 234, 235, 236, 238, 239, 240, 241, 243, 245, 246, 254, 256, 257, 258, 259,
-                    260, 261, 262, 264, 265, 266, 267, 268, 269, 270, 272, 273, 274, 275, 277, 279,
-                    280, 288, 290, 291, 292, 293, 294, 295, 296, 298, 299, 300, 301, 302, 303, 304,
-                    306, 307, 308, 309, 311, 313, 314, 322, 324, 325, 326, 327, 328, 329, 330, 332,
-                    333, 334, 335, 336, 337, 338, 340, 341, 342, 343, 345, 347, 348, 356, 358, 359,
-                    360, 361, 362, 363, 364, 366, 367, 368, 369, 370, 371, 372, 374, 375, 376, 377,
-                    379, 381, 382, 390, 392, 393, 394, 395, 396, 397, 398, 400, 401, 402, 403, 404,
-                    405, 406, 408, 409, 410, 411, 413, 415, 416, 424, 426, 427, 428, 429, 430, 431,
-                    432, 434, 435, 436, 437, 438, 439, 440, 442, 443, 444, 445, 447, 449, 450, 458,
-                    460, 461, 462, 463, 464, 465, 466, 468, 469, 470, 471, 472, 473, 474, 476, 477,
-                    478, 479, 481, 483, 484, 492, 494, 495, 496, 497, 498, 499, 500, 502, 503, 504,
-                    505, 506, 507, 508, 510, 511, 512, 513, 515, 517, 518, 526, 528, 529, 530,
+                [
+                    v[26], v[22], v[27], v[28], v[29], v[30], v[31], v[36], v[37], v[41], v[42],
+                    v[50], v[52], v[54], v[24], v[55], v[56], v[57], v[58], v[60], v[61], v[62],
+                    v[63], v[64], v[65], v[70], v[71], v[75], v[76], v[84], v[86], v[88], v[89],
+                    v[90], v[91], v[92], v[94], v[95], v[96], v[97], v[98], v[99], v[104], v[105],
+                    v[109], v[110], v[118], v[120], v[122], v[123], v[124], v[125], v[126], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[138], v[139], v[143], v[144], v[152],
+                    v[154], v[156], v[157], v[158], v[159], v[160], v[162], v[163], v[164], v[165],
+                    v[166], v[167], v[172], v[173], v[177], v[178], v[186], v[188], v[190], v[191],
+                    v[192], v[193], v[194], v[196], v[197], v[198], v[199], v[200], v[201], v[206],
+                    v[207], v[211], v[212], v[220], v[222], v[224], v[225], v[226], v[227], v[228],
+                    v[230], v[231], v[232], v[233], v[234], v[235], v[240], v[241], v[245], v[246],
+                    v[254], v[256], v[258], v[259], v[260], v[261], v[262], v[264], v[265], v[266],
+                    v[267], v[268], v[269], v[274], v[275], v[279], v[280], v[288], v[290], v[292],
+                    v[293], v[294], v[295], v[296], v[298], v[299], v[300], v[301], v[302], v[303],
+                    v[308], v[309], v[313], v[314], v[322], v[324], v[326], v[327], v[328], v[329],
+                    v[330], v[332], v[333], v[334], v[335], v[336], v[337], v[342], v[343], v[347],
+                    v[348], v[356], v[358], v[360], v[361], v[362], v[363], v[364], v[366], v[367],
+                    v[368], v[369], v[370], v[371], v[376], v[377], v[381], v[382], v[390], v[392],
+                    v[394], v[395], v[396], v[397], v[398], v[400], v[401], v[402], v[403], v[404],
+                    v[405], v[410], v[411], v[415], v[416], v[424], v[426], v[428], v[429], v[430],
+                    v[431], v[432], v[434], v[435], v[436], v[437], v[438], v[439], v[444], v[445],
+                    v[449], v[450], v[458], v[460], v[462], v[463], v[464], v[465], v[466], v[468],
+                    v[469], v[470], v[471], v[472], v[473], v[478], v[479], v[483], v[484], v[492],
+                    v[494], v[496], v[497], v[498], v[499], v[500], v[502], v[503], v[504], v[505],
+                    v[506], v[507], v[512], v[513], v[517], v[518], v[526], v[528], v[530],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [
+                    s_bool[32],
+                    s_bool[35],
+                    s_bool[39],
+                    s_bool[66],
+                    s_bool[69],
+                    s_bool[73],
+                    s_bool[100],
+                    s_bool[103],
+                    s_bool[107],
+                    s_bool[134],
+                    s_bool[137],
+                    s_bool[141],
+                    s_bool[168],
+                    s_bool[171],
+                    s_bool[175],
+                    s_bool[202],
+                    s_bool[205],
+                    s_bool[209],
+                    s_bool[236],
+                    s_bool[239],
+                    s_bool[243],
+                    s_bool[270],
+                    s_bool[273],
+                    s_bool[277],
+                    s_bool[304],
+                    s_bool[307],
+                    s_bool[311],
+                    s_bool[338],
+                    s_bool[341],
+                    s_bool[345],
+                    s_bool[372],
+                    s_bool[375],
+                    s_bool[379],
+                    s_bool[406],
+                    s_bool[409],
+                    s_bool[413],
+                    s_bool[440],
+                    s_bool[443],
+                    s_bool[447],
+                    s_bool[474],
+                    s_bool[477],
+                    s_bool[481],
+                    s_bool[508],
+                    s_bool[511],
+                    s_bool[515],
+                ],
+                [s_u128[4]],
+                [
+                    s_i128[34],
+                    s_i128[53],
+                    s_i128[68],
+                    s_i128[87],
+                    s_i128[102],
+                    s_i128[121],
+                    s_i128[136],
+                    s_i128[155],
+                    s_i128[170],
+                    s_i128[189],
+                    s_i128[204],
+                    s_i128[223],
+                    s_i128[238],
+                    s_i128[257],
+                    s_i128[272],
+                    s_i128[291],
+                    s_i128[306],
+                    s_i128[325],
+                    s_i128[340],
+                    s_i128[359],
+                    s_i128[374],
+                    s_i128[393],
+                    s_i128[408],
+                    s_i128[427],
+                    s_i128[442],
+                    s_i128[461],
+                    s_i128[476],
+                    s_i128[495],
+                    s_i128[510],
+                    s_i128[529],
+                ],
             );
-            xh::h776(
+            (v[538], s_bool[545], v[547], v[560]) = xh::h776(
                 b,
                 st,
-                &[
-                    531, 529, 532, 528, 533, 534, 530, 504, 536, 22, 537, 538, 539, 540, 541, 542,
-                    4, 544, 545, 546, 547, 549, 551, 552, 560,
+                [
+                    v[531], v[532], v[528], v[533], v[534], v[530], v[504], v[536], v[22], v[537],
+                    v[538], v[539], v[540], v[541], v[546], v[547], v[551], v[552], v[560],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [s_i128[529], s_i128[544]],
+                [s_bool[542], s_bool[545], s_bool[549]],
+                [s_u128[4]],
             );
             xh::h1466(
                 b,
                 st,
                 w,
-                &[562, 545, 547, 560, 563, 564, 24, 565, 566, 567, 568, 538],
-                &mut s_i128,
-                &mut v,
-                &mut s_bool,
+                [
+                    v[562], v[547], v[560], v[564], v[24], v[565], v[566], v[567], v[568], v[538],
+                ],
+                [s_bool[545]],
+                [s_i128[563]],
             );
             Ok(())
         }
@@ -8838,38 +9739,52 @@ pub fn Op0fF8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h266(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90],
+            ) = xh::h266(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90],
                 ],
-                &mut v,
             );
-            xh::h554(
+            (
+                v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101],
+                v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
+                v[112], v[113], v[114], v[115], v[116],
+            ) = xh::h554(
                 b,
                 st,
-                &[
-                    91, 22, 90, 92, 93, 89, 94, 86, 95, 96, 97, 98, 99, 17, 100, 101, 102, 103,
-                    104, 105, 106, 107, 108, 13, 109, 110, 111, 112, 113, 114, 115, 116,
+                [
+                    v[91], v[22], v[90], v[92], v[93], v[89], v[94], v[86], v[95], v[96], v[97],
+                    v[98], v[99], v[17], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -8879,35 +9794,50 @@ pub fn Op0fF8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h266(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89],
+            ) = xh::h266(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89],
                 ],
-                &mut v,
             );
-            xh::h554(
+            (
+                v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100],
+                v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110],
+                v[111], v[112], v[113], v[114], v[115],
+            ) = xh::h554(
                 b,
                 st,
-                &[
-                    90, 21, 89, 91, 92, 88, 93, 85, 94, 95, 96, 97, 98, 17, 99, 100, 101, 102, 103,
-                    104, 105, 106, 107, 13, 108, 109, 110, 111, 112, 113, 114, 115,
+                [
+                    v[90], v[21], v[89], v[91], v[92], v[88], v[93], v[85], v[94], v[95], v[96],
+                    v[97], v[98], v[17], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                    v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -8918,50 +9848,77 @@ pub fn Op0fF8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h101(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192],
+            ) = xh::h101(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192],
                 ],
-                &mut v,
             );
-            xh::h682(
+            (
+                v[193], v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202],
+                v[203], v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212],
+            ) = xh::h682(
                 b,
                 st,
-                &[
-                    193, 194, 39, 195, 196, 197, 38, 198, 199, 200, 192, 201, 202, 203, 204, 205,
-                    206, 207, 208, 209, 210, 211, 212,
+                [
+                    v[193], v[194], v[39], v[195], v[196], v[197], v[38], v[198], v[199], v[200],
+                    v[192], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                    v[210], v[211], v[212],
                 ],
-                &mut v,
             );
             v[214] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[212], None);
@@ -8974,39 +9931,61 @@ pub fn Op0fF8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h101(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175],
+            ) = xh::h101(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175],
                 ],
-                &mut v,
             );
-            xh::h682(
+            (
+                v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185],
+                v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195],
+            ) = xh::h682(
                 b,
                 st,
-                &[
-                    176, 177, 22, 178, 179, 180, 20, 181, 182, 183, 175, 184, 185, 186, 187, 188,
-                    189, 190, 191, 192, 193, 194, 195,
+                [
+                    v[176], v[177], v[22], v[178], v[179], v[180], v[20], v[181], v[182], v[183],
+                    v[175], v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192],
+                    v[193], v[194], v[195],
                 ],
-                &mut v,
             );
             v[197] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[195], None);
@@ -9049,31 +10028,42 @@ pub fn Op0fF9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h393(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+            ) = xh::h393(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 13, 65, 66,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[67] = b.konst(Width::new(3), 0x0);
-            xh::h1352(b, st, &[68, 66, 67, 69, 65, 70, 71, 72], &mut v);
+            (v[68], v[69], v[70], v[71], v[72]) = xh::h1352(
+                b,
+                st,
+                [v[68], v[66], v[67], v[69], v[65], v[70], v[71], v[72]],
+            );
             Ok(())
         }
         0x0000c000 => {
@@ -9082,28 +10072,40 @@ pub fn Op0fF9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h393(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+            ) = xh::h393(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 13, 64, 65,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[66] = b.konst(Width::new(3), 0x0);
-            xh::h1352(b, st, &[67, 65, 66, 68, 64, 69, 70, 71], &mut v);
+            (v[67], v[68], v[69], v[70], v[71]) = xh::h1352(
+                b,
+                st,
+                [v[67], v[65], v[66], v[68], v[64], v[69], v[70], v[71]],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -9113,45 +10115,59 @@ pub fn Op0fF9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h225(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+            ) = xh::h225(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108],
                 ],
-                &mut v,
             );
-            xh::h887(
+            (
+                v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                v[119], v[120], v[121], v[122],
+            ) = xh::h887(
                 b,
                 st,
-                &[
-                    109, 38, 108, 110, 111, 107, 112, 104, 113, 114, 115, 116, 117, 39, 118, 119,
-                    120, 121, 122,
+                [
+                    v[109], v[38], v[108], v[110], v[111], v[107], v[112], v[104], v[113], v[114],
+                    v[115], v[116], v[117], v[39], v[118], v[119], v[120], v[121], v[122],
                 ],
-                &mut v,
             );
             v[123] = b.extract(v[115], 0, Width::new(112));
             v[124] = b.concat(v[122], v[123]);
@@ -9166,34 +10182,44 @@ pub fn Op0fF9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h225(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91],
+            ) = xh::h225(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91],
                 ],
-                &mut v,
             );
-            xh::h887(
+            (
+                v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102],
+                v[103], v[104], v[105],
+            ) = xh::h887(
                 b,
                 st,
-                &[
-                    92, 20, 91, 93, 94, 90, 95, 87, 96, 97, 98, 99, 100, 22, 101, 102, 103, 104,
-                    105,
+                [
+                    v[92], v[20], v[91], v[93], v[94], v[90], v[95], v[87], v[96], v[97], v[98],
+                    v[99], v[100], v[22], v[101], v[102], v[103], v[104], v[105],
                 ],
-                &mut v,
             );
             v[106] = b.extract(v[98], 0, Width::new(112));
             v[107] = b.concat(v[105], v[106]);
@@ -9238,27 +10264,32 @@ pub fn Op0fFA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h555(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49],
+            ) = xh::h555(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 13, 43, 44, 45, 46, 47, 48, 49,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[50] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[50], None);
@@ -9270,24 +10301,30 @@ pub fn Op0fFA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h555(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48],
+            ) = xh::h555(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 13, 42, 43, 44, 45, 46, 47, 48,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[49] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[49], None);
@@ -9299,37 +10336,52 @@ pub fn Op0fFA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.extract(v[42], 0, Width::new(32));
             v[44] = b.konst(Width::new(128), 0u128);
             v[45] = b.bin(BinOp::LShr, v[38], v[44]);
             v[46] = b.extract(v[45], 0, Width::new(32));
             v[47] = b.bin(BinOp::Sub, v[43], v[46]);
-            xh::h1370(b, st, &[48, 49, 47, 50, 51, 39, 52, 53, 54, 38, 55], &mut v);
-            v[56] = b.bin(BinOp::Sub, v[52], v[55]);
-            xh::h1093(
+            (v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55]) = xh::h1370(
                 b,
                 st,
-                &[57, 49, 58, 56, 59, 60, 61, 62, 39, 63, 64, 65, 38, 66],
-                &mut v,
+                [
+                    v[48], v[49], v[47], v[50], v[51], v[39], v[52], v[53], v[54], v[38], v[55],
+                ],
+            );
+            v[56] = b.bin(BinOp::Sub, v[52], v[55]);
+            (
+                v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[65], v[66],
+            ) = xh::h1093(
+                b,
+                st,
+                [
+                    v[57], v[49], v[58], v[56], v[59], v[60], v[61], v[62], v[39], v[63], v[64],
+                    v[65], v[38], v[66],
+                ],
             );
             v[67] = b.bin(BinOp::Sub, v[63], v[66]);
-            xh::h1094(
+            (v[71], v[74], v[77]) = xh::h1094(
                 b,
                 st,
-                &[68, 60, 69, 67, 70, 71, 72, 73, 39, 74, 75, 76, 38, 77],
-                &mut v,
+                [
+                    v[68], v[60], v[69], v[67], v[70], v[71], v[72], v[73], v[39], v[74], v[75],
+                    v[76], v[38], v[77],
+                ],
             );
             v[78] = b.bin(BinOp::Sub, v[74], v[77]);
             v[79] = b.extract(v[71], 0, Width::new(96));
@@ -9345,29 +10397,36 @@ pub fn Op0fFA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h477(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53],
+            ) = xh::h477(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
                 ],
-                &mut v,
             );
-            xh::h1114(
+            (
+                v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+            ) = xh::h1114(
                 b,
                 st,
-                &[54, 52, 53, 55, 56, 22, 57, 58, 59, 20, 60, 61, 62, 63],
-                &mut v,
+                [
+                    v[54], v[52], v[53], v[55], v[56], v[22], v[57], v[58], v[59], v[20], v[60],
+                    v[61], v[62], v[63],
+                ],
             );
             v[65] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[63], None);
@@ -9410,25 +10469,32 @@ pub fn Op0fFB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h969(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19], v[20],
+                v[21], v[22], v[23],
+            ) = xh::h969(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [
+                    v[15], v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23],
+                ],
             );
             v[24] = b.bin(BinOp::LShr, v[17], v[23]);
             v[25] = b.konst(Width::new(128), 0u128);
             v[26] = b.bin(BinOp::LShr, v[22], v[25]);
             v[27] = b.bin(BinOp::Sub, v[24], v[26]);
-            xh::h857(
+            (
+                v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37],
+            ) = xh::h857(
                 b,
                 st,
-                &[28, 29, 27, 13, 30, 31, 32, 33, 34, 35, 36, 37],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[28], v[29], v[27], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -9438,22 +10504,27 @@ pub fn Op0fFB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h970(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21], v[22], v[23], v[24], v[25],
+            ) = xh::h970(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21], v[22], v[23], v[24], v[25]],
             );
             v[26] = b.bin(BinOp::Sub, v[23], v[25]);
-            xh::h857(
+            (
+                v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36],
+            ) = xh::h857(
                 b,
                 st,
-                &[27, 28, 26, 13, 29, 30, 31, 32, 33, 34, 35, 36],
-                &mut s_i128,
-                &mut v,
+                [
+                    v[27], v[28], v[26], v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36],
+                ],
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -9463,25 +10534,28 @@ pub fn Op0fFB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
-            xh::h974(
+            (v[43], v[49], v[56]) = xh::h974(
                 b,
                 st,
-                &[
-                    43, 42, 44, 45, 38, 46, 47, 48, 49, 50, 51, 39, 52, 53, 54, 55, 56,
+                [
+                    v[43], v[42], v[44], v[45], v[38], v[46], v[47], v[48], v[49], v[50], v[51],
+                    v[39], v[52], v[53], v[54], v[55], v[56],
                 ],
-                &mut v,
             );
             v[57] = b.extract(v[49], 0, Width::new(64));
             v[58] = b.concat(v[56], v[57]);
@@ -9496,24 +10570,23 @@ pub fn Op0fFB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
             v[24] = b.konst(Width::new(128), 0u128);
             v[25] = b.bin(BinOp::LShr, v[22], v[24]);
-            xh::h974(
+            (v[26], v[32], v[39]) = xh::h974(
                 b,
                 st,
-                &[
-                    26, 25, 27, 28, 20, 29, 30, 31, 32, 33, 34, 22, 35, 36, 37, 38, 39,
+                [
+                    v[26], v[25], v[27], v[28], v[20], v[29], v[30], v[31], v[32], v[33], v[34],
+                    v[22], v[35], v[36], v[37], v[38], v[39],
                 ],
-                &mut v,
             );
             v[40] = b.extract(v[32], 0, Width::new(64));
             v[41] = b.concat(v[39], v[40]);
@@ -9558,38 +10631,52 @@ pub fn Op0fFC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h267(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
+                v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90],
+            ) = xh::h267(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
+                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
+                    v[87], v[88], v[89], v[90],
                 ],
-                &mut v,
             );
-            xh::h556(
+            (
+                v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101],
+                v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
+                v[112], v[113], v[114], v[115], v[116],
+            ) = xh::h556(
                 b,
                 st,
-                &[
-                    91, 22, 90, 92, 93, 89, 94, 86, 95, 96, 97, 98, 99, 17, 100, 101, 102, 103,
-                    104, 105, 106, 107, 108, 13, 109, 110, 111, 112, 113, 114, 115, 116,
+                [
+                    v[91], v[22], v[90], v[92], v[93], v[89], v[94], v[86], v[95], v[96], v[97],
+                    v[98], v[99], v[17], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                    v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -9599,35 +10686,50 @@ pub fn Op0fFC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h267(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69],
+                v[70], v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
+                v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89],
+            ) = xh::h267(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
+                    v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
+                    v[86], v[87], v[88], v[89],
                 ],
-                &mut v,
             );
-            xh::h556(
+            (
+                v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100],
+                v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110],
+                v[111], v[112], v[113], v[114], v[115],
+            ) = xh::h556(
                 b,
                 st,
-                &[
-                    90, 21, 89, 91, 92, 88, 93, 85, 94, 95, 96, 97, 98, 17, 99, 100, 101, 102, 103,
-                    104, 105, 106, 107, 13, 108, 109, 110, 111, 112, 113, 114, 115,
+                [
+                    v[90], v[21], v[89], v[91], v[92], v[88], v[93], v[85], v[94], v[95], v[96],
+                    v[97], v[98], v[17], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
+                    v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             Ok(())
         }
@@ -9638,50 +10740,77 @@ pub fn Op0fFC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h102(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109],
+                v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119],
+                v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129],
+                v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139],
+                v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149],
+                v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159],
+                v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
+                v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
+                v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189],
+                v[190], v[191], v[192],
+            ) = xh::h102(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-                    115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-                    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
-                    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162,
-                    163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
-                    179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
+                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
+                    v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133],
+                    v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143],
+                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
+                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
+                    v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
+                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
+                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192],
                 ],
-                &mut v,
             );
-            xh::h683(
+            (
+                v[193], v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202],
+                v[203], v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212],
+            ) = xh::h683(
                 b,
                 st,
-                &[
-                    193, 194, 39, 195, 196, 197, 38, 198, 199, 200, 192, 201, 202, 203, 204, 205,
-                    206, 207, 208, 209, 210, 211, 212,
+                [
+                    v[193], v[194], v[39], v[195], v[196], v[197], v[38], v[198], v[199], v[200],
+                    v[192], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
+                    v[210], v[211], v[212],
                 ],
-                &mut v,
             );
             v[214] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[212], None);
@@ -9694,39 +10823,61 @@ pub fn Op0fFC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h102(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
+                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
+                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
+                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
+                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
+                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
+                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
+                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175],
+            ) = xh::h102(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
-                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
-                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132,
-                    133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
-                    149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
-                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
+                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
+                    v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
+                    v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
+                    v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
+                    v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
+                    v[169], v[170], v[171], v[172], v[173], v[174], v[175],
                 ],
-                &mut v,
             );
-            xh::h683(
+            (
+                v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185],
+                v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195],
+            ) = xh::h683(
                 b,
                 st,
-                &[
-                    176, 177, 22, 178, 179, 180, 20, 181, 182, 183, 175, 184, 185, 186, 187, 188,
-                    189, 190, 191, 192, 193, 194, 195,
+                [
+                    v[176], v[177], v[22], v[178], v[179], v[180], v[20], v[181], v[182], v[183],
+                    v[175], v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192],
+                    v[193], v[194], v[195],
                 ],
-                &mut v,
             );
             v[197] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[195], None);
@@ -9769,31 +10920,42 @@ pub fn Op0fFD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h394(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
+                v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
+            ) = xh::h394(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-                    61, 62, 63, 64, 13, 65, 66,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
+                    v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                    v[65], v[66],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[67] = b.konst(Width::new(3), 0x0);
-            xh::h1352(b, st, &[68, 66, 67, 69, 65, 70, 71, 72], &mut v);
+            (v[68], v[69], v[70], v[71], v[72]) = xh::h1352(
+                b,
+                st,
+                [v[68], v[66], v[67], v[69], v[65], v[70], v[71], v[72]],
+            );
             Ok(())
         }
         0x0000c000 => {
@@ -9802,28 +10964,40 @@ pub fn Op0fFD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h394(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57],
+                v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+            ) = xh::h394(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-                    60, 61, 62, 63, 13, 64, 65,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                    v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+                    v[64], v[65],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[66] = b.konst(Width::new(3), 0x0);
-            xh::h1352(b, st, &[67, 65, 66, 68, 64, 69, 70, 71], &mut v);
+            (v[67], v[68], v[69], v[70], v[71]) = xh::h1352(
+                b,
+                st,
+                [v[67], v[65], v[66], v[68], v[64], v[69], v[70], v[71]],
+            );
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -9833,45 +11007,59 @@ pub fn Op0fFD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(2);
-            xh::h1508(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], s_i128[15], v[16],
+            ) = xh::h1508(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [v[16]],
             );
-            xh::h638(
+            (
+                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
+                v[29], v[30], v[34], v[35], v[36], v[37], v[38],
+            ) = xh::h638(
                 b,
                 st,
-                &[
-                    17, 18, 19, 20, 21, 15, 22, 16, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37,
-                    38,
+                [
+                    v[17], v[18], v[19], v[20], v[21], v[22], v[16], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[15]],
             );
             v[39] = st.get(b, regs::xmm((s_i128[14]) as u32));
-            xh::h226(
+            (
+                v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
+                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
+                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88],
+                v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
+                v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
+            ) = xh::h226(
                 b,
                 st,
-                &[
-                    41, 42, 39, 43, 44, 45, 38, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
-                    79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-                    99, 100, 101, 102, 103, 104, 105, 106, 107, 108,
+                [
+                    v[41], v[42], v[39], v[43], v[44], v[45], v[38], v[46], v[47], v[48], v[49],
+                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
+                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
+                    v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93],
+                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                    v[104], v[105], v[106], v[107], v[108],
                 ],
-                &mut v,
             );
-            xh::h888(
+            (
+                v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
+                v[119], v[120], v[121], v[122],
+            ) = xh::h888(
                 b,
                 st,
-                &[
-                    109, 38, 108, 110, 111, 107, 112, 104, 113, 114, 115, 116, 117, 39, 118, 119,
-                    120, 121, 122,
+                [
+                    v[109], v[38], v[108], v[110], v[111], v[107], v[112], v[104], v[113], v[114],
+                    v[115], v[116], v[117], v[39], v[118], v[119], v[120], v[121], v[122],
                 ],
-                &mut v,
             );
             v[123] = b.extract(v[115], 0, Width::new(112));
             v[124] = b.concat(v[122], v[123]);
@@ -9886,34 +11074,44 @@ pub fn Op0fFD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h226(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59],
+                v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
+                v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
+                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91],
+            ) = xh::h226(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
-                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-                    82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
+                    v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
+                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
+                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
+                    v[88], v[89], v[90], v[91],
                 ],
-                &mut v,
             );
-            xh::h888(
+            (
+                v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102],
+                v[103], v[104], v[105],
+            ) = xh::h888(
                 b,
                 st,
-                &[
-                    92, 20, 91, 93, 94, 90, 95, 87, 96, 97, 98, 99, 100, 22, 101, 102, 103, 104,
-                    105,
+                [
+                    v[92], v[20], v[91], v[93], v[94], v[90], v[95], v[87], v[96], v[97], v[98],
+                    v[99], v[100], v[22], v[101], v[102], v[103], v[104], v[105],
                 ],
-                &mut v,
             );
             v[106] = b.extract(v[98], 0, Width::new(112));
             v[107] = b.concat(v[105], v[106]);
@@ -9958,27 +11156,32 @@ pub fn Op0fFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1058(
+            (
+                s_u128[11], s_u128[12], s_i128[13], s_i128[14], v[16], v[17], v[18], v[19],
+            ) = xh::h1058(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 15, 16, 17, 18, 19],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12]],
+                [s_i128[13], s_i128[14]],
+                [v[15], v[16], v[17], v[18], v[19]],
             );
             v[20] = b.extract(v[19], 0, Width::new(32));
             v[21] = b.zext(v[20], Width::new(64));
             v[22] = st.load(b, v[21], 64, None);
-            xh::h557(
+            (
+                v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
+                v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
+                v[47], v[48], v[49],
+            ) = xh::h557(
                 b,
                 st,
-                &[
-                    23, 24, 17, 25, 26, 27, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-                    41, 42, 13, 43, 44, 45, 46, 47, 48, 49,
+                [
+                    v[23], v[24], v[17], v[25], v[26], v[27], v[22], v[28], v[29], v[30], v[31],
+                    v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
+                    v[43], v[44], v[45], v[46], v[47], v[48], v[49],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[50] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[50], None);
@@ -9990,24 +11193,30 @@ pub fn Op0fFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1057(
+            (
+                s_u128[11], s_u128[12], s_i128[13], v[16], v[17], s_u128[18], s_i128[19], v[20],
+                v[21],
+            ) = xh::h1057(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 16, 17, 18, 19, 20, 21],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[18]],
+                [s_i128[13], s_i128[19]],
+                [v[16], v[17], v[20], v[21]],
             );
-            xh::h557(
+            (
+                v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45],
+                v[46], v[47], v[48],
+            ) = xh::h557(
                 b,
                 st,
-                &[
-                    22, 23, 17, 24, 25, 26, 21, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-                    40, 41, 13, 42, 43, 44, 45, 46, 47, 48,
+                [
+                    v[22], v[23], v[17], v[24], v[25], v[26], v[21], v[27], v[28], v[29], v[30],
+                    v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41],
+                    v[42], v[43], v[44], v[45], v[46], v[47], v[48],
                 ],
-                &mut s_i128,
-                &mut v,
+                [s_i128[13]],
             );
             v[49] = b.konst(Width::new(1), 0x1);
             st.set(b, regs::MMX_LAST, v[49], None);
@@ -10019,37 +11228,52 @@ pub fn Op0fFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h451(
+            (
+                s_u128[11], s_u128[12], s_u128[13], s_i128[14], v[20], v[22], v[24], v[25], v[26],
+                v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41], v[42],
+            ) = xh::h451(
                 b,
                 st,
                 w,
-                &[
-                    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-                    34, 35, 36, 37, 38, 39, 41, 42,
+                [s_u128[11], s_u128[12], s_u128[13]],
+                [s_i128[14], s_i128[15]],
+                [
+                    v[16], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
+                    v[27], v[28], v[29], v[30], v[34], v[35], v[36], v[37], v[38], v[39], v[41],
+                    v[42],
                 ],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
             );
             v[43] = b.extract(v[42], 0, Width::new(32));
             v[44] = b.konst(Width::new(128), 0u128);
             v[45] = b.bin(BinOp::LShr, v[38], v[44]);
             v[46] = b.extract(v[45], 0, Width::new(32));
             v[47] = b.bin(BinOp::Add, v[43], v[46]);
-            xh::h1370(b, st, &[48, 49, 47, 50, 51, 39, 52, 53, 54, 38, 55], &mut v);
-            v[56] = b.bin(BinOp::Add, v[52], v[55]);
-            xh::h1093(
+            (v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55]) = xh::h1370(
                 b,
                 st,
-                &[57, 49, 58, 56, 59, 60, 61, 62, 39, 63, 64, 65, 38, 66],
-                &mut v,
+                [
+                    v[48], v[49], v[47], v[50], v[51], v[39], v[52], v[53], v[54], v[38], v[55],
+                ],
+            );
+            v[56] = b.bin(BinOp::Add, v[52], v[55]);
+            (
+                v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[65], v[66],
+            ) = xh::h1093(
+                b,
+                st,
+                [
+                    v[57], v[49], v[58], v[56], v[59], v[60], v[61], v[62], v[39], v[63], v[64],
+                    v[65], v[38], v[66],
+                ],
             );
             v[67] = b.bin(BinOp::Add, v[63], v[66]);
-            xh::h1094(
+            (v[71], v[74], v[77]) = xh::h1094(
                 b,
                 st,
-                &[68, 60, 69, 67, 70, 71, 72, 73, 39, 74, 75, 76, 38, 77],
-                &mut v,
+                [
+                    v[68], v[60], v[69], v[67], v[70], v[71], v[72], v[73], v[39], v[74], v[75],
+                    v[76], v[38], v[77],
+                ],
             );
             v[78] = b.bin(BinOp::Add, v[74], v[77]);
             v[79] = b.extract(v[71], 0, Width::new(96));
@@ -10065,29 +11289,36 @@ pub fn Op0fFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            xh::h1056(
+            (s_i128[14], v[20], v[22]) = xh::h1056(
                 b,
                 st,
                 w,
-                &[11, 12, 13, 14, 17, 18, 19, 20, 22],
-                &mut s_u128,
-                &mut s_i128,
-                &mut v,
+                [s_u128[11], s_u128[12], s_u128[13], s_u128[17], s_u128[18]],
+                [s_i128[14], s_i128[19]],
+                [v[20], v[22]],
             );
-            xh::h478(
+            (
+                v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
+                v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
+                v[48], v[49], v[50], v[51], v[52], v[53],
+            ) = xh::h478(
                 b,
                 st,
-                &[
-                    24, 25, 22, 26, 27, 28, 20, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-                    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                [
+                    v[24], v[25], v[22], v[26], v[27], v[28], v[20], v[29], v[30], v[31], v[32],
+                    v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
+                    v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53],
                 ],
-                &mut v,
             );
-            xh::h1115(
+            (
+                v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63],
+            ) = xh::h1115(
                 b,
                 st,
-                &[54, 52, 53, 55, 56, 22, 57, 58, 59, 20, 60, 61, 62, 63],
-                &mut v,
+                [
+                    v[54], v[52], v[53], v[55], v[56], v[22], v[57], v[58], v[59], v[20], v[60],
+                    v[61], v[62], v[63],
+                ],
             );
             v[65] = st.get(b, regs::ymmh((s_i128[14]) as u32));
             st.set(b, regs::xmm((s_i128[14]) as u32), v[63], None);

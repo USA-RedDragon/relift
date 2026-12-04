@@ -4,9 +4,11 @@
 //! statements (the flags of an operation, an effective address and its
 //! segment checks, one lane of a vector operation) recur thousands of
 //! times over the templates, each time on other slots of the template's
-//! value arrays. A run that recurs becomes one helper function whose
-//! statements name their slots through an index list, `v[x[0]]`, and each
-//! place it ran becomes one call with that place's slots. A helper makes
+//! value arrays. A run that recurs becomes one helper function: it takes
+//! the values of the slots its statements name as arrays, works on those
+//! with constant indices (no bounds checks), and returns the slots a
+//! template reads after it; each place the run was becomes one call that
+//! passes that place's slots and assigns the returned ones. A helper makes
 //! the same builder calls in the same order as the statements it replaces,
 //! so the lifted IR is the same.
 
@@ -127,7 +129,15 @@ type Call = (usize, usize, Vec<(u32, u32)>);
 
 struct Helper {
     body: Vec<String>,
-    arrays: Vec<String>,
+    /// The arrays the statements name, with how many slots of each.
+    arrays: Vec<(String, usize)>,
+    /// For each slot in first-use order: its array's position in `arrays`
+    /// and its index in the helper's own array of that type.
+    local: Vec<(usize, usize)>,
+    /// Whether each slot (first-use order) is assigned in the run.
+    written: Vec<bool>,
+    /// The slots (first-use order) the helper returns.
+    outs: Vec<usize>,
     w: bool,
     pc: bool,
 }
@@ -183,6 +193,12 @@ pub fn outline(codes: &[String]) -> Outlined {
         nrefs = lines.last().map_or(nrefs, |l| l.first_ref + l.refs.len());
     }
     let n = lines.len();
+    let mut last_use: HashMap<(usize, u32, u32), usize> = HashMap::new();
+    for (i, l) in lines.iter().enumerate() {
+        for r in &l.refs {
+            last_use.insert((owner[i], r.0, r.1), i);
+        }
+    }
     let mut taken = vec![false; n];
     let mut calls: Vec<Option<Call>> = (0..n).map(|_| None).collect();
     let mut helpers: Vec<Helper> = Vec::new();
@@ -233,7 +249,18 @@ pub fn outline(codes: &[String]) -> Outlined {
                 continue;
             }
             let id = helpers.len();
-            helpers.push(helper_of(&text[pick[0].0..pick[0].0 + len], &names));
+            let mut h = helper_of(&text[pick[0].0..pick[0].0 + len]);
+            let mut live = vec![false; h.written.len()];
+            for (s, slots) in &pick {
+                for (k, r) in slots.iter().enumerate() {
+                    let after = last_use
+                        .get(&(owner[*s], r.0, r.1))
+                        .is_some_and(|&u| u >= s + len);
+                    live[k] |= h.written[k] && after;
+                }
+            }
+            h.outs = (0..live.len()).filter(|&k| live[k]).collect();
+            helpers.push(h);
             for (s, slots) in pick {
                 for t in &mut taken[s..s + len] {
                     *t = true;
@@ -309,9 +336,11 @@ fn canon(lines: &[Line], i: usize, len: usize) -> (Vec<u64>, Vec<(u32, u32)>) {
     (key, order)
 }
 
-fn helper_of(text: &[&str], names: &[String]) -> Helper {
+fn helper_of(text: &[&str]) -> Helper {
     let mut idx: HashMap<(String, u32), usize> = HashMap::new();
-    let mut used = vec![false; names.len()];
+    let mut arrays: Vec<(String, usize)> = Vec::new();
+    let mut local: Vec<(usize, usize)> = Vec::new();
+    let mut written: Vec<bool> = Vec::new();
     let mut body = Vec::new();
     let mut w = false;
     let mut pc = false;
@@ -323,12 +352,26 @@ fn helper_of(text: &[&str], names: &[String]) -> Helper {
         let mut at = 0;
         for (a, e, name, n) in slots(t) {
             s.push_str(&t[at..a]);
-            let next = idx.len();
-            let k = *idx.entry((name.clone(), n)).or_insert(next);
-            if let Some(p) = names.iter().position(|x| *x == name) {
-                used[p] = true;
-            }
-            let _ = write!(s, "{name}[x[{k}]]");
+            let k = match idx.get(&(name.clone(), n)) {
+                Some(k) => *k,
+                None => {
+                    let p = match arrays.iter().position(|(x, _)| *x == name) {
+                        Some(p) => p,
+                        None => {
+                            arrays.push((name.clone(), 0));
+                            arrays.len() - 1
+                        }
+                    };
+                    local.push((p, arrays[p].1));
+                    arrays[p].1 += 1;
+                    written.push(false);
+                    idx.insert((name.clone(), n), local.len() - 1);
+                    local.len() - 1
+                }
+            };
+            let rest = &t[e..];
+            written[k] |= rest.starts_with(" = ");
+            let _ = write!(s, "{name}[{}]", local[k].1);
             at = e;
         }
         s.push_str(&t[at..]);
@@ -336,12 +379,10 @@ fn helper_of(text: &[&str], names: &[String]) -> Helper {
     }
     Helper {
         body,
-        arrays: names
-            .iter()
-            .zip(&used)
-            .filter(|(_, u)| **u)
-            .map(|(n, _)| n.clone())
-            .collect(),
+        arrays,
+        local,
+        written,
+        outs: Vec::new(),
         w,
         pc,
     }
@@ -364,33 +405,56 @@ fn helper_text(id: usize, h: &Helper) -> String {
     if h.pc {
         s.push_str(", pc: u128");
     }
-    s.push_str(", x: &[usize]");
-    for a in &h.arrays {
-        let _ = write!(s, ", {a}: &mut [{}]", array_type(a));
+    for (a, k) in &h.arrays {
+        let _ = write!(s, ", mut {a}: [{}; {k}]", array_type(a));
     }
-    s.push_str(") {\n");
+    s.push(')');
+    if !h.outs.is_empty() {
+        let tys: Vec<String> = h
+            .outs
+            .iter()
+            .map(|&k| array_type(&h.arrays[h.local[k].0].0))
+            .collect();
+        let _ = write!(s, " -> ({},)", tys.join(", "));
+    }
+    s.push_str(" {\n");
     for l in &h.body {
         s.push_str(l);
         s.push('\n');
+    }
+    if !h.outs.is_empty() {
+        let vals: Vec<String> = h
+            .outs
+            .iter()
+            .map(|&k| format!("{}[{}]", h.arrays[h.local[k].0].0, h.local[k].1))
+            .collect();
+        let _ = writeln!(s, "({},)", vals.join(", "));
     }
     s.push_str("}\n");
     s
 }
 
 fn call_line(id: usize, h: &Helper, slots: &[(u32, u32)], names: &[String]) -> String {
-    let mut s = format!("xh::h{id}(b, st");
+    let place = |k: usize| format!("{}[{}]", names[slots[k].0 as usize], slots[k].1);
+    let mut s = String::new();
+    if !h.outs.is_empty() {
+        let outs: Vec<String> = h.outs.iter().map(|&k| place(k)).collect();
+        let _ = write!(s, "({},) = ", outs.join(", "));
+    }
+    let _ = write!(s, "xh::h{id}(b, st");
     if h.w {
         s.push_str(", w");
     }
     if h.pc {
         s.push_str(", pc");
     }
-    let xs: Vec<String> = slots.iter().map(|(_, n)| n.to_string()).collect();
-    let _ = write!(s, ", &[{}]", xs.join(", "));
-    for a in &h.arrays {
-        let _ = write!(s, ", &mut {a}");
+    for (p, _) in h.arrays.iter().enumerate() {
+        let vals: Vec<String> = (0..slots.len())
+            .filter(|&k| h.local[k].0 == p)
+            .map(place)
+            .collect();
+        let _ = write!(s, ", [{}]", vals.join(", "));
     }
-    let _ = names;
     s.push_str(");");
     s
 }
@@ -412,16 +476,17 @@ mod tests {
                 })
                 .collect::<String>()
         };
-        let t1 = format!("pub fn A() {{\n{}Ok(())\n}}\n", body(1, 10));
+        let t1 = format!("pub fn A() {{\n{}x(v[17]);\nOk(())\n}}\n", body(1, 10));
         let t2 = format!("pub fn B() {{\n{}Ok(())\n}}\n", body(7, 40));
         let o = outline(&[t1, t2]);
         assert_eq!(o.count, 1);
-        assert!(o.codes[0].contains("xh::h0(b, st, &[10, 1, 110, 11, 111,"));
-        assert!(o.codes[1].contains("xh::h0(b, st, &[40, 7, 140, 41, 141,"));
         assert!(
-            o.helpers
-                .contains("v[x[0]] = b.bin(BinOp::Add, v[x[1]], v[x[2]]);")
+            o.codes[0].contains("(v[17],) = xh::h0(b, st, [v[10], v[1], v[110], v[11], v[111],")
         );
+        assert!(o.codes[1].contains("(v[47],) = xh::h0(b, st, [v[40], v[7], v[140],"));
+        assert!(o.helpers.contains("v[0] = b.bin(BinOp::Add, v[1], v[2]);"));
+        assert!(o.helpers.contains("mut v: [Value; 17]) -> (Value,) {"));
+        assert!(o.helpers.contains("(v[15],)\n}"));
     }
 
     #[test]
