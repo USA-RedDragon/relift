@@ -579,8 +579,33 @@ fn an_unmodelled_mapper_finds_only_the_fixed_bank() {
         .analyze();
     assert_eq!(r.mapper, "huc3");
     assert!(has(&r, 0, 0x200));
-    assert!(r.lift_banks.is_empty());
-    assert_eq!(kinds(&r), vec![UnresolvedKind::UnknownBank]);
+    assert!(r.coverage[&2].bytes > 0, "{:?}", r.coverage);
+    assert!(kinds(&r).is_empty(), "{:?}", kinds(&r));
+}
+
+#[test]
+fn an_unmodelled_mapper_maps_bank_one_until_a_write() {
+    let r = Cart::new(0xFE, 0x01)
+        .put(0, 0x150, &[0xC3, 0x00, 0x40])
+        .put(2, 0x4000, &[0xC9])
+        .analyze();
+    assert_eq!(r.coverage[&2].bytes, 0);
+}
+
+#[test]
+fn a_header_liar_with_an_unknown_type_follows_a_bank_written_at_3f00() {
+    let mut rom = Cart::new(0x19, 0x04)
+        .put(0, 0x150, &[0x3E, 0x0E, 0xEA, 0x00, 0x3F, 0xC3, 0x00, 0x77])
+        .put(14, 0x7700, &[0xCD, 0x00, 0x02, 0xC9])
+        .put(0, 0x200, &[0xC9])
+        .rom;
+    rom[0x147] = 0x99;
+    synth::fix_checksums(&mut rom);
+    let r = analyze(&rom).expect("analyzes");
+    assert_eq!(r.mapper, "unknown");
+    assert!(r.coverage[&14].bytes > 0, "{:?}", r.coverage);
+    assert!(has(&r, 0, 0x200));
+    assert!(kinds(&r).is_empty(), "{:?}", kinds(&r));
 }
 
 #[test]

@@ -45,9 +45,11 @@ impl BankModel {
         }
     }
 
-    /// The model of a cartridge whose ROM banking is not modelled: the
-    /// bank in the window is never known, so only the fixed bank's code is
-    /// found.
+    /// The model of a cartridge whose ROM banking is not modelled (an
+    /// unassigned type byte, HuC, MBC6 and 7, MMM01): the common register
+    /// is assumed, a constant written anywhere in `$2000-$3FFF` names the
+    /// bank (a zero names bank 1), and the bank is not known before the
+    /// first such write. A wrong guess only finds code in the wrong bank.
     #[must_use]
     pub fn opaque(banks: usize) -> BankModel {
         BankModel { kind: None, banks }
@@ -62,7 +64,9 @@ impl BankModel {
     /// The register a write to `addr` selects, if any.
     #[must_use]
     pub fn classify(&self, addr: u16) -> Option<BankReg> {
-        let kind = self.kind?;
+        let Some(kind) = self.kind else {
+            return (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo);
+        };
         match kind {
             MapperKind::None => None,
             MapperKind::Mbc1 | MapperKind::Mbc1M => match addr {
@@ -86,7 +90,7 @@ impl BankModel {
     pub fn register_value(&self, reg: BankReg, value: u8) -> u16 {
         let v = u16::from(value);
         let Some(kind) = self.kind else {
-            return 0;
+            return if reg == BankReg::Lo { v } else { 0 };
         };
         match (kind, reg) {
             (MapperKind::Mbc1, BankReg::Lo) => v & 0x1F,
@@ -118,7 +122,7 @@ impl BankModel {
     ///
     /// The bank is not in the image.
     pub fn resolve(&self, lo: Option<u16>, hi: Option<u8>) -> Option<Result<u16, OutOfRange>> {
-        if self.kind? == MapperKind::None {
+        if self.kind == Some(MapperKind::None) {
             return Some(Ok(1));
         }
         let lo = lo?;
@@ -172,7 +176,13 @@ impl BankModel {
     /// The bank is not in the image.
     pub fn effective(&self, lo: u16, hi: u8) -> Result<u16, OutOfRange> {
         let Some(kind) = self.kind else {
-            return Err(OutOfRange(lo));
+            let raw = if lo == 0 { 1 } else { lo };
+            let bank = usize::from(raw) & self.banks.next_power_of_two().saturating_sub(1);
+            return if bank < self.banks {
+                Ok(u16::try_from(bank).unwrap_or(u16::MAX))
+            } else {
+                Err(OutOfRange(raw))
+            };
         };
         let low = match kind {
             MapperKind::Mbc5 => lo,
@@ -262,10 +272,16 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_model_never_knows_the_window_bank() {
-        let m = BankModel::opaque(64);
-        assert_eq!(m.resolve(Some(1), Some(0)), None);
-        assert!(m.effective(1, 0).is_err());
-        assert_eq!(m.classify(0x2000), None);
+    fn an_opaque_model_takes_a_constant_written_at_2000_to_3fff_as_the_bank() {
+        let m = BankModel::opaque(32);
+        assert_eq!(m.resolve(None, None), None);
+        assert_eq!(m.classify(0x3F00), Some(BankReg::Lo));
+        assert_eq!(m.classify(0x4000), None);
+        assert_eq!(m.register_value(BankReg::Lo, 0x0E), 0x0E);
+        assert_eq!(m.resolve(Some(0x0E), None), Some(Ok(14)));
+        assert_eq!(m.resolve(Some(0), None), Some(Ok(1)));
+        assert_eq!(m.resolve(Some(40), None), Some(Ok(8)));
+        let odd = BankModel::opaque(20);
+        assert_eq!(odd.resolve(Some(25), None), Some(Err(OutOfRange(25))));
     }
 }
