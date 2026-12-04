@@ -442,7 +442,7 @@ TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
     if (f) {
         char magic[8];
         CHECK_EQ(fread(magic, 1, 8, f), 8u);
-        CHECK(!memcmp(magic, "RLPLC001", 8));
+        CHECK(!memcmp(magic, "RLPLC002", 8));
         fclose(f);
     }
     uint64_t written = nvn_pipe_cache_bytes();

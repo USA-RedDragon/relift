@@ -237,6 +237,9 @@ VkShaderModule nvn_module_acquire(nvn_shader_id id);
 /** @brief Drops one holder of module id's handle; the last one destroys it (the id stays valid). */
 void nvn_module_release(nvn_shader_id id);
 
+/** @brief The program key of module id; false when id is unknown or names a module the caller made (nvn_module_wrap). */
+bool nvn_module_key(nvn_shader_id id, char key[65]);
+
 /** @brief Destroys every handle no pipeline creation holds: the ones made for a module and never used. */
 void nvn_module_release_idle(void);
 
