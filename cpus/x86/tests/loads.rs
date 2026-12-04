@@ -55,3 +55,11 @@ fn cpuid_reads_four_registers_through_the_cpuid_intrinsic() {
         .count();
     assert_eq!(n, 4);
 }
+
+#[test]
+fn a_ten_byte_store_in_long_mode_lifts_with_64_bit_offsets() {
+    for code in [&[0xdb, 0x3c, 0x24][..], &[0xdb, 0x38], &[0xdb, 0x7d, 0x00]] {
+        let l = relift_cpu_x86::lift::lift_bytes64(code, 0x1000).expect("lifts");
+        assert_eq!(l.len as usize, code.len());
+    }
+}
