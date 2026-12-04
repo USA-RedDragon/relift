@@ -20,6 +20,8 @@
 #                              runs are headless and Vulkan presents to headless surfaces.
 #   make vk-present            run the synthetic Vulkan program (a window with VIDEO=sdl3 and a display)
 #   make gdb-test              check the gdb frame filter and the GDB server (skip without gdb)
+#   make host-check            compile every desktop host/*.c with its SDL3 and opus flags (as VIDEO=sdl3
+#                              AUDIO=real build them), so a break in a backend shows without a game build
 #   make sched-bench           run the device scheduler microbenchmark
 #   make libs                  only the libraries (static, shared and per layer), no tests: the
 #                              build for TARGET=x86_64-windows-gnu or aarch64-windows-gnu, whose
@@ -364,6 +366,7 @@ GBCMP_SRCS := guests/gb/devtests/devcmp.c guests/gb/devtests/sm83.c
 GBCMP_OBJS := $(call obj,$(GBCMP_SRCS))
 GBCMP := $(BUILD)/gb_devcmp$(EXE)
 
+.PHONY: host-check
 .PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter gdb-test sched-bench vk-present clean
 all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
@@ -650,6 +653,19 @@ $(VK_CHECK): $(VK_CHECK_OBJS) $(RT_OBJS)
 	$(CC) $(TARGET_FLAGS) $^ -o $@ $(LDLIBS)
 
 compile-check: $(VK_CHECK)
+
+# The desktop host backends, compiled (no link) with the flags VIDEO=sdl3 and AUDIO=real give them. The Android,
+# iOS, libvpx, dav1d and RmlUi glue need their platform or vendored builds and are checked where those build.
+HOST_CHECK_SRCS := host/window_sdl3.c host/audio_sdl3.c host/data_sdl3.c host/opus_libopus.c
+host-check:
+	@if ! pkg-config --exists sdl3 opus; then \
+		if [ -n "$${CI:-}" ]; then echo "error: host-check needs pkg-config packages sdl3 and opus" >&2; exit 1; fi; \
+		echo "skipped: host-check, no pkg-config sdl3 and opus"; exit 0; \
+	fi; \
+	for f in $(HOST_CHECK_SRCS); do \
+		$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -DRL_HOST_VIDEO -DRL_HOST_AUDIO -DRL_HOST_OPUS \
+			$$(pkg-config --cflags sdl3 opus) -fsyntax-only $$f || exit 1; \
+	done; echo "host-check: $(words $(HOST_CHECK_SRCS)) files compile"
 
 # The check tool's self-test (exit 77: no host Vulkan, skipped).
 compile-check-test: $(VK_CHECK)
