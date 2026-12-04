@@ -171,9 +171,10 @@ def draw(work, o, name, case, progs, prim_sph, tolerate_native):
         blend, t_nat, o, o, count, o))
     r = subprocess.run([mrun, os.path.join(o, 'nat.s')], env=tenv, capture_output=True, text=True)
     if r.returncode:
+        why = how_it_ended(r)
         if not tolerate_native or not os.environ.get('KAT_DEV'):
-            sys.exit('%s: native draw failed: %s' % (name, r.stderr[-500:]))
-        print('%s: native draw failed on %s: %s' % (name, os.environ['KAT_DEV'], r.stderr.strip()[-200:]))
+            sys.exit('%s: native draw failed: %s' % (name, why))
+        print('%s: native draw failed on %s: %s' % (name, os.environ['KAT_DEV'], why[-300:]))
         open(os.path.join(o, 'nat.raw'), 'wb').write(b'')
     cap = 4096
     hdr = [0] * 32
@@ -239,6 +240,21 @@ def read_kat(path):
                 if k == 'primitive_sph':
                     cur['primitive_sph'] = v
     return out
+
+
+def how_it_ended(r):
+    """How mrun ended: its exit status or the signal that killed it, then the end of what it printed."""
+    if r.returncode < 0:
+        import signal
+        try:
+            sig = signal.Signals(-r.returncode).name
+        except ValueError:
+            sig = 'signal %d' % -r.returncode
+        head = 'mrun was killed by %s' % sig
+    else:
+        head = 'mrun exited %d' % r.returncode
+    tail = (r.stderr.strip() or r.stdout.strip())[-500:]
+    return '%s%s' % (head, ': ' + tail if tail else ' and printed nothing')
 
 
 def main():
