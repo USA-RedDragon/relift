@@ -515,6 +515,133 @@ TEST(readv_reads_8_byte_iovecs_and_epoll_events_are_packed)
     CHECK_EQ(rd32(0x0804960c), 0);
 }
 
+/** @brief socketcall(2): the call number in ebx and the guest block of 32-bit words in ecx. */
+static int64_t sockcall(rl_ctx *c, uint32_t call, uint32_t at, const uint32_t w[], unsigned n)
+{
+    memcpy(rl_mem_base() + at, w, 4ull * n);
+    return sys(c, I386_socketcall, call, at, 0, 0, 0, 0);
+}
+
+static int64_t wait_status32(rl_ctx *c, int64_t pid, uint32_t call)
+{
+    const uint32_t buf = 0x08049f00;
+    wr32(buf, 0xdeadbeef);
+    int64_t r = call == I386_waitpid ? sys(c, I386_waitpid, (uint32_t)pid, buf, 0, 0, 0, 0)
+                                     : sys(c, I386_wait4, (uint32_t)pid, buf, 0, 0, 0, 0);
+    return r == pid ? (int64_t)rd32(buf) : -1;
+}
+
+TEST(fork_and_vfork_give_the_child_zero_and_waitpid_and_wait4_report_its_status)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int64_t pid = sys(c, I386_fork, 0, 0, 0, 0, 0, 0);
+    if (pid == 0)
+        _exit(5);
+    CHECK(pid > 0);
+    CHECK_EQ(wait_status32(c, pid, I386_waitpid), 5 << 8);
+    pid = sys(c, I386_vfork, 0, 0, 0, 0, 0, 0);
+    if (pid == 0)
+        _exit(6);
+    CHECK(pid > 0);
+    for (unsigned i = 0; i < 19; i++)
+        wr32(0x08049f40 + 4 * i, 0x11111111u);
+    CHECK_EQ(sys(c, I386_wait4, (uint32_t)pid, 0x08049f00, 0, 0x08049f40, 0, 0), pid);
+    CHECK_EQ(rd32(0x08049f00), 6u << 8);
+    CHECK_EQ(rd32(0x08049f40 + 4 * 17), 0u);
+    CHECK_EQ(rd32(0x08049f40 + 4 * 18), 0x11111111u);
+    CHECK_EQ(sys(c, I386_wait4, 0xffffffffu, 0, 1, 0, 0, 0), -L_ECHILD);
+}
+
+TEST(socketcall_runs_tcp_over_loopback_with_32_bit_arguments_and_timeouts)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t m = 0x08049000;
+    int64_t ls = sockcall(c, I386_SYS_SOCKET, m, (uint32_t[]){ 2, 1, 0 }, 3);
+    CHECK(ls >= 3);
+    wr32(m + 0x20, 1);
+    CHECK_EQ(sockcall(c, I386_SYS_SETSOCKOPT, m, (uint32_t[]){ (uint32_t)ls, 1, 2, m + 0x20, 4 }, 5), 0);
+    uint8_t sin[16] = { 2, 0, 0, 0, 127, 0, 0, 1 };
+    memcpy(at(m + 0x40), sin, 16);
+    CHECK_EQ(sockcall(c, I386_SYS_BIND, m, (uint32_t[]){ (uint32_t)ls, m + 0x40, 16 }, 3), 0);
+    CHECK_EQ(sockcall(c, I386_SYS_LISTEN, m, (uint32_t[]){ (uint32_t)ls, 4 }, 2), 0);
+    wr32(m + 0x60, 16);
+    CHECK_EQ(sockcall(c, I386_SYS_GETSOCKNAME, m, (uint32_t[]){ (uint32_t)ls, m + 0x40, m + 0x60 }, 3), 0);
+    CHECK_EQ(rd32(m + 0x60), 16);
+    memcpy(sin, at(m + 0x40), 16);
+    CHECK(sin[0] == 2 && (sin[2] || sin[3]) && sin[4] == 127);
+    int64_t cs = sockcall(c, I386_SYS_SOCKET, m, (uint32_t[]){ 2, 1, 0 }, 3);
+    CHECK_EQ(sockcall(c, I386_SYS_CONNECT, m, (uint32_t[]){ (uint32_t)cs, m + 0x40, 16 }, 3), 0);
+    wr32(m + 0x60, 16);
+    int64_t as = sockcall(c, I386_SYS_ACCEPT4, m, (uint32_t[]){ (uint32_t)ls, m + 0x80, m + 0x60, 02000000 }, 4);
+    CHECK(as >= 3);
+    CHECK(lx.fds[as].cloexec);
+    put_str(m + 0x100, "ping");
+    CHECK_EQ(sockcall(c, I386_SYS_SEND, m, (uint32_t[]){ (uint32_t)cs, m + 0x100, 4, 0 }, 4), 4);
+    CHECK_EQ(sockcall(c, I386_SYS_RECV, m, (uint32_t[]){ (uint32_t)as, m + 0x200, 64, 0 }, 4), 4);
+    CHECK(memcmp(at(m + 0x200), "ping", 4) == 0);
+    wr32(m + 0x300, 50000);
+    wr32(m + 0x2fc, 0);
+    CHECK_EQ(sockcall(c, I386_SYS_SETSOCKOPT, m, (uint32_t[]){ (uint32_t)as, 1, 20, m + 0x2fc, 8 }, 5), 0);
+    uint64_t t0 = rl_clock_ns();
+    CHECK_EQ(sockcall(c, I386_SYS_RECV, m, (uint32_t[]){ (uint32_t)as, m + 0x200, 64, 0 }, 4), -L_EAGAIN);
+    CHECK(rl_clock_ns() - t0 >= 40000000ull);
+    wr32(m + 0x310, 4);
+    CHECK_EQ(sockcall(c, I386_SYS_GETSOCKOPT, m, (uint32_t[]){ (uint32_t)as, 1, 20, m + 0x320, m + 0x310 }, 5), 0);
+    CHECK_EQ(rd32(m + 0x310), 4);
+    wr32(m + 0x310, 8);
+    CHECK_EQ(sockcall(c, I386_SYS_GETSOCKOPT, m, (uint32_t[]){ (uint32_t)as, 1, 20, m + 0x320, m + 0x310 }, 5), 0);
+    CHECK_EQ(rd32(m + 0x310), 8);
+    CHECK_EQ(rd32(m + 0x320), 0);
+    CHECK_EQ(rd32(m + 0x324), 50000);
+    int64_t tv[2] = { 0, 20000 };
+    memcpy(at(m + 0x330), tv, 16);
+    CHECK_EQ(sys(c, I386_setsockopt, (uint32_t)as, 1, 66, m + 0x330, 16, 0), 0);
+    t0 = rl_clock_ns();
+    CHECK_EQ(sockcall(c, I386_SYS_RECV, m, (uint32_t[]){ (uint32_t)as, m + 0x200, 64, 0 }, 4), -L_EAGAIN);
+    CHECK(rl_clock_ns() - t0 >= 15000000ull);
+    CHECK_EQ(sockcall(c, 99, m, (uint32_t[]){ 0 }, 1), -L_EINVAL);
+}
+
+TEST(socketcall_passes_a_descriptor_in_a_12_byte_control_message)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t m = 0x08049000;
+    CHECK_EQ(sockcall(c, I386_SYS_SOCKETPAIR, m, (uint32_t[]){ 1, 1 | 02000000, 0, m + 0x10 }, 4), 0);
+    int32_t sv[2];
+    memcpy(sv, at(m + 0x10), 8);
+    CHECK_EQ(sys(c, I386_pipe, m + 0x20, 0, 0, 0, 0, 0), 0);
+    int32_t pp[2];
+    memcpy(pp, at(m + 0x20), 8);
+    put_str(m + 0x40, "pipe");
+    CHECK_EQ(sys(c, I386_write, (uint32_t)pp[1], m + 0x40, 4, 0, 0, 0), 4);
+    put_str(m + 0x100, "hello");
+    uint32_t iov[2] = { m + 0x100, 5 };
+    memcpy(at(m + 0x180), iov, 8);
+    uint32_t ctl[4] = { 16, 1, 1, (uint32_t)pp[0] };
+    memcpy(at(m + 0x200), ctl, 16);
+    uint32_t hdr[7] = { 0, 0, m + 0x180, 1, m + 0x200, 16, 0 };
+    memcpy(at(m + 0x280), hdr, 28);
+    CHECK_EQ(sockcall(c, I386_SYS_SENDMSG, m, (uint32_t[]){ (uint32_t)sv[0], m + 0x280, 0 }, 3), 5);
+    uint32_t riov[2] = { m + 0x300, 64 };
+    memcpy(at(m + 0x180), riov, 8);
+    memset(at(m + 0x200), 0, 16);
+    uint32_t rhdr[7] = { 0, 0, m + 0x180, 1, m + 0x200, 16, 0xffffffffu };
+    memcpy(at(m + 0x280), rhdr, 28);
+    CHECK_EQ(sockcall(c, I386_SYS_RECVMSG, m, (uint32_t[]){ (uint32_t)sv[1], m + 0x280, 0x40000000 }, 3), 5);
+    CHECK(memcmp(at(m + 0x300), "hello", 5) == 0);
+    memcpy(rhdr, at(m + 0x280), 28);
+    CHECK_EQ(rhdr[5], 16u);
+    CHECK_EQ(rhdr[6], 0u);
+    memcpy(ctl, at(m + 0x200), 16);
+    CHECK(ctl[0] == 16 && ctl[1] == 1 && ctl[2] == 1 && ctl[3] > 2 && ctl[3] != (uint32_t)pp[0]);
+    CHECK(lx.fds[ctl[3]].cloexec);
+    CHECK_EQ(sys(c, I386_read, ctl[3], m + 0x400, 16, 0, 0, 0), 4);
+    CHECK(memcmp(at(m + 0x400), "pipe", 4) == 0);
+}
+
 TEST(read_implies_exec_adds_prot_exec_for_a_program_that_asks_for_it)
 {
     rl_ctx *c = boot();

@@ -18,6 +18,7 @@
  * of a send went. SO_RCVTIMEO and SO_SNDTIMEO bound those waits (EAGAIN).
  */
 #include "hostio.h"
+#include "compat.h"
 #include "linux_priv.h"
 
 #include <stdlib.h>
@@ -36,6 +37,8 @@ enum {
     G_SCM_RIGHTS = 1,
     G_SO_RCVTIMEO = 20,
     G_SO_SNDTIMEO = 21,
+    G_SO_RCVTIMEO_NEW = 66,
+    G_SO_SNDTIMEO_NEW = 67,
     ADDR_CAP = 128,
     MAX_MSG = 0x7ffff000,
 };
@@ -398,21 +401,8 @@ static int64_t sys_recvfrom(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return r;
 }
 
-/** @brief struct msghdr of the guest. */
-typedef struct g_msghdr {
-    uint64_t name;
-    uint32_t namelen;
-    uint32_t pad;
-    uint64_t iov;
-    uint64_t iovlen;
-    uint64_t control;
-    uint64_t controllen;
-    int32_t flags;
-    uint32_t pad2;
-} g_msghdr;
-
 /** @brief The iovec array of h in one buffer of *total bytes (gathered from the guest when out, to scatter into when not); NULL on a bad vector. */
-static uint8_t *gather(const g_msghdr *h, uint64_t (*v)[2], uint64_t *total, bool out, int64_t *err)
+static uint8_t *gather(const l_msghdr *h, uint64_t (*v)[2], uint64_t *total, bool out, int64_t *err)
 {
     *err = lx_iov_get(h->iov, h->iovlen, v, total, out ? RL_VM_R : RL_VM_W);
     if (*err < 0)
@@ -441,8 +431,8 @@ static int64_t sys_sendmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int h = sock_of((int64_t)a[0]);
     if (h < 0)
         return h;
-    g_msghdr gh;
-    if (!lx_get(&gh, a[1], sizeof gh))
+    l_msghdr gh;
+    if (!lx_get_msghdr(a[1], &gh))
         return -L_EFAULT;
     static _Thread_local uint64_t v[IOVS][2];
     uint64_t total;
@@ -460,19 +450,20 @@ static int64_t sys_sendmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         m->name = name;
         m->namelen = (uint32_t)(n < 0 ? 0 : n);
     }
-    for (uint64_t at = 0; r == 0 && gh.control && at + 16 <= gh.controllen;) {
+    const uint64_t hdr = lx_cmsg_hdr_bytes();
+    for (uint64_t at = 0; r == 0 && gh.control && at + hdr <= gh.controllen;) {
         uint64_t len;
-        int32_t lt[2];
-        if (!lx_get(&len, gh.control + at, 8) || !lx_get(lt, gh.control + at + 8, 8)) {
+        int32_t level, type;
+        if (!lx_get_cmsg(gh.control + at, &len, &level, &type)) {
             r = -L_EFAULT;
             break;
         }
-        if (len < 16 || at + len > gh.controllen) {
+        if (len < hdr || at + len > gh.controllen) {
             r = -L_EINVAL;
             break;
         }
-        if (lt[0] == G_SOL_SOCKET && lt[1] == G_SCM_RIGHTS) {
-            for (uint64_t k = 16; k + 4 <= len; k += 4) {
+        if (level == G_SOL_SOCKET && type == G_SCM_RIGHTS) {
+            for (uint64_t k = hdr; k + 4 <= len; k += 4) {
                 int32_t gfd;
                 if (!lx_get(&gfd, gh.control + at + k, 4)) {
                     r = -L_EFAULT;
@@ -486,7 +477,7 @@ static int64_t sys_sendmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 m->rights[m->nrights++] = hfd;
             }
         }
-        at += (len + 7) & ~7ull;
+        at += lx_cmsg_align(len);
     }
     if (r == 0) {
         m->data = buf;
@@ -505,8 +496,8 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int h = sock_of((int64_t)a[0]);
     if (h < 0)
         return h;
-    g_msghdr gh;
-    if (!lx_get(&gh, a[1], sizeof gh))
+    l_msghdr gh;
+    if (!lx_get_msghdr(a[1], &gh))
         return -L_EFAULT;
     static _Thread_local uint64_t v[IOVS][2];
     uint64_t total;
@@ -537,7 +528,8 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint64_t clen = 0;
         int took = 0;
         if (m->nrights) {
-            uint64_t room = gh.controllen >= 16 ? (gh.controllen - 16) / 4 : 0;
+            const uint64_t hdr = lx_cmsg_hdr_bytes();
+            uint64_t room = gh.controllen >= hdr ? (gh.controllen - hdr) / 4 : 0;
             int fit = (int)(room < (uint64_t)m->nrights ? room : (uint64_t)m->nrights);
             int32_t gfds[HIO_MAX_RIGHTS];
             for (; took < fit; took++) {
@@ -551,26 +543,25 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             if (took < m->nrights)
                 out_flags |= G_MSG_CTRUNC;
             if (took) {
-                uint64_t len = 16 + 4 * (uint64_t)took;
-                int32_t lt[2] = { G_SOL_SOCKET, G_SCM_RIGHTS };
-                if (!lx_put(gh.control, &len, 8) || !lx_put(gh.control + 8, lt, 8) || !lx_put(gh.control + 16, gfds, 4 * (size_t)took))
+                uint64_t len = hdr + 4 * (uint64_t)took;
+                if (!lx_put_cmsg(gh.control, len, G_SOL_SOCKET, G_SCM_RIGHTS) || !lx_put(gh.control + hdr, gfds, 4 * (size_t)took))
                     r = -L_EFAULT;
-                clen = (len + 7) & ~7ull;
+                clen = lx_cmsg_align(len);
                 if (clen > gh.controllen)
                     clen = len;
             }
         }
         uint32_t nl = gh.name ? m->namelen : 0;
         if (gh.name && nl) {
-            uint64_t tmp_len = a[1] + offsetof(g_msghdr, namelen);
+            uint64_t tmp_len = lx_msghdr_namelen_addr(a[1]);
             uint32_t cap = gh.namelen;
             if (!lx_put(tmp_len, &cap, 4) || put_addr(name, nl, gh.name, tmp_len) < 0)
                 r = -L_EFAULT;
-        } else if (!lx_put(a[1] + offsetof(g_msghdr, namelen), &nl, 4)) {
+        } else if (!lx_put(lx_msghdr_namelen_addr(a[1]), &nl, 4)) {
             r = -L_EFAULT;
         }
         int32_t f32 = (int32_t)out_flags;
-        if (!lx_put(a[1] + offsetof(g_msghdr, controllen), &clen, 8) || !lx_put(a[1] + offsetof(g_msghdr, flags), &f32, 4))
+        if (!lx_put_msghdr_result(a[1], clen, f32))
             r = -L_EFAULT;
     } else {
         for (int i = 0; i < m->nrights; i++)
@@ -580,6 +571,15 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     free(buf);
     return r;
 }
+
+/** @brief Whether name at level is one of the four receive and send timeout options. */
+static bool is_timeout_opt(int level, int name)
+{
+    return level == G_SOL_SOCKET &&
+           (name == G_SO_RCVTIMEO || name == G_SO_SNDTIMEO || name == G_SO_RCVTIMEO_NEW || name == G_SO_SNDTIMEO_NEW);
+}
+
+static bool is_rcv_opt(int name) { return name == G_SO_RCVTIMEO || name == G_SO_RCVTIMEO_NEW; }
 
 static int64_t sys_setsockopt(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
@@ -593,12 +593,17 @@ static int64_t sys_setsockopt(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (a[4] && !lx_get(val, a[3], a[4]))
         return -L_EFAULT;
-    int64_t rc = hio_setsockopt(h, (int)a[1], (int)a[2], val, (uint32_t)a[4]);
-    if (rc == 0 && (int)a[1] == G_SOL_SOCKET && ((int)a[2] == G_SO_RCVTIMEO || (int)a[2] == G_SO_SNDTIMEO) && a[4] >= 16) {
-        int64_t tv[2];
-        memcpy(tv, val, sizeof tv);
+    int level = (int)a[1], name = (int)a[2];
+    if (!is_timeout_opt(level, name))
+        return hio_setsockopt(h, level, name, val, (uint32_t)a[4]);
+    if (a[4] < lx_sock_timeval_bytes(name))
+        return -L_EINVAL;
+    int64_t tv[2];
+    lx_get_sock_timeval(val, name, tv);
+    int64_t rc = hio_setsockopt(h, level, is_rcv_opt(name) ? G_SO_RCVTIMEO : G_SO_SNDTIMEO, tv, sizeof tv);
+    if (rc == 0) {
         int64_t ns = tv[0] * 1000000000ll + tv[1] * 1000;
-        if ((int)a[2] == G_SO_RCVTIMEO)
+        if (is_rcv_opt(name))
             lx.fds[a[0]].rcv_timeout_ns = ns;
         else
             lx.fds[a[0]].snd_timeout_ns = ns;
@@ -616,10 +621,23 @@ static int64_t sys_getsockopt(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t len;
     if (!lx_get(&len, a[4], 4))
         return -L_EFAULT;
+    int level = (int)a[1], name = (int)a[2];
     uint8_t val[256];
     uint32_t cap = len > sizeof val ? sizeof val : len;
     uint32_t got = cap;
-    int64_t rc = hio_getsockopt(h, (int)a[1], (int)a[2], val, &got);
+    int64_t rc;
+    if (is_timeout_opt(level, name)) {
+        int64_t tv[2];
+        uint32_t tl = sizeof tv;
+        rc = hio_getsockopt(h, level, is_rcv_opt(name) ? G_SO_RCVTIMEO : G_SO_SNDTIMEO, tv, &tl);
+        if (rc < 0)
+            return rc;
+        uint8_t full[16];
+        got = lx_put_sock_timeval(full, name, tv);
+        memcpy(val, full, got < cap ? got : cap);
+    } else {
+        rc = hio_getsockopt(h, level, name, val, &got);
+    }
     if (rc < 0)
         return rc;
     uint32_t n = got < cap ? got : cap;
