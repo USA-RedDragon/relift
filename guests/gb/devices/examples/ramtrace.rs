@@ -2,8 +2,8 @@
 //! RAM, with where each RAM run was entered and what changed the bytes.
 //!
 //! `ramtrace <rom> <model> <frames> <input 0|1> [watch-hex-addr ...]` prints
-//! `X <addr> <op> <bank>` for the first run of each RAM address (work RAM,
-//! echo and high RAM), `E <from> <to> <frame>` for each jump from ROM into
+//! `X <addr> <op> <bank> <8 bytes from addr>` for the first run of each RAM
+//! address (work RAM, echo and high RAM), `E <from> <to> <frame>` for each jump from ROM into
 //! RAM, and `W <addr> <pc> <frame> <value>` for each change of a watched
 //! byte, pc being the instruction that made it. With the environment variable
 //! `RAMTRACE_DUMP=<n>` each `E` line is followed by `D <addr> <hex bytes>`,
@@ -70,7 +70,10 @@ fn main() -> ExitCode {
                 }
             }
             if seen.insert(pc) {
-                println!("X {pc:04x} {:02x} {}", m.read_memory(pc), m.rom_bank());
+                let run: Vec<String> = (0..8)
+                    .map(|i| format!("{:02x}", m.read_memory(pc.wrapping_add(i))))
+                    .collect();
+                println!("X {pc:04x} {:02x} {} {}", m.read_memory(pc), m.rom_bank(), run.join(""));
             }
             prev_rom = false;
         } else {
