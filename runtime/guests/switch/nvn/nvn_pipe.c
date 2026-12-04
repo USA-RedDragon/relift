@@ -251,6 +251,13 @@ static void finish(entry *e, VkPipeline p)
 
 /** @brief The calling thread makes the warm-up's own items, which the compile screen counts itself. */
 static _Thread_local bool t_quiet;
+/** @brief Whether the last create_graphics of this thread was a late compile (for stage_key_log). */
+static _Thread_local bool t_late_last;
+/**
+ * @brief The calling thread made a vertex or fragment library of its own (a draw's, not found made by the warm-up) since
+ * nvn_pipe_record_graphics last looked: that draw's pipeline key is one the warm-up lacks, and is recorded.
+ */
+static _Thread_local bool t_made_stage;
 
 
 const char *nvn_pipe_why(void) { return t_why[0] ? t_why : "no reason was noted"; }
@@ -327,6 +334,7 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
     }
     /* Late: a compile after the warm-up that a draw waits for; the warm-up's own workers are not late. */
     bool late = compiled && !t_quiet;
+    t_late_last = late;
     uint64_t dt = rl_clock_ns() - t0;
     t_last_result = vr;
     if (compiled || !probe)
@@ -808,6 +816,27 @@ static const char *g_stats_fragment;
 
 void nvn_pipe_stats_for(const char *fs_key) { g_stats_fragment = fs_key; }
 
+/**
+ * @brief RELIFT_PIPE_KEYS=1 logs the key of every stage library this launch makes, and a late compile's key always, in
+ * one line: the module, the specialization constants (id=value), and the state the library bakes in. A warm-up that
+ * leaves late compiles shows in the diff of the two sets.
+ */
+static void stage_key_log(const char *what, const stage_key *sk, bool late)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_PIPE_KEYS");
+        on = e && *e && *e != '0';
+    }
+    if (!on && !late)
+        return;
+    char buf[640];
+    int n = snprintf(buf, sizeof buf, "module %llx spec", (unsigned long long)sk->m);
+    for (uint32_t i = 0; i < sk->nspec && n < (int)sizeof buf - 24; i++)
+        n += snprintf(buf + n, sizeof buf - (size_t)n, " %x=%x", sk->map[i].constantID, sk->val[i]);
+    rl_log(RL_LOG_INFO, "nvn", "pipe-key %s %s%s", what, late ? "LATE " : "", buf);
+}
+
 /** @brief The library of kind bits for k (flags is one VkGraphicsPipelineLibraryFlagBitsEXT), made or waited for. */
 static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipelineLibraryFlagsEXT part, const nvn_pipe_key *k,
                           const char *what)
@@ -820,6 +849,8 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
         return e->p;
     bool stages = part == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT ||
                   part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
+    if (stages && !t_quiet && !t_release)
+        t_made_stage = true;
     nvn_pipe_key blank;
     const nvn_pipe_key *use = k;
     if (!stages) {
@@ -882,6 +913,8 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
     if (stages)
         prog_close(&pc);
     release_modules(&s);
+    if (stages)
+        stage_key_log(what, (const stage_key *)key, t_late_last);
     if (stats && p)
         nvn_pipe_stats_log(p, NULL, stat_fs);
     if (p && t_release &&
@@ -1543,7 +1576,12 @@ bool nvn_pipe_record_program(const char *key, uint32_t stage, const uint32_t wg[
 
 void nvn_pipe_record_graphics(const char *const keys[5], const nvn_pipe_key *k)
 {
-    if (P.gpl && !extra_stages(k))
+    /* With libraries a draw's pipeline adds nothing the libraries do not hold, except libraries the warm-up did not make
+     * (exact texture kinds, a state of its own): those draws are recorded whole, and the next launch makes their
+     * libraries before the first draw. */
+    bool made = t_made_stage;
+    t_made_stage = false;
+    if (P.gpl && !extra_stages(k) && !made)
         return;
     nvn_pipe_rec rec;
     memset(&rec, 0, sizeof rec);
