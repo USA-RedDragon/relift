@@ -123,21 +123,43 @@ lavapipe_icd() {
   echo "$dir/lvp_icd.json"
 }
 
-# ci_x86_templates_fresh: on a GitHub runner, the generated x86 template crates
-# (cpus/x86/templates, about 30 crates of generated code that change only when
-# regenerated) come back from rust-cache (cache-workspace-crates) instead of
-# being compiled by every job: when the target dir's record says the cache was
-# built from the same template files, their sources get an old mtime, so cargo
-# takes the cached builds as current. Another set of files rebuilds them and
-# records the new one. Never on a developer's tree, where an edit must rebuild.
-ci_x86_templates_fresh() {
-  [ "${GITHUB_ACTIONS:-}" = true ] && [ -d "$ROOT/cpus/x86/templates" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  local target=${CARGO_TARGET_DIR:-$ROOT/target} sum
-  sum=$(git ls-files -s cpus/x86/templates | sha256sum | cut -c1-16)
+# ci_tree_fresh: on a GitHub runner, a restored target dir (rust-cache with
+# cache-workspace-crates, or the macOS release crates) is used as it is: a
+# fresh checkout gives every source file the time of the checkout, newer than
+# every cached build, so cargo would rebuild every workspace crate and all
+# that depend on them (the generated x86 templates among them, minutes on a
+# cold runner). The target dir keeps a record of the tracked files (`git
+# ls-files -s`) whose content its builds come from; each tracked file whose
+# content matches the record gets an old time, so cargo takes the cached
+# build as current, and any other file keeps the checkout's time and rebuilds
+# what depends on it. While a job runs the record holds only the matching
+# files. The outermost scripts/ci script of the job records the whole tree
+# when it ends with status 0; a failed or cancelled job, whose cache is still
+# saved, never vouches for a file it may not have built, and neither does a
+# workflow step that only sources this file. Never on a developer's tree,
+# where an edit must rebuild.
+ci_tree_fresh() {
+  [ "${GITHUB_ACTIONS:-}" = true ] && [ -z "${CI_TREE_FRESH:-}" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  local target=${CARGO_TARGET_DIR:-$ROOT/target}
   mkdir -p "$target"
-  if [ "$(cat "$target/.x86-templates" 2>/dev/null)" = "$sum" ]; then
-    git ls-files -z cpus/x86/templates | xargs -0 touch -t 200001010000
+  CI_TREE_RECORD="$target/.tree-files"
+  git -c core.quotepath=off ls-files -s >"$CI_TREE_RECORD.now"
+  if [ -f "$CI_TREE_RECORD" ]; then
+    awk -F'\t' 'NR == FNR { old[$0] = 1; next } $0 in old' "$CI_TREE_RECORD" "$CI_TREE_RECORD.now" >"$CI_TREE_RECORD.keep"
+    cut -f2- "$CI_TREE_RECORD.keep" | tr '\n' '\0' | xargs -0 touch -h -t 200001010000 2>/dev/null || true
+    mv "$CI_TREE_RECORD.keep" "$CI_TREE_RECORD"
+  else
+    : >"$CI_TREE_RECORD"
   fi
-  printf '%s\n' "$sum" >"$target/.x86-templates"
+  echo "ci_tree_fresh: $(wc -l <"$CI_TREE_RECORD" | tr -d ' ') of $(wc -l <"$CI_TREE_RECORD.now" | tr -d ' ') tracked files match the cached builds" >&2
+  case ${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]} in
+    "$ROOT"/scripts/ci/*.sh | scripts/ci/*.sh)
+      export CI_TREE_FRESH=1
+      trap 'ci_tree_record $?' EXIT
+      ;;
+  esac
 }
-ci_x86_templates_fresh
+ci_tree_record() {
+  [ "$1" -ne 0 ] || mv "$CI_TREE_RECORD.now" "$CI_TREE_RECORD"
+}
+ci_tree_fresh
