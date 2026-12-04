@@ -152,6 +152,7 @@ static void run_child(char *out, size_t n)
     waitpid(pid, &status, 0);
     CHECK(WIFEXITED(status));
     CHECK_EQ(WEXITSTATUS(status), 0);
+    rmdir(dir); /* the child's empty save folder: it must not stay in the source tree */
 }
 
 TEST(vk_auto_import_of_vkGetInstanceProcAddr_gets_thunks)
