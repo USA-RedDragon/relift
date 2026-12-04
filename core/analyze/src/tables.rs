@@ -283,7 +283,7 @@ pub(crate) struct Known<'a> {
     /// ([`crate::ranges::in_states`]).
     pub(crate) bounds: &'a dyn Fn(u64) -> HashMap<Reg, u128>,
     /// The constant frame slots of a register when an address starts
-    /// ([`consts::frame_slots`], and [`consts::stack_slots`] for the stack
+    /// ([`consts::frame_slots`], and [`consts::stack_frames`] for the stack
     /// pointer).
     pub(crate) frame: &'a dyn Fn(Reg, u64) -> BTreeMap<u64, Vec<u8>>,
 }
