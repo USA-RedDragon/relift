@@ -615,7 +615,7 @@ jobs:
             ${{ runner.temp }}/lavapipe-*
             ${{ runner.temp }}/spirv-tools-*
             ${{ runner.temp }}/vulkan-headers-*
-          key: mesh-kat-${{ hashFiles('scripts/ci/lib.sh') }}
+          key: mesh-kat-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
 
       - name: Keep core dumps of crashed programs for a backtrace
         run: |
