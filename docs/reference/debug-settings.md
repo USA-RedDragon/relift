@@ -210,7 +210,6 @@ source declares them.
 | Variable | Read in | First line of its doc comment |
 |---|---|---|
 | `RELIFT_AUDIO_STATS` | `runtime/core/audio.c` | RELIFT_AUDIO_STATS=1 (anything but empty or 0): logs each stream's rate, frames written, underruns, drops and queue depth periodically. |
-| `RELIFT_WS_FLOOR_MB` | `runtime/core/ws_floor.c` | Windows only: the soft working-set minimum the core asks for at start, in MB. Default a quarter of the RAM, at most 4096; never over half the RAM; 0, off, no or false: Windows' own. Soft (`QUOTA_LIMITS_HARDWS_MIN_DISABLE`): Windows still trims below it when memory is critically short. Other hosts ignore it. |
 | `RELIFT_COMPILE_CHECK_FAULT` | `runtime/guests/switch/nvn/tools/compile_check.c` | A self-test aid: RELIFT_COMPILE_CHECK_FAULT=<index>:crash or <index>:hang makes the child die or stall on that |
 | `RELIFT_FP_SLOW_STATS` | `runtime/cpus/arm64/fp_slow.c` | RELIFT_FP_SLOW_STATS=1 counts the calls of rl_fp_slow by instruction (its register fields cleared) and FPCR, and prints |
 | `RELIFT_GUEST_WRITE_WATCH` | `runtime/guests/switch/nvn/nvn_watch.c` | The guest write watch, a debug tool: RELIFT_GUEST_WRITE_WATCH=<addr>:<len>[,<addr>:<len>...] (hex with 0x, |
