@@ -131,7 +131,7 @@ lavapipe_icd() {
 # takes the cached builds as current. Another set of files rebuilds them and
 # records the new one. Never on a developer's tree, where an edit must rebuild.
 ci_x86_templates_fresh() {
-  [ "${GITHUB_ACTIONS:-}" = true ] || return 0
+  [ "${GITHUB_ACTIONS:-}" = true ] && [ -d "$ROOT/cpus/x86/templates" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
   local target=${CARGO_TARGET_DIR:-$ROOT/target} sum
   sum=$(git ls-files -s cpus/x86/templates | sha256sum | cut -c1-16)
   mkdir -p "$target"
