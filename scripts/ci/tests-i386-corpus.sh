@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Part PART of PARTS of the i386 Linux corpus: every program of guests/linux/guest/corpus built for i386 with zig
 # (static and static-PIE, Go with GOARCH=386), lifted and run by relift, its output compared with the
-# expected.i386.* files that record_i386.sh took from a native run. The programs are dealt to the parts by name, so a
+# expected.i386.* files, in the cold mode (the default build: i386 PIE, C++ and Go programs need the cold copy) that record_i386.sh took from a native run. The programs are dealt to the parts by name, so a
 # new program lands in exactly one.
 # Usage: tests-i386-corpus.sh PART [PARTS]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:?usage: tests-i386-corpus.sh PART [PARTS]}
-parts=${2:-6}
+parts=${2:-12}
 [ "$part" -ge 1 ] && [ "$part" -le "$parts" ] || { echo "tests-i386-corpus.sh: part $part is not in 1..$parts" >&2; exit 2; }
 
 target=${CARGO_TARGET_DIR:-target}
@@ -27,6 +27,6 @@ done
 echo "part $part of $parts: ${picked[*]}"
 
 case $target in /*) bin=$target ;; *) bin=$ROOT/$target ;; esac
-export RELIFT="$bin/debug/relift" TARGET=x86-linux-musl RELIFT_CHECK_MODES=auto RELIFT_AUDIO=null
+export RELIFT="$bin/debug/relift" TARGET=x86-linux-musl RELIFT_CHECK_MODES=cold RELIFT_AUDIO=null
 printf '%s\n' "${picked[@]}" |
-  xargs -P "${CI_JOBS:-4}" -I{} sh guests/linux/guest/corpus/check.sh "$out" "$work/{}" {}
+  xargs -P "${CI_JOBS:-2}" -I{} sh guests/linux/guest/corpus/check.sh "$out" "$work/{}" {}
