@@ -46,10 +46,13 @@ cartridge's mapper can map to the switchable window, whatever discovery
 found, so code reached through a bank or address discovery could not
 resolve still has a body.
 
-- A release build (`relift build`) links the device library without its CPU
-  interpreter. The first instruction with no lifted code writes a stop
-  report and ends the run (`docs/guides/usage.md`); `relift report` adds its target
-  to the learned file for dev builds.
+- A release build (`relift build`) runs code the program writes to RAM at
+  run time (generated code, unpacked code) on the device library's CPU
+  interpreter, counted by `--stats`. The first other instruction with no
+  lifted code (a ROM address, or RAM bytes that are a copy of the
+  cartridge's or still the start-up contents) writes a stop report and ends
+  the run (`docs/guides/usage.md`); `relift report` adds its target to the
+  learned file for dev builds.
 - A development build (`relift build --dev`, and `relift run`) runs code with
   no lifted body on the device library's CPU one instruction at a time until
   it reaches lifted code. The program adds what it ran that way to

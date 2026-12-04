@@ -1018,9 +1018,13 @@ shared library on every host.
 A miss writes a stop report (section 11, stop reports) and ends the guest
 with `RL_PEND_EXIT_PROCESS` and status `RL_EXIT_SOFTWARE` (<!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_EXIT_SOFTWARE -->`70`<!-- /docgen:const -->). Shipped
 builds never load code at run time. A release Game Boy build stops the
-same way at the first instruction without a lifted body (it has no CPU
-interpreter), and names the transfer site in the bank that was mapped;
-a `--dev` build runs it on the device library's CPU. [decided]
+same way at the first ROM instruction without a lifted body, and at RAM
+code that is the cartridge's own bytes (missed code) or untouched memory,
+and names the transfer site in the bank that was mapped; RAM code the
+program wrote at run time (its bytes are neither the machine's start-up
+bytes nor a run of the ROM nor one repeated byte) runs on the device
+library's CPU, counted by `--stats`, and so does anything in a `--dev`
+build. [decided]
 
 Computed transfers that leave no host frame are emitted as
 `RL_JUMP(target, site);` (`abi_core.h`): the CPU layer's `rl_jump_find`

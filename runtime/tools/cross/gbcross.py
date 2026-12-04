@@ -340,7 +340,7 @@ def device_library(args, tool, env):
         return os.path.abspath(args.device_library)
     manifest = os.path.join(ROOT, "guests", "gb", "devices", "Cargo.toml")
     target_dir = os.path.join(args.work, "devlib")
-    cmd = ["cargo", "build", "--release", "--locked", "--quiet", "--no-default-features", "--manifest-path", manifest, "--target", tool.target["rust"]]
+    cmd = ["cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", manifest, "--target", tool.target["rust"]]
     e = dict(env, CARGO_TARGET_DIR=target_dir)
     if args.rust_toolchain:
         e["RUSTUP_TOOLCHAIN"] = args.rust_toolchain
@@ -591,7 +591,7 @@ def main():
             tool.libs = tool.libs + cxx_runtime(tool)
         exe = link(args, tool, objs, devlib)
         print(f"linked {exe}")
-        guard = [sys.executable, "-I", os.path.join(HERE, "release_guard.py"), "--sources", os.path.join(ROOT, "runtime"), "--objects", os.path.join(args.work, "obj", args.target), "--binary", exe, "--no-interpreter"]
+        guard = [sys.executable, "-I", os.path.join(HERE, "release_guard.py"), "--sources", os.path.join(ROOT, "runtime"), "--objects", os.path.join(args.work, "obj", args.target), "--binary", exe]
         r = run(guard)
         print((r.stdout + r.stderr).strip())
         if r.returncode:

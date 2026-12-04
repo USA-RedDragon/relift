@@ -246,3 +246,69 @@ fn an_input_script_holds_a_button_in_a_headless_run() {
     assert!(report.contains("\ntarget: 0xc00e\n"), "{report}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Code the program writes at run time: with the d-pad selected, the joypad
+/// register's low bit picks the opcode stored at `0xC000` (`add a, $3C`
+/// gives `inc a` or `dec a`), followed by a `ret` at `0xC001`, and `call
+/// $C000` runs it. The opcode is unknown to the analysis, so the release
+/// build has no lifted code there.
+fn written_rom() -> Vec<u8> {
+    let mut rom = synth::rom(&synth::Spec::default());
+    let code = [
+        0x3E, 0x20, 0xE0, 0x00, 0xF0, 0x00, 0xE6, 0x01, 0xC6, 0x3C, 0xEA, 0x00, 0xC0, 0x3E, 0xC9,
+        0xEA, 0x01, 0xC0, 0xCD, 0x00, 0xC0, 0x18, 0xFE,
+    ];
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    synth::fix_checksums(&mut rom);
+    rom
+}
+
+#[test]
+fn a_release_build_runs_code_written_at_run_time_on_the_interpreter() {
+    if relift_build::find_tool("clang").is_none() {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-written");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("written.gb");
+    relift_cache::write_if_changed(&image, &written_rom()).expect("the ROM is writable");
+    let cache = root.join("cache").display().to_string();
+    let image = image.display().to_string();
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let program = root
+        .join("cache/projects/sample/build/host")
+        .join(format!("sample{}", std::env::consts::EXE_SUFFIX));
+    let out = relift_proc::command(&program)
+        .args([
+            "--headless",
+            "--no-save",
+            "--no-audio",
+            "--stats",
+            "--frames",
+            "5",
+        ])
+        .env("RELIFT_REPORT_DIR", root.join("reports"))
+        .output()
+        .expect("the program runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(
+        err.contains("interpreter rom 0 entries 0 instructions, ram 1 entries 2 instructions"),
+        "{err}"
+    );
+    assert!(!root.join("reports").exists(), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}

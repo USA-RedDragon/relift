@@ -213,26 +213,16 @@ fn patched(
     Ok((data, last))
 }
 
-/// The cache folder of a device library build: the release flavor, which
-/// leaves rustyboi's CPU interpreter out, is a build of its own.
-fn device_target_dir(
-    settings: &Settings,
-    triple: Option<&str>,
-    release: bool,
-) -> Result<PathBuf, BoxError> {
-    let flavor = if release { "-lifted" } else { "" };
+/// The cache folder of a device library build.
+fn device_target_dir(settings: &Settings, triple: Option<&str>) -> Result<PathBuf, BoxError> {
     Ok(cache_root(settings)?.join(match triple {
-        Some(t) => format!("gb-devices{flavor}-{t}"),
-        None => format!("gb-devices{flavor}"),
+        Some(t) => format!("gb-devices-{t}"),
+        None => "gb-devices".to_string(),
     }))
 }
 
-fn device_library_path(
-    settings: &Settings,
-    triple: Option<&str>,
-    release: bool,
-) -> Result<PathBuf, BoxError> {
-    let dir = device_target_dir(settings, triple, release)?;
+fn device_library_path(settings: &Settings, triple: Option<&str>) -> Result<PathBuf, BoxError> {
+    let dir = device_target_dir(settings, triple)?;
     let dir = triple.map_or(dir.clone(), |t| dir.join(t));
     Ok(dir.join("release").join(device_library_name(
         cfg!(all(windows, target_env = "msvc")) && triple.is_none(),
@@ -248,14 +238,13 @@ fn device_library_name(msvc: bool) -> &'static str {
 }
 
 /// The device library, built with cargo from `guests/gb/devices` into the
-/// cache the first time and whenever its sources change. A release build's
-/// has no CPU interpreter (`--no-default-features`): every instruction of a
-/// release program is lifted, and the first one that is not stops it.
+/// cache the first time and whenever its sources change. It holds rustyboi's
+/// CPU interpreter: a development program runs unlifted code on it, and a
+/// release program runs code written at run time (the runtime decides).
 fn device_library(
     settings: &Settings,
     rt: &Path,
     triple: Option<&str>,
-    release: bool,
 ) -> Result<PathBuf, BoxError> {
     let manifest = rt
         .join("..")
@@ -270,8 +259,8 @@ fn device_library(
         )
         .into());
     }
-    let target = device_target_dir(settings, triple, release)?;
-    let lib = device_library_path(settings, triple, release)?;
+    let target = device_target_dir(settings, triple)?;
+    let lib = device_library_path(settings, triple)?;
     let mut cmd = relift_proc::command("cargo");
     cmd.args([
         "build",
@@ -285,9 +274,6 @@ fn device_library(
     .env("CARGO_TARGET_DIR", &target);
     if let Some(t) = triple {
         cmd.args(["--target", t]);
-    }
-    if release {
-        cmd.arg("--no-default-features");
     }
     let out = cmd
         .output()
@@ -637,7 +623,8 @@ const GB_LAYERS: Layers = Layers {
     ..Layers::BASE
 };
 
-/// A release program's runtime runs lifted code only.
+/// A release program's runtime runs lifted code, and the interpreter only
+/// for code written at run time.
 fn lifted_only(release: bool) -> Vec<String> {
     release
         .then(|| "-DRL_GB_LIFTED_ONLY".to_string())
@@ -649,9 +636,9 @@ fn devices(
     settings: &Settings,
     rt: &Path,
     triple: Option<&str>,
-    release: bool,
+    _release: bool,
 ) -> Result<Vec<PathBuf>, BoxError> {
-    Ok(vec![device_library(settings, rt, triple, release)?])
+    Ok(vec![device_library(settings, rt, triple)?])
 }
 
 fn compile(
