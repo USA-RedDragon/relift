@@ -85500,7 +85500,7 @@ fn OpD9_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[3744] = if s_bool[3616] {
                 st.fp(
                     b,
-                    &relift_cpu_x86_rt::lift::fp::FNS[69],
+                    &relift_cpu_x86_rt::lift::fp::FNS[71],
                     &[v[3704]],
                     Some(v[3743]),
                 )
@@ -85580,7 +85580,7 @@ fn OpD9_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[3789] = if s_bool[3616] {
                 st.fp(
                     b,
-                    &relift_cpu_x86_rt::lift::fp::FNS[70],
+                    &relift_cpu_x86_rt::lift::fp::FNS[72],
                     &[v[3704]],
                     Some(v[3788]),
                 )
@@ -87125,7 +87125,7 @@ fn OpD9_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[4991] = if s_bool[4733] {
                 st.fp(
                     b,
-                    &relift_cpu_x86_rt::lift::fp::FNS[66],
+                    &relift_cpu_x86_rt::lift::fp::FNS[69],
                     &[v[4821]],
                     Some(v[4990]),
                 )
@@ -87135,7 +87135,7 @@ fn OpD9_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[4992] = if s_bool[4733] {
                 st.fp(
                     b,
-                    &relift_cpu_x86_rt::lift::fp::FNS[65],
+                    &relift_cpu_x86_rt::lift::fp::FNS[68],
                     &[v[4821]],
                     Some(v[4990]),
                 )

@@ -44195,7 +44195,7 @@ fn OpDF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1594] = if s_bool[1504] {
                 st.fp(
                     b,
-                    &relift_cpu_x86_rt::lift::fp::FNS[68],
+                    &relift_cpu_x86_rt::lift::fp::FNS[70],
                     &[v[1592]],
                     Some(v[1593]),
                 )
@@ -46399,7 +46399,7 @@ fn OpDF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1594] = if s_bool[1504] {
                 st.fp(
                     b,
-                    &relift_cpu_x86_rt::lift::fp::FNS[68],
+                    &relift_cpu_x86_rt::lift::fp::FNS[70],
                     &[v[1592]],
                     Some(v[1593]),
                 )
@@ -48603,7 +48603,7 @@ fn OpDF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1594] = if s_bool[1504] {
                 st.fp(
                     b,
-                    &relift_cpu_x86_rt::lift::fp::FNS[68],
+                    &relift_cpu_x86_rt::lift::fp::FNS[70],
                     &[v[1592]],
                     Some(v[1593]),
                 )
