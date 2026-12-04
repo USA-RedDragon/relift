@@ -27,9 +27,9 @@ EGLNativeWindowType = "unsigned long"
 EGLNativePixmapType = "unsigned long"
 
 [thunks]
-# egl_hand.c (runtime/gpuapi/lp64): a guest Display is the guest's lifted X11 connection, and
-# eglGetProcAddress gives guest thunk addresses.
-hand_commands = ["eglGetDisplay", "eglGetPlatformDisplay", "eglGetProcAddress"]
+# egl_hand.c (runtime/gpuapi/lp64): the display and window surfaces are relift's own, not the
+# guest's lifted X11 connection, and eglGetProcAddress gives guest thunk addresses.
+hand_commands = ["eglChooseConfig", "eglCreatePlatformWindowSurface", "eglCreateWindowSurface", "eglDestroySurface", "eglGetConfigAttrib", "eglGetDisplay", "eglGetPlatformDisplay", "eglGetProcAddress", "eglSwapBuffers"]
 # A client buffer is an integer name for the client API, not an EGL object.
 as_integer = ["EGLClientBuffer"]
 # The X11 platform passes a pointer to a Window or Pixmap XID.

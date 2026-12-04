@@ -24,7 +24,7 @@ static const tg_lib *lib_at(uint32_t i) { return ((const tg_lib *const *)lx.prog
 /** @brief The slots handed out so far: the wrapped functions', then the ones tg_guest_slot gave. */
 static uint32_t slots_used;
 static rl_fn dynamic_fn[256];
-static uint32_t dynamic_at[256];
+static uint64_t dynamic_at[256];
 static unsigned dynamic_n;
 static pthread_mutex_t slot_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -73,10 +73,10 @@ int lx_thunks_init(void)
     return 0;
 }
 
-uint32_t tg_guest_slot(rl_fn fn)
+uint64_t lx_thunk_slot(rl_fn fn)
 {
     const rl_linux_program *p = lx.prog;
-    uint32_t at = 0;
+    uint64_t at = 0;
     pthread_mutex_lock(&slot_lock);
     for (unsigned i = 0; i < dynamic_n; i++)
         if (dynamic_fn[i] == fn)
@@ -86,19 +86,23 @@ uint32_t tg_guest_slot(rl_fn fn)
         if (rl_dispatch_set(a, fn) == 0) {
             slots_used++;
             dynamic_fn[dynamic_n] = fn;
-            dynamic_at[dynamic_n++] = (uint32_t)a;
-            at = (uint32_t)a;
+            dynamic_at[dynamic_n++] = a;
+            at = a;
         }
     }
     pthread_mutex_unlock(&slot_lock);
     return at;
 }
 
-uint32_t tg_guest_symbol(const char *soname, const char *name)
+uint32_t tg_guest_slot(rl_fn fn) { return (uint32_t)lx_thunk_slot(fn); }
+
+uint64_t lx_thunk_symbol(const char *soname, const char *name)
 {
     uint64_t a = lx_thunk_lookup(soname, name);
-    return (uint32_t)(a ? a : sym_lookup(soname, name));
+    return a ? a : sym_lookup(soname, name);
 }
+
+uint32_t tg_guest_symbol(const char *soname, const char *name) { return (uint32_t)lx_thunk_symbol(soname, name); }
 
 static int by_name(const void *key, const void *elem) { return strcmp(key, ((const tg_fn *)elem)->name); }
 
@@ -135,7 +139,7 @@ bool lx_thunk_lib_wrapped(const char *soname)
 enum { MIN_SHIFT = 4, MAX_SHIFT = 11, CLASSES = MAX_SHIFT - MIN_SHIFT + 1 };
 
 static pthread_mutex_t heap_lock = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t free_list[CLASSES];
+static uint64_t free_list[CLASSES];
 
 /** @brief The size class of n bytes (n at most 2048). */
 static unsigned class_of(size_t n)
@@ -146,14 +150,12 @@ static unsigned class_of(size_t n)
     return c;
 }
 
-uint32_t tg_guest_alloc(size_t n)
+uint64_t lx_heap_alloc(size_t n)
 {
     if (n == 0)
         n = 1;
-    if (n > ((size_t)1 << MAX_SHIFT)) {
-        uint64_t a = lx_guest_alloc(n);
-        return (uint32_t)a;
-    }
+    if (n > ((size_t)1 << MAX_SHIFT))
+        return lx_guest_alloc(n);
     unsigned c = class_of(n);
     size_t size = (size_t)16 << c;
     pthread_mutex_lock(&heap_lock);
@@ -164,19 +166,19 @@ uint32_t tg_guest_alloc(size_t n)
             return 0;
         }
         for (size_t off = L_PAGE; off >= size; off -= size) {
-            uint32_t at = (uint32_t)(page + off - size);
-            memcpy(rl_mem_base() + at, &free_list[c], 4);
+            uint64_t at = page + off - size;
+            memcpy(rl_mem_base() + at, &free_list[c], 8);
             free_list[c] = at;
         }
     }
-    uint32_t at = free_list[c];
-    memcpy(&free_list[c], rl_mem_base() + at, 4);
+    uint64_t at = free_list[c];
+    memcpy(&free_list[c], rl_mem_base() + at, 8);
     pthread_mutex_unlock(&heap_lock);
     memset(rl_mem_base() + at, 0, size);
     return at;
 }
 
-void tg_guest_free(uint32_t g, size_t n)
+void lx_heap_free(uint64_t g, size_t n)
 {
     if (!g)
         return;
@@ -188,10 +190,14 @@ void tg_guest_free(uint32_t g, size_t n)
     }
     unsigned c = class_of(n);
     pthread_mutex_lock(&heap_lock);
-    memcpy(rl_mem_base() + g, &free_list[c], 4);
+    memcpy(rl_mem_base() + g, &free_list[c], 8);
     free_list[c] = g;
     pthread_mutex_unlock(&heap_lock);
 }
+
+uint32_t tg_guest_alloc(size_t n) { return (uint32_t)lx_heap_alloc(n); }
+
+void tg_guest_free(uint32_t g, size_t n) { lx_heap_free(g, n); }
 
 uint32_t tg_guest_range(size_t n)
 {
