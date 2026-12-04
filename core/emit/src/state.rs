@@ -320,7 +320,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             if let Some(b) = b
                 && p.shapes[k].guard
             {
-                r.union(p.live_at(b.pc + u64::from(b.len)));
+                r.union(p.live_at(crate::func::cont(env.alts, pcs[k], b.pc + u64::from(b.len))));
             }
         }
         (u, r)

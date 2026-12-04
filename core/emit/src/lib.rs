@@ -229,19 +229,44 @@ pub struct Options {
 /// as its `pc`.
 pub const ALT_KEY: u64 = 1 << 63;
 
-/// The key of alternative `n` (1 and up) of the instruction at `pc`, a
-/// guest address below `1 << 48`.
+/// The bits of an instruction key that hold its guest address.
+const PC_BITS: u32 = 40;
+
+/// The key of alternative `n` (1 to 4095) of the instruction at `pc`, a
+/// guest address below `1 << 40`.
 pub fn alt_key(pc: u64, n: u64) -> u64 {
-    ALT_KEY | (n << 48) | pc
+    assert!(
+        pc >> PC_BITS == 0 && n >> 12 == 0,
+        "alternative key out of range"
+    );
+    ALT_KEY | (n << PC_BITS) | pc
+}
+
+/// The key of the copy of instruction `key` in loop version `v` (1 to
+/// 1023), which the emitter makes ([`Alternatives`]).
+pub(crate) fn ver_key(key: u64, v: u64) -> u64 {
+    ALT_KEY | (v << 52) | key
+}
+
+/// The loop version of an instruction key, 0 for none.
+pub(crate) fn key_version(key: u64) -> u64 {
+    (key >> 52) & 0x3ff
+}
+
+/// The instruction an instruction key copies: the key without its loop
+/// version.
+pub(crate) fn base_key(key: u64) -> u64 {
+    let k = key & !(0x3ff << 52);
+    if (k & !ALT_KEY) >> PC_BITS == 0 {
+        k & !ALT_KEY
+    } else {
+        k
+    }
 }
 
 /// The guest address an instruction key stands for.
 pub fn key_pc(key: u64) -> u64 {
-    if key & ALT_KEY == 0 {
-        key
-    } else {
-        key & ((1 << 48) - 1)
-    }
+    key & ((1 << PC_BITS) - 1)
 }
 
 /// The choice between the instructions at one guest address: a tree over
@@ -307,6 +332,13 @@ impl Choice {
 /// once, where it starts ([`Alternatives::prologue`]), so one call runs
 /// one combination throughout. A function with alternatives is emitted as
 /// one C function and keeps no registers for its callers.
+///
+/// Each loop over chosen instructions (the addresses from a jump back's
+/// target to the jump) is also emitted once with every switch of the loop
+/// off and once per switch with only that one on, each copy with its
+/// choices made: the loop's first instruction goes to the copy for the
+/// switches as they are, so a loop runs no choice while at most one of its
+/// switches is on. Any other mix runs the loop with its choices.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Alternatives {
     /// The choice at each guest address that has alternatives.
