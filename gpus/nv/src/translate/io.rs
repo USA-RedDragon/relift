@@ -642,6 +642,8 @@ impl Ctx {
         // push words from offset 32 do not meet.
         let st = if gs {
             self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2, v2, u, v2])
+        } else if first_tasks {
+            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2])
         } else if xfb {
             self.m.t_struct_unique(&[f, f, u, u, v2, v2])
         } else if self.host.mirror_writes {

@@ -30,7 +30,7 @@ MEMBERS = {
     'subgroupSizeControl', 'computeFullSubgroups', 'minSubgroupSize', 'maxSubgroupSize',
     'requiredSubgroupSizeStages',
     'shaderMaximalReconvergence', 'shaderDemoteToHelperInvocation',
-    'bufferDeviceAddress', 'shaderInt64',
+    'bufferDeviceAddress', 'shaderInt64', 'geometryShader',
     'shaderBufferInt64Atomics', 'shaderSharedInt64Atomics', 'shaderImageInt64Atomics',
     'shaderBufferFloat32AtomicAdd',
     'shaderDenormPreserveFloat32', 'shaderDenormFlushToZeroFloat32', 'shaderSignedZeroInfNanPreserveFloat32',
