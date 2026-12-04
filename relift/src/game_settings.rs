@@ -1293,14 +1293,14 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "picture.upscale_lod_bias",
             "Sharper textures for upscaling",
-            "When a temporal upscaler (FSR 2, FSR 3 or DLSS) is chosen and the game draws at a smaller size than the console, adds a texture detail bias to the samplers the game biases below zero, log2 of the share over the 3/4 the game was made for (DLSS one step finer), so the upscaler has the output's detail to work from. Switch games, at start; takes effect for samplers made after the change",
+            "When a temporal upscaler (FSR 2, FSR 3 or DLSS) is chosen and the game draws at a smaller size than the console, adds a texture detail bias to the samplers the game biases below zero, log2 of the share over the 3/4 the game was made for (DLSS one step finer), so the upscaler has the output's detail to work from. Games whose GPU layer makes the samplers, at start; takes effect for samplers made after the change",
             Value::Bool(true),
             SettingKind::Bool,
         ),
         s(
             "video.auto_resolution",
             "Auto render resolution",
-            "Steps the render resolution one size at a time in the first minutes of play toward what this PC holds at its frame rate cap: smaller where frames are missed and the GPU is the cause, larger with room to spare. At most two steps, never up after down. Needs a game that offers sizes and a layer that reports its GPU time (the Switch layer with gpu.profile on)",
+            "Steps the render resolution one size at a time in the first minutes of play toward what this PC holds at its frame rate cap: smaller where frames are missed and the GPU is the cause, larger with room to spare. At most two steps, never up after down. Needs a game that offers sizes and a layer that reports its GPU time (a GPU layer with gpu.profile on)",
             Value::Bool(false),
             SettingKind::Bool,
         ),

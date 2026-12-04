@@ -535,6 +535,8 @@ out:
     rl_post_sides(0.0f, RL_SIDES_OFF);
     free(ref);
     free(px);
+}
+
 /** @brief grade.comp in C: one picture of w by h RGB888 pixels, the neighbours clamped at the edges. */
 static void grade_ref(const uint8_t *in, uint8_t *out, int w, int h, const rl_grade *g)
 {

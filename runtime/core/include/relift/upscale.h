@@ -49,7 +49,7 @@ enum {
  * step finer on top (NVIDIA's guide), FSR 2 and 3 only below 75% (0 at 75% and above). 0 for choices that are not
  * temporal, for TAA and for a share that is not positive.
  */
-RL_RUNTIME_API float rl_upscale_lod_bias(uint32_t choice, float share);
+RL_RUNTIME_API float rl_upscale_lod_bias_share(uint32_t choice, float share);
 
 /** @brief The temporal choice that runs where DLSS does not: one that runs on every GPU. */
 #define RL_UPSCALE_FALLBACK_TEMPORAL RL_UPSCALE_FSR2

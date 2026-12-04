@@ -2,7 +2,7 @@
  * @file zstd.h
  * @brief The host's zstd decoder for bundled mods: a mod replaces a game's own zstd decode (lifted, so slow on a loaded
  * core) with the host's, and keeps the game's data structures as the game's code writes them. Provided by guest
- * layers that link a zstd decoder (the Switch layer).
+ * layers that link a zstd decoder.
  *
  * A dictionary is described by the game's own memory: its content and size, its dictionary id, whether it has entropy
  * tables and `ident`, bytes of the game's dictionary object that change when the game makes another dictionary at the
