@@ -86,7 +86,7 @@ main() {
   mkdir -p "$logs"
   rm -f "$logs"/*.status "$logs"/*.pgid
 
-  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift tests-relift-e2e-slow tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
+  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift tests-relift-e2e-slow tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
   if [ "$(uname -s)" = Linux ]; then
     jobs+=(appimage cross-windows-x64 cross-windows-arm64 cross-android-arm64)
