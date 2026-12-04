@@ -2,9 +2,13 @@
 //! named record of the wrapped libraries' headers: through the generated
 //! `_Static_assert`s compiled for each target, and against clang's record
 //! layout dump (which also covers bitfields). Needs `zig` (or `RELIFT_ZIG`)
-//! and the libraries' development headers under `RELIFT_THUNKGEN_INCLUDE`
-//! (default `/usr/include`); without them each test reports a skip, and
-//! with `RELIFT_REQUIRE_NATIVE` set (CI) a skip is a failure.
+//! and the libraries' headers: the pinned ones the generator reads where a
+//! library has them (`RELIFT_THUNKGEN_ZLIB`, `RELIFT_THUNKGEN_SDL2`), else
+//! the development headers under `RELIFT_THUNKGEN_INCLUDE` (default
+//! `/usr/include`). A distribution's own SDL2 headers are no use here: their
+//! `SDL_config.h` includes a per-architecture file only the host target
+//! finds. Without the headers each test reports a skip, and with
+//! `RELIFT_REQUIRE_NATIVE` set (CI) a skip is a failure.
 
 use std::path::{Path, PathBuf};
 
@@ -24,12 +28,17 @@ fn skip(why: &str) {
     eprintln!("skipped: {why}");
 }
 
-fn include() -> String {
-    std::env::var("RELIFT_THUNKGEN_INCLUDE").unwrap_or_else(|_| "/usr/include".into())
+/// The header directory of a library: its pinned headers in `pinned` when
+/// that variable is set, else the system's.
+fn include(pinned: Option<&str>) -> String {
+    pinned
+        .and_then(|v| std::env::var(v).ok())
+        .or_else(|| std::env::var("RELIFT_THUNKGEN_INCLUDE").ok())
+        .unwrap_or_else(|| "/usr/include".into())
 }
 
-fn run(headers: &[&str], own: &[&str], defines: &[&str], min: usize) {
-    let inc = include();
+fn run(pinned: Option<&str>, headers: &[&str], own: &[&str], defines: &[&str], min: usize) {
+    let inc = include(pinned);
     if !Path::new(&inc).join(headers[0]).exists() {
         return skip(&format!("{headers:?} are not under {inc}"));
     }
@@ -89,12 +98,19 @@ fn run(headers: &[&str], own: &[&str], defines: &[&str], min: usize) {
 
 #[test]
 fn zlib() {
-    run(&["zlib.h"], &["zlib.h", "zconf.h"], &[], 3);
+    run(
+        Some("RELIFT_THUNKGEN_ZLIB"),
+        &["zlib.h"],
+        &["zlib.h", "zconf.h"],
+        &[],
+        3,
+    );
 }
 
 #[test]
 fn sdl2() {
     run(
+        Some("RELIFT_THUNKGEN_SDL2"),
         &["SDL2/SDL.h"],
         &["SDL2/"],
         &[
@@ -110,15 +126,15 @@ fn sdl2() {
 
 #[test]
 fn alsa() {
-    run(&["alsa/asoundlib.h"], &["alsa/"], &[], 80);
+    run(None, &["alsa/asoundlib.h"], &["alsa/"], &[], 80);
 }
 
 #[test]
 fn x11() {
-    run(&["X11/Xlib.h", "X11/Xutil.h"], &["X11/"], &[], 80);
+    run(None, &["X11/Xlib.h", "X11/Xutil.h"], &["X11/"], &[], 80);
 }
 
 #[test]
 fn gl() {
-    run(&["GL/gl.h"], &["GL/"], &[], 0);
+    run(None, &["GL/gl.h"], &["GL/"], &[], 0);
 }
