@@ -13,9 +13,9 @@
  * programs/ ("RLPLP002", the device and driver identity, the SHA-256 of the
  * data, its size and the data). During the warm-up a group's cache stays
  * open once a make opened it; at the warm-up's end every group is written
- * and destroyed, and after it a make opens its group, writes it when the
- * driver added to it and destroys it. The driver then holds no program's
- * code in play: one cache of every program Ocarina warms held 6.7 GB of host
+ * and destroyed, and after it a group a make opened is written (when the
+ * driver added to it) and destroyed once no make has used it for 5 s. The
+ * driver then holds only the groups in use in play: one cache of every program Ocarina warms held 6.7 GB of host
  * memory for the whole run. A file per program instead would repeat about
  * 2 MB the driver puts in every cache (measured on the RTX 3090), 80 GB for
  * Ocarina's 41,000 programs. The file above keeps the rest: linked pipelines
@@ -306,6 +306,7 @@ static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc);
 static void prog_close(prog_cache *pc);
 static void groups_close(void);
 static void groups_write(void);
+static void groups_close_idle(uint64_t now);
 
 static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out,
                                 VkPipelineCache cache)
@@ -1104,6 +1105,7 @@ static void *saver_main(void *arg)
     (void)arg;
     for (;;) {
         rl_sleep_ns(250000000ull);
+        groups_close_idle(rl_clock_ns());
         pthread_mutex_lock(&P.lock);
         bool due = nvn_pipe_save_due(rl_clock_ns(), P.saved_ns, P.late_at, P.dirty);
         pthread_mutex_unlock(&P.lock);
@@ -1729,13 +1731,24 @@ static struct {
     size_t saved;
     /** @brief Makes using the cache now: it is closed only when none is. */
     uint32_t users;
+    /** @brief When the last make in it ended (rl_clock_ns). */
+    uint64_t last_ns;
+    /** @brief A cache group_close took out and is writing; a make in that time takes it back. */
+    VkPipelineCache closing;
+    /** @brief Keeps two writers of the group's file apart; makes never take it. */
+    pthread_mutex_t wlock;
 } g_group[PROG_GROUPS];
+
+/** @brief How long a group's cache stays open after its last make once the warm-up is over (groups_close_idle). */
+#define GROUP_IDLE_NS (5ull * 1000000000ull)
 static pthread_once_t g_group_once = PTHREAD_ONCE_INIT;
 
 static void group_locks_init(void)
 {
-    for (uint32_t i = 0; i < PROG_GROUPS; i++)
+    for (uint32_t i = 0; i < PROG_GROUPS; i++) {
         pthread_mutex_init(&g_group[i].lock, NULL);
+        pthread_mutex_init(&g_group[i].wlock, NULL);
+    }
 }
 
 /** @brief The file of group i: programs/<two digits>.bin in the driver's folder; makes the folder. */
@@ -1780,45 +1793,61 @@ static void *group_read(uint32_t i, size_t *len)
     return NULL;
 }
 
-/** @brief Writes group i's file when its open cache grew since the last read or write; its lock held. */
-static void group_write(uint32_t i)
+/**
+ * @brief Writes group i's file from cache c when c grew since the last read or write of the file. Called without the
+ * group's lock (a make never waits on a write); the group's write lock keeps two writers of one file apart.
+ */
+static void group_write(uint32_t i, VkPipelineCache c)
 {
+    pthread_mutex_lock(&g_group[i].wlock);
     size_t n = 0;
-    VkPipelineCache c = g_group[i].cache;
-    if (VK(vkGetPipelineCacheData)(g.dev, c, &n, NULL) != VK_SUCCESS || !n || n == g_group[i].saved)
-        return;
-    uint8_t *buf = malloc(PROG_HEAD + n);
+    uint8_t *buf = NULL;
     char path[1200], tmp[1260];
-    if (!buf || VK(vkGetPipelineCacheData)(g.dev, c, &n, buf + PROG_HEAD) != VK_SUCCESS ||
-        !group_path(i, path, sizeof path)) {
-        free(buf);
-        return;
+    if (VK(vkGetPipelineCacheData)(g.dev, c, &n, NULL) == VK_SUCCESS && n && n != g_group[i].saved &&
+        (buf = malloc(PROG_HEAD + n)) && VK(vkGetPipelineCacheData)(g.dev, c, &n, buf + PROG_HEAD) == VK_SUCCESS &&
+        group_path(i, path, sizeof path)) {
+        memset(buf, 0, PROG_HEAD);
+        memcpy(buf, PROG_MAGIC, 8);
+        memcpy(buf + 8, P.identity, PROG_IDENTITY);
+        char sha[65];
+        rl_data_sha256(buf + PROG_HEAD, n, sha);
+        memcpy(buf + 8 + PROG_IDENTITY, sha, 64);
+        for (int k = 0; k < 8; k++)
+            buf[8 + PROG_IDENTITY + 64 + k] = (uint8_t)((uint64_t)n >> (8 * k));
+        FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+        bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
+        if (rl_file_save_end(f, tmp, path, ok))
+            g_group[i].saved = n;
+        else
+            rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));
     }
-    memset(buf, 0, PROG_HEAD);
-    memcpy(buf, PROG_MAGIC, 8);
-    memcpy(buf + 8, P.identity, PROG_IDENTITY);
-    char sha[65];
-    rl_data_sha256(buf + PROG_HEAD, n, sha);
-    memcpy(buf + 8 + PROG_IDENTITY, sha, 64);
-    for (int k = 0; k < 8; k++)
-        buf[8 + PROG_IDENTITY + 64 + k] = (uint8_t)((uint64_t)n >> (8 * k));
-    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
-    bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
-    if (rl_file_save_end(f, tmp, path, ok))
-        g_group[i].saved = n;
-    else
-        rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));
     free(buf);
+    pthread_mutex_unlock(&g_group[i].wlock);
 }
 
-/** @brief Writes group i's file if it grew and destroys its cache, so the driver holds none of it; its lock held. */
-static void group_close(uint32_t i)
+/**
+ * @brief Closes group i when no make uses it (and, with idle_ns, none has for that long): the cache leaves the group
+ * under its lock, is written without it, then destroyed unless a make took it back meanwhile (prog_open).
+ */
+static void group_close(uint32_t i, uint64_t now, uint64_t idle_ns)
 {
-    if (!g_group[i].cache || g_group[i].users)
+    pthread_mutex_lock(&g_group[i].lock);
+    VkPipelineCache c = g_group[i].cache;
+    if (!c || g_group[i].users || (idle_ns && now - g_group[i].last_ns <= idle_ns)) {
+        pthread_mutex_unlock(&g_group[i].lock);
         return;
-    group_write(i);
-    VK(vkDestroyPipelineCache)(g.dev, g_group[i].cache, NULL);
+    }
     g_group[i].cache = NULL;
+    g_group[i].closing = c;
+    pthread_mutex_unlock(&g_group[i].lock);
+    group_write(i, c);
+    pthread_mutex_lock(&g_group[i].lock);
+    bool gone = g_group[i].closing == c;
+    if (gone)
+        g_group[i].closing = NULL;
+    pthread_mutex_unlock(&g_group[i].lock);
+    if (gone)
+        VK(vkDestroyPipelineCache)(g.dev, c, NULL);
 }
 
 /** @brief Writes every open group's file that grew (group_write), keeping the groups open. */
@@ -1827,21 +1856,39 @@ static void groups_write(void)
     pthread_once(&g_group_once, group_locks_init);
     for (uint32_t i = 0; i < PROG_GROUPS; i++) {
         pthread_mutex_lock(&g_group[i].lock);
-        if (g_group[i].cache)
-            group_write(i);
+        VkPipelineCache c = g_group[i].cache;
+        if (c)
+            g_group[i].users++;
+        pthread_mutex_unlock(&g_group[i].lock);
+        if (!c)
+            continue;
+        group_write(i, c);
+        pthread_mutex_lock(&g_group[i].lock);
+        g_group[i].users--;
         pthread_mutex_unlock(&g_group[i].lock);
     }
 }
 
-/** @brief Closes every open group (group_close). */
+/**
+ * @brief Closes the groups no make has used for GROUP_IDLE_NS, once the warm-up is over (the saver thread calls it):
+ * a group is written once after a run of makes in it, not after each, as the background warm-up walks the table's
+ * programs in key order, group by group.
+ */
+static void groups_close_idle(uint64_t now)
+{
+    if (!P.warmed)
+        return;
+    pthread_once(&g_group_once, group_locks_init);
+    for (uint32_t i = 0; i < PROG_GROUPS; i++)
+        group_close(i, now, GROUP_IDLE_NS);
+}
+
+/** @brief Closes every group no make uses (group_close). */
 static void groups_close(void)
 {
     pthread_once(&g_group_once, group_locks_init);
-    for (uint32_t i = 0; i < PROG_GROUPS; i++) {
-        pthread_mutex_lock(&g_group[i].lock);
-        group_close(i);
-        pthread_mutex_unlock(&g_group[i].lock);
-    }
+    for (uint32_t i = 0; i < PROG_GROUPS; i++)
+        group_close(i, 0, 0);
 }
 
 /**
@@ -1861,6 +1908,10 @@ static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc)
     pthread_once(&g_group_once, group_locks_init);
     pc->group = v;
     pthread_mutex_lock(&g_group[v].lock);
+    if (!g_group[v].cache && g_group[v].closing) {
+        g_group[v].cache = g_group[v].closing;
+        g_group[v].closing = NULL;
+    }
     if (!g_group[v].cache) {
         size_t len;
         void *data = group_read(v, &len);
@@ -1889,8 +1940,8 @@ static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc)
 }
 
 /**
- * @brief Ends a make in pc's group: after the warm-up the group is closed (written and destroyed) once no make uses
- * it; during the warm-up it is kept open. The group's lock is not held while the driver makes the pipeline: a make
+ * @brief Ends a make in pc's group, which stays open: at the warm-up's end every group is closed, after it the ones
+ * idle for GROUP_IDLE_NS (groups_close_idle). The group's lock is not held while the driver makes the pipeline: a make
  * waits in the compile gate (nvn_gate_enter), which a warm-up worker enters before it asks for a group.
  */
 static void prog_close(prog_cache *pc)
@@ -1899,8 +1950,7 @@ static void prog_close(prog_cache *pc)
         return;
     pthread_mutex_lock(&g_group[pc->group].lock);
     g_group[pc->group].users--;
-    if (P.warmed)
-        group_close(pc->group);
+    g_group[pc->group].last_ns = rl_clock_ns();
     pthread_mutex_unlock(&g_group[pc->group].lock);
     pc->held = false;
 }

@@ -198,7 +198,7 @@ static uint64_t file_u64(const char *path, long at)
 
 /**
  * A table program's pipelines go to its group's cache file (programs/<first key byte>.bin): during the warm-up the
- * group stays open and is written at its end; after it, each make writes the group and the driver keeps none of it.
+ * group stays open and is written at its end; after it, a group is written when it has been idle 5 s or at a save.
  */
 TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
 {
@@ -238,6 +238,7 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
     CHECK(size > 0);
     vals[0] = 0x52;
     CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    nvn_pipe_save();
     CHECK(file_u64(path, 8 + 48 + 64) > size);
     nvn_pipe_set_warmed(false);
     unsetenv("RELIFT_PIPELINE_CACHE");
