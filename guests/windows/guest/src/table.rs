@@ -138,8 +138,11 @@ fn import_name(n: &ImportName) -> Option<&str> {
 
 /// The stub section's assembly for one image: a 32-byte stub per guest
 /// function of `stubs` (sorted), each entering the runtime's `rl_win_rev`
-/// with the function in rax and the image's description in r11.
-pub fn stubs_asm(stubs: &[u64]) -> String {
+/// with the function in rax and the image's description in r11. Then a
+/// 32-byte landing stub per guest address of `lands` (sorted): the system's
+/// unwind jumps there with the target frame's registers, and the stub
+/// enters the runtime's `rl_win_land_to` with the address in r10.
+pub fn stubs_asm(stubs: &[u64], lands: &[u64]) -> String {
     let mut s = String::new();
     s.push_str(
         "    .section .rlstub,\"xr\"\n    .p2align 5\n    .globl rl_win_stubs\nrl_win_stubs:\n",
@@ -148,6 +151,12 @@ pub fn stubs_asm(stubs: &[u64]) -> String {
         let _ = writeln!(
             s,
             "    movabsq ${g:#x}, %rax\n    leaq {DESC_SYMBOL}(%rip), %r11\n    jmpq *__imp_rl_win_rev(%rip)\n    .balign 32, 0xcc"
+        );
+    }
+    for g in lands {
+        let _ = writeln!(
+            s,
+            "    movabsq ${g:#x}, %r10\n    jmpq *__imp_rl_win_land_to(%rip)\n    .balign 32, 0xcc"
         );
     }
     s
@@ -296,8 +305,9 @@ mod tests {
 
     #[test]
     fn stubs_are_thirty_two_bytes_apart_and_name_the_description() {
-        let a = stubs_asm(&[0x1400_0100, 0x1400_0200]);
-        assert_eq!(a.matches(".balign 32").count(), 2);
+        let a = stubs_asm(&[0x1400_0100, 0x1400_0200], &[0x1400_0300]);
+        assert_eq!(a.matches(".balign 32").count(), 3);
+        assert!(a.contains("movabsq $0x14000300, %r10"));
         assert!(a.contains("movabsq $0x14000100, %rax"));
         assert!(a.contains("leaq rl_win_image(%rip), %r11"));
     }

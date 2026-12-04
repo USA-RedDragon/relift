@@ -192,7 +192,7 @@ void rl_win_run(win_thread *w, uint64_t fn)
     uint64_t outer_ra = c->entry_ra, outer_set = c->entry_set;
     volatile uint64_t ra = *(const uint64_t *)(uintptr_t)c->r[4];
     volatile uint64_t pc = fn;
-    if (__builtin_setjmp(e.jb)) {
+    if (rl_win_save(&e.jb)) {
         c = w->c;
         pc = e.resume;
     }
@@ -239,7 +239,7 @@ _Noreturn void rl_win_land_c(win_thread *w)
     w->entries = e;
     w->side_top = e->side_top;
     e->resume = w->land_pc;
-    __builtin_longjmp(e->jb, 1);
+    rl_win_resume(&e->jb);
 }
 
 const char *rl_settings_app(void) { return NULL; }

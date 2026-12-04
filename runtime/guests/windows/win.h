@@ -134,10 +134,21 @@ extern const uint32_t rl_win_func_count;
 /** @brief Their callback positions. */
 extern const rl_win_cb rl_win_cbs[];
 
+/** @brief The registers rl_win_save keeps (thunk_x64.S). */
+typedef struct rl_win_jmp {
+    /** @brief rbx rbp rdi rsi r12-r15, the stack pointer and the return address, then xmm6-xmm15. */
+    uint64_t w[30];
+} rl_win_jmp;
+
+/** @brief Saves the caller's callee-saved state in j: 0 now, 1 when rl_win_resume(j) comes back here. */
+__attribute__((returns_twice)) int rl_win_save(rl_win_jmp *j);
+/** @brief Returns 1 from the rl_win_save that filled j; its frame must still be live. */
+_Noreturn void rl_win_resume(rl_win_jmp *j);
+
 /** @brief One host entry of guest code on a thread (rl_win_rev, the start). */
 typedef struct win_entry {
-    /** @brief The builtin setjmp buffer an unwind resumes through. */
-    void *jb[5];
+    /** @brief Where an unwind resumes the entry's dispatch loop. */
+    rl_win_jmp jb;
     /** @brief The guest stack pointer at entry (the return address's slot). */
     uint64_t real_rsp;
     /** @brief The side stack top the entry started from. */
@@ -175,6 +186,8 @@ void rl_win_fwd(rl_ctx *c, uint64_t target, win_thread *w);
 RL_RUNTIME_API void rl_win_rev(void);
 /** @brief Where unwinds the guest asked for land (thunk_x64.S). */
 void rl_win_land(void);
+/** @brief Where an image's landing stub sends an `__except` target the system's unwind jumped to, with the target in r10 (thunk_x64.S). */
+RL_RUNTIME_API void rl_win_land_to(void);
 /** @brief The spare stubs (thunk_x64.S), RL_WIN_SLAB of them, RL_WIN_SLAB_BYTES apart. */
 extern const char rl_win_slab_stubs[];
 /** @brief The guest functions the spare stubs enter. */

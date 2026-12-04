@@ -42,7 +42,7 @@
 #define XMM(i) (240 + 16 * (i))
 
     .section .drectve
-    .ascii " -export:rl_win_rev"
+    .ascii " -export:rl_win_rev -export:rl_win_land_to"
     .text
 
 FN(rl_win_fwd)
@@ -164,6 +164,8 @@ FN(rl_win_fwd_frame)
 rl_win_fwd_go:
     callq *%r10
     movq 0xA0(%rsp), %r11
+    leaq 0xB8(%rsp), %r10
+    movq %r10, 32(%r11)
     movq %rax, 0(%r11)
     movq %rbx, 24(%r11)
     movq %rbp, 40(%r11)
@@ -325,6 +327,80 @@ rl_win_slab_stubs:
     .balign 32, 0xcc
     .set slab_i, slab_i+1
     .endr
+
+/*
+ * rl_win_save(buf): saves the callee-saved registers, the stack pointer and
+ * the return address in buf (rl_win_jmp, 30 words) and returns 0;
+ * rl_win_resume(buf) returns 1 from that rl_win_save again. The compiler's
+ * builtin pair restores the wrong frame pointer in functions whose frame
+ * pointer is offset from their stack pointer, as Win64 frames are.
+ */
+FN(rl_win_save)
+    movq %rbx, 0(%rcx)
+    movq %rbp, 8(%rcx)
+    movq %rdi, 16(%rcx)
+    movq %rsi, 24(%rcx)
+    movq %r12, 32(%rcx)
+    movq %r13, 40(%rcx)
+    movq %r14, 48(%rcx)
+    movq %r15, 56(%rcx)
+    leaq 8(%rsp), %rax
+    movq %rax, 64(%rcx)
+    movq (%rsp), %rax
+    movq %rax, 72(%rcx)
+    movdqu %xmm6, 80(%rcx)
+    movdqu %xmm7, 96(%rcx)
+    movdqu %xmm8, 112(%rcx)
+    movdqu %xmm9, 128(%rcx)
+    movdqu %xmm10, 144(%rcx)
+    movdqu %xmm11, 160(%rcx)
+    movdqu %xmm12, 176(%rcx)
+    movdqu %xmm13, 192(%rcx)
+    movdqu %xmm14, 208(%rcx)
+    movdqu %xmm15, 224(%rcx)
+    xorl %eax, %eax
+    ret
+
+FN(rl_win_resume)
+    movq 0(%rcx), %rbx
+    movq 8(%rcx), %rbp
+    movq 16(%rcx), %rdi
+    movq 24(%rcx), %rsi
+    movq 32(%rcx), %r12
+    movq 40(%rcx), %r13
+    movq 48(%rcx), %r14
+    movq 56(%rcx), %r15
+    movdqu 80(%rcx), %xmm6
+    movdqu 96(%rcx), %xmm7
+    movdqu 112(%rcx), %xmm8
+    movdqu 128(%rcx), %xmm9
+    movdqu 144(%rcx), %xmm10
+    movdqu 160(%rcx), %xmm11
+    movdqu 176(%rcx), %xmm12
+    movdqu 192(%rcx), %xmm13
+    movdqu 208(%rcx), %xmm14
+    movdqu 224(%rcx), %xmm15
+    movq 64(%rcx), %rsp
+    movl $1, %eax
+    jmpq *72(%rcx)
+
+/*
+ * rl_win_land_to: where an image's landing stub sends an `__except` target
+ * the system's own unwind jumped to, with the guest address in r10 and
+ * every other register the target frame's (rax the exception code). The
+ * address goes to w->land_pc through the stack, which is left as it came.
+ */
+FN(rl_win_land_to)
+    pushq %r10
+    THREAD 3f
+    popq 16(%r10)
+    movq 0(%r10), %r11
+    SAVE_REGS
+    movq %r10, %rcx
+    andq $-16, %rsp
+    subq $64, %rsp
+    callq rl_win_land_c
+    int3
 
 FN(rl_win_land)
     THREAD 3f
