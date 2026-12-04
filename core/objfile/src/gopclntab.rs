@@ -28,11 +28,19 @@ pub fn targets(o: &Object) -> Vec<u64> {
         .min()
         .unwrap_or(0);
     let mut out = parse(table, o.word_size.bytes() as usize, o.bias, first);
-    let step = if o.machine == Machine::X86 { 1 } else { 4 };
+    let step = code_alignment(o.machine);
     out.retain(|&a| o.is_code(a) && a % step == 0);
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// The alignment of an instruction address: x86 code has none, the others' instructions are words.
+fn code_alignment(machine: Machine) -> u64 {
+    match machine {
+        Machine::X86 | Machine::X86_64 => 1,
+        Machine::Aarch64 | Machine::Other(_) => 4,
+    }
 }
 
 fn word(b: &[u8], at: usize, n: usize) -> Option<u64> {
@@ -125,6 +133,13 @@ mod tests {
             parse(&t, 8, 0x1000, 0),
             [0x12000, 0x12040, 0x120b4, 0x12100]
         );
+    }
+
+    #[test]
+    fn x86_code_addresses_need_no_alignment() {
+        assert_eq!(code_alignment(Machine::X86_64), 1);
+        assert_eq!(code_alignment(Machine::X86), 1);
+        assert_eq!(code_alignment(Machine::Aarch64), 4);
     }
 
     #[test]
