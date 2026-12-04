@@ -49,6 +49,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: lint
           workspaces: |
@@ -83,6 +84,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: tests-workspace
           workspaces: |
@@ -141,6 +143,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: tests-x86
           workspaces: |
@@ -199,6 +202,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: tests-gb-devices
           workspaces: |
@@ -230,6 +234,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: tests-gpu-xlate
           workspaces: |
@@ -301,6 +306,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: tests-relift-${{ matrix.part }}
           workspaces: |
@@ -335,6 +341,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: tests-relift-e2e-${{ matrix.part }}
           workspaces: |
@@ -414,6 +421,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           key: tests-i386-corpus
           workspaces: |
             .
@@ -450,6 +458,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: nds-timing-sdk-${{ matrix.part }}
           workspaces: |
@@ -484,6 +493,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: docs
 
@@ -550,6 +560,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: a64-kat-${{ matrix.part }}
           workspaces: |
@@ -587,6 +598,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
@@ -642,6 +654,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           workspaces: |
             .
@@ -691,6 +704,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           workspaces: |
             check/oracle/rustyboi
@@ -714,6 +728,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           workspaces: check
 
@@ -743,6 +758,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
@@ -771,6 +787,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
@@ -804,6 +821,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
@@ -837,6 +855,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: macos-debug-workspace-${{ matrix.part }}
           workspaces: |
@@ -867,6 +886,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: macos-debug
           workspaces: |
@@ -897,6 +917,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: macos-debug
           workspaces: |
@@ -927,6 +948,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: macos-debug
           workspaces: |
@@ -957,6 +979,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-on-failure: true
           cache-workspace-crates: true
           key: macos-debug
           workspaces: |

@@ -727,6 +727,10 @@ fn render_manifest(class: &str, k: usize) -> String {
          [package.metadata.relift]\n\
          band = \"2\"\n\
          \n\
+         [lib]\n\
+         test = false\n\
+         doctest = false\n\
+         \n\
          [dependencies]\n\
          relift-cpu-x86-rt = {{ workspace = true }}\n\
          relift-ir = {{ workspace = true }}\n\

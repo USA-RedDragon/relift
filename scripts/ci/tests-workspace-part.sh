@@ -3,11 +3,13 @@
 # macOS runners. A crate lands in a part by where its manifest lives:
 #   cpus    cpus/: the CPU lifters, generators and their tests
 #   switch  gpus/ and guests/switch/: the zstd, font and shader dependencies
+#   x86     cpus/x86/ and guests/linux/guest: the generated x86 templates and
+#           the one crate besides relift that builds on them
 #   rest    every other crate
 # Every crate is in exactly one part: the others' crates are matched first and
 # rest takes the remainder, so a new crate needs no entry here. With no
 # argument, or all, every part's crates run in one go.
-# Usage: tests-workspace-part.sh [cpus|switch|rest|all]
+# Usage: tests-workspace-part.sh [cpus|switch|x86|rest|all]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
@@ -19,7 +21,7 @@ esac
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to.
 part_of() {
   case $1 in
-    cpus/x86 | cpus/x86/*) echo x86 ;;
+    cpus/x86 | cpus/x86/* | guests/linux/guest) echo x86 ;;
     cpus/*) echo cpus ;;
     gpus/* | guests/switch/*) echo switch ;;
     *) echo rest ;;

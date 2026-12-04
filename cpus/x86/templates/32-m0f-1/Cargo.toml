@@ -11,6 +11,10 @@ publish.workspace = true
 [package.metadata.relift]
 band = "2"
 
+[lib]
+test = false
+doctest = false
+
 [dependencies]
 relift-cpu-x86-rt = { workspace = true }
 relift-ir = { workspace = true }
