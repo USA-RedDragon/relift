@@ -1257,6 +1257,14 @@ fn misc_control_and_conversion() {
     assert_eq!(t.text(0), "LEPC R20");
     let t = B::op(0x11d, 5).f(77, 3, 4);
     assert_eq!(t.text(0), "BAR.SYNCALL");
+    for (op, name) in [(0, "POPC"), (1, "AND"), (2, "OR")] {
+        let t = B::op(0x11d, 5)
+            .f(77, 3, 2)
+            .f(74, 2, op)
+            .f(80, 1, 1)
+            .f(87, 3, 0);
+        assert_eq!(t.text(0), format!("BAR.RED.{name}.DEFER_BLOCKING 0x0, P0"));
+    }
     let t = B::op(0x111, 1)
         .f(16, 8, 4)
         .f(32, 8, 4)

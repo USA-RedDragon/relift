@@ -432,6 +432,12 @@ pub(crate) struct Ctx {
     pub io: io::State,
     /// Function-scope `u32` variables beyond the registers, zeroed at entry.
     pub locals: Vec<u32>,
+    /// The local that holds the result of the last `BAR.RED`, which
+    /// `B2R.RESULT` reads (see the warp module).
+    pub bar_result: Option<u32>,
+    /// Whether the invocation takes part in the `BAR.RED` being translated:
+    /// false where it runs a converted region it skips (see the cfg module).
+    pub bar_live: Option<u32>,
     pub exact_mufu: bool,
     pub math: Math,
     pub host: HostProfile,
@@ -1337,6 +1343,8 @@ impl Ctx {
             tex,
             io: io::State::default(),
             locals: Vec::new(),
+            bar_result: None,
+            bar_live: None,
             exact_mufu: o.math == Math::Exact && (o.exact_mufu || !o.host.native_mufu),
             math: o.math,
             host: o.host.clone(),

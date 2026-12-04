@@ -810,7 +810,12 @@ fn bar(d: &mut D) -> Result<()> {
     match mode {
         0 => d.m("SYNC"),
         1 => d.m("ARV"),
-        2 => d.m("RED.POPC"),
+        2 => match d.get(74, 2) {
+            0 => d.m("RED.POPC"),
+            1 => d.m("RED.AND"),
+            2 => d.m("RED.OR"),
+            _ => return d.err("bar reduction"),
+        },
         3 => d.m("SCAN"),
         4 => d.m("SYNCALL"),
         _ => return d.err("bar mode"),

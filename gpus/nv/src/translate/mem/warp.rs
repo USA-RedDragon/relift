@@ -19,6 +19,7 @@ const SEM_ACQUIRE_RELEASE: u32 = 0x8;
 const SEM_UNIFORM: u32 = 0x40;
 const SEM_WORKGROUP: u32 = 0x100;
 const SEM_IMAGE: u32 = 0x800;
+const WORKGROUP: u32 = 4;
 
 pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     Some(match i.mnemonic {
@@ -30,6 +31,7 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "MATCH" => match_(c, i),
         "MOVM" => movm(c, i),
         "BAR" => bar(c, i),
+        "B2R" => b2r(c, i),
         "BMOV" => bmov(c, i),
         "WARPSYNC" => warpsync(c, i),
         "MEMBAR" => membar(c, i),
@@ -443,11 +445,164 @@ fn movm(c: &mut Ctx, i: &Inst) -> Res<()> {
     Ok(())
 }
 
-fn bar(c: &mut Ctx, i: &Inst) -> Res<()> {
-    for m in &i.mods {
-        if !matches!(*m, "SYNC" | "SYNCALL" | "DEFER_BLOCKING") {
-            return bad(format!("BAR.{m}"));
+/// The workgroup word the invocations of a `BAR.RED` count in.
+const BAR_RED_KEY: u32 = 0x2_0020;
+
+/// The reduction of a `BAR.RED`: what each invocation counts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Red {
+    Popc,
+    And,
+    Or,
+}
+
+/// `BAR.RED.{POPC,AND,OR} id, p`: a barrier that also reduces `p` over
+/// the threads that arrive at it. A thread that exited counts as arrived
+/// and adds nothing, as does one that runs a converted region it skips
+/// (the guest's thread never arrives and exits later). The result, which
+/// `B2R.RESULT` reads, is a word as SM86 gives it (measured on an RTX
+/// 3090 with the reduction kind patched into nvcc's code): the count of
+/// true predicates for POPC, all ones or zero for AND and OR; the
+/// predicate `B2R.RESULT` writes is the word being nonzero. The
+/// invocations count in one workgroup word between three workgroup
+/// barriers: the first lets every invocation read the last count, the
+/// second orders the reset before the adds, the third the adds before the
+/// reads.
+fn bar_red(c: &mut Ctx, i: &Inst, red: Red) -> Res<()> {
+    if c.stage != Stage::Compute || c.stage.is_mesh_pipeline() {
+        return bad("BAR.RED outside a compute program");
+    }
+    if c.simt.is_some() {
+        return bad("BAR.RED on the software warp path");
+    }
+    let p = match i.ops.last() {
+        Some(o @ Operand::Pred(..)) => c.pred_operand(o)?,
+        _ => return bad("BAR.RED without a predicate"),
+    };
+    let u = c.u32t();
+    let word = match c.builtins.get(&BAR_RED_KEY) {
+        Some(&v) => v,
+        None => {
+            let ptr = c.m.t_ptr(WORKGROUP, u);
+            let v = c.m.global(ptr, WORKGROUP);
+            c.builtins.insert(BAR_RED_KEY, v);
+            c.globals.push(v);
+            v
         }
+    };
+    let result = bar_result(c);
+    let exec = c.m.c_u32(SCOPE_WORKGROUP);
+    let sem =
+        c.m.c_u32(SEM_ACQUIRE_RELEASE | SEM_UNIFORM | SEM_WORKGROUP | SEM_IMAGE);
+    c.m.emit_void(op::CONTROL_BARRIER, &[exec, exec, sem]);
+    let idx = c.local_index();
+    let k0 = c.m.c_u32(0);
+    let first = c.cmp(op::I_EQUAL, idx, k0);
+    let (reset, after) = (c.m.id(), c.m.id());
+    c.m.emit_void(op::SELECTION_MERGE, &[after, 0]);
+    c.m.emit_void(op::BRANCH_CONDITIONAL, &[first, reset, after]);
+    c.m.emit_void(op::LABEL, &[reset]);
+    c.m.emit_void(op::STORE, &[word, k0]);
+    c.m.emit_void(op::BRANCH, &[after]);
+    c.m.emit_void(op::LABEL, &[after]);
+    c.m.emit_void(op::CONTROL_BARRIER, &[exec, exec, sem]);
+    let counts = if red == Red::And {
+        let b = c.boolt();
+        c.m.emit(op::LOGICAL_NOT, b, &[p])
+    } else {
+        p
+    };
+    let counts = match c.bar_live {
+        Some(live) => {
+            let b = c.boolt();
+            c.m.emit(op::LOGICAL_AND, b, &[counts, live])
+        }
+        None => counts,
+    };
+    let (add, added) = (c.m.id(), c.m.id());
+    c.m.emit_void(op::SELECTION_MERGE, &[added, 0]);
+    c.m.emit_void(op::BRANCH_CONDITIONAL, &[counts, add, added]);
+    c.m.emit_void(op::LABEL, &[add]);
+    let scope = c.m.c_u32(SCOPE_WORKGROUP);
+    let relaxed = c.m.c_u32(0);
+    let k1 = c.m.c_u32(1);
+    c.m.emit(spv::ATOMIC_I_ADD, u, &[word, scope, relaxed, k1]);
+    c.m.emit_void(op::BRANCH, &[added]);
+    c.m.emit_void(op::LABEL, &[added]);
+    c.m.emit_void(op::CONTROL_BARRIER, &[exec, exec, sem]);
+    let n = c.m.emit(op::LOAD, u, &[word]);
+    let v = match red {
+        Red::Popc => n,
+        Red::And | Red::Or => {
+            let any = c.cmp(op::I_NOT_EQUAL, n, k0);
+            let all = c.m.c_u32(u32::MAX);
+            let (t, f) = if red == Red::Or { (all, k0) } else { (k0, all) };
+            c.m.emit(op::SELECT, u, &[any, t, f])
+        }
+    };
+    c.m.emit_void(op::STORE, &[result, v]);
+    Ok(())
+}
+
+/// The local that holds the result of the last `BAR.RED`, zero before the
+/// first.
+fn bar_result(c: &mut Ctx) -> u32 {
+    if let Some(v) = c.bar_result {
+        return v;
+    }
+    let v = c.m.id();
+    c.locals.push(v);
+    c.bar_result = Some(v);
+    v
+}
+
+/// `B2R.RESULT Rd[, Pp]`: the result of the last `BAR.RED` (see
+/// [`bar_red`]); the other forms read barrier state the host has no
+/// counterpart of.
+fn b2r(c: &mut Ctx, i: &Inst) -> Res<()> {
+    if !i.has("RESULT") {
+        return bad(if i.has("WARP") {
+            "B2R.WARP"
+        } else {
+            "B2R of a barrier's state"
+        });
+    }
+    let r = bar_result(c);
+    let u = c.u32t();
+    let v = c.m.emit(op::LOAD, u, &[r]);
+    let Some(Operand::Reg(d, _)) = i.ops.first() else {
+        return bad("B2R without a destination");
+    };
+    c.store_reg(*d, v);
+    if let Some(Operand::Pred(p, _)) = i.ops.get(1) {
+        let k0 = c.m.c_u32(0);
+        let nz = c.cmp(op::I_NOT_EQUAL, v, k0);
+        c.store_pred(*p, nz);
+    }
+    Ok(())
+}
+
+fn bar(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let mut red = None;
+    for m in &i.mods {
+        match *m {
+            "SYNC" | "SYNCALL" | "DEFER_BLOCKING" => {}
+            "RED.POPC" => red = Some(Red::Popc),
+            "RED.AND" => red = Some(Red::And),
+            "RED.OR" => red = Some(Red::Or),
+            m => return bad(format!("BAR.{m}")),
+        }
+    }
+    if let Some(red) = red {
+        let n = i.ops.len();
+        let counted = n < 2
+            || i.ops[1..n - 1]
+                .iter()
+                .any(|o| !matches!(o, Operand::Reg(255, _) | Operand::Hex(0) | Operand::Int(0)));
+        if !matches!(i.ops.first(), Some(Operand::Hex(_) | Operand::Int(_))) || counted {
+            return bad("BAR.RED with a register barrier or a thread count");
+        }
+        return bar_red(c, i, red);
     }
     let counted = match i.ops.get(1) {
         None | Some(Operand::Reg(255, _)) | Some(Operand::Hex(0)) | Some(Operand::Int(0)) => false,
