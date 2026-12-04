@@ -86,6 +86,42 @@ impl Features {
         .with(Feature::PACQARMA5)
         .with(Feature::LSE2);
 
+    /// The Apple M2 as macOS shows it to user code: Armv8.6-A with the
+    /// Cryptographic Extension including SHA3 and SHA512, BF16 and I8MM,
+    /// and pointer authentication (arm64e). Apple's own PAC cipher is
+    /// implementation defined; relift computes QARMA5, which only its own
+    /// signed pointers ever meet.
+    pub const APPLE_M2: Features = Features::CORTEX_A57
+        .with(Feature::SHA3)
+        .with(Feature::SHA512)
+        .with(Feature::LSE)
+        .with(Feature::LSE2)
+        .with(Feature::RDM)
+        .with(Feature::FP16)
+        .with(Feature::FHM)
+        .with(Feature::DotProd)
+        .with(Feature::FCMA)
+        .with(Feature::JSCVT)
+        .with(Feature::LRCPC)
+        .with(Feature::LRCPC2)
+        .with(Feature::DPB)
+        .with(Feature::DPB2)
+        .with(Feature::FlagM)
+        .with(Feature::FlagM2)
+        .with(Feature::FRINTTS)
+        .with(Feature::SB)
+        .with(Feature::SSBS)
+        .with(Feature::BTI)
+        .with(Feature::DIT)
+        .with(Feature::ECV)
+        .with(Feature::BF16)
+        .with(Feature::I8MM)
+        .with(Feature::CSV2)
+        .with(Feature::CSV3)
+        .with(Feature::PAuth)
+        .with(Feature::PAuth2)
+        .with(Feature::PACQARMA5);
+
     /// Every feature the specification names; what [`super::decode`] uses.
     pub const ALL: Features = {
         let mut s = Features::NONE;
@@ -146,6 +182,7 @@ impl Features {
                 "armv8.0" => Some(Features::ARMV8_0),
                 "cortex-a57" => Some(Features::CORTEX_A57),
                 "cortex-a78c" => Some(Features::CORTEX_A78C),
+                "apple-m2" => Some(Features::APPLE_M2),
                 "all" => Some(Features::ALL),
                 "none" => Some(Features::NONE),
                 _ => None,

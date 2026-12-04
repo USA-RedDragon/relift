@@ -279,6 +279,12 @@ pub fn thin_files(file: &[u8]) -> Result<Vec<(Slice, &[u8])>, Error> {
 pub trait Source {
     /// `size` bytes at file offset `offset`.
     fn bytes(&self, offset: u64, size: u64) -> Option<Cow<'_, [u8]>>;
+
+    /// The bytes of segment `seg` (`size` of them): by its file offset,
+    /// unless the source knows its memory by address.
+    fn segment(&self, seg: &SegmentCommand, size: u64) -> Option<Cow<'_, [u8]>> {
+        self.bytes(seg.fileoff, size)
+    }
 }
 
 impl Source for [u8] {
@@ -723,7 +729,7 @@ pub fn parse_from(header: &[u8], src: &(impl Source + ?Sized)) -> Result<MachO, 
             continue;
         }
         let data = if s.filesize > 0 {
-            src.bytes(s.fileoff, s.filesize.min(s.vmsize))
+            src.segment(s, s.filesize.min(s.vmsize))
                 .ok_or_else(|| Error(format!("segment {} lies outside the file", s.name)))?
                 .into_owned()
         } else {

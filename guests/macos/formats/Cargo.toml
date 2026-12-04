@@ -1,0 +1,17 @@
+[package]
+name = "relift-macos-formats"
+description = "macOS file formats beyond Mach-O itself: the dyld shared cache and its subcaches, slide info and the images inside"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-objfile = { workspace = true }
+
+[lints]
+workspace = true
