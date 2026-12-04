@@ -4,5 +4,7 @@
 # hardware is needed; `relift-check kat record` makes the files.
 . "$(dirname "$0")/lib.sh"
 
-cargo test --release --locked -p relift-cpu-arm64 --test kat
-cargo test --release --locked -p relift --test emit_a64_kat
+# Dev builds: the release build of relift (fat LTO over the x86 lifter)
+# took most of the job, and the cases run in about a minute either way.
+cargo test --locked -p relift-cpu-arm64 --test kat
+cargo test --locked -p relift --test emit_a64_kat
