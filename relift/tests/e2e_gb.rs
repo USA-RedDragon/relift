@@ -312,3 +312,75 @@ fn a_release_build_runs_code_written_at_run_time_on_the_interpreter() {
     assert!(!root.join("reports").exists(), "{err}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// An MBC5 cartridge with four banks whose code at `0x150` picks bank 1 or
+/// 2 from the joypad register, copies two bytes from the window to
+/// `0xC000` and calls them (`inc a` or `dec a`, then `ret`): the bank is
+/// not known to the analysis, so the build cannot lift the copied code.
+fn chosen_bank_rom() -> Vec<u8> {
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x19,
+        rom_size: 0x01,
+        ..synth::Spec::default()
+    });
+    let code = [
+        0x3E, 0x20, 0xE0, 0x00, 0xF0, 0x00, 0xE6, 0x01, 0x3C, 0xEA, 0x00, 0x20, 0x21, 0x00, 0x40,
+        0x11, 0x00, 0xC0, 0x06, 0x02, 0x2A, 0x12, 0x13, 0x05, 0x20, 0xFA, 0xCD, 0x00, 0xC0, 0x18,
+        0xFE,
+    ];
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    rom[0x4000..0x4002].copy_from_slice(&[0x3C, 0xC9]);
+    rom[0x8000..0x8002].copy_from_slice(&[0x3D, 0xC9]);
+    synth::fix_checksums(&mut rom);
+    rom
+}
+
+#[test]
+fn a_release_build_runs_code_copied_from_a_bank_the_program_chooses() {
+    if relift_build::find_tool("clang").is_none() {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-chosen");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("chosen.gb");
+    relift_cache::write_if_changed(&image, &chosen_bank_rom()).expect("the ROM is writable");
+    let cache = root.join("cache").display().to_string();
+    let image = image.display().to_string();
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let program = root
+        .join("cache/projects/sample/build/host")
+        .join(format!("sample{}", std::env::consts::EXE_SUFFIX));
+    let out = relift_proc::command(&program)
+        .args([
+            "--headless",
+            "--no-save",
+            "--no-audio",
+            "--stats",
+            "--frames",
+            "5",
+        ])
+        .env("RELIFT_REPORT_DIR", root.join("reports"))
+        .output()
+        .expect("the program runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(
+        err.contains("interpreter rom 0 entries 0 instructions, ram 1 entries 2 instructions"),
+        "{err}"
+    );
+    assert!(!root.join("reports").exists(), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}
