@@ -399,6 +399,9 @@ pub struct Object {
     /// `None` when the file has no such header (a kernel then gives i386
     /// programs `READ_IMPLIES_EXEC`).
     pub gnu_stack: Option<bool>,
+    /// Whether the file's `NT_GNU_PROPERTY_TYPE_0` note asks for branch target identification
+    /// (`GNU_PROPERTY_AARCH64_FEATURE_1_BTI` in the `AND` property): every executable page of it is a guarded page.
+    pub bti: bool,
 }
 
 /// The loaded bytes of an object in one block, from its lowest address.
