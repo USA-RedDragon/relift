@@ -716,6 +716,7 @@ fn sixteen_mods_patching_one_function_match_the_plain_lift() {
         &[1, 3, 5, 7, 9, 11, 13, 15],
         &[0, 2, 4, 6, 8, 10, 12, 14],
         &[2, 6, 11, 12, 14, 15],
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14],
         &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
     ];
     let mut seen = std::collections::BTreeSet::new();
@@ -745,5 +746,76 @@ fn sixteen_mods_patching_one_function_match_the_plain_lift() {
     assert!(
         seen.len() >= 8,
         "the samples print too few distinct lines: {seen:?}"
+    );
+}
+
+/// The cost of mods' alternatives in a hot loop ([`tiny::dump_bench`]),
+/// every build lifting the function the same way, as a mod's: with one
+/// mod that writes the slot's own bytes (no alternative), with one mod
+/// patching a slot of the loop (off, then on), and with 13 mods patching
+/// 13 slots (more switches than the emitter walks one combination at a
+/// time, so the loop gets a preemption check on every path), all off and
+/// one on; and one of 12 on, whose loop has no check. Prints the best of five
+/// runs of each; run with `--ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn alternatives_in_a_hot_loop_cost() {
+    let time = |p: &Project, args: &[&str]| {
+        let exe = p.root.join("cache/projects/tiny/build/host/tiny");
+        (0..5)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                let out = relift_proc::command(&exe)
+                    .args(args)
+                    .current_dir(&p.dir)
+                    .output()
+                    .expect("runs");
+                assert!(out.status.success());
+                t.elapsed().as_secs_f64()
+            })
+            .fold(f64::MAX, f64::min)
+    };
+    let with = |name: &str, mods: usize| {
+        let p = Project::with(name, tiny::dump_bench)?;
+        for k in 0..mods.max(1) {
+            let at = (tiny::SLOTS + 4 * k as u64) as u32;
+            let word = if mods == 0 {
+                tiny::NOP
+            } else {
+                tiny::add_x(10, 10, 1)
+            };
+            put(
+                &p.dir.join(format!("mods/m{k}/{ID}.ips")),
+                &ips32(&[(at, &word.to_le_bytes())]),
+            );
+            let after: Vec<String> = (0..k).map(|j| format!("\"m{j}\"")).collect();
+            p.add_game_toml(&format!(
+                "\n[[mods.bundled]]\nname = \"m{k}\"\npatch = \"mods/m{k}\"\nafter = [{}]\n",
+                after.join(", ")
+            ));
+        }
+        ok(&p.build(&[]));
+        Some(p)
+    };
+    let (Some(plain), Some(one), Some(twelve), Some(many)) = (
+        with("mods-bench-plain", 0),
+        with("mods-bench-one", 1),
+        with("mods-bench-twelve", 12),
+        with("mods-bench-many", 13),
+    ) else {
+        return;
+    };
+    let p0 = time(&plain, &[]);
+    let off1 = time(&one, &[]);
+    let on1 = time(&one, &["--relift-set", "mod.m0=true"]);
+    let on12 = time(&twelve, &["--relift-set", "mod.m11=true"]);
+    let off13 = time(&many, &[]);
+    let on13 = time(&many, &["--relift-set", "mod.m12=true"]);
+    eprintln!(
+        "bench (3 x 2^29 loop turns, best of 5): no alternative {p0:.3} s; 1 mod off {off1:.3} s ({:+.1}%), on {on1:.3} s; one of 12 on {on12:.3} s ({:+.1}%); 13 mods off {off13:.3} s ({:+.1}%), one of 13 on {on13:.3} s ({:+.1}%)",
+        (off1 / p0 - 1.0) * 100.0,
+        (on12 / p0 - 1.0) * 100.0,
+        (off13 / p0 - 1.0) * 100.0,
+        (on13 / p0 - 1.0) * 100.0
     );
 }
