@@ -12,7 +12,11 @@ fn main() {
         .parent()
         .expect("the relift crate sits in the workspace");
     println!("cargo:rerun-if-changed=lift_hash.rs");
-    for c in lift_hash::CRATES.iter().chain(lift_hash::GLUE) {
+    for c in lift_hash::CRATES
+        .iter()
+        .chain(lift_hash::GLUE)
+        .chain(lift_hash::GLUE_FILES)
+    {
         println!("cargo:rerun-if-changed=../{c}");
     }
     let h = lift_hash::hash(root).expect("the lifting sources can be read");

@@ -89,6 +89,10 @@ pub const CRATES: &[&str] = &[
 /// Folders of the `relift` crate itself that shape what is lifted.
 pub const GLUE: &[&str] = &["relift/src/a64", "relift/src/mods"];
 
+/// Single files of the `relift` crate that shape what is lifted: the cold
+/// superset's discovery.
+pub const GLUE_FILES: &[&str] = &["relift/src/total.rs"];
+
 fn skip(rel: &str) -> bool {
     rel.split('/')
         .any(|c| matches!(c, "target" | "tests" | "benches" | ".git"))
@@ -135,6 +139,7 @@ pub fn files(root: &Path) -> io::Result<Vec<PathBuf>> {
     for c in &listed {
         walk(root, c, &mut out, &listed)?;
     }
+    out.extend(GLUE_FILES.iter().map(|f| root.join(f)));
     Ok(out.into_iter().collect())
 }
 
