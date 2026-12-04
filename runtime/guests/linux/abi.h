@@ -327,6 +327,8 @@ enum rl_linux_mman {
     L_PROT_READ = 1,
     L_PROT_WRITE = 2,
     L_PROT_EXEC = 4,
+    /** @brief arm64: the pages are guarded pages (FEAT_BTI). */
+    L_PROT_BTI = 0x10,
     L_MAP_SHARED = 0x01,
     L_MAP_PRIVATE = 0x02,
     L_MAP_SHARED_VALIDATE = 0x03,

@@ -69,7 +69,7 @@ static const rl_linux_module *module_of(const rl_linux_program *p, uint32_t role
  * bytes from the file at its address, the rest zero, with the segment's
  * permissions. Returns the end of the mapping, 0 after logging why not.
  */
-static uint64_t load_module(const rl_linux_module *m)
+static uint64_t load_module(const rl_linux_module *m, bool guard)
 {
     uint64_t lo = UINT64_MAX, hi = 0;
     for (uint32_t i = 0; i < m->segment_count; i++) {
@@ -105,6 +105,8 @@ static uint64_t load_module(const rl_linux_module *m)
         }
         if (slo < shi && rl_vm_set(&lx.vm, slo, shi - slo, perm, 1, RL_VM_KEEP) != 0)
             return log_fail("cannot protect the program"), 0;
+        if (guard && (s->perm == RL_LINUX_RX || s->perm == RL_LINUX_RWX))
+            lx_arch_set_guarded(lx_page_down(s->addr), shi - lx_page_down(s->addr), true);
         prev_hi = shi;
         prev_perm = perm;
     }
@@ -119,10 +121,15 @@ static uint64_t load_module(const rl_linux_module *m)
 static int load_image(const rl_linux_program *p)
 {
     uint64_t hi = p->code_hi;
-    for (uint32_t i = 0; i < p->module_count; i++)
-        if ((p->modules[i].role == RL_LINUX_MAIN || p->modules[i].role == RL_LINUX_INTERPRETER || p->modules[i].role == RL_LINUX_VDSO) &&
-            !load_module(&p->modules[i]))
+    bool interp = module_of(p, RL_LINUX_INTERPRETER) != NULL, bti = lx_arch_has_guarded_pages(p);
+    for (uint32_t i = 0; i < p->module_count; i++) {
+        const rl_linux_module *m = &p->modules[i];
+        if (m->role != RL_LINUX_MAIN && m->role != RL_LINUX_INTERPRETER && m->role != RL_LINUX_VDSO)
+            continue;
+        bool guard = bti && m->bti && (m->role == RL_LINUX_INTERPRETER || (m->role == RL_LINUX_MAIN && !interp));
+        if (!load_module(m, guard))
             return 1;
+    }
     lx.lib_lo = 0;
     lx.lib_hi = 0;
     for (uint32_t i = 0; i < p->module_count; i++) {

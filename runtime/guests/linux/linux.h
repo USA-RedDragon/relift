@@ -87,6 +87,8 @@ typedef struct rl_linux_module {
     uint32_t phent;
     /** @brief Number of program headers. */
     uint32_t phnum;
+    /** @brief The file's GNU property note asks for BTI: the kernel makes its executable pages guarded (arm64). */
+    bool bti;
 } rl_linux_module;
 
 /** @brief A symbol of a library the guest loads: its guest address. */

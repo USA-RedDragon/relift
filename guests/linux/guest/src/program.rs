@@ -618,7 +618,7 @@ pub fn program_c(
             .map_or((0, 0, 0), |h| (h.addr, h.count, h.entry_size));
         let _ = writeln!(
             t,
-            "    {{ .name = {}, .role = {}, .paths = paths_{i}, .path_count = {}u, .file = rl_linux_file_{i}, .file_size = UINT64_C({:#x}), .segments = segments_{i}, .segment_count = {}u, .base = UINT64_C({:#x}), .span = UINT64_C({:#x}), .align = UINT64_C({:#x}), .entry = UINT64_C({:#x}), .phdr = UINT64_C({:#x}), .phent = {}u, .phnum = {}u }},",
+            "    {{ .name = {}, .role = {}, .paths = paths_{i}, .path_count = {}u, .file = rl_linux_file_{i}, .file_size = UINT64_C({:#x}), .segments = segments_{i}, .segment_count = {}u, .base = UINT64_C({:#x}), .span = UINT64_C({:#x}), .align = UINT64_C({:#x}), .entry = UINT64_C({:#x}), .phdr = UINT64_C({:#x}), .phent = {}u, .phnum = {}u, .bti = {} }},",
             c_string(&p.name),
             role_c(p.role),
             p.paths.len(),
@@ -631,6 +631,7 @@ pub fn program_c(
             ph.0,
             ph.2,
             ph.1,
+            u8::from(o.bti),
         );
     }
     for (k, d) in program.data.iter().enumerate() {
