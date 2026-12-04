@@ -77,6 +77,14 @@ pub struct St<'a> {
     /// C1 of the last x87 operation: its result was rounded up.
     x87_c1: Option<Value>,
     lock: Lock,
+    /// The memory operand of an x87 instruction in 64-bit mode had its
+    /// canonical-address fault guarded at its effective address
+    /// ([`St::ea`]), before the instruction's first floating-point
+    /// operation.
+    canon: bool,
+    /// A floating-point operation (an intrinsic, an effect in the IR) was
+    /// emitted.
+    fp_done: bool,
 }
 
 /// Where a locked instruction's read-modify-write stands.
@@ -134,6 +142,8 @@ impl<'a> St<'a> {
             lock,
             fp_units: 0,
             x87_c1: None,
+            canon: false,
+            fp_done: false,
         }
     }
 
@@ -297,7 +307,14 @@ impl<'a> St<'a> {
         let at = self.modrm_at();
         let _ = self.at(at);
         if self.mode == Mode::Long {
-            return self.ea64(b, md, rm, at + 1);
+            let v = self.ea64(b, md, rm, at + 1);
+            if self.head.map() == Map::Base
+                && (0xD8..=0xDF).contains(&self.head.opcode())
+                && md != 3
+            {
+                self.canonical_guard(b, v);
+            }
+            return v;
         }
         let v = if self.head.addr16() {
             self.ea16(b, md, rm, at + 1)
@@ -642,7 +659,8 @@ impl<'a> St<'a> {
             }
             let mut done = 0;
             for w in pieces(n) {
-                let off = b.konst(Width::W32, u128::from(done / 8));
+                let aw = b.width(a);
+                let off = b.konst(aw, u128::from(done / 8));
                 let at = b.add(a, off);
                 let part = b.extract(v, done, Width::new(w));
                 b.store(at, part, Endian::Little, Order::Plain);
@@ -713,6 +731,7 @@ impl<'a> St<'a> {
         let mut a: Vec<Value> = args.iter().map(|v| b.zext(*v, Width::W128)).collect();
         a.push(b.zext(ctl, Width::W128));
         let raw = b.intrinsic(f.name, &a, Some(Width::W128));
+        self.fp_done = true;
         let flags = b.extract(raw, FLAGS_AT, Width::new(6));
         match f.unit {
             Unit::Sse => {
@@ -784,6 +803,9 @@ impl<'a> St<'a> {
     pub fn fault(&mut self, b: &mut Builder, vector: u8, g: Option<Value>) {
         match g {
             Some(g) => {
+                if self.canon && self.fp_done && matches!(vector, 12 | 13) {
+                    return;
+                }
                 if self.effects {
                     self.bad = Some("a fault after a store");
                 }
@@ -791,6 +813,27 @@ impl<'a> St<'a> {
             }
             None => self.end_kind = End::Fault(vector),
         }
+    }
+
+    /// The #GP (or #SS for a stack segment) of a non-canonical linear
+    /// address: an x87 instruction's operand is checked when its effective
+    /// address is formed, since its value comes from a floating-point
+    /// operation the IR counts as an effect and no guard may follow one.
+    /// The template's own check of the same address is then dropped
+    /// ([`St::fault`]).
+    fn canonical_guard(&mut self, b: &mut Builder, ea: Value) {
+        let seg = self.ea_seg();
+        let base = self.seg_base(b, u32::try_from(seg).unwrap_or(0));
+        let a = b.bin(BinOp::Add, ea, base);
+        let top = b.extract(a, 47, Width::new(17));
+        let zero = b.konst(Width::new(17), 0);
+        let ones = b.konst(Width::new(17), 0x1_FFFF);
+        let nz = b.cmp(CmpOp::Ne, top, zero);
+        let no = b.cmp(CmpOp::Ne, top, ones);
+        let bad = b.and(nz, no);
+        let vector: u8 = if seg == 2 { 12 } else { 13 };
+        b.guard(bad, super::FAULT_BASE + u32::from(vector));
+        self.canon = true;
     }
 
     /// `INT n`.
