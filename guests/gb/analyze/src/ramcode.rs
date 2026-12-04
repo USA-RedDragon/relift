@@ -218,6 +218,12 @@ pub struct RamOps {
     /// could not be bounded (a computed jump, too many targets, an unknown
     /// bank): nothing past them is predicted.
     pub unbounded: Vec<u16>,
+    /// Runs of work RAM and high RAM, as [start, end), that a path filled
+    /// with bytes it read from the window of a ROM bank it did not know:
+    /// the program chooses that bank as it runs, so the code it copies
+    /// there is not predicted, and the release runtime runs it on the
+    /// interpreter as code written at run time.
+    pub unbound: Vec<(u16, u16)>,
     /// Runs of VRAM, as [start, end), that a transfer goes to and no path
     /// stored into: the boot ROM leaves VRAM cleared (on a colour
     /// cartridge, where it leaves no logo there), so they run as `NOP`s.
@@ -439,6 +445,7 @@ struct Found {
     live: FxSet<(u16, u16, u16)>,
     roots: FxSet<Loc>,
     unbounded: FxSet<u16>,
+    unbound: FxSet<u16>,
     walks: FxSet<Walk>,
 }
 
@@ -460,6 +467,7 @@ impl Found {
         self.live.extend(o.live);
         self.roots.extend(o.roots);
         self.unbounded.extend(o.unbounded);
+        self.unbound.extend(o.unbound);
         self.walks.extend(o.walks);
         for (k, c) in o.stores {
             self.stores.entry(k).or_default().join(&c);
@@ -891,6 +899,8 @@ impl Machine<'_> {
         let cell = f.stores.entry((a, bucket)).or_default();
         if let Some(v) = b.v {
             cell.add(v, b.s == Src::Rom);
+        } else if b.s == Src::Rom && a >= 0xC000 {
+            f.unbound.insert(a);
         }
     }
 
@@ -2133,6 +2143,7 @@ pub(crate) fn predict(
         found.roots.insert(Loc::fixed(0x38));
     }
     ops.sleds = cleared;
+    ops.unbound = runs(&found.unbound);
     for &t in targets {
         if !(0xFF00..0xFF80).contains(&t) {
             continue;
@@ -2404,5 +2415,20 @@ fn decode(
         roots: Vec::new(),
         unbounded: Vec::new(),
         sleds: Vec::new(),
+        unbound: Vec::new(),
     }
+}
+
+/// The addresses as runs [start, end).
+fn runs(addrs: &FxSet<u16>) -> Vec<(u16, u16)> {
+    let mut v: Vec<u16> = addrs.iter().copied().collect();
+    v.sort_unstable();
+    let mut out: Vec<(u16, u16)> = Vec::new();
+    for a in v {
+        match out.last_mut() {
+            Some(r) if r.1 == a => r.1 = a.saturating_add(1),
+            _ => out.push((a, a.saturating_add(1))),
+        }
+    }
+    out
 }

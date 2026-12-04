@@ -48,7 +48,9 @@ resolve still has a body.
 
 - A release build (`relift build`) runs code the program writes to RAM at
   run time (generated code, unpacked code) on the device library's CPU
-  interpreter, counted by `--stats`. The first other instruction with no
+  interpreter, counted by `--stats`, and so does RAM the analysis found
+  filled from a ROM bank the program chooses as it runs (a copy it cannot
+  name the source of). The first other instruction with no
   lifted code (a ROM address, or RAM bytes that are a copy of the
   cartridge's or still the start-up contents) writes a stop report and ends
   the run (`docs/guides/usage.md`); `relift report` adds its target to the

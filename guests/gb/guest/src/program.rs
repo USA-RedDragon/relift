@@ -218,6 +218,11 @@ pub fn halt_bug_bytes(rom: &[u8], l: Loc) -> Option<[u8; 3]> {
 /// which the runtime reaches through its RAM table rather than dispatch.
 pub const RAM_UNIT: u32 = u32::MAX - 1;
 
+/// The bank of a [`Lifted::sleds`] entry that is a RAM range whose code the
+/// program fills from a ROM bank it chooses as it runs (`RamOps::unbound`):
+/// the release runtime runs it on the interpreter.
+pub const RT_RANGE: u32 = u32::MAX - 4;
+
 /// What earlier runs recorded in the learned file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Learned {

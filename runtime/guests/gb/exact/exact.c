@@ -95,6 +95,31 @@ typedef struct gbx {
 
 static gbx G;
 
+#ifdef RL_GB_LIFTED_ONLY
+/** @brief Bytes of an instruction and the code after it that rt_written compares with the cartridge. */
+#define RT_BYTES 8u
+#define RT_CACHE 4096u
+/** @brief Distinct byte values a run needs to count as a copy of the cartridge's: a ret before padding is in every ROM. */
+#define RT_DISTINCT 3
+
+typedef struct rt_slot {
+    uint64_t key;
+    uint8_t known, written;
+} rt_slot;
+
+static rt_slot g_rt[RT_CACHE];
+
+#define RT_RANGES 256u
+
+typedef struct rt_range {
+    uint16_t start, end;
+} rt_range;
+
+static rt_range g_rt_range[RT_RANGES];
+static uint32_t g_rt_ranges;
+static uint8_t g_boot[0x10000 - 0xC000];
+#endif
+
 static uint64_t interp(rl_ctx *c, uint8_t *mem);
 static uint64_t unlifted(rl_ctx *c, uint8_t *mem);
 static uint64_t ram_fn(rl_ctx *c, uint8_t *mem);
@@ -476,6 +501,14 @@ int rl_gbx_add_sled(uint32_t bank, uint16_t start, uint16_t end)
 {
     if (start >= end)
         return 0;
+    if (bank == RL_GB_RT_RANGE) {
+#ifdef RL_GB_LIFTED_ONLY
+        if (start < WINDOW_END || g_rt_ranges >= RT_RANGES)
+            return -1;
+        g_rt_range[g_rt_ranges++] = (rt_range){start, end};
+#endif
+        return 0;
+    }
     if (start >= WINDOW_END) {
         for (uint32_t a = start; a < end; a++)
             if (rl_gbx_add_ram((uint16_t)a, 0, sled_fn) != 0)
@@ -1027,24 +1060,11 @@ int rl_gb_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 }
 
 #ifdef RL_GB_LIFTED_ONLY
-/** @brief Bytes of an instruction and the code after it that rt_written compares with the cartridge. */
-#define RT_BYTES 8u
-#define RT_CACHE 4096u
-/** @brief Distinct byte values a run needs to count as a copy of the cartridge's: a ret before padding is in every ROM. */
-#define RT_DISTINCT 3
-
-typedef struct rt_slot {
-    uint64_t key;
-    uint8_t known, written;
-} rt_slot;
-
-static rt_slot g_rt[RT_CACHE];
-static uint8_t g_boot[0x10000 - 0xC000];
-
 /** @brief Forgets the answers and takes the bytes of work RAM and high RAM as the machine starts. */
 static void rt_reset(void)
 {
     memset(g_rt, 0, sizeof g_rt);
+    g_rt_ranges = 0;
     for (uint32_t a = 0xC000; a < 0x10000; a++)
         g_boot[a - 0xC000] = G.h ? rlgbd_peek(G.h, (uint16_t)a) : 0;
 }
@@ -1074,6 +1094,9 @@ static bool rom_holds(const uint8_t *b, size_t n)
  */
 static bool rt_written(uint16_t pc)
 {
+    for (uint32_t i = 0; i < g_rt_ranges; i++)
+        if (pc >= g_rt_range[i].start && pc < g_rt_range[i].end)
+            return true;
     uint8_t b[RT_BYTES];
     uint64_t k = 0xCBF29CE484222325ull;
     bool changed = false;

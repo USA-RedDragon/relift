@@ -415,6 +415,12 @@ pub fn build(
                     .iter()
                     .map(|&(s, e)| (relift_gb::program::RAM_UNIT, s, e)),
             );
+            l.sleds.extend(
+                r.ram_ops
+                    .unbound
+                    .iter()
+                    .map(|&(s, e)| (relift_gb::program::RT_RANGE, s, e)),
+            );
             l
         }
         None => relift_gb::program::lift_nothing(image_id),

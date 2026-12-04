@@ -20,7 +20,11 @@ typedef struct rl_gb_unit {
     uint32_t bank;
 } rl_gb_unit;
 
-/** @brief A run of nop instructions [start, end) in a unit's bank, or at RAM addresses, run as one loop (rl_gbx_add_sled). */
+/**
+ * @brief A run of nop instructions [start, end) in a unit's bank, or at RAM
+ * addresses, run as one loop (rl_gbx_add_sled); with the bank RL_GB_RT_RANGE,
+ * a RAM range whose code a release build runs on the interpreter.
+ */
 typedef struct rl_gb_sled {
     uint32_t bank;
     uint16_t start;
