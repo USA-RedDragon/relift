@@ -320,6 +320,11 @@ main() {
       while kill -0 "$$" 2>/dev/null && [ "$(find "$logs" -name 'mac-*.status' | wc -l)" -lt "$mac_total" ]; do
         sleep 1
       done
+      # Every mac job of this run has ended and the lock keeps the next run
+      # out: the test scratch the jobs left in the cache's target dirs (test
+      # programs, lifted projects and their builds; 6 GB after one run) goes,
+      # as on a runner. The cargo builds stay.
+      ssh -o BatchMode=yes "$CI_MAC" 'rm -rf "$HOME"/relift-ci/cache/*/target/tmp' || true
     ) &
     mac_holder=$!
   fi
