@@ -30,6 +30,7 @@ mod kat64;
 mod kat_avx;
 mod kat_avx64;
 mod kat_fp;
+mod outline;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -274,6 +275,7 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
     if class == "mod" {
         return Ok(render_dispatch(&ok));
     }
+    let ok: Vec<(Op, String)> = ok.iter().map(|(o, c)| (*o, prepare(c))).collect();
     Ok((0..chunks(class))
         .map(|k| render_chunk(&ok, class, k))
         .collect())
@@ -429,12 +431,20 @@ fn split(code: &str) -> String {
         if l == "    }" {
             break;
         }
-        if let Some(p) = l
-            .strip_prefix("        ")
-            .and_then(|r| r.strip_suffix(" => {"))
-            .filter(|p| !p.starts_with(' '))
-        {
+        if let Some(first) = l.strip_prefix("        ").filter(|p| p.starts_with("0x")) {
             let start = i;
+            let mut p = first.to_string();
+            while !p.ends_with(" => {") {
+                i += 1;
+                match lines.get(i).and_then(|c| c.strip_prefix("        | ")) {
+                    Some(c) => {
+                        p.push_str(" | ");
+                        p.push_str(c);
+                    }
+                    None => return code.to_string(),
+                }
+            }
+            let p = p.trim_end_matches(" => {");
             while i < lines.len() && lines[i] != "        }" {
                 i += 1;
             }
@@ -690,34 +700,94 @@ fn render_chunk(ok: &[(Op, String)], class: &str, k: usize) -> String {
     } else {
         "use relift_cpu_x86_rt::regs;\n\n"
     });
+    let _ = writeln!(out, "use {} as xh;\n", shared_crate());
     for (i, (o, code)) in ok.iter().enumerate() {
         if class_of(o) == class && at[i] == k {
-            let mut code = flatten(&code.replace("st: &mut St)", "st: &mut St<'_>)"))
-                .replace("pub(super) fn ", "pub fn ")
-                .replace("crate::", "relift_cpu_x86_rt::");
-            if long {
-                code = code
-                    .replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
-                    .replace(
-                        "LiftError::Unsupported(ENC)",
-                        "LiftError::Unsupported64(ENC)",
-                    );
-            }
-            out.push_str(&code);
+            out.push_str(code);
             out.push('\n');
         }
     }
     out
 }
 
-/// `Cargo.toml` of crate `k` of map `class`.
+/// `code`, one template as the evaluator wrote it, as the template crates
+/// hold it: flattened, public, and with the paths of the template runtime.
+fn prepare(code: &str) -> String {
+    let mut code = flatten(&code.replace("st: &mut St)", "st: &mut St<'_>)"))
+        .replace("pub(super) fn ", "pub fn ")
+        .replace("crate::", "relift_cpu_x86_rt::");
+    if bits() == "64" {
+        code = code
+            .replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
+            .replace(
+                "LiftError::Unsupported(ENC)",
+                "LiftError::Unsupported64(ENC)",
+            );
+    }
+    code
+}
+
+/// The templates of `ok` prepared, with the runs they repeat moved into
+/// the shared crate's helpers, and that crate's `lib.rs`.
+fn outlined(ok: &[(Op, String)]) -> (Vec<(Op, String)>, String) {
+    let codes: Vec<String> = ok.iter().map(|(_, c)| prepare(c)).collect();
+    let o = outline::outline(&codes);
+    eprintln!("{} shared helpers", o.count);
+    let long = bits() == "64";
+    let mut lib = String::from(HEADER);
+    let _ = writeln!(
+        lib,
+        "//!\n//! The statements the {} templates share, one function per run that\n//! recurs (`cpus/x86/gen/src/outline.rs`).",
+        if long { "64-bit mode" } else { "32-bit" }
+    );
+    lib.push_str("\n#![allow(non_snake_case, unused, clippy::all)]\n\nuse relift_ir::{BinOp, Builder, CmpOp, Order, UnOp, Value, Width};\n\n");
+    lib.push_str("use relift_cpu_x86_rt::lift::rt::{self, St, Target};\n");
+    lib.push_str(if long {
+        "use relift_cpu_x86_rt::regs64 as regs;\n\n"
+    } else {
+        "use relift_cpu_x86_rt::regs;\n\n"
+    });
+    lib.push_str(&o.helpers);
+    let ok = ok.iter().map(|(op, _)| *op).zip(o.codes).collect();
+    (ok, lib)
+}
+
+/// The Rust name of the current mode's shared crate.
+fn shared_crate() -> String {
+    format!("relift_cpu_x86_t{}_shared", bits())
+}
+
+/// `Cargo.toml` of crate `k` of map `class`, or of the shared crate for
+/// `class` `shared`.
 fn render_manifest(class: &str, k: usize) -> String {
     let long = bits() == "64";
+    let (name, what, shared) = if class == "shared" {
+        (
+            shared_crate().replace('_', "-"),
+            format!(
+                "The statements the {} templates of relift-cpu-x86 share",
+                if long { "64-bit mode" } else { "32-bit" }
+            ),
+            String::new(),
+        )
+    } else {
+        (
+            chunk_crate(class, k).replace('_', "-"),
+            format!(
+                "Part {k} of the {} templates of map {class} of relift-cpu-x86",
+                if long { "64-bit mode" } else { "32-bit" }
+            ),
+            format!(
+                "{} = {{ workspace = true }}\n",
+                shared_crate().replace('_', "-")
+            ),
+        )
+    };
     format!(
         "# Generated by relift-cpu-x86-gen (cpus/x86/gen/README.md); do not edit.\n\
          [package]\n\
-         name = \"{}\"\n\
-         description = \"Part {k} of the {} templates of map {class} of relift-cpu-x86, generated from the MIT Sail x86 model\"\n\
+         name = \"{name}\"\n\
+         description = \"{what}, generated from the MIT Sail x86 model\"\n\
          version.workspace = true\n\
          edition.workspace = true\n\
          license.workspace = true\n\
@@ -733,12 +803,11 @@ fn render_manifest(class: &str, k: usize) -> String {
          \n\
          [dependencies]\n\
          relift-cpu-x86-rt = {{ workspace = true }}\n\
+         {shared}\
          relift-ir = {{ workspace = true }}\n\
          \n\
          [lints]\n\
-         workspace = true\n",
-        chunk_crate(class, k).replace('_', "-"),
-        if long { "64-bit mode" } else { "32-bit" }
+         workspace = true\n"
     )
 }
 
@@ -755,20 +824,24 @@ fn render_all(ok: &[(Op, String)]) -> Vec<(String, String)> {
     } else {
         "encoding"
     };
+    let (shaped, lib) = outlined(ok);
+    let sdir = format!("cpus/x86/templates/{}-shared", bits());
     let mut out = vec![
         (
             format!("cpus/x86/src/lift/{set}/mod.rs"),
-            render_dispatch(ok),
+            render_dispatch(&shaped),
         ),
         (
             format!("cpus/x86/rt/src/lift/{enc}.rs"),
             render_encoding(ok),
         ),
+        (format!("{sdir}/src/lib.rs"), lib),
+        (format!("{sdir}/Cargo.toml"), render_manifest("shared", 0)),
     ];
     for class in &CLASSES[1..] {
         for k in 0..chunks(class) {
             let dir = chunk_dir(class, k);
-            out.push((format!("{dir}/src/lib.rs"), render_chunk(ok, class, k)));
+            out.push((format!("{dir}/src/lib.rs"), render_chunk(&shaped, class, k)));
             out.push((format!("{dir}/Cargo.toml"), render_manifest(class, k)));
         }
     }

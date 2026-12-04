@@ -374,9 +374,38 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
-        member: X86_TEMPLATES,
-        why: "a crate of generated x86 templates (cpus/x86/templates), over the template runtime only; the generator makes and names them",
+        member: "relift-cpu-x86-t32-shared",
+        why: "the statements the generated 32-bit x86 templates share (cpus/x86/gen/src/outline.rs), over the template runtime only",
         normal: &["relift-cpu-x86-rt", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-t64-shared",
+        why: "the statements the generated 64-bit mode x86 templates share (cpus/x86/gen/src/outline.rs), over the template runtime only",
+        normal: &["relift-cpu-x86-rt", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: X86_TEMPLATES_32,
+        why: "a crate of generated 32-bit x86 templates (cpus/x86/templates), over the template runtime and their shared statements; the generator makes and names them",
+        normal: &[
+            "relift-cpu-x86-rt",
+            "relift-cpu-x86-t32-shared",
+            "relift-ir",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: X86_TEMPLATES_64,
+        why: "a crate of generated 64-bit mode x86 templates (cpus/x86/templates), over the template runtime and their shared statements; the generator makes and names them",
+        normal: &[
+            "relift-cpu-x86-rt",
+            "relift-cpu-x86-t64-shared",
+            "relift-ir",
+        ],
         dev: NONE,
         build: NONE,
     },
@@ -1190,15 +1219,22 @@ impl Workspace {
     }
 }
 
-/// The row of every generated x86 template crate (`cpus/x86/templates/*`,
-/// named `relift-cpu-x86-t<bits>-<map>-<k>`): the generator fixes how many
-/// there are, so they share one row.
-const X86_TEMPLATES: &str = "relift-cpu-x86-t*";
+/// The row of every generated 32-bit x86 template crate
+/// (`cpus/x86/templates/32-*`, named `relift-cpu-x86-t32-<map>-<k>`): the
+/// generator fixes how many there are, so they share one row.
+const X86_TEMPLATES_32: &str = "relift-cpu-x86-t32-*";
+
+/// The row of every generated 64-bit mode x86 template crate.
+const X86_TEMPLATES_64: &str = "relift-cpu-x86-t64-*";
 
 /// The charter row name of member `name`.
 fn row_name(name: &str) -> &str {
-    if name.starts_with("relift-cpu-x86-t") {
-        X86_TEMPLATES
+    if name.ends_with("-shared") {
+        name
+    } else if name.starts_with("relift-cpu-x86-t32-") {
+        X86_TEMPLATES_32
+    } else if name.starts_with("relift-cpu-x86-t64-") {
+        X86_TEMPLATES_64
     } else {
         name
     }
