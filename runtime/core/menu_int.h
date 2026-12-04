@@ -61,6 +61,8 @@ typedef struct rl_menu_row {
     char title[128], sub[LINE_LEN], sub2[LINE_LEN], value[96];
     int pills[3], npills;
     bool on, selected;
+    /** @brief A locked_when holds: the row takes no input and its value is the locked note. */
+    bool locked;
     float frac;
     /** @brief The column on a two-column page (-1: flow). */
     int col;

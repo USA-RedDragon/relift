@@ -47,6 +47,15 @@ RL_RUNTIME_API void rl_report_info(const char *key, const char *value);
 RL_RUNTIME_API const char *rl_report_info_value(const char *key);
 
 /**
+ * @brief Reports the area of the game the player is in (a map, a level, a stage: the game's own name for it), or ""
+ * for none (the title, a load). Thread safe; copies name. A host feature or a mod that keeps something per area reads
+ * it with rl_app_area.
+ */
+RL_RUNTIME_API void rl_app_set_area(const char *name);
+/** @brief Copies the area rl_app_set_area last gave into out (cap bytes, always ended); returns its length. */
+RL_RUNTIME_API size_t rl_app_area(char *out, size_t cap);
+
+/**
  * @brief The title for the first of the locale tags (such as "ja", "en_GB.UTF-8", "zh-Hant-TW", or a language key
  * such as "French") that matches a language the game has, else the registered default language's title, else the
  * first title. NULL when no title is registered. Tags that are NULL or empty are skipped.

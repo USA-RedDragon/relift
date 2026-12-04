@@ -350,6 +350,70 @@ static int runtime_choice_index(const char (*cv)[128], uint32_t n, const char *v
     return want ? at : 0;
 }
 
+/** @brief Whether the condition `key=value` or `key!=value` of length n holds now. */
+static bool condition_holds(const char *cond, size_t n)
+{
+    const char *eq = memchr(cond, '=', n);
+    if (!eq)
+        return false;
+    bool not = eq > cond && eq[-1] == '!';
+    char key[160], v[256], want[256];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - cond - (not ? 1 : 0)), cond);
+    snprintf(want, sizeof want, "%.*s", (int)(cond + n - eq - 1), eq + 1);
+    if (!rl_settings_def(key))
+        return false;
+    rl_setting_text(key, RL_SOURCE_ENV, v, sizeof v);
+    return not ? strcmp(v, want) != 0 : !strcmp(v, want);
+}
+
+/** @brief Whether d's shown_when (`key=value`) holds now; true without one. */
+static bool shown_when_holds(const rl_setting_def *d)
+{
+    if (!d->shown_when || !strchr(d->shown_when, '='))
+        return true;
+    return condition_holds(d->shown_when, strlen(d->shown_when));
+}
+
+/** @brief d's locked note while a locked_when condition holds (the note of the first one that does; "" with no note),
+ * NULL when d is not locked. */
+static const char *locked_note_of(const rl_setting_def *d, char *out, size_t cap)
+{
+    if (!d || !d->locked_when || !*d->locked_when)
+        return NULL;
+    const char *c = d->locked_when, *n = d->locked_note ? d->locked_note : "";
+    for (;;) {
+        const char *ce = strchr(c, ';'), *ne = strchr(n, ';');
+        size_t cl = ce ? (size_t)(ce - c) : strlen(c), nl = ne ? (size_t)(ne - n) : strlen(n);
+        if (condition_holds(c, cl)) {
+            snprintf(out, cap, "%.*s", (int)nl, n);
+            return out;
+        }
+        if (!ce)
+            return NULL;
+        c = ce + 1;
+        n = ne ? ne + 1 : n + strlen(n);
+    }
+}
+
+/** @brief The text of number x as d's number_format asks: digits after the point as the format has zeros, then its
+ * unit; "%g" without a format. */
+static void number_text(const rl_setting_def *d, double x, char *out, size_t cap)
+{
+    const char *f = d->number_format;
+    if (!f || !*f) {
+        snprintf(out, cap, "%g", x);
+        return;
+    }
+    const char *dot = strchr(f, '.');
+    int decimals = 0;
+    const char *end = dot ? dot + 1 : f;
+    while (dot && *end == '0')
+        decimals++, end++;
+    while (!dot && *end == '0')
+        end++;
+    snprintf(out, cap, "%.*f%s", decimals, x, end);
+}
+
 /** @brief Fills r for the setting d on a page. */
 static void setting_row(row *r, const rl_setting_def *d)
 {
@@ -408,7 +472,7 @@ static void setting_row(row *r, const rl_setting_def *d)
         else if (d->type == RL_SETTING_INT && lo >= 50 && hi <= 200)
             snprintf(r->value, sizeof r->value, "%d%%", (int)x);
         else
-            snprintf(r->value, sizeof r->value, "%g", x);
+            number_text(d, x, r->value, sizeof r->value);
         sentence(r->sub, sizeof r->sub, d->help);
         break;
     }
@@ -436,6 +500,12 @@ static void setting_row(row *r, const rl_setting_def *d)
         add_pill(r, PL_ALL);
     if (d->apply == RL_APPLY_START && !g.launcher)
         add_pill(r, pending_change(d) ? PL_PENDING : PL_NEXT);
+    char note[96];
+    if (locked_note_of(d, note, sizeof note)) {
+        r->locked = true;
+        if (*note)
+            snprintf(r->value, sizeof r->value, "%s", note);
+    }
 }
 
 typedef struct entry {
@@ -448,20 +518,6 @@ static int by_order(const void *a, const void *b)
 {
     const entry *x = a, *y = b;
     return (x->order > y->order) - (x->order < y->order);
-}
-
-/** @brief Whether d's shown_when (`key=value`) holds now; true without one. */
-static bool shown_when_holds(const rl_setting_def *d)
-{
-    const char *eq = d->shown_when ? strchr(d->shown_when, '=') : NULL;
-    if (!eq)
-        return true;
-    char key[160], v[256];
-    snprintf(key, sizeof key, "%.*s", (int)(eq - d->shown_when), d->shown_when);
-    if (!rl_settings_def(key))
-        return false;
-    rl_setting_text(key, RL_SOURCE_ENV, v, sizeof v);
-    return !strcmp(v, eq + 1);
 }
 
 /** @brief Whether d shows: a mod's own row only while its mod (the setting mod.<owner>) is on, and a row with
@@ -921,7 +977,8 @@ static bool focusable(const row *r)
 
 static void queue(const char *key, const char *val, bool all)
 {
-    if (g.ntodo >= PENDING_MAX)
+    char note[96];
+    if (g.ntodo >= PENDING_MAX || locked_note_of(rl_settings_def(key), note, sizeof note))
         return;
     pending *p = &g.todo[g.ntodo++];
     snprintf(p->key, sizeof p->key, "%s", key);
@@ -1917,6 +1974,22 @@ int rl_menu_test_next_start(const char *title)
             for (int p = 0; p < rows[i].npills; p++)
                 if (rows[i].pills[p] == PL_NEXT || rows[i].pills[p] == PL_PENDING)
                     r = rows[i].pills[p] == PL_PENDING;
+    pthread_mutex_unlock(&g.lock);
+    return r;
+}
+
+int rl_menu_test_row_value(const char *title, char *value, size_t cap)
+{
+    pthread_mutex_lock(&g.lock);
+    static row rows[ROWS_MAX];
+    char t[192];
+    bool two;
+    int n = g.state == RL_MENU_SETTINGS ? view_rows(rows, t, sizeof t, &two) : 0, r = -1;
+    for (int i = 0; i < n; i++)
+        if (!strcmp(rows[i].title, title)) {
+            snprintf(value, cap, "%s", rows[i].value);
+            r = rows[i].locked;
+        }
     pthread_mutex_unlock(&g.lock);
     return r;
 }

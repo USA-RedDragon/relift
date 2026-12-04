@@ -161,6 +161,19 @@ typedef struct rl_setting_def {
      * rl_setting_text gives it: a choice's name, true or false, a number) is the one named.
      */
     const char *shown_when;
+    /**
+     * @brief Conditions, `;` separated, each `<setting key>=<value>` or `<setting key>!=<value>`, or NULL: while one
+     * holds the settings screen draws the row locked (it takes no input) and shows the matching locked_note in place
+     * of its value.
+     */
+    const char *locked_when;
+    /** @brief The words a locked row shows, `;` separated like locked_when's conditions (the first holding one's). */
+    const char *locked_note;
+    /**
+     * @brief How a number row's value reads, or NULL: digits then a unit, "0.0x" for one decimal and an x, "0.00"
+     * for two decimals, "0" for a whole number plus any text after the last digit.
+     */
+    const char *number_format;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */

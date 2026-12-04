@@ -175,6 +175,11 @@ RL_RUNTIME_API uint32_t rl_menu_test_rows(char *title, size_t title_size, char (
  * change waits for the next start), -1 none.
  */
 RL_RUNTIME_API int rl_menu_test_next_start(const char *title);
+/**
+ * @brief Tests: the value text of the row titled title on the view now, copied into value; returns 1 when the row is
+ * locked, 0 when not, -1 when there is no such row.
+ */
+RL_RUNTIME_API int rl_menu_test_row_value(const char *title, char *value, size_t cap);
 /** @brief Tests: the focused row's index in the content (-1 when the page list has the focus). */
 RL_RUNTIME_API int rl_menu_test_focus(void);
 /** @brief Tests: the hint lines the open pause sheet draws under its card (1 or 2; 0 with no keyboard; -1 when it is not open). */
