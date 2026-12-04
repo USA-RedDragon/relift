@@ -850,10 +850,17 @@ mod tests {
     #[test]
     fn the_x86_64_program_description_includes_the_x64_layer_and_the_hwcap() {
         let p = place(vec![input("tiny", Role::Main, TINY64)], Vec::new()).expect("places");
-        let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], true);
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            true,
+        );
         assert!(c.contains("#include \"x64.h\""));
         assert!(c.contains("rl_x64_set_trampoline(1)"));
-        assert!(c.contains(&format!(".hwcap = UINT64_C({:#x})", Arch::X64.hwcap())));
+        assert!(c.contains(&format!(".hwcap = UINT64_C({:#x})", Arch::X64.hwcap(crate::cpu::GuestCpu::CortexA57))));
         assert!(c.contains(&format!(
             ".vdso_base = UINT64_C({:#x})",
             p.vdso_base.unwrap()
