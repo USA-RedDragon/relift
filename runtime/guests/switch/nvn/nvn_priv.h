@@ -783,6 +783,15 @@ bool nvn_v1_program(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t
 bool nvn_v1_sph(const uint8_t *b, int *stage);
 /** @brief The NVNshaderStage of the program at code (vertex 0, fragment 1, geometry 2, tessellation control 3 and evaluation 4, compute 5). */
 int nvn_shader_stage(const uint8_t *mem, uint64_t code);
+/** @brief The byte of a GLSLC control section that names the program's stage (NVNshaderStage). */
+#define NVN_GLSLC_STAGE_BYTE 0x56u
+/**
+ * @brief The NVNshaderStage of the program at code whose GLSLC control section is at control (0 for none): the
+ * section's stage byte when it names the task or mesh stage (6 or 7), else the SPH's (nvn_shader_stage). NVIDIA types
+ * a task program, and a mesh program without one, as a vertex program in the SPH, and a mesh program after a task
+ * program as a tessellation evaluation one: only the section tells them apart.
+ */
+int nvn_program_stage(const uint8_t *mem, uint64_t code, uint64_t control);
 /**
  * @brief Tells the launch warm-up of a program the game gave a stage: a compute
  * program's pipeline can only be made with the workgroup size its control
