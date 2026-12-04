@@ -38,6 +38,7 @@ enum rl_i386_nr {
     I386_geteuid = 49,
     I386_getegid = 50,
     I386_ioctl = 54,
+    I386_fcntl = 55,
     I386_umask = 60,
     I386_dup2 = 63,
     I386_getppid = 64,
