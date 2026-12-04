@@ -77,7 +77,9 @@ fn a_new_file_in_a_lifting_crate_moves_the_hash() {
     assert_ne!(hash(&root), before);
 }
 
-fn deps_of(root: &Path, krate: &str) -> BTreeSet<String> {
+/// The relift crates `krate` links: each name with its own `path` (relative
+/// to `krate`) when the manifest gives one, else `None` (a workspace one).
+fn deps_of(root: &Path, krate: &str) -> BTreeSet<(String, Option<String>)> {
     let t = fs::read_to_string(root.join(krate).join("Cargo.toml")).expect("Cargo.toml");
     let mut out = BTreeSet::new();
     let mut on = false;
@@ -88,7 +90,12 @@ fn deps_of(root: &Path, krate: &str) -> BTreeSet<String> {
             && line.starts_with("relift-")
             && let Some(n) = line.split(['=', ' ']).next()
         {
-            out.insert(n.to_string());
+            let own = line
+                .split("path = \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next())
+                .map(String::from);
+            out.insert((n.to_string(), own));
         }
     }
     out
@@ -108,8 +115,11 @@ fn every_crate_a_lifting_crate_links_is_hashed() {
     };
     let listed: BTreeSet<&str> = lift_hash::CRATES.iter().copied().collect();
     for c in lift_hash::CRATES {
-        for d in deps_of(&root, c) {
-            let p = path_of(&d);
+        for (d, own) in deps_of(&root, c) {
+            let p = match own {
+                Some(rel) => Path::new(c).join(rel).to_string_lossy().into_owned(),
+                None => path_of(&d),
+            };
             assert!(
                 listed.contains(p.as_str()),
                 "{c} links {d} ({p}), which is not hashed"

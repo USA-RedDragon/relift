@@ -162,6 +162,11 @@ void rl_present_slot_end_after(rl_present *p, const rl_present_slot *s, uint32_t
 /** @brief How slot pictures (the backend's own way, as rl_window_set_fit says) fill the window: to fit, or by whole multiples. */
 void rl_present_set_fit(rl_present *p, bool fit);
 /**
+ * @brief Tests: the clock that times game frames (when a slot is handed over) and frame generation's dues, so a test
+ * gives its frames fixed times whatever the host's load; NULL is the host's clock again.
+ */
+void rl_present_test_clock(uint64_t (*clock)(void));
+/**
  * @brief Where the presenter last drew its picture in the window's pixels, and that picture's size in the guest's
  * pixels (for mapping a pointer to a frame pixel); false before the first frame.
  */
