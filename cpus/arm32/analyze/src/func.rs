@@ -298,7 +298,7 @@ const MAX_PROBE_BODY: usize = 1 << 15;
 /// The most instructions in a row a code address candidate's run may
 /// reach that only go on to the next one: data (graphics, text) decodes
 /// as such runs for kilobytes, compiled code branches far sooner.
-const MAX_PROBE_STRAIGHT: usize = 1 << 12;
+const MAX_PROBE_STRAIGHT: usize = 1 << 14;
 
 /// The most values a DMA address may take for a transfer to make a copy
 /// for each.
