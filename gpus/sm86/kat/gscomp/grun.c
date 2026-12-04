@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../../../runtime/guests/switch/nvn/nvn_gs_table.h"
+#include "nvn_gs_table.h"
 #define CK(x) do { VkResult r_ = (x); if (r_) { fprintf(stderr, "line %d: %s = %d\n", __LINE__, #x, r_); exit(1); } } while (0)
 
 static VkDevice dev; static VkPhysicalDevice pd; static VkQueue q; static VkCommandPool cp;
@@ -199,6 +199,13 @@ int main(int argc, char **argv) {
     const char *want = getenv("XRUN_DEV") ? getenv("XRUN_DEV") : "NVIDIA";
     VkApplicationInfo ai = { VK_STRUCTURE_TYPE_APPLICATION_INFO, 0, "grun", 1, 0, 0, VK_API_VERSION_1_3 };
     VkInstanceCreateInfo ici = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, 0, 0, &ai };
+    const char *iext[] = { "VK_KHR_portability_enumeration" };
+    uint32_t nie = 0; vkEnumerateInstanceExtensionProperties(0, &nie, 0);
+    VkExtensionProperties *iep = calloc(nie + 1, sizeof *iep); vkEnumerateInstanceExtensionProperties(0, &nie, iep);
+    for (uint32_t i = 0; i < nie; i++)
+        if (!strcmp(iep[i].extensionName, iext[0])) {
+            ici.flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR; ici.enabledExtensionCount = 1; ici.ppEnabledExtensionNames = iext;
+        }
     VkInstance inst; CK(vkCreateInstance(&ici, 0, &inst));
     uint32_t n = 8; VkPhysicalDevice pds[8]; CK(vkEnumeratePhysicalDevices(inst, &n, pds));
     for (uint32_t i = 0; i < n; i++) {
@@ -219,8 +226,15 @@ int main(int argc, char **argv) {
     VkPhysicalDeviceFeatures2 f2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f11 };
     f2.features.geometryShader = real; f2.features.shaderInt64 = 1; f2.features.vertexPipelineStoresAndAtomics = 1;
     f2.features.shaderClipDistance = 1;
-    const char *ext[] = { "VK_EXT_transform_feedback" };
-    VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f2, 0, 1, &qi, 0, 0, real ? 1u : 0u, ext };
+    const char *ext[2] = { "VK_EXT_transform_feedback", "VK_KHR_portability_subset" };
+    uint32_t nde = 0; vkEnumerateDeviceExtensionProperties(pd, 0, &nde, 0);
+    VkExtensionProperties *dep = calloc(nde + 1, sizeof *dep); vkEnumerateDeviceExtensionProperties(pd, 0, &nde, dep);
+    uint32_t next = real ? 1u : 0u;
+    for (uint32_t i = 0; i < nde; i++)
+        if (!strcmp(dep[i].extensionName, ext[1])) ext[next++] = ext[1];
+    const char **extp = real ? ext : ext + 1;
+    if (!real) next = next ? 1u : 0u;
+    VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f2, 0, 1, &qi, 0, 0, next, extp };
     CK(vkCreateDevice(pd, &dci, 0, &dev));
     vkGetDeviceQueue(dev, 0, 0, &q);
     bind_xfb = (PFN_vkCmdBindTransformFeedbackBuffersEXT)vkGetDeviceProcAddr(dev, "vkCmdBindTransformFeedbackBuffersEXT");

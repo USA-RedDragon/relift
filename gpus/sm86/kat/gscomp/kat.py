@@ -15,9 +15,11 @@ the records packed as nvn_xfb_pack packs them.
 
 also writes, for each case that passes, its programs and the GLSL's SPIR-V to the record.
 
-    python3 -I kat/gscomp/kat.py <absolute work dir> --replay tests/kat/gscomp.txt
+    python3 -I kat/gscomp/kat.py <absolute work dir> --replay tests/kat/gscomp.txt [--export <dir>]
 
-with KAT_DEV and KAT_HOST translates the recorded programs for the host and runs both back ends on KAT_DEV, which
+with --export it only translates, into <dir> with run.json, for a device without the build (the Mac, whose MoltenVK has
+no geometry shader: there `python3 kat.py <work dir> --run <dir>` runs the compute back end and compares the packed
+capture with the NVIDIA capture the record holds). With KAT_DEV and KAT_HOST translates the recorded programs for the host and runs both back ends on KAT_DEV, which
 needs neither the NVIDIA device, glslangValidator nor zstd (CI: KAT_DEV=llvmpipe KAT_HOST=lavapipe).
 Needs spirv-val, a C compiler with the Vulkan headers, and `cargo build --release -p relift-switch-shaders -p
 relift-gpu-sm86 --example xlate` in CARGO_TARGET_DIR (default target/).
@@ -29,7 +31,10 @@ ROOT = os.path.abspath(os.path.join(HERE, '../../../..'))
 TARGET = os.environ.get('CARGO_TARGET_DIR', os.path.join(ROOT, 'target'))
 XLATE = os.path.join(TARGET, 'release/examples/xlate')
 SHADERS = os.path.join(TARGET, 'release/relift-shaders')
-spec = importlib.util.spec_from_file_location('xfbkat', os.path.join(HERE, '../xfb/kat.py'))
+XFB = os.path.join(HERE, '../xfb/kat.py')
+if not os.path.exists(XFB):
+    XFB = os.path.join(HERE, 'xfbkat.py')
+spec = importlib.util.spec_from_file_location('xfbkat', XFB)
 xfb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(xfb)
 run = xfb.run
@@ -40,7 +45,9 @@ LIBS = os.environ.get('XRUN_LIBS', '-lvulkan').split()
 
 def build(work):
     inc = ['-I' + i for i in os.environ.get('KAT_VK_INCLUDE', '').split()]
-    run(['cc', '-O1'] + inc + ['-o', os.path.join(work, 'grun'), os.path.join(HERE, 'grun.c')] + LIBS)
+    gs_table = [os.path.join(HERE, '../../../../runtime/guests/switch/nvn'), HERE]
+    run(['cc', '-O1'] + inc + ['-I' + d for d in gs_table] + ['-o', os.path.join(work, 'grun'),
+                                                                os.path.join(HERE, 'grun.c')] + LIBS)
 
 
 def glsl(work, name, d):
@@ -95,7 +102,7 @@ def pack(scratch, record, stride, select, size, topo, slots):
     return bytes(out), pos
 
 
-def compare(work, name, case, spv, vs_sass, gs_sass, host):
+def compare(work, name, case, spv, vs_sass, gs_sass, host, answer=None, export=None):
     """Translates the SASS for host and runs both back ends; whether they agree."""
     o = os.path.join(work, name)
     sel = '%d:%s' % (case['stride'], ','.join(str(b) for b in case['select']))
@@ -115,6 +122,16 @@ def compare(work, name, case, spv, vs_sass, gs_sass, host):
               6: max(count - 2, 0), 10: count // 4, 11: max(count - 3, 0), 12: count // 6,
               13: (count - 4) // 2 if count > 5 else 0}[mode]
     slots = nprims * per_prim
+    if export:
+        for f in ('vs-stash.spv', 'gs-comp.spv', 'pass.spv'):
+            subprocess.run(['cp', os.path.join(o, f), os.path.join(export, '%s-%s' % (name, f))])
+        subprocess.run(['cp', spv['frag'], os.path.join(export, name + '-frag.spv')])
+        return {'name': name, 'case': case, 'record': record, 'slots': slots, 'rows': rows, 'topo': topo, 'inv': inv,
+                'maxv': maxv, 'answer': answer[1].hex(), 'count': answer[0]}
+    if answer is not None and os.environ.get('KAT_RECORDED'):
+        return run_recorded(work, name, case, (vsp, gsp, pp, spv['frag']), dict(
+            record=record, slots=slots, rows=rows, topo=topo, inv=inv, maxv=maxv, answer=answer[1].hex(),
+            count=answer[0]))
     env = dict(os.environ)
     if os.environ.get('KAT_DEV'):
         env['XRUN_DEV'] = os.environ['KAT_DEV']
@@ -158,6 +175,30 @@ def compare(work, name, case, spv, vs_sass, gs_sass, host):
     return ok
 
 
+def run_recorded(work, name, case, spvs, e):
+    """Runs the compute back end on KAT_DEV and compares the packed capture with the recorded NVIDIA one."""
+    vsp, gsp, pp, fs = spvs
+    env = dict(os.environ)
+    if os.environ.get('KAT_DEV'):
+        env['XRUN_DEV'] = os.environ['KAT_DEV']
+    cd = os.path.join(work, name, 'comp')
+    os.makedirs(cd, exist_ok=True)
+    run([os.path.join(work, 'grun'), 'comp', vsp, gsp, pp, fs, str(case['mode']), str(case['count']),
+         str(case.get('indexed', 0)), str(case['stride']), str(e['record']), str(e['slots']), str(e['rows']),
+         str(e['topo']), str(e['inv']), str(e['maxv']), cd], env=env)
+    answer = bytes.fromhex(e['answer'])
+    got, n = pack(open(os.path.join(cd, 'scratch.bin'), 'rb').read(), e['record'], case['stride'], case['select'],
+                  len(answer), e['topo'], e['slots'])
+    words = lambda b: struct.unpack('<%dI' % (len(b) // 4), b)
+    dc = sum(1 for x, y in zip(words(answer), words(got)) if x != y)
+    img = open(os.path.join(cd, 'image.raw'), 'rb').read()
+    lit = sum(1 for i in range(0, len(img), 16) if any(img[i:i + 16]))
+    good = dc == 0 and n == e['count'] and n > 0
+    print('%s: recorded capture: %d bytes (recorded %d), %d words differ, %d pixels lit%s' % (
+        name, n, e['count'], dc, lit, '' if good else '  <-- DIFFERS'))
+    return good
+
+
 def one(work, name):
     d = os.path.join(HERE, 'cases', name)
     case = json.load(open(os.path.join(d, 'case.json')))
@@ -184,11 +225,14 @@ def one(work, name):
         for k in ('vert', 'geom'):
             RECORD.append('sass %s %s' % (k, open(progs[k][0], 'rb').read().hex()))
         RECORD.append('spv frag %s' % open(spv['frag'], 'rb').read().hex())
+        rs = os.path.join(o, 'real-sass')
+        RECORD.append('answer %s %s' % (open(os.path.join(rs, 'count.txt')).read().strip(),
+                                        open(os.path.join(rs, 'capture.bin'), 'rb').read().hex()))
     subprocess.run(['rm', '-rf', os.path.join(o, 'tree'), os.path.join(o, 'c.bin')])
     return ok
 
 
-def replay(work, path):
+def replay(work, path, export=None):
     cases, cur = [], None
     for line in open(path):
         kind, rest = line.rstrip('\n').split(' ', 1)
@@ -196,13 +240,16 @@ def replay(work, path):
             name, js = rest.split(' ', 1)
             cur = {'name': name, 'case': json.loads(js), 'sass': {}, 'spv': {}}
             cases.append(cur)
+        elif kind == 'answer':
+            n, hx = rest.split(' ')
+            cur['answer'] = (int(n), bytes.fromhex(hx))
         else:
             k, hx = rest.split(' ')
             cur['sass' if kind == 'sass' else 'spv'][k] = bytes.fromhex(hx)
     if not cases:
         sys.exit('no cases in %s' % path)
     host = os.environ['KAT_HOST']
-    bad = []
+    bad, entries = [], []
     for c in cases:
         o = os.path.join(work, c['name'])
         os.makedirs(o, exist_ok=True)
@@ -213,8 +260,17 @@ def replay(work, path):
         for k, b in c['sass'].items():
             sass[k] = os.path.join(o, '%s.bin' % k)
             open(sass[k], 'wb').write(b)
-        if not compare(work, c['name'], c['case'], spv, sass['vert'], sass['geom'], host):
+        r = compare(work, c['name'], c['case'], spv, sass['vert'], sass['geom'], host, c.get('answer'), export)
+        if export:
+            entries.append(r)
+        elif not r:
             bad.append(c['name'])
+    if export:
+        json.dump(entries, open(os.path.join(export, 'run.json'), 'w'))
+        subprocess.run(['cp', os.path.abspath(__file__), os.path.join(HERE, 'grun.c'), export])
+        subprocess.run(['cp', os.path.join(HERE, '../xfb/kat.py'), os.path.join(export, 'xfbkat.py')])
+        print('%d cases translated for %s into %s' % (len(entries), host, export))
+        return
     if bad:
         sys.exit('differ: %s' % ' '.join(bad))
 
@@ -229,7 +285,18 @@ def main():
     if args[:1] == ['--replay']:
         if not os.environ.get('KAT_HOST'):
             sys.exit('--replay needs KAT_HOST=<preset of the device>')
+        if args[2:3] == ['--export']:
+            return replay(work, args[1], os.path.abspath(args[3]))
         return replay(work, args[1])
+    if args[:1] == ['--run']:
+        d = os.path.abspath(args[1])
+        entries = json.load(open(os.path.join(d, 'run.json')))
+        bad = [e['name'] for e in entries if not run_recorded(work, e['name'], e['case'], tuple(
+            os.path.join(d, '%s-%s' % (e['name'], f)) for f in ('vs-stash.spv', 'gs-comp.spv', 'pass.spv', 'frag.spv')),
+            e)]
+        if bad:
+            sys.exit('differ: %s' % ' '.join(bad))
+        return
     global RECORD
     record = None
     if args[:1] == ['--record']:
