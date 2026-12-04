@@ -1354,7 +1354,7 @@ impl<'a> Driver<'a> {
                 .iter()
                 .filter(|l| !solid.contains(l))
                 .filter(|l| {
-                    l.thumb && l.copy.is_some_and(|c| self.arm_copy(c))
+                    guess(l) && l.thumb && l.copy.is_some_and(|c| self.arm_copy(c))
                         || crosses(l, &strong)
                         || guess(l) && !fed.contains(l) && crosses(l, &medium)
                 })
