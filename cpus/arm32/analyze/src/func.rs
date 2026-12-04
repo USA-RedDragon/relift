@@ -295,10 +295,33 @@ fn shape(a: Abs) -> Abs {
 /// without an undefined one, and no function of a program is that large.
 const MAX_PROBE_BODY: usize = 1 << 15;
 
-/// The most instructions in a row a code address candidate's run may
-/// reach that only go on to the next one: data (graphics, text) decodes
-/// as such runs for kilobytes, compiled code branches far sooner.
-const MAX_PROBE_STRAIGHT: usize = 1 << 14;
+/// How many instructions in a row that only go on to the next one a
+/// probe looks at together: each time its run adds that many, it checks
+/// what they hold ([`data_like`]). Code of any length passes.
+const STRAIGHT_WINDOW: usize = 256;
+
+/// Whether `words`, the encodings of a run of instructions that only go
+/// on to the next one, are data that decodes as instructions: text or
+/// graphics (most bytes printable ASCII), padding (a quarter or more of
+/// the words zero) or, in ARM, half or more of the words under a
+/// condition other than always. Compiled code, unrolled as far as it
+/// goes, is none of these.
+fn data_like(words: &[u32], thumb: bool) -> bool {
+    let n = words.len();
+    let zero = words.iter().filter(|&&w| w == 0).count();
+    let bytes = if thumb { 2 } else { 4 };
+    let print = words
+        .iter()
+        .flat_map(|w| w.to_le_bytes().into_iter().take(bytes))
+        .filter(|b| (0x20..0x7f).contains(b))
+        .count();
+    let conditional = if thumb {
+        0
+    } else {
+        words.iter().filter(|&&w| w >> 28 != 0xE).count()
+    };
+    4 * zero >= n || 5 * print >= 3 * bytes * n || 2 * conditional >= n
+}
 
 /// The most values a DMA address may take for a transfer to make a copy
 /// for each.
@@ -819,10 +842,7 @@ impl Run<'_> {
             addr: last.addr.wrapping_add(size),
             ..last
         };
-        for _ in 0..MAX_PROBE_STRAIGHT {
-            let Some(w) = self.env.image.fetch(l) else {
-                break;
-            };
+        while let Some(w) = self.env.image.fetch(l) {
             let Ok(lifted) = self.lift(l, w) else { break };
             if !falls_through(&lifted.1, l) {
                 break;
@@ -915,7 +935,7 @@ impl Run<'_> {
         if let Some(p) = self.probe
             && loc.copy.is_none()
             && let Some(ahead) = straight_ahead(p, loc)
-            && self.straight.get(&loc).copied().unwrap_or(0) + ahead > MAX_PROBE_STRAIGHT
+            && self.straight.get(&loc).copied().unwrap_or(0) + ahead >= STRAIGHT_WINDOW
         {
             self.reject();
             return;
@@ -1014,12 +1034,22 @@ impl Run<'_> {
             && falls_through(block, loc)
         {
             let n = self.straight.get(&loc).copied().unwrap_or(0) + 1;
-            if n > MAX_PROBE_STRAIGHT {
-                self.note_straight(p, loc, n);
-                {
+            if n.is_multiple_of(STRAIGHT_WINDOW) {
+                let size = loc.size();
+                let words: Vec<u32> = (0..STRAIGHT_WINDOW as u32)
+                    .filter_map(|i| {
+                        let back = Loc {
+                            addr: loc.addr.wrapping_sub(i * size),
+                            ..loc
+                        };
+                        self.env.image.fetch(back)
+                    })
+                    .collect();
+                if data_like(&words, loc.thumb) {
+                    self.note_straight(p, loc, n);
                     self.reject();
+                    return;
                 }
-                return;
             }
             let e = self.straight.entry(fall).or_insert(0);
             *e = (*e).max(n);
