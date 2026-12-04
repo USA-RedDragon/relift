@@ -1107,28 +1107,34 @@ pub fn runtime_settings() -> Vec<Setting> {
             Value::Bool(true),
             SettingKind::Bool,
         ),
-        s(
-            "audio.pad_volume",
-            "Controller speaker volume",
-            "How loud the controller's own speaker plays the sounds a game sends it, in percent of the sound's level; 0 turns the speaker off",
-            Value::from(100),
-            SettingKind::Int {
-                min: 0,
-                max: 200,
-                step: 5,
-            },
-        ),
-        s(
-            "audio.pad_sync",
-            "Controller sync",
-            "Lines up the sounds that play on both the controller and the game's output, in milliseconds: above 0 the controller waits, below 0 the game's output waits",
-            Value::from(0),
-            SettingKind::Int {
-                min: -200,
-                max: 200,
-                step: 5,
-            },
-        ),
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "audio.pad_volume",
+                "Controller speaker volume",
+                "How loud the controller's own speaker plays the sounds a game sends it, in percent of the sound's level; 0 turns the speaker off",
+                Value::from(100),
+                SettingKind::Int {
+                    min: 0,
+                    max: 200,
+                    step: 5,
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "audio.pad_sync",
+                "Controller sync",
+                "Lines up the sounds that play on both the controller and the game's output, in milliseconds: above 0 the controller waits, below 0 the game's output waits",
+                Value::from(0),
+                SettingKind::Int {
+                    min: -200,
+                    max: 200,
+                    step: 5,
+                },
+            )
+        },
         s(
             "audio.pad_output",
             "Controller sound device",
@@ -1143,17 +1149,20 @@ pub fn runtime_settings() -> Vec<Setting> {
             Value::Bool(false),
             SettingKind::Bool,
         ),
-        s(
-            "input.rumble_strength",
-            "Vibration strength",
-            "Scales the game's vibration on every controller, in percent",
-            Value::from(100),
-            SettingKind::Int {
-                min: 25,
-                max: 200,
-                step: 5,
-            },
-        ),
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "input.rumble_strength",
+                "Vibration strength",
+                "Scales the game's vibration on every controller, in percent",
+                Value::from(100),
+                SettingKind::Int {
+                    min: 25,
+                    max: 200,
+                    step: 5,
+                },
+            )
+        },
         s(
             "video",
             "Window backend",
@@ -3495,8 +3504,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 91);
-        assert_eq!(section(Vec::new()).runtime.len(), 89);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 94);
+        assert_eq!(section(Vec::new()).runtime.len(), 92);
     }
 
     #[test]
