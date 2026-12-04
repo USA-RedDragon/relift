@@ -12,6 +12,7 @@
 
 pub mod elf;
 pub mod gopclntab;
+pub mod pe;
 pub mod synth;
 pub mod unwind;
 
