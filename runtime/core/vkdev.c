@@ -11,6 +11,7 @@
 #include "core.h"
 #include "gpu_floor.h"
 #include "gpu_hold.h"
+#include "lowlat.h"
 #include "hostlib.h"
 #include "hwprofile_int.h"
 #include "present.h"
@@ -388,6 +389,7 @@ static bool make_device(rlvk_dev *d)
             return fail(g_req[i].who, 0);
     bool present_wait = add_present_wait(d, &b);
     rl_gpu_floor_build(d, &b);
+    rl_lowlat_build(d, &b);
     rlvk_device_create_info ci = {
         .sType = RLVK_ST_DEVICE_CREATE_INFO,
         .pNext = b.pnext,
@@ -431,6 +433,7 @@ static bool make_device(rlvk_dev *d)
     g_shared_queue = d->queue == d->guest_queue;
     rl_gpu_floor_start(d);
     rl_gpu_hold_start(d);
+    rl_lowlat_start(d);
     return true;
 }
 

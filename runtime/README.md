@@ -201,7 +201,7 @@ Options: `--device FILE`, `--work DIR` (default `compile-check-work`), `--childr
 Run-time settings are typed keys declared with `rl_settings_declare`
 (`core/include/relift/settings.h`): bool, int and float with a range and a
 step, enum, string and key binding. The runtime declares `video`, `language`,
-`video.frame_cap`, `video.gpu_driver`, `gpu.math`, `gpu.clock_floor`, `gpu.clock_hold`, `video.auto_resolution`, `picture.upscale_lod_bias`, `audio.pad_volume`, `audio.pad_sync`, `audio.pad_output`, `audio.source_trace`, `input.rumble_strength`, `video.render_resolution`, `picture.aa`, `picture.aa_quality`, `picture.colour_vision`, `picture.grade`, `picture.filter`, `overlay.fps`, `overlay.fps_corner` and `overlay.fps_resolution` and `control.socket`; the Switch
+`video.frame_cap`, `video.gpu_driver`, `gpu.math`, `gpu.clock_floor`, `gpu.clock_hold`, `video.auto_resolution`, `picture.upscale_lod_bias`, `video.low_latency`, `audio.pad_volume`, `audio.pad_sync`, `audio.pad_output`, `audio.source_trace`, `input.rumble_strength`, `video.render_resolution`, `picture.aa`, `picture.aa_quality`, `picture.colour_vision`, `picture.grade`, `picture.filter`, `overlay.fps`, `overlay.fps_corner` and `overlay.fps_resolution` and `control.socket`; the Switch
 layer declares `save.dir`, `vk.device`, `vk.keep_attachments`, `vk.decode_bc`,
 `kernel.layout` and `system.console_mode`; the Game
 Boy layer declares `video.gb_color_correction`; the Nintendo DS layer

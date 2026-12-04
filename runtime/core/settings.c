@@ -615,6 +615,20 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .choice_labels = g_ui_gpu_hold_labels,
     },
     {
+        .key = "video.low_latency",
+        .type = RL_SETTING_BOOL,
+        .label = "Low latency",
+        .description = "Marks each present for the GPU driver so it can pace the frame: NVIDIA Reflex "
+                       "(VK_NV_low_latency2) on NVIDIA, AMD Anti-Lag (VK_AMD_anti_lag) on AMD, where the driver has "
+                       "the extension; elsewhere no effect. It paces the presenter, so a game that runs far ahead of "
+                       "it gains less. At start",
+        .env = "RELIFT_LOW_LATENCY",
+        .page = "Graphics",
+        .order = 43,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Shortens the time from your input to the picture",
+    },
+    {
         .key = "picture.upscale_lod_bias",
         .type = RL_SETTING_BOOL,
         .label = "Sharper textures for upscaling",

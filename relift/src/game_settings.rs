@@ -837,6 +837,16 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["Auto", "Off", "Peak", "Standard"],
             &[],
         ),
+        "video.low_latency" => ui(
+            Audience::Player,
+            "Graphics",
+            43,
+            &["desktop"],
+            Scope::Game,
+            "Shortens the time from your input to the picture",
+            &[],
+            &[],
+        ),
         "picture.upscale_lod_bias" => ui(
             Audience::Player,
             "Graphics",
@@ -1263,6 +1273,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             SettingKind::Enum {
                 choices: ["auto", "off", "peak", "standard"].map(String::from).into(),
             },
+        ),
+        s(
+            "video.low_latency",
+            "Low latency",
+            "Marks each present for the GPU driver so it can pace the frame: NVIDIA Reflex (VK_NV_low_latency2) on NVIDIA, AMD Anti-Lag (VK_AMD_anti_lag) on AMD, where the driver has the extension; elsewhere no effect. It paces the presenter, so a game that runs far ahead of it gains less. At start",
+            Value::Bool(false),
+            SettingKind::Bool,
         ),
         s(
             "picture.upscale_lod_bias",
