@@ -1080,6 +1080,12 @@ impl Emit<'_> {
                     c.m.emit_void(op::BRANCH, &[merge]);
                     c.m.emit_void(op::LABEL, &[merge]);
                 }
+                Some(g) if i.mnemonic == "BAR" => {
+                    c.bar_live = Some(self.on(c, g));
+                    let r = c.guarded(i, pc);
+                    c.bar_live = None;
+                    r?;
+                }
                 _ => c.guarded(i, pc)?,
             }
         }
