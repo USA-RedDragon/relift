@@ -168,9 +168,11 @@ pub const IF: Reg = Reg(55);
 /// Bits 255 to 128 of YMM0; those of YMM `n` are `Reg(YMMH0.0 + n)`.
 pub const YMMH0: Reg = Reg(56);
 
-/// The register file.
+/// The register file, built once: `RegFile::new` checks the slot names
+/// pairwise, and the lifter asks for the file per instruction.
 pub fn regs() -> RegFile {
-    RegFile::new("x86", &DECLS)
+    static FILE: std::sync::OnceLock<RegFile> = std::sync::OnceLock::new();
+    *FILE.get_or_init(|| RegFile::new("x86", &DECLS))
 }
 
 /// General-purpose register `n` (0 to 7, encoding order).

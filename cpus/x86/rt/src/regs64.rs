@@ -205,9 +205,11 @@ pub const GPRS: u32 = 16;
 /// The number of XMM registers.
 pub const XMMS: u32 = 16;
 
-/// The register file.
+/// The register file, built once: `RegFile::new` checks the slot names
+/// pairwise, and the lifter asks for the file per instruction.
 pub fn regs() -> RegFile {
-    RegFile::new("x86_64", &DECLS)
+    static FILE: std::sync::OnceLock<RegFile> = std::sync::OnceLock::new();
+    *FILE.get_or_init(|| RegFile::new("x86_64", &DECLS))
 }
 
 /// General-purpose register `n` (0 to 15, encoding order).
