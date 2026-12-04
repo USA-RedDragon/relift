@@ -198,7 +198,8 @@ static uint64_t file_u64(const char *path, long at)
 
 /**
  * A table program's pipelines go to its group's cache file (programs/<first key byte>.bin): during the warm-up the
- * group stays open and is written at its end; after it, a group is written when it has been idle 5 s or at a save.
+ * group stays open and is written at its end; after it, a group a make reopened is written at a save (or after 5 s
+ * idle) and stays a valid group file.
  */
 TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
 {
@@ -236,10 +237,14 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
     uint64_t magic = file_u64(path, 0), size = file_u64(path, 8 + 48 + 64);
     CHECK(!memcmp(&magic, "RLPLP002", 8));
     CHECK(size > 0);
+    /* A make after the warm-up reopens the group from its file and the save writes it back whole; whether the
+     * driver's data grows for one more pipeline is the driver's (lavapipe and MoltenVK may give the same bytes). */
     vals[0] = 0x52;
     CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
     nvn_pipe_save();
-    CHECK(file_u64(path, 8 + 48 + 64) > size);
+    magic = file_u64(path, 0);
+    CHECK(!memcmp(&magic, "RLPLP002", 8));
+    CHECK(file_u64(path, 8 + 48 + 64) >= size);
     nvn_pipe_set_warmed(false);
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
