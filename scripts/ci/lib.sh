@@ -134,15 +134,16 @@ lavapipe_icd() {
 # build as current, and any other file keeps the checkout's time and rebuilds
 # what depends on it. While a job runs the record holds only the matching
 # files. The outermost scripts/ci script of the job records the whole tree
-# when it ends with status 0; a failed or cancelled job, whose cache is still
-# saved, never vouches for a file it may not have built, and neither does a
-# workflow step that only sources this file. Never on a developer's tree,
-# where an edit must rebuild.
+# only when it ends with status 0 after a cargo build, test, check or run of
+# its own (or of a script it ran) succeeded: a failed or cancelled job, whose
+# cache is still saved, a helper script that builds nothing, and a workflow
+# step that only sources this file never vouch for files they did not build.
+# Never on a developer's tree, where an edit must rebuild.
 ci_tree_fresh() {
   [ "${GITHUB_ACTIONS:-}" = true ] && [ -z "${CI_TREE_FRESH:-}" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
   local target=${CARGO_TARGET_DIR:-$ROOT/target}
   mkdir -p "$target"
-  CI_TREE_RECORD="$target/.tree-files"
+  CI_TREE_RECORD="$target/.tree-files-2"
   git -c core.quotepath=off ls-files -s >"$CI_TREE_RECORD.now"
   if [ -f "$CI_TREE_RECORD" ]; then
     awk -F'\t' 'NR == FNR { old[$0] = 1; next } $0 in old' "$CI_TREE_RECORD" "$CI_TREE_RECORD.now" >"$CI_TREE_RECORD.keep"
@@ -151,15 +152,56 @@ ci_tree_fresh() {
   else
     : >"$CI_TREE_RECORD"
   fi
+  rm -f "$CI_TREE_RECORD.built"
   echo "ci_tree_fresh: $(wc -l <"$CI_TREE_RECORD" | tr -d ' ') of $(wc -l <"$CI_TREE_RECORD.now" | tr -d ' ') tracked files match the cached builds" >&2
   case ${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]} in
+    */lib.sh | lib.sh) ;;
     "$ROOT"/scripts/ci/*.sh | scripts/ci/*.sh)
-      export CI_TREE_FRESH=1
+      export CI_TREE_FRESH=1 CI_TREE_RECORD
       trap 'ci_tree_record $?' EXIT
       ;;
   esac
 }
+# ci_tree_record STATUS: after a successful job that built, the record keeps
+# the files that already matched and adds each changed file that no build
+# left over from before the job reads (by the target dir's dep-info files).
+# A changed file such a build reads keeps its new time next run, so that
+# build is redone then.
 ci_tree_record() {
-  [ "$1" -ne 0 ] || mv "$CI_TREE_RECORD.now" "$CI_TREE_RECORD"
+  if [ "$1" -eq 0 ] && [ -f "$CI_TREE_RECORD.built" ]; then
+    local target=${CI_TREE_RECORD%/*}
+    # The sources of every build this job did not redo (its dep-info file
+    # is older than the job): a changed file one of them reads is stale there.
+    find "$target" -maxdepth 5 -path '*/deps/*.d' -type f ! -newer "$CI_TREE_RECORD.now" -print0 2>/dev/null |
+      xargs -0 cat 2>/dev/null |
+      awk -v root="$ROOT/" '
+        /^[^#].*: / { sub(/^[^:]*: /, ""); gsub(/\\ /, "\001"); n = split($0, f, " ")
+          for (i = 1; i <= n; i++) { p = f[i]; gsub("\001", " ", p); if (index(p, root) == 1) print substr(p, length(root) + 1) } }
+      ' | LC_ALL=C sort -u >"$CI_TREE_RECORD.stale"
+    awk -F'\t' '
+      FILENAME == ARGV[1] { stale[$0] = 1; next }
+      FILENAME == ARGV[2] { keep[$0] = 1; print; next }
+      !($0 in keep) && !($2 in stale) { print }
+    ' "$CI_TREE_RECORD.stale" "$CI_TREE_RECORD" "$CI_TREE_RECORD.now" >"$CI_TREE_RECORD.new"
+    rm -f "$CI_TREE_RECORD.stale"
+    mv "$CI_TREE_RECORD.new" "$CI_TREE_RECORD"
+  fi
+  rm -f "$CI_TREE_RECORD.built" "$CI_TREE_RECORD.now"
+}
+# cargo: marks a successful build, test, check or run for ci_tree_record.
+cargo() {
+  command cargo "$@" || return
+  [ -n "${CI_TREE_RECORD:-}" ] || return 0
+  local a
+  for a in "$@"; do
+    case $a in
+      +* | -*) ;;
+      build | b | test | t | check | c | clippy | run | r | rustc | doc | d | bench)
+        touch "$CI_TREE_RECORD.built"
+        return 0
+        ;;
+      *) return 0 ;;
+    esac
+  done
 }
 ci_tree_fresh
