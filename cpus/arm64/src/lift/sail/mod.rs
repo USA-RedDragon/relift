@@ -34,6 +34,15 @@ pub fn has_template(enc: Encoding) -> bool {
 /// instruction.
 pub const SLOW_ALIGN: u32 = 0x414c_4e47;
 
+/// The slow-path code of a pointer authentication that failed on a CPU with `FEAT_FPAC`: the guest takes the
+/// pointer authentication fault (an `ILL_ILLOPN` SIGILL on Linux), which the runtime reports as a stop.
+pub const SLOW_PAC: u32 = 0x5041_4346;
+
+/// The slow-path code of an indirect branch whose target is a guarded page's instruction that does not accept the
+/// branch (FEAT_BTI): the guest takes the branch target exception (a SIGILL with ILL_ILLOPC on Linux), which the
+/// runtime reports as a stop.
+pub const SLOW_BTI: u32 = 0x4254_4946;
+
 /// The slow-path code of a block that needs a non-default FPCR.
 pub const SLOW_FPCR: u32 = 0x4650_4352;
 
@@ -85,6 +94,7 @@ pub fn lift_insn(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
             let mut st = St::new(*cpu);
             let (r, fz_exact) = rt::fz_scope(flush, || f(insn.word, &mut b, &mut st));
             r?;
+            st.bti_check(&mut b, insn.word);
             let fp = st.assumes_default_fpcr();
             let slow_flags = st.flags_need_slow();
             let exit = st.finish(&mut b);

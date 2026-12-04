@@ -1531,7 +1531,7 @@ pub(super) fn LDP_S_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
 
 /// `LDRAA_64W_ldst_pac`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, ConstrainUnpredictable, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, SP_set, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ConstrainUnpredictable, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, SP_set, X_read, X_set.
 pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::LDRAA_64W_ldst_pac;
     let w = u128::from(word);
@@ -1598,6 +1598,8 @@ pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v69 = b.extract(v47, 0, Width::new(61));
     let v70 = b.concat(v68, v69);
     let v71 = b.select(v64, v47, v70);
+    let s72: bool = !s56;
+    let s73: bool = s18 && s72;
     let v74 = b.extract(v25, 39, Width::new(16));
     let v75 = b.extract(v52, 39, Width::new(16));
     let v76 = b.bin(BinOp::Xor, v74, v75);
@@ -1610,39 +1612,42 @@ pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v83 = b.bin(BinOp::Xor, v81, v82);
     let v84 = b.extract(v80, 0, Width::new(56));
     let v85 = b.concat(v83, v84);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s86: bool = st.has(Feature::FPACCOMBINE);
+    let s88: bool = s73 && s86;
+    let v89 = b.extract(v85, 39, Width::new(25));
+    let v90 = b.extract(v85, 55, Width::new(1));
+    let v91 = b.sext(v90, Width::new(25));
+    let v92 = b.cmp(CmpOp::Ne, v89, v91);
+    if s88 {
+        align::pac_fault(b, v92);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v86 = if s56 { v71 } else { v85 };
-    let v91 = b.konst(Width::new(64), s12);
-    let v92 = b.bin(BinOp::Add, v86, v91);
-    let v93 = if s18 {
-        b.load(v92, Width::new(64), Endian::Little, Order::Plain)
+    let v96 = if s56 { v71 } else { v85 };
+    let v101 = b.konst(Width::new(64), s12);
+    let v102 = b.bin(BinOp::Add, v96, v101);
+    let v103 = if s18 {
+        b.load(v102, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s18 {
-        st.x_set(b, s8 as u32, v93, None);
+        st.x_set(b, s8 as u32, v103, None);
     }
-    let s94: bool = s9 == (31i128);
-    let s95: bool = s18 && s94;
-    if s95 {
-        st.sp_set(b, v92, None);
+    let s104: bool = s9 == (31i128);
+    let s105: bool = s18 && s104;
+    if s105 {
+        st.sp_set(b, v102, None);
     }
-    let s96: bool = !s94;
-    let s97: bool = s18 && s96;
-    if s97 {
-        st.x_set(b, s9 as u32, v92, None);
+    let s106: bool = !s104;
+    let s107: bool = s18 && s106;
+    if s107 {
+        st.x_set(b, s9 as u32, v102, None);
     }
     Ok(())
 }
 
 /// `LDRAA_64_ldst_pac`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, X_read, X_set.
 pub(super) fn LDRAA_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::LDRAA_64_ldst_pac;
     let w = u128::from(word);
@@ -1700,6 +1705,8 @@ pub(super) fn LDRAA_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v64 = b.extract(v42, 0, Width::new(61));
     let v65 = b.concat(v63, v64);
     let v66 = b.select(v59, v42, v65);
+    let s67: bool = !s51;
+    let s68: bool = s7 && s67;
     let v69 = b.extract(v20, 39, Width::new(16));
     let v70 = b.extract(v47, 39, Width::new(16));
     let v71 = b.bin(BinOp::Xor, v69, v70);
@@ -1712,29 +1719,32 @@ pub(super) fn LDRAA_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v78 = b.bin(BinOp::Xor, v76, v77);
     let v79 = b.extract(v75, 0, Width::new(56));
     let v80 = b.concat(v78, v79);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s81: bool = st.has(Feature::FPACCOMBINE);
+    let s83: bool = s68 && s81;
+    let v84 = b.extract(v80, 39, Width::new(25));
+    let v85 = b.extract(v80, 55, Width::new(1));
+    let v86 = b.sext(v85, Width::new(25));
+    let v87 = b.cmp(CmpOp::Ne, v84, v86);
+    if s83 {
+        align::pac_fault(b, v87);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v81 = if s51 { v66 } else { v80 };
-    let v86 = b.konst(Width::new(64), s12);
-    let v87 = b.bin(BinOp::Add, v81, v86);
-    let v88 = if s7 {
-        b.load(v87, Width::new(64), Endian::Little, Order::Plain)
+    let v91 = if s51 { v66 } else { v80 };
+    let v96 = b.konst(Width::new(64), s12);
+    let v97 = b.bin(BinOp::Add, v91, v96);
+    let v98 = if s7 {
+        b.load(v97, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s7 {
-        st.x_set(b, s8 as u32, v88, None);
+        st.x_set(b, s8 as u32, v98, None);
     }
     Ok(())
 }
 
 /// `LDRAB_64W_ldst_pac`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, ConstrainUnpredictable, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, SP_set, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ConstrainUnpredictable, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, SP_set, X_read, X_set.
 pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::LDRAB_64W_ldst_pac;
     let w = u128::from(word);
@@ -1801,6 +1811,8 @@ pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v69 = b.extract(v47, 0, Width::new(61));
     let v70 = b.concat(v68, v69);
     let v71 = b.select(v64, v47, v70);
+    let s72: bool = !s56;
+    let s73: bool = s18 && s72;
     let v74 = b.extract(v25, 39, Width::new(16));
     let v75 = b.extract(v52, 39, Width::new(16));
     let v76 = b.bin(BinOp::Xor, v74, v75);
@@ -1813,39 +1825,42 @@ pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v83 = b.bin(BinOp::Xor, v81, v82);
     let v84 = b.extract(v80, 0, Width::new(56));
     let v85 = b.concat(v83, v84);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s86: bool = st.has(Feature::FPACCOMBINE);
+    let s88: bool = s73 && s86;
+    let v89 = b.extract(v85, 39, Width::new(25));
+    let v90 = b.extract(v85, 55, Width::new(1));
+    let v91 = b.sext(v90, Width::new(25));
+    let v92 = b.cmp(CmpOp::Ne, v89, v91);
+    if s88 {
+        align::pac_fault(b, v92);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v86 = if s56 { v71 } else { v85 };
-    let v91 = b.konst(Width::new(64), s12);
-    let v92 = b.bin(BinOp::Add, v86, v91);
-    let v93 = if s18 {
-        b.load(v92, Width::new(64), Endian::Little, Order::Plain)
+    let v96 = if s56 { v71 } else { v85 };
+    let v101 = b.konst(Width::new(64), s12);
+    let v102 = b.bin(BinOp::Add, v96, v101);
+    let v103 = if s18 {
+        b.load(v102, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s18 {
-        st.x_set(b, s8 as u32, v93, None);
+        st.x_set(b, s8 as u32, v103, None);
     }
-    let s94: bool = s9 == (31i128);
-    let s95: bool = s18 && s94;
-    if s95 {
-        st.sp_set(b, v92, None);
+    let s104: bool = s9 == (31i128);
+    let s105: bool = s18 && s104;
+    if s105 {
+        st.sp_set(b, v102, None);
     }
-    let s96: bool = !s94;
-    let s97: bool = s18 && s96;
-    if s97 {
-        st.x_set(b, s9 as u32, v92, None);
+    let s106: bool = !s104;
+    let s107: bool = s18 && s106;
+    if s107 {
+        st.x_set(b, s9 as u32, v102, None);
     }
     Ok(())
 }
 
 /// `LDRAB_64_ldst_pac`.
 ///
-/// Cut: CalculateBottomPACBit, ComputePACQARMA, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, X_read, X_set.
+/// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, X_read, X_set.
 pub(super) fn LDRAB_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::LDRAB_64_ldst_pac;
     let w = u128::from(word);
@@ -1903,6 +1918,8 @@ pub(super) fn LDRAB_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v64 = b.extract(v42, 0, Width::new(61));
     let v65 = b.concat(v63, v64);
     let v66 = b.select(v59, v42, v65);
+    let s67: bool = !s51;
+    let s68: bool = s7 && s67;
     let v69 = b.extract(v20, 39, Width::new(16));
     let v70 = b.extract(v47, 39, Width::new(16));
     let v71 = b.bin(BinOp::Xor, v69, v70);
@@ -1915,22 +1932,25 @@ pub(super) fn LDRAB_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v78 = b.bin(BinOp::Xor, v76, v77);
     let v79 = b.extract(v75, 0, Width::new(56));
     let v80 = b.concat(v78, v79);
-    if st.has(Feature::FPACCOMBINE) {
-        return Err(LiftError::Unsupported(ENC));
+    let s81: bool = st.has(Feature::FPACCOMBINE);
+    let s83: bool = s68 && s81;
+    let v84 = b.extract(v80, 39, Width::new(25));
+    let v85 = b.extract(v80, 55, Width::new(1));
+    let v86 = b.sext(v85, Width::new(25));
+    let v87 = b.cmp(CmpOp::Ne, v84, v86);
+    if s83 {
+        align::pac_fault(b, v87);
     }
-    if st.has(Feature::FPAC) {
-        return Err(LiftError::Unsupported(ENC));
-    }
-    let v81 = if s51 { v66 } else { v80 };
-    let v86 = b.konst(Width::new(64), s12);
-    let v87 = b.bin(BinOp::Add, v81, v86);
-    let v88 = if s7 {
-        b.load(v87, Width::new(64), Endian::Little, Order::Plain)
+    let v91 = if s51 { v66 } else { v80 };
+    let v96 = b.konst(Width::new(64), s12);
+    let v97 = b.bin(BinOp::Add, v91, v96);
+    let v98 = if s7 {
+        b.load(v97, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s7 {
-        st.x_set(b, s8 as u32, v88, None);
+        st.x_set(b, s8 as u32, v98, None);
     }
     Ok(())
 }

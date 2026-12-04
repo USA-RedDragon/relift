@@ -82,6 +82,7 @@ uint32_t rl_excl_gen[RL_EXCL_GENS];
 int rl_arm64_fp_flags(void) { return rl_arm64_fp_flags_on; }
 uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc) { (void)c; (void)to; (void)pc; fatal = 1; return RL_PENDING; }
 int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn) { (void)c; (void)mem; (void)pc; (void)insn; fatal = 1; return RL_PENDING; }
+int rl_pac_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn) { (void)c; (void)mem; (void)pc; (void)insn; fatal = 1; return RL_PENDING; }
 
 void rl_preempt(rl_ctx *c) { c->time.budget = INT64_MAX; }
 void rl_sp_left(rl_ctx *c, uint64_t sp) { (void)sp; c->stack_lo = 0; c->stack_hi = UINT64_MAX; }
@@ -257,7 +258,8 @@ fn emitted_c_matches_the_thor_on_every_known_answer() {
         for l in text.lines() {
             let c = format::parse(l);
             assert_eq!(c.src, "thor", "answers come from the Thor");
-            if matches!(c.out, Answer::Fault(_)) {
+            let pac_fault = matches!(c.out, Answer::Fault(4)) && is_pac(&c, &features);
+            if matches!(c.out, Answer::Fault(_)) && !pac_fault {
                 faulted += 1;
                 continue;
             }
@@ -476,8 +478,21 @@ fn emitted_c_matches_the_thor_on_every_known_answer() {
     let word = |r: &[u8], i: usize| u64::from_le_bytes(r[8 * i..8 * i + 8].try_into().expect("8"));
     let mut bad: Vec<String> = Vec::new();
     let mut aborted = 0;
+    let mut pac_faults = 0;
     for (k, c) in cases.iter().enumerate() {
         let r = &res[k * rec..(k + 1) * rec];
+        if matches!(c.out, Answer::Fault(_)) {
+            if word(r, 0) == 0 {
+                let w: Vec<String> = c.words.iter().map(|w| format!("{w:08x}")).collect();
+                bad.push(format!(
+                    "{}: the Thor faulted on a failed authentication and the emitted C did not stop",
+                    w.join(",")
+                ));
+            } else {
+                pac_faults += 1;
+            }
+            continue;
+        }
         if word(r, 0) != 0 {
             aborted += 1;
             continue;
@@ -520,9 +535,13 @@ fn emitted_c_matches_the_thor_on_every_known_answer() {
         }
     }
     eprintln!(
-        "{} cases compared; left out: {faulted} faulted on the Thor (FPAC, alignment, undefined), {pc_rel} pc-relative, {flow} with a branch exit, {unlifted} not lifted; {aborted} stopped in the harness; {} differ",
+        "{} cases compared, {pac_faults} of them failed authentications that stop the emitted C as the Thor faults; left out: {faulted} faulted on the Thor (alignment, undefined), {pc_rel} pc-relative, {flow} with a branch exit, {unlifted} not lifted; {aborted} stopped in the harness; {} differ",
         cases.len() - aborted,
         bad.len()
+    );
+    assert!(
+        pac_faults > 0,
+        "no failed authentication reached the emitted C"
     );
     assert!(
         bad.is_empty(),

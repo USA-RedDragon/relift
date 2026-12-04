@@ -20,7 +20,7 @@ use std::path::Path;
 
 use relift_cpu_arm64::cpu::{Cpu, Va};
 use relift_cpu_arm64::decode::{Features, decode_for};
-use relift_cpu_arm64::lift::sail::{SLOW_FLAGS, SLOW_FPCR, SLOW_FPCR_FZ};
+use relift_cpu_arm64::lift::sail::{SLOW_FLAGS, SLOW_FPCR, SLOW_FPCR_FZ, SLOW_PAC};
 use relift_cpu_arm64::lift::{lift, system};
 use relift_cpu_arm64::regs::{self, CHECK_PAC_KEYS, PacKey};
 use relift_ir::interp::{self, Fault, FlatMemory, GuestMemory, Intrinsics, State};
@@ -156,6 +156,9 @@ fn replay(c: &Case, cpu: &Cpu) -> Run {
                     if code == SLOW_FPCR || code == SLOW_FPCR_FZ || code == SLOW_FLAGS {
                         return Run::NotHere;
                     }
+                    if code == SLOW_PAC {
+                        return Run::Result(Answer::Fault(4));
+                    }
                     return Run::Result(Answer::Fault(0));
                 }
                 pc = o.next;
@@ -188,20 +191,6 @@ fn replay(c: &Case, cpu: &Cpu) -> Run {
     Run::Result(Answer::Done(Box::new(s)))
 }
 
-/// Whether the last word authenticates a pointer: the Thor faults on a
-/// failed authentication (FPAC), the lifter poisons the pointer.
-fn authenticates(c: &Case, f: &Features) -> bool {
-    let w = *c.words.last().expect("a word");
-    decode_for(w, f).is_some_and(|i| {
-        let m = i.encoding.mnemonic();
-        [
-            "AUT", "BRAA", "BRAB", "BLRAA", "BLRAB", "RETAA", "RETAB", "LDRAA", "LDRAB",
-        ]
-        .iter()
-        .any(|p| m.starts_with(p))
-    })
-}
-
 /// Whether the case is of a pointer authentication form.
 fn is_pac(c: &Case, f: &Features) -> bool {
     let w = *c.words.last().expect("a word");
@@ -225,7 +214,7 @@ fn lifted_a64_matches_the_thor_on_every_known_answer() {
         .collect();
     files.sort();
     assert!(!files.is_empty());
-    let (mut ran, mut elsewhere, mut gap) = (0usize, 0usize, 0usize);
+    let (mut ran, mut elsewhere, mut pac_faults) = (0usize, 0usize, 0usize);
     let mut bad: Vec<String> = Vec::new();
     for p in files {
         let text = std::fs::read_to_string(&p).expect("readable");
@@ -239,13 +228,7 @@ fn lifted_a64_matches_the_thor_on_every_known_answer() {
                 }
                 Run::Result(r) => r,
             };
-            if matches!(c.out, Answer::Fault(4))
-                && matches!(r, Answer::Done(_))
-                && authenticates(&c, &features)
-            {
-                gap += 1;
-                continue;
-            }
+            pac_faults += usize::from(matches!(c.out, Answer::Fault(4)) && is_pac(&c, &features));
             ran += 1;
             let d = if is_pac(&c, &features) {
                 format::pac_diff(&r, &c)
@@ -259,8 +242,12 @@ fn lifted_a64_matches_the_thor_on_every_known_answer() {
         }
     }
     eprintln!(
-        "{ran} cases replayed, {elsewhere} left to the emitted-C replay, {gap} FPAC faults (named gap), {} differ",
+        "{ran} cases replayed, {elsewhere} left to the emitted-C replay, {pac_faults} of them pointer authentication faults, {} differ",
         bad.len()
+    );
+    assert!(
+        pac_faults > 0,
+        "the known answers hold no failed authentication"
     );
     assert!(
         bad.is_empty(),
