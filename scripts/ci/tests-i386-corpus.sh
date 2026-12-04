@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Part PART of PARTS of the i386 Linux corpus: every program of guests/linux/guest/corpus built for i386 with zig
+# (static and static-PIE, Go with GOARCH=386), lifted and run by relift, its output compared with the
+# expected.i386.* files that record_i386.sh took from a native run. The programs are dealt to the parts by name, so a
+# new program lands in exactly one.
+# Usage: tests-i386-corpus.sh PART [PARTS]
+. "$(dirname "$0")/lib.sh"
+
+part=${1:?usage: tests-i386-corpus.sh PART [PARTS]}
+parts=${2:-6}
+[ "$part" -ge 1 ] && [ "$part" -le "$parts" ] || { echo "tests-i386-corpus.sh: part $part is not in 1..$parts" >&2; exit 2; }
+
+target=${CARGO_TARGET_DIR:-target}
+cargo build --locked -p relift
+
+out="$CI_WORK/i386-corpus"
+work="$CI_WORK/i386-work"
+rm -rf "$out" "$work"
+TARGET=x86-linux-musl sh guests/linux/guest/corpus/build.sh "$out"
+
+mapfile -t all < <(ls "$out" | grep -E '\.(static|pie)$' | LC_ALL=C sort)
+picked=()
+for i in "${!all[@]}"; do
+  [ $((i % parts + 1)) -ne "$part" ] || picked+=("${all[$i]}")
+done
+[ ${#picked[@]} -gt 0 ] || { echo "tests-i386-corpus.sh: no program for part $part" >&2; exit 1; }
+echo "part $part of $parts: ${picked[*]}"
+
+case $target in /*) bin=$target ;; *) bin=$ROOT/$target ;; esac
+export RELIFT="$bin/debug/relift" TARGET=x86-linux-musl RELIFT_CHECK_MODES=auto RELIFT_AUDIO=null
+printf '%s\n' "${picked[@]}" |
+  xargs -P "${CI_JOBS:-4}" -I{} sh guests/linux/guest/corpus/check.sh "$out" "$work/{}" {}
