@@ -196,6 +196,9 @@ struct Vector {
     class: String,
     line: String,
     want: Vec<String>,
+    /// The modeled CPU's (`kat-fp`'s) status word and ST registers, before the
+    /// host vendor's transcendentals replace them in `want`.
+    model: (String, String),
     x87: bool,
 }
 
@@ -266,6 +269,9 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
                     want[k] = i[from].to_string();
                 }
             }
+            // The modeled CPU's status word and ST, which the software
+            // fallback is measured against on every host.
+            let model = (want[11].clone(), want[17].clone());
             if class == "x87-trans"
                 && let Some(h) = host.as_ref().and_then(|h| h.get(i.join(" ").as_str()))
             {
@@ -277,6 +283,7 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
                 class: class.clone(),
                 line: format!("{case} {}\n", i[1..17].join(" ")),
                 want,
+                model,
                 x87: class.starts_with("x87"),
             });
         }
@@ -508,8 +515,10 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
 }
 
 /// The x87 transcendentals whose fallback (no host x87) is checked, and the
-/// number of their native vectors it gets wrong: a change in a count fails
-/// the test.
+/// number of their vectors it gets wrong against the modeled CPU (`kat-fp`,
+/// on every host: the fallback is host-independent binary128 code, and its
+/// target is the modeled CPU, not the host's vendor): a change in a count
+/// fails the test.
 /// F2XM1, FYL2X, FPATAN and FYL2XP1, measured on the AMD Ryzen 9 7950X that
 /// recorded the vectors: each a last-bit or C1 difference where the CPU's
 /// own result is not correctly rounded. FPTAN, FSINCOS, FSIN and FCOS
@@ -559,7 +568,7 @@ fn fallback(exe: &Path, dir: &Path, cases: &[(u64, Vec<u8>, Block)], vectors: &[
         let w: Vec<&str> = l.split(' ').collect();
         let num = |t: &str| u128::from_str_radix(t, 16).unwrap_or(u128::MAX);
         let regs = |t: &str| t.split(',').map(num).collect::<Vec<_>>();
-        let same = num(w[11]) == num(&v.want[11]) && regs(w[17]) == regs(&v.want[17]);
+        let same = num(w[11]) == num(&v.model.0) && regs(w[17]) == regs(&v.model.1);
         if !same {
             e.1 += 1;
             if e.1 <= 100 {
@@ -570,8 +579,8 @@ fn fallback(exe: &Path, dir: &Path, cases: &[(u64, Vec<u8>, Block)], vectors: &[
                     v.line.split(' ').nth(14).unwrap_or(""),
                     w[11],
                     w[17].split(',').next().unwrap_or(""),
-                    v.want[11],
-                    v.want[17].split(',').next().unwrap_or("")
+                    v.model.0,
+                    v.model.1.split(',').next().unwrap_or("")
                 );
             }
         }
