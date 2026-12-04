@@ -16,7 +16,7 @@ use crate::config::Config;
 use crate::glreg::{Api, Cmd, Param, Ty};
 
 /// The host C type of a classification.
-fn c_type(t: Ty) -> Result<&'static str, Error> {
+pub(crate) fn c_type(t: Ty) -> Result<&'static str, Error> {
     Ok(match t {
         Ty::Int(1, true) => "int8_t",
         Ty::Int(1, false) => "uint8_t",
@@ -36,7 +36,7 @@ fn c_type(t: Ty) -> Result<&'static str, Error> {
     })
 }
 
-fn host_param_type(api: &Api, p: &Param) -> Result<String, Error> {
+pub(crate) fn host_param_type(api: &Api, p: &Param) -> Result<String, Error> {
     if p.ptr > 0 {
         return Ok(if p.pointee_const && p.ptr == 1 {
             "const void *".into()

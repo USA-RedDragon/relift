@@ -49,6 +49,10 @@ apigen_check gpus/apigen/vkgen.toml runtime/gpuapi/vk/gen
 apigen_check gpus/apigen/vk-i386.toml runtime/gpuapi/vk/gen/i386
 apigen_check gpus/apigen/gl.toml runtime/gpuapi/gl/gen/i386
 apigen_check gpus/apigen/egl.toml runtime/gpuapi/egl/gen/i386
+for arch in x86_64 aarch64; do
+  apigen_check gpus/apigen/gl-$arch.toml runtime/gpuapi/gl/gen/$arch
+  apigen_check gpus/apigen/egl-$arch.toml runtime/gpuapi/egl/gen/$arch
+done
 
 name="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"
 dir="$CI_WORK/cargo-deny-$CARGO_DENY_VERSION"

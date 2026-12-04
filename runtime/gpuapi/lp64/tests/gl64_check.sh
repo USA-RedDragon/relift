@@ -1,0 +1,57 @@
+#!/bin/sh
+# Builds the 64-bit OpenGL scenario natively (the oracle, against the
+# system's libGL and libEGL) and on the host through the generated GL and
+# EGL thunks, once with the registers and stack of an x86-64 guest and once
+# with those of an AArch64 guest; runs them on Mesa's llvmpipe and compares
+# the reports and the frames byte for byte.
+#
+# Usage: gl64_check.sh <out-dir>. Needs a host C compiler (CC, default cc),
+# libGL, libEGL and Mesa on an x86-64 host.
+set -eu
+out=${1:?usage: gl64_check.sh <out-dir>}
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../../.." && pwd)
+cc=${CC:-cc}
+mkdir -p "$out"
+
+flags="-std=gnu11 -O2 -Wall -Wextra -Werror -I$root/runtime/core/include -I$root/runtime/core"
+$cc $flags -o "$out/gl64_native" "$here/gl64_native.c" -ldl -lm
+for arch in x86_64 aarch64; do
+    if [ "$arch" = x86_64 ]; then
+        def=-DTG64_X64
+        inc="-I$root/runtime/cpus/x64/include"
+        archc=arch_x64.c
+    else
+        def=
+        inc="-mcx16 -I$root/runtime/cpus/arm64/include"
+        archc=arch_a64.c
+    fi
+    $cc $flags $def $inc -o "$out/gl64_harness_$arch" \
+        "$here/gl64_harness.c" "$here/../tg64.c" "$here/../$archc" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../egl_hand.c" \
+        "$root/runtime/gpuapi/gl/gen/$arch/gl.c" "$root/runtime/gpuapi/egl/gen/$arch/egl.c" -ldl -lpthread -lm
+done
+
+vendor=
+for d in /usr/share/glvnd/egl_vendor.d /etc/glvnd/egl_vendor.d; do
+    for f in "$d"/*mesa*.json; do
+        [ -f "$f" ] && vendor=$f && break 2
+    done
+done
+[ -n "$vendor" ] || { echo "gl64: no Mesa EGL vendor file" >&2; exit 1; }
+run() {
+    env __EGL_VENDOR_LIBRARY_FILENAMES="$vendor" EGL_PLATFORM=surfaceless \
+        LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_SHADER_CACHE_DISABLE=1 "$@"
+}
+run "$out/gl64_native" "$out/native.ppm" > "$out/native.txt"
+status=0
+for arch in x86_64 aarch64; do
+    run "$out/gl64_harness_$arch" "$out/$arch.ppm" > "$out/$arch.txt"
+    if cmp -s "$out/native.txt" "$out/$arch.txt" && cmp -s "$out/native.ppm" "$out/$arch.ppm"; then
+        echo "gl64: $arch thunks match native x86-64 ($(wc -l < "$out/native.txt") lines, frame $(cksum < "$out/native.ppm" | cut -d' ' -f1))"
+    else
+        diff "$out/native.txt" "$out/$arch.txt" || true
+        echo "gl64: $arch thunks differ from native x86-64" >&2
+        status=1
+    fi
+done
+exit $status
