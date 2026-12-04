@@ -7,13 +7,16 @@
 #include <relift/auto_tune.h>
 #include <relift/settings.h>
 
+static bool g_early;
+
+/** @brief Feeds one verdict's worth of windows; g_early is set if any but the last answered. */
 static rl_auto_verdict feed(rl_auto_tune *t, float gpu, float fps, bool lighter, bool heavier)
 {
     rl_auto_verdict v = RL_AUTO_WAIT;
     for (int i = 0; i < RL_AUTO_WINDOWS; i++) {
         v = rl_auto_tune_step(t, gpu, 200.0f, fps, 60.0f, lighter, heavier);
-        if (i + 1 < RL_AUTO_WINDOWS)
-            CHECK_EQ(v, RL_AUTO_WAIT);
+        if (i + 1 < RL_AUTO_WINDOWS && v != RL_AUTO_WAIT)
+            g_early = true;
     }
     return v;
 }
@@ -22,6 +25,7 @@ TEST(auto_tune_lowers_when_frames_are_missed_and_the_gpu_is_busy)
 {
     rl_auto_tune t = { 0 };
     CHECK_EQ(feed(&t, 20.0f, 45.0f, true, true), RL_AUTO_LIGHTER);
+    CHECK(!g_early);
     CHECK(t.went_down && t.steps == 1);
     CHECK_EQ(feed(&t, 20.0f, 45.0f, true, true), RL_AUTO_LIGHTER);
     CHECK_EQ(feed(&t, 20.0f, 45.0f, true, true), RL_AUTO_KEEP);
