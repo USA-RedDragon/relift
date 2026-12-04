@@ -6,7 +6,9 @@
 //! The guest's sections keep their RVAs and bytes, except that code loses
 //! execute permission, the language handlers of its exception table and its
 //! TLS callbacks point at their reverse stubs. The host part's sections
-//! follow with every RVA field shifted. The import, exception and
+//! follow with every RVA field shifted, after an empty section that covers
+//! the space between the two: the Windows loader refuses an image whose
+//! sections leave a gap. The import, exception and
 //! relocation directories are merged into new sections; the bound-import,
 //! certificate and debug directories are dropped.
 
@@ -336,9 +338,25 @@ pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
     for s in &mut hsecs {
         s.rva += delta;
     }
-    let mut secs: Vec<Out> = gsecs;
-    secs.extend(hsecs);
     let salign = u64::from(g.section_alignment.max(0x1000));
+    let mut secs: Vec<Out> = gsecs;
+    let guest_end = secs
+        .iter()
+        .map(|s| align(u64::from(s.rva) + u64::from(s.vsize), salign))
+        .max()
+        .unwrap_or(salign);
+    if let Some(first) = hsecs.iter().map(|s| u64::from(s.rva)).min()
+        && first > guest_end
+    {
+        secs.push(Out {
+            name: ".rlgap".into(),
+            rva: u32::try_from(guest_end).map_err(|_| "image too large")?,
+            vsize: u32::try_from(first - guest_end).map_err(|_| "image too large")?,
+            raw: Vec::new(),
+            characteristics: pe::SCN_READ | pe::SCN_BSS,
+        });
+    }
+    secs.extend(hsecs);
     let mut next = secs
         .iter()
         .map(|s| align(u64::from(s.rva) + u64::from(s.vsize), salign))
