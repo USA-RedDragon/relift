@@ -1,8 +1,10 @@
-//! A position-independent switch: `call next; pop base; add base, K`, then a
-//! jump through a table of offsets from the base (musl's printf `pop_arg` in an
-//! i386 static PIE) has its targets found.
+//! Position-independent switches: `call next; pop base; add base, K`, then a
+//! jump through a table of offsets from the base, have their targets found,
+//! whether the base stays in a register (musl's printf `pop_arg` in an i386
+//! static PIE) or the code reloads it from the frame (libunwind's DWARF
+//! parser).
 
-use relift_analyze::discover;
+use relift_analyze::{Function, discover};
 use relift_cpu_x86::X86;
 use relift_guest::{Module, Root, RootKind, Section, SectionKind};
 
@@ -28,40 +30,65 @@ const TABLE: &[u8] = &[
     0x0b, 0xe5, 0xff, 0xff, 0x4e, 0xe5, 0xff, 0xff,
 ];
 
-#[test]
-fn a_pic_switch_through_a_popped_program_counter_is_resolved() {
-    let mut image = vec![0u8; 0x6c00];
-    image[0x5021..0x5021 + CODE.len()].copy_from_slice(CODE);
-    image[0x3ac..0x3ac + TABLE.len()].copy_from_slice(TABLE);
+const SPILLED: &[u8] = &[
+    0x55, 0x89, 0xe5, 0x53, 0x83, 0xec, 0x10, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x5b, 0x81, 0xc3, 0xf4,
+    0x0f, 0x00, 0x00, 0x89, 0x5d, 0xf0, 0x8b, 0x45, 0x08, 0x83, 0xf8, 0x03, 0x77, 0x28, 0x8b, 0x55,
+    0xf0, 0x8b, 0x8c, 0x82, 0x00, 0xf8, 0xff, 0xff, 0x01, 0xd1, 0xff, 0xe1, 0xb8, 0x0a, 0x00, 0x00,
+    0x00, 0xeb, 0x13, 0xb8, 0x0b, 0x00, 0x00, 0x00, 0xeb, 0x0c, 0xb8, 0x0c, 0x00, 0x00, 0x00, 0xeb,
+    0x05, 0xb8, 0x0d, 0x00, 0x00, 0x00, 0x83, 0xc4, 0x10, 0x5b, 0x5d, 0xc3,
+];
+
+fn function(code: &[u8], at: u64, table: &[u8], table_at: u64) -> Function {
+    let mut image = vec![0u8; 0x7000];
+    let (c, t) = (at as usize, table_at as usize);
+    image[c..c + code.len()].copy_from_slice(code);
+    image[t..t + table.len()].copy_from_slice(table);
     let module = Module {
         name: "pic".into(),
         base: 0,
         image,
         sections: vec![
             Section {
-                addr: 0x5000,
-                size: 0x1000,
+                addr: at & !0xfff,
+                size: 0x800,
                 kind: SectionKind::Code,
             },
             Section {
-                addr: 0x3ac,
-                size: 0x48,
+                addr: table_at,
+                size: table.len() as u64,
                 kind: SectionKind::Data,
             },
         ],
         roots: vec![Root {
-            addr: 0x5021,
+            addr: at,
             kind: RootKind::Entry,
             name: None,
         }],
         pads: Vec::new(),
     };
-    let a = discover(&X86, &module);
-    let f = &a.functions[&0x5021];
+    discover(&X86, &module)
+        .functions
+        .remove(&at)
+        .expect("the root is a function")
+}
+
+#[test]
+fn a_pic_switch_through_a_popped_program_counter_is_resolved() {
+    let f = function(CODE, 0x5021, TABLE, 0x3ac);
     let targets = &f.tables[&0x5047];
     assert_eq!(targets.len(), 18);
     for t in [0x5049, 0x505d, 0x5070, 0x507b] {
         assert!(targets.contains(&t), "{t:#x}");
         assert!(f.insts.contains_key(&t), "{t:#x}");
     }
+}
+
+#[test]
+fn a_pic_switch_whose_base_is_reloaded_from_the_frame_is_resolved() {
+    let table: Vec<u8> = [0x502cu32, 0x5033, 0x503a, 0x5041]
+        .iter()
+        .flat_map(|t| t.wrapping_sub(0x6000).to_le_bytes())
+        .collect();
+    let f = function(SPILLED, 0x5000, &table, 0x5800);
+    assert_eq!(f.tables[&0x502a], [0x502c, 0x5033, 0x503a, 0x5041]);
 }

@@ -862,7 +862,7 @@ fn a_pad_whose_site_is_in_no_function_is_ignored() {
 }
 
 #[test]
-fn stack_frames_follow_the_stack_pointer_across_calls() {
+fn stack_frames_follow_the_stack_and_frame_pointers_across_calls() {
     let code = [
         word(0x09, 2, 0xFFC0),
         word(0x04, 0, 8),
@@ -883,17 +883,21 @@ fn stack_frames_follow_the_stack_pointer_across_calls() {
         })
         .collect();
     let frames = consts::stack_frames(&insts, &BTreeMap::new(), BASE, &Toy.preserved(), Reg(2));
-    let s = consts::slots_of(&frames, Reg(2));
-    let regs = consts::regs_of(&frames, Reg(2));
-    assert_eq!(regs[&(BASE + 0x10)][&Reg(1)], 0x1234);
-    assert!(!regs[&(BASE + 0x10)].contains_key(&Reg(2)));
-    assert!(!s.contains_key(&(BASE + 0x10)));
     let v = 0x1234u64.to_le_bytes().to_vec();
+    assert!(frames.slots(Reg(2), BASE + 0x10).is_empty());
     assert_eq!(
-        s.get(&(BASE + 0x1c)),
-        Some(&BTreeMap::from([(8, v.clone())]))
+        frames.slots(Reg(2), BASE + 0x1c),
+        BTreeMap::from([(8, v.clone())])
     );
-    assert_eq!(s.get(&(BASE + 0x20)), Some(&BTreeMap::from([(0, v)])));
+    assert_eq!(
+        frames.slots(Reg(2), BASE + 0x20),
+        BTreeMap::from([(0, v.clone())])
+    );
+    assert_eq!(frames.slots(Reg(0), BASE + 0x14), BTreeMap::from([(0, v)]));
+    let regs = frames.regs(BASE + 0x14);
+    assert_eq!(regs.get(&Reg(1)), Some(&0x1234));
+    assert!(!regs.contains_key(&Reg(0)));
+    assert!(!regs.contains_key(&Reg(2)));
 }
 
 fn escapes_of(code: &[[u8; 4]], roots: &[u64]) -> escape::Escapes {
