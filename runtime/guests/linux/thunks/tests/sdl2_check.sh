@@ -16,7 +16,7 @@ lib32=${LIB32:-/usr/lib32}
 mkdir -p "$out"
 
 "$zig" cc -target x86-linux-gnu -O2 -o "$out/sdl2_native" "$here/sdl2_native.c" -ldl -Wl,-rpath,"$lib32"
-"$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -o "$out/sdl2_harness" \
+"$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -I"$root/runtime/core" -o "$out/sdl2_harness" \
     "$here/sdl2_harness.c" "$here/../tg.c" "$here/../sdl2_hand.c" "$here/../gen/sdl2/tg_sdl2.c" -ldl -lpthread
 
 run() {

@@ -12,6 +12,25 @@
 #include <string.h>
 #include <sys/mman.h>
 
+#include <dlfcn.h>
+
+/** @brief Stand-in for the runtime's rl_hostlib_open: the first name dlopen finds. */
+void *rl_hostlib_open(const char *const *names)
+{
+    for (; *names; names++) {
+        void *h = dlopen(*names, RTLD_NOW | RTLD_LOCAL);
+        if (h)
+            return h;
+    }
+    return NULL;
+}
+
+/** @brief Stand-in for the runtime's rl_hostlib_sym. */
+void *rl_hostlib_sym(void *lib, const char *name)
+{
+    return dlsym(lib, name);
+}
+
 /** @brief The registers a thunk touches. */
 struct rl_ctx {
     uint32_t esp, eax, edx;

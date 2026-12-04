@@ -19,7 +19,7 @@ mkdir -p "$out"
 
 "$zig" cc -target x86-linux-gnu -O2 -DHAVE_UNISTD_H=1 -DHAVE_STDARG_H=1 -idirafter "$zinc" -o "$out/zlib_native" \
     "$here/zlib_native.c" "$lib32/libz.so.1" -Wl,-rpath,"$lib32"
-"$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -o "$out/zlib_harness" \
+"$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -I"$root/runtime/core" -o "$out/zlib_harness" \
     "$here/zlib_harness.c" "$here/../tg.c" "$here/../gen/z/tg_z.c" -ldl -lpthread
 
 "$out/zlib_native" > "$out/native.txt"
