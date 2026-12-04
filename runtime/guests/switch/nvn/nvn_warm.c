@@ -462,7 +462,10 @@ uint32_t nvn_gate_high_water(void) { return G.high; }
 /**
  * @brief Makes what the driver compiles of the program with key and stage
  * (negative: the stage its translation names; wg: a compute program's
- * workgroup size, all zero when the game has not said).
+ * workgroup size, all zero when the game has not said). A graphics program
+ * takes the stage its translation names, whatever the record says: launches
+ * before nvn_program_stage recorded task and mesh programs as vertex
+ * programs, whose pre-raster libraries the driver refused (VkResult -13).
  */
 static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
 {
@@ -473,7 +476,7 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
         ready = true;
     }
     char why[200];
-    nvn_module *m = nvn_module_get(key, stage, why, sizeof why);
+    nvn_module *m = nvn_module_get(key, stage == (int)NVN_STAGE_COMPUTE ? stage : -1, why, sizeof why);
     if (!m) {
         rl_log(RL_LOG_ERROR, "nvn", "warm-up: %s", why);
         fail_why(why);
@@ -868,11 +871,21 @@ void nvn_warm_launch(void)
     pthread_once(&once, launch);
 }
 
+int nvn_program_stage(const uint8_t *mem, uint64_t code, uint64_t control)
+{
+    if (control && nvn_generation() != 1) {
+        uint8_t s = mem[control + NVN_GLSLC_STAGE_BYTE];
+        if (s == NVN_STAGE_TASK || s == NVN_STAGE_MESH)
+            return s;
+    }
+    return nvn_shader_stage(mem, code);
+}
+
 void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control)
 {
     job j;
     memset(&j, 0, sizeof j);
-    int stage = nvn_shader_stage(mem, code);
+    int stage = nvn_program_stage(mem, code, control);
     if (stage < 0 || stage > (int)NVN_STAGE_COMPUTE || (stage == (int)NVN_STAGE_COMPUTE && !control))
         return;
     if (!nvn_shader_key(mem, code, j.key, &(uint64_t){ 0 }))

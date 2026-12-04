@@ -210,6 +210,31 @@ TEST(nvn_spec_sort_orders_by_id_and_repacks_the_data)
         CHECK_EQ(map[i].offset, 4 * i);
 }
 
+/**
+ * A task program, and a mesh program without one, have the vertex type in their SPH, and only their GLSLC control
+ * section's stage byte says otherwise: the warm-up took them for vertex programs and made pre-raster libraries the
+ * driver refused (VkResult -13, Ocarina's 45 refusals; the validation layer names VUID-...-pName-00707).
+ */
+TEST(nvn_program_stage_takes_task_and_mesh_from_the_control_section)
+{
+    uint8_t mem[0x200];
+    memset(mem, 0, sizeof mem);
+    uint32_t sph = 1u | 4u << 5 | 1u << 10;
+    memcpy(mem, &sph, 4);
+    CHECK_EQ(nvn_shader_stage(mem, 0), 0);
+    CHECK_EQ(nvn_program_stage(mem, 0, 0), 0);
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), 0);
+    mem[0x100 + NVN_GLSLC_STAGE_BYTE] = NVN_STAGE_TASK;
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), (int)NVN_STAGE_TASK);
+    mem[0x100 + NVN_GLSLC_STAGE_BYTE] = NVN_STAGE_MESH;
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), (int)NVN_STAGE_MESH);
+    sph = 1u | 4u << 5 | 3u << 10;
+    memcpy(mem, &sph, 4);
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), (int)NVN_STAGE_MESH);
+    mem[0x100 + NVN_GLSLC_STAGE_BYTE] = 4;
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), 4);
+}
+
 TEST(nvn_pipe_libraries_are_made_once_and_linked_by_every_pipeline)
 {
     nvn_probes probes;

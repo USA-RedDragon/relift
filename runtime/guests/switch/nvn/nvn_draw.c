@@ -73,8 +73,6 @@ static void memrep_anywhere(const nvn_module *m)
 #define NVN_C0_BASE_INSTANCE 0x644u
 /** @brief Byte offset in driver bank c[0] of the first task of a mesh draw (the translator's MESH_FIRST_TASK_OFFSET). */
 #define MESH_FIRST_TASK_OFFSET 0x1f4u
-/** @brief The byte of a GLSLC control section that names the program's stage (NVNshaderStage). */
-#define GLSLC_STAGE_BYTE 0x56u
 /** @brief Words of the mesh buffer's header and the offsets in it the translator's passes read and write (H_*). */
 #define MESH_HEADER_WORDS 32u
 #define MESH_H_TASKS 0u
@@ -5205,7 +5203,7 @@ static int dispatch_indirect(replay *r, uint64_t indirect)
 static int stage_of(const replay *r, uint64_t code, uint64_t ctl)
 {
     if (ctl && nvn_generation() != 1) {
-        uint8_t s = *nvn_rd("program control stage byte", r->mem, ctl + GLSLC_STAGE_BYTE, 1);
+        uint8_t s = *nvn_rd("program control stage byte", r->mem, ctl + NVN_GLSLC_STAGE_BYTE, 1);
         if (s == NVN_STAGE_TASK || s == NVN_STAGE_MESH)
             return s;
     }
