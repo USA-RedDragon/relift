@@ -766,11 +766,11 @@ static void draw_card(const dc *d, const row *r)
             char sid[48];
             snprintf(sid, sizeof sid, "ctl-%s", tg[t].id);
             rl_svgr_opts o = { .px = M->cv.px + ((size_t)by * M->cv.w + (size_t)bx) * 4, .w = pw, .h = ph,
-                               .stride = (size_t)M->cv.w * 4, .only = sid, .tint_rgb = c->acc, .tint_alpha = 0.35f,
+                               .stride = (size_t)M->cv.w * 4, .only = sid, .tint_rgb = c->acc, .tint_alpha = 0,
                                .tint_stroke = ring / (pw / in->vw) };
             rl_svgr_render(g_pic.svg, g_pic.svg_len, &o);
         } else if (!b.shaped) {
-            circle(d, b.cx, b.cy, (b.x1 - b.x0) / 2, c->acc, 0.35f, c->acc, ring / k);
+            circle(d, b.cx, b.cy, (b.x1 - b.x0) / 2 + ring / k / 2, c->acc, 0, c->acc, ring / k);
         }
     }
     cbox tb;

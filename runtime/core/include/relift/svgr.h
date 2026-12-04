@@ -44,7 +44,7 @@ typedef struct rl_svgr_opts {
     const char *only;
     /**
      * @brief With only set and tint_stroke > 0: the shapes of that element are drawn as a highlight instead of in their
-     * own colors, filled with tint_rgb at tint_alpha and outlined with a ring tint_stroke view units wide. Gradients,
+     * own colors, filled with tint_rgb at tint_alpha (no fill when 0: the ring alone, the control keeps its own colors) and outlined with a ring tint_stroke view units wide. Gradients,
      * faint overlays and hidden shapes stay out.
      */
     uint32_t tint_rgb;

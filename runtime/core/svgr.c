@@ -1488,7 +1488,8 @@ static void draw_shape(ctx *c, int n, const style *st, const mat *m, const uint8
             fill_job fj;
             prep_job(c, &(paint){ 1, c->o->tint_rgb, 1, -1 }, m, &ug, c->o->tint_alpha, mask, &fj);
             fj.rgb = c->o->tint_rgb;
-            fill_geom(c, &dg, st->evenodd, fill_row, &fj);
+            if (c->o->tint_alpha > 0)
+                fill_geom(c, &dg, st->evenodd, fill_row, &fj);
             if (ext >= c->maxext * 0.9f) {
                 geom sg;
                 g_init(&sg);

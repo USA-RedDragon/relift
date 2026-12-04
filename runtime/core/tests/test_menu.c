@@ -998,7 +998,7 @@ static void mock_controls(void)
         { "x", RL_CONTROL_BUTTON, "key:i,gamepad:west" },
         { "y", RL_CONTROL_BUTTON, "key:j,gamepad:north" },
         { "lstick", RL_CONTROL_BUTTON, "key:w,key:a,key:s,key:d,gamepad:left_stick" },
-        { "rstick", RL_CONTROL_BUTTON, "mouse:left,gamepad:right_stick" },
+        { "rstick", RL_CONTROL_BUTTON, "mouse:look_x,mouse:look_y,gamepad:right_stick" },
         { "l", RL_CONTROL_BUTTON, "key:q,gamepad:left_shoulder" },
         { "r", RL_CONTROL_BUTTON, "key:e,gamepad:right_shoulder" },
         { "zl", RL_CONTROL_BUTTON, "key:z,gamepad:left_trigger" },

@@ -570,6 +570,35 @@ TEST(svgr_highlights_one_control_and_leaves_the_rest_of_the_picture_alone)
     free(hl.px);
 }
 
+TEST(svgr_a_ring_only_highlight_keeps_the_control_in_its_own_colors)
+{
+    size_t len;
+    const char *svg = rl_pad_picture(RL_PAD_XBOXONE, &len);
+    float vx, vy, vw, vh;
+    CHECK(rl_svgr_view_box(svg, len, &vx, &vy, &vw, &vh));
+    uint32_t w = 480, h = (uint32_t)ceilf(480 * vh / vw);
+    img base = img_new(w, h, 0x202020), hl = img_new(w, h, 0x202020);
+    rl_svgr_opts o = { .scale = (float)w / vw };
+    CHECK(draw(svg, &base, &o));
+    memcpy(hl.px, base.px, (size_t)w * h * 4);
+    rl_svgr_opts t = o;
+    t.only = "ctl-a";
+    t.tint_rgb = 0x4a8cf0;
+    t.tint_alpha = 0;
+    t.tint_stroke = 1.2f;
+    CHECK(draw(svg, &hl, &t));
+    const rl_pad_control *a = rl_pad_control_find(RL_PAD_XBOXONE, "a");
+    CHECK(a && a->has_hit);
+    float s = o.scale;
+    int cx = (int)((a->ax - vx) * s), cy = (int)((a->ay - vy) * s), ring = (int)((a->x1 - a->x0) * s / 2);
+    for (int dy = -ring / 2; dy <= ring / 2; dy++)
+        for (int dx = -ring / 2; dx <= ring / 2; dx++)
+            CHECK(!memcmp(at(&base, (uint32_t)(cx + dx), (uint32_t)(cy + dy)), at(&hl, (uint32_t)(cx + dx), (uint32_t)(cy + dy)), 4));
+    CHECK(near_rgb(at(&hl, (uint32_t)(cx + ring), (uint32_t)cy), 0x4a8cf0, 70));
+    free(base.px);
+    free(hl.px);
+}
+
 TEST(svgr_a_theme_token_changes_the_color_it_names)
 {
     size_t len;

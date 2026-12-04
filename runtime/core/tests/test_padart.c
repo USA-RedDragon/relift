@@ -365,6 +365,25 @@ TEST(padview_the_keyboard_picture_reads_keys_and_the_mouse)
     CHECK_EQ(targets_text(RL_PAD_KBM, "gamepad:south,key:nonsense,mouse:nothing", s, sizeof s), 0u);
 }
 
+TEST(padview_names_the_detected_model_exactly)
+{
+    CHECK(!strcmp(rl_padview_name(RL_PAD_XBOXONE), "Xbox One pad"));
+    CHECK(!strcmp(rl_padview_name(RL_PAD_XBOXSERIES), "Xbox Series pad"));
+}
+
+TEST(padview_shows_mouse_movement_as_mouse_and_a_button_as_a_click)
+{
+    char w[64];
+    rl_padview_mouse_word("look_x", w, sizeof w);
+    CHECK(!strcmp(w, "Mouse"));
+    rl_padview_mouse_word("look_y", w, sizeof w);
+    CHECK(!strcmp(w, "Mouse"));
+    rl_padview_mouse_word("left", w, sizeof w);
+    CHECK(!strcmp(w, "Left click"));
+    rl_padview_mouse_word("wheel_up", w, sizeof w);
+    CHECK(!strcmp(w, "Mouse wheel_up"));
+}
+
 TEST(padview_words_use_the_names_of_the_pad_in_the_picture)
 {
     char w[64];
