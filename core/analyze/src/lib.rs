@@ -732,7 +732,11 @@ pub fn outline_visit<T: Send>(
             names.entry(r.addr).or_insert_with(|| n.clone());
         }
     }
-    explore(fe, module, kinds, &BTreeMap::new(), &names, on, visit)
+    let none = Known {
+        skip: &BTreeMap::new(),
+        covered: &BTreeSet::new(),
+    };
+    explore(fe, module, kinds, none, &names, on, visit)
 }
 
 /// The functions that become reachable in `module` from `roots` when
@@ -748,6 +752,21 @@ pub fn discover_more(
     known: &BTreeMap<u64, EntryKind>,
     roots: &[u64],
 ) -> Analysis {
+    discover_more_leaving(fe, module, known, &BTreeSet::new(), roots)
+}
+
+/// [`discover_more`] where a function also stops at every address of `covered`, the instructions the known
+/// functions hold that are not entries: discovery leaves for covered code instead of copying it. Unlike a known
+/// entry, a covered address that the new code reaches as a function entry (a direct call, a computed address, a
+/// jump table or a landing pad that lands on it) still gets a function of its own, which holds the instruction there
+/// and leaves at the next covered one: a computed jump into the middle of a known function needs an entry to land on.
+pub fn discover_more_leaving(
+    fe: &(dyn Frontend + Sync),
+    module: &Module,
+    known: &BTreeMap<u64, EntryKind>,
+    covered: &BTreeSet<u64>,
+    roots: &[u64],
+) -> Analysis {
     let granule = fe.granule();
     let mut kinds = known.clone();
     for &r in roots {
@@ -759,7 +778,10 @@ pub fn discover_more(
         fe,
         module,
         kinds,
-        known,
+        Known {
+            skip: known,
+            covered,
+        },
         &BTreeMap::new(),
         &mut |_| {},
         &|_| (),
@@ -775,6 +797,15 @@ pub fn discover_more(
 /// How many entries one parallel step explores before reporting progress.
 const STEP: usize = 512;
 
+/// What an exploration takes as already lifted.
+#[derive(Clone, Copy)]
+struct Known<'a> {
+    /// Entries of an earlier analysis: neither explored nor returned.
+    skip: &'a BTreeMap<u64, EntryKind>,
+    /// Instructions of the functions behind them that are not entries: a function stops at each.
+    covered: &'a BTreeSet<u64>,
+}
+
 /// Explores every entry of `kinds` not in `skip` until no new entry
 /// appears, then outlines every function not in `skip`, giving `visit` of
 /// each while it is lifted.
@@ -782,13 +813,14 @@ fn explore<T: Send>(
     fe: &(dyn Frontend + Sync),
     module: &Module,
     mut kinds: BTreeMap<u64, EntryKind>,
-    skip: &BTreeMap<u64, EntryKind>,
+    known: Known<'_>,
     names: &BTreeMap<u64, String>,
     on: &mut dyn FnMut(Progress),
     visit: &(dyn Fn(&Function) -> T + Sync),
 ) -> (Layout, Vec<T>) {
     let granule = fe.granule();
     let pads = module_pads(module);
+    let (skip, covered) = (known.skip, known.covered);
     let mut done: BTreeSet<u64> = skip.keys().copied().collect();
     let mut explored: HashMap<u64, (Outline, T)> = HashMap::new();
     let outline = |e: u64, kind: EntryKind, ext: Extent| {
@@ -818,7 +850,8 @@ fn explore<T: Send>(
     loop {
         let entries: BTreeSet<u64> = kinds.keys().copied().collect();
         let todo: Vec<u64> = entries.difference(&done).copied().collect();
-        let entries = stops(&kinds);
+        let mut entries = stops(&kinds);
+        entries.extend(covered.iter().copied());
         if todo.is_empty() {
             break;
         }
@@ -850,7 +883,8 @@ fn explore<T: Send>(
             }
         }
     }
-    let entries = stops(&kinds);
+    let mut entries = stops(&kinds);
+    entries.extend(covered.iter().copied());
     let all: Vec<(u64, EntryKind)> = kinds
         .into_iter()
         .filter(|(a, _)| !skip.contains_key(a))

@@ -245,6 +245,55 @@ mod tests {
     }
 
     #[test]
+    fn a_superset_function_that_reaches_covered_code_leaves_it_instead_of_copying_it() {
+        const B_BACK_8: u32 = 0x17ff_fffe;
+        let m = module(&[MOVZ, MOVZ, RET, MOVZ, B_BACK_8]);
+        let cpu = cpu();
+        let hot = relift_analyze::outline_with(&cpu, &m, &mut |_| {});
+        let hot_pcs: BTreeSet<u64> = hot.functions.values().flat_map(|o| o.pcs()).collect();
+        assert_eq!(hot_pcs, BTreeSet::from([BASE, BASE + 4, BASE + 8]));
+        let s = superset(&cpu, &m, &hot);
+        let entries: Vec<u64> = s.layout.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![0xc]);
+        let pcs: Vec<u64> = s.layout.functions[&(BASE + 0xc)]
+            .pcs()
+            .map(|p| p - BASE)
+            .collect();
+        assert_eq!(pcs, vec![0xc, 0x10]);
+        let cold: Vec<&Outline> = hot
+            .functions
+            .values()
+            .chain(s.layout.functions.values())
+            .collect();
+        code_map(&cpu, &m, &BTreeSet::from([BASE]), &cold).expect("total");
+    }
+
+    #[test]
+    fn a_superset_function_that_computes_an_address_inside_covered_code_gets_an_entry_there() {
+        const ADR_X0_BACK_8: u32 = 0x10ff_ffc0;
+        const BR_X0: u32 = 0xd61f_0000;
+        let m = module(&[MOVZ, MOVZ, RET, ADR_X0_BACK_8, BR_X0]);
+        let cpu = cpu();
+        let hot = relift_analyze::outline_with(&cpu, &m, &mut |_| {});
+        let hot_pcs: BTreeSet<u64> = hot.functions.values().flat_map(|o| o.pcs()).collect();
+        assert_eq!(hot_pcs, BTreeSet::from([BASE, BASE + 4, BASE + 8]));
+        let s = superset(&cpu, &m, &hot);
+        let entries: Vec<u64> = s.layout.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![4, 0xc]);
+        let inner: Vec<u64> = s.layout.functions[&(BASE + 4)]
+            .pcs()
+            .map(|p| p - BASE)
+            .collect();
+        assert_eq!(inner, vec![4], "it leaves for the covered word after it");
+        let cold: Vec<&Outline> = hot
+            .functions
+            .values()
+            .chain(s.layout.functions.values())
+            .collect();
+        code_map(&cpu, &m, &BTreeSet::from([BASE]), &cold).expect("total");
+    }
+
+    #[test]
     fn superset_roots_cover_every_instruction_discovery_left() {
         let m = module(&[RET, 0, MOVZ, MOVZ, RET, NOP, MOVZ, RET, 0xFFFF_FFFF]);
         let cpu = cpu();
