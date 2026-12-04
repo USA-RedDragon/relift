@@ -632,7 +632,12 @@ $relift patch decode_execute __wait(); ==> relift_mf(x87_sw[7] == bitone);
 // a stack overflow first and then compute nothing (no precision flag): the
 // Zen 4 writes the indefinite to ST(0) and pushes it, whatever the operand.
 // FPTAN pushes its NaN result instead of 1.0 (an infinite operand pushes
-// the indefinite twice). FSINCOS leaves C1 as the sine's rounding sets it.
+// the indefinite twice). FSINCOS's C1 and flags are the host instruction's.
+// FSINCOS is one host instruction: its sine (ST(1) after it) and cosine
+// (ST(0)) and its status word come from the same run, so the two hooks run
+// it once each and agree on the flags and on C1.
+val __f80_sincos_sin : fp80 -> fp80
+val __f80_sincos_cos : fp80 -> fp80
 val x87_nan80 : fp80 -> bool
 function x87_nan80(v) = unsigned(v[78..64]) == 32767 & v[62..0] != zeros(63)
 val x87_trig_ok : (fp80, bool) -> bool
@@ -645,6 +650,6 @@ function x87_trig_ok(x, pushes) = {
   ~(out)
 }
 $relift patch dispatch_x87_d9 242 => match x87_trig_source(true) {\n              Some(x) => {\n                x87_write_result(0, __f80_tan(x));\n                x87_push(if x87_stack_faulted then x87_indefinite else __f80_one())\n              },\n              None() => (),\n            } ==> 242 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, true) then {\n                if x87_stack_faulted then {\n                  x87_write_result(0, x87_indefinite);\n                  x87_push(x87_indefinite)\n                } else {\n                  let t = __f80_tan(x);\n                  x87_write_result(0, t);\n                  x87_push(if x87_nan80(t) then t else __f80_one())\n                }\n              }\n            }
-$relift patch dispatch_x87_d9 251 => match x87_trig_source(true) {\n              Some(src) => {\n                x87_write_result(0, __f80_sin(src));\n                x87_push(if x87_stack_faulted then x87_indefinite else __f80_cos(src))\n              },\n              None() => (),\n            } ==> 251 => {\n              let src = x87_operand(0);\n              if x87_trig_ok(src, true) then {\n                if x87_stack_faulted then {\n                  x87_write_result(0, x87_indefinite);\n                  x87_push(x87_indefinite)\n                } else {\n                  let c = __f80_cos(src);\n                  x87_write_result(0, __f80_sin(src));\n                  x87_push(c)\n                }\n              }\n            }
+$relift patch dispatch_x87_d9 251 => match x87_trig_source(true) {\n              Some(src) => {\n                x87_write_result(0, __f80_sin(src));\n                x87_push(if x87_stack_faulted then x87_indefinite else __f80_cos(src))\n              },\n              None() => (),\n            } ==> 251 => {\n              let src = x87_operand(0);\n              if x87_trig_ok(src, true) then {\n                if x87_stack_faulted then {\n                  x87_write_result(0, x87_indefinite);\n                  x87_push(x87_indefinite)\n                } else {\n                  let c = __f80_sincos_cos(src);\n                  let s = __f80_sincos_sin(src);\n                  x87_write_result(0, s);\n                  x87_push(c)\n                }\n              }\n            }
 $relift patch dispatch_x87_d9 254 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_sin(x)),\n              None() => (),\n            } ==> 254 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_sin(x))\n            }
 $relift patch dispatch_x87_d9 255 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_cos(x)),\n              None() => (),\n            } ==> 255 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_cos(x))\n            }

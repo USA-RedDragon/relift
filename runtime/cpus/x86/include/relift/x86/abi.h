@@ -408,6 +408,8 @@ rl_u128 rl_x86_f80_2xm1(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_sin(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_cos(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_tan(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_sincos_sin(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_sincos_cos(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_bcd(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_extract_exponent(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_extract_significand(rl_u128, rl_u128);

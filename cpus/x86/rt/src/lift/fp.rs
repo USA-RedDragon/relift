@@ -131,6 +131,8 @@ pub const FNS: &[FpFn] = &[
     x87("f80_sin", "x86.f80_sin", 1, 80),
     x87("f80_cos", "x86.f80_cos", 1, 80),
     x87("f80_tan", "x86.f80_tan", 1, 80),
+    x87("f80_sincos_sin", "x86.f80_sincos_sin", 1, 80),
+    x87("f80_sincos_cos", "x86.f80_sincos_cos", 1, 80),
     x87("f80_to_bcd", "x86.f80_to_bcd", 1, 80),
     x87("f80_extract_exponent", "x86.f80_extract_exponent", 1, 80),
     x87(

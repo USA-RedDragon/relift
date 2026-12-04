@@ -850,7 +850,7 @@ static rl_u128 x87_status(rl_u128 bits, uint16_t sw)
 }
 
 
-/** @brief Runs x87 operation `op` (0 FPATAN, 1 FYL2X, 2 FYL2XP1, 3 F2XM1, 4 FSIN, 5 FCOS, 6 FPTAN's tangent) with ST(1) = y and ST(0) = x. */
+/** @brief Runs x87 operation `op` (0 FPATAN, 1 FYL2X, 2 FYL2XP1, 3 F2XM1, 4 FSIN, 5 FCOS, 6 FPTAN's tangent, 7 FSINCOS: its cosine, ST(0), when y is nonzero, else its sine, ST(1)) with ST(1) = y and ST(0) = x. */
 static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
 {
     x87_mem80 a = mem80(y), b = mem80(x), r;
@@ -875,6 +875,12 @@ static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
         break;
     case 5:
         __asm__ volatile("fldt %2; fcos; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
+        break;
+    case 7:
+        if (y)
+            __asm__ volatile("fldt %2; fsincos; fnstsw %1; fstpt %0; fstp %%st(0)" : "=m"(r), "=m"(sw) : "m"(b));
+        else
+            __asm__ volatile("fldt %2; fsincos; fnstsw %1; fstp %%st(0); fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
         break;
     default:
         __asm__ volatile("fldt %2; fptan; fnstsw %1; fstp %%st(0); fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
@@ -1034,6 +1040,8 @@ static float128_t q_trig(int op, float128_t x)
 
 static rl_u128 x87_native(int op, rl_u128 ry, rl_u128 rx, rl_u128 ctl)
 {
+    if (op == 7)
+        op = ry ? 5 : 4;
     extFloat80_t y = f80_of(ry), x = f80_of(rx);
     bool two = op < 3;
     if (f80_unsupported(x) || (two && f80_unsupported(y)))
@@ -1148,3 +1156,5 @@ rl_u128 rl_x86_f80_2xm1(rl_u128 x, rl_u128 ctl) { return x87_native(3, 0, x, ctl
 rl_u128 rl_x86_f80_sin(rl_u128 x, rl_u128 ctl) { return x87_native(4, 0, x, ctl); }
 rl_u128 rl_x86_f80_cos(rl_u128 x, rl_u128 ctl) { return x87_native(5, 0, x, ctl); }
 rl_u128 rl_x86_f80_tan(rl_u128 x, rl_u128 ctl) { return x87_native(6, 0, x, ctl); }
+rl_u128 rl_x86_f80_sincos_sin(rl_u128 x, rl_u128 ctl) { return x87_native(7, 0, x, ctl); }
+rl_u128 rl_x86_f80_sincos_cos(rl_u128 x, rl_u128 ctl) { return x87_native(7, 1, x, ctl); }
