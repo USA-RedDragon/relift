@@ -629,6 +629,8 @@ typedef struct nvn_gfx {
     uint32_t sample_shading;
     /** @brief A coverage modulation table is bound (not the driver's linear default). */
     bool modulation_table;
+    /** @brief The bound coverage modulation table's 16 entries, as the game gave them. */
+    float modulation_values[16];
     /** @brief Conservative raster dilate in quarter pixels (0 to 3), as the driver stores it. */
     uint32_t conservative_dilate;
     /** @brief The sample mask (nvnCommandBufferSetSampleMask), 16 bits as the driver writes it. */
