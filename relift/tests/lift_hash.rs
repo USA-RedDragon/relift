@@ -34,6 +34,9 @@ fn tree(name: &str) -> PathBuf {
         put(&root, &format!("{c}/src/lib.rs"), c.as_bytes());
         put(&root, &format!("{c}/Cargo.toml"), b"[package]\n");
     }
+    for f in lift_hash::GLUE_FILES {
+        put(&root, f, f.as_bytes());
+    }
     root
 }
 
@@ -67,6 +70,28 @@ fn a_change_in_a_lifting_crate_moves_the_hash() {
         put(&root, &format!("{c}/src/lib.rs"), b"changed");
         assert_ne!(hash(&root), before, "{c}");
     }
+}
+
+#[test]
+fn a_change_in_a_glue_file_moves_the_hash() {
+    for f in lift_hash::GLUE_FILES {
+        let root = tree("lift-hash-glue-file");
+        let before = hash(&root);
+        put(&root, f, b"changed");
+        assert_ne!(hash(&root), before, "{f}");
+    }
+}
+
+#[test]
+fn a_change_in_the_cli_keeps_the_hash() {
+    let root = tree("lift-hash-cli");
+    let before = hash(&root);
+    put(
+        &root,
+        "relift/src/cli.rs",
+        b"pub const HELP: &str = \"new\";",
+    );
+    assert_eq!(hash(&root), before);
 }
 
 #[test]
