@@ -5658,43 +5658,12 @@ int nvn_vk_lock_poll_check(void)
     return rc;
 }
 
-int nvn_vk_async_check(void)
-{
-    pthread_once(&g.once, bring_up);
-    if (!g.ok)
-        return -1;
-    nvn_lock();
-    staging big, out;
-    const uint64_t bytes = 64ull << 20;
-    int rc = 0;
-    if (!nvn_vk_staging_new(&big, bytes) || !nvn_vk_readback_new(&out, 4096)) {
-        nvn_unlock();
-        return 1;
-    }
-    memset(out.map, 0, 4096);
-    replay r = { 0 };
-    uint64_t before = nvn_vk_finished();
-    nvn_vk_begin(&r);
-    for (uint32_t i = 0; i < 64; i++) {
-        VK(vkCmdFillBuffer)(g.cb, big.buf, 0, bytes, i);
-        nvn_vk_barrier(g.cb);
-    }
-    VK(vkCmdFillBuffer)(g.cb, out.buf, 0, 4096, 0x5a5a5a5au);
-    nvn_vk_barrier(g.cb);
-    VkFence f = g.fence;
-    if (!nvn_vk_submit(&r))
-        rc = 2;
-    else if (VK(vkGetFenceStatus)(g.dev, f) != VK_NOT_READY || nvn_vk_finished() != before)
-        rc = 3;
-    else if (!nvn_vk_settle() || nvn_vk_finished() != nvn_vk_submitted())
-        rc = 4;
-    else if (((uint32_t *)out.map)[1023] != 0x5a5a5a5au)
-        rc = 5;
-    nvn_vk_staging_free(&big);
-    nvn_vk_staging_free(&out);
-    nvn_unlock();
-    return rc;
-}
+/**
+ * @brief How long a check waits for the host device before it gives up: only a guard against a hang, never a timing
+ * margin (a check whose answer depends on a duration is wrong), so it is far above any load the tests meet.
+ */
+#define CHECK_GUARD_MS 300000
+#define CHECK_GUARD_NS (120ll * 1000000000ll)
 
 /** @brief Records a batch of n 64 MiB fills of big (long GPU work) and submits it; its fence, or NULL. */
 static VkFence long_batch(replay *r, staging *big, uint32_t n, int writer)
@@ -5744,7 +5713,7 @@ int nvn_vk_done_word_check(void)
         uint32_t last = __atomic_load_n((const uint32_t *)(const void *)out.map + 1023, __ATOMIC_ACQUIRE);
         early |= done && last != 0x5a5a5a5au;
         seen_running |= !done;
-        if (now_ns() - t0 > 10000000000ll)
+        if (now_ns() - t0 > CHECK_GUARD_NS)
             rc = 4;
     }
     if (!rc && !slot_done(s))
@@ -5767,7 +5736,7 @@ int nvn_vk_done_word_check(void)
 /**
  * @brief A batch the GPU cannot finish until the host sets its event (hb.ev), so a check knows it is unfinished
  * however loaded the machine is. A timer thread sets the event at hb.deadline: 30 s after the submit (so a wait for
- * the batch fails its check instead of hanging), or sooner by held_release_in.
+ by held_release_in.
  */
 static struct {
     VkEvent ev;
@@ -5843,22 +5812,28 @@ static void held_release_in(int64_t ms)
 }
 
 /**
- * @brief Records and submits a held batch (marked as long_batch's writer says); its fence, or NULL. Only one is held
- * at a time; held_end lets it go.
+ * @brief Starts recording a held batch: the batch waits on a host-set event first. The caller records what runs after
+ * the wait and ends with held_submit.
  */
-static VkFence held_batch(replay *r, int writer, held_run *h)
+static bool held_begin(replay *r, held_run *h)
 {
     h->timing = false;
     VkEventCreateInfo eci = { .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO };
     hb.released = false;
-    deadline_in(&hb.deadline, 30000);
+    deadline_in(&hb.deadline, CHECK_GUARD_MS);
     if (VK(vkCreateEvent)(g.dev, &eci, NULL, &hb.ev) != VK_SUCCESS) {
         hb.ev = NULL;
-        return NULL;
+        return false;
     }
     nvn_vk_begin(r);
     VK(vkCmdWaitEvents)(g.cb, 1, &hb.ev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, NULL, 0,
                         NULL, 0, NULL);
+    return true;
+}
+
+/** @brief Submits the batch held_begin started (marked as long_batch's writer says); its fence, or NULL. */
+static VkFence held_submit(replay *r, int writer, held_run *h)
+{
     if (writer == 1)
         nvn_vk_mark_write();
     else if (writer == 2)
@@ -5871,6 +5846,15 @@ static VkFence held_batch(replay *r, int writer, held_run *h)
     if (!h->timing)
         held_release();
     return nvn_vk_submit(r) && h->timing ? f : NULL;
+}
+
+/**
+ * @brief Records and submits a held batch (marked as long_batch's writer says); its fence, or NULL. Only one is held
+ * at a time; held_end lets it go.
+ */
+static VkFence held_batch(replay *r, int writer, held_run *h)
+{
+    return held_begin(r, h) ? held_submit(r, writer, h) : NULL;
 }
 
 /** @brief Lets the held batch go and waits for its timer; the caller settles before the event is destroyed. */
@@ -5890,6 +5874,48 @@ static void held_free(void)
     hb.ev = NULL;
 }
 
+int nvn_vk_async_check(void)
+{
+    pthread_once(&g.once, bring_up);
+    if (!g.ok)
+        return -1;
+    nvn_lock();
+    staging out;
+    int rc = 0;
+    if (!nvn_vk_readback_new(&out, 4096)) {
+        nvn_unlock();
+        return 1;
+    }
+    memset(out.map, 0, 4096);
+    replay r = { 0 };
+    held_run h;
+    uint64_t before = nvn_vk_finished();
+    /* The batch is held on the GPU until the check lets it go, so the device is unfinished when the submit returns
+     * however slowly the host runs. */
+    VkFence f = NULL;
+    if (!held_begin(&r, &h)) {
+        rc = 2;
+    } else {
+        VK(vkCmdFillBuffer)(g.cb, out.buf, 0, 4096, 0x5a5a5a5au);
+        nvn_vk_barrier(g.cb);
+        f = held_submit(&r, 0, &h);
+        if (!f)
+            rc = 2;
+        else if (held_out() || VK(vkGetFenceStatus)(g.dev, f) != VK_NOT_READY || nvn_vk_finished() != before)
+            rc = 3;
+    }
+    if (f)
+        held_end(&h);
+    if (!rc && (!nvn_vk_settle() || nvn_vk_finished() != nvn_vk_submitted()))
+        rc = 4;
+    else if (!rc && ((uint32_t *)out.map)[1023] != 0x5a5a5a5au)
+        rc = 5;
+    held_free();
+    nvn_vk_staging_free(&out);
+    nvn_unlock();
+    return rc;
+}
+
 /** @brief The guest timeline's value now. */
 static uint64_t tl_value(void)
 {
@@ -5904,7 +5930,7 @@ int nvn_vk_timeline_check(void)
     if (!g.ok || !g.timeline_ok)
         return -1;
     for (int64_t t0 = now_ns(); __atomic_load_n(&tl.found, __ATOMIC_ACQUIRE) == TL_UNKNOWN;)
-        if (now_ns() - t0 > 5000000000ll)
+        if (now_ns() - t0 > CHECK_GUARD_NS)
             return 1;
     int found = __atomic_load_n(&tl.found, __ATOMIC_ACQUIRE);
     printf("  timeline probe: %s, the second signal returned in %.3f ms\n", found == TL_GPU ? "GPU signals" : "host signals",
@@ -5939,7 +5965,7 @@ int nvn_vk_timeline_check(void)
         if (VK(vkGetFenceStatus)(g.dev, a) == VK_NOT_READY && now >= va)
             rc = 6;
         seen_running = true;
-        if (now_ns() - t0 > 10000000000ll)
+        if (now_ns() - t0 > CHECK_GUARD_NS)
             rc = 7;
     }
     if (!rc && !seen_running)
@@ -5947,7 +5973,7 @@ int nvn_vk_timeline_check(void)
     /* Then the host reaches both values. */
     VkSemaphoreWaitInfo wi = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
                                .pSemaphores = &g.timeline, .pValues = &vb };
-    if (!rc && VK(vkWaitSemaphores)(g.dev, &wi, 10000000000ull) != VK_SUCCESS)
+    if (!rc && VK(vkWaitSemaphores)(g.dev, &wi, CHECK_GUARD_NS) != VK_SUCCESS)
         rc = 8;
     /* The move to GPU signals: not while a host signal is still to come, then in order. */
     if (!rc) {
