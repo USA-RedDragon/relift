@@ -1,4 +1,4 @@
-# Opcodes without a template: 945 of 1010 generate.
+# Opcodes without a template: 1656 of 1778 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -15,8 +15,8 @@ OpAD: not a concrete bool: D(Bool, "v13")
 OpAE: not a concrete bool: D(Bool, "v10")
 OpAF: not a concrete bool: D(Bool, "v12")
 OpC2: signature mismatch zero_extend [Bits]
-OpC4: split on known bits
-OpC5: split on known bits
+OpC4: no overload of read_mem for [Struct("MemRef")]
+OpC5: no overload of read_mem for [Struct("MemRef")]
 OpC8: not a concrete int: S(Int, "s24", 0)
 OpCA: signature mismatch zero_extend [Bits]
 OpCB: signature mismatch zero_extend [Bits]
@@ -33,7 +33,7 @@ OpED: signature mismatch zeros []
 OpEE: signature mismatch zeros []
 OpEF: signature mismatch zeros []
 Op0f00: unconfigured register LDTR
-Op0f01: signature mismatch zeros []
+Op0f01: undefined of unknown width in Op0f01/dispatch_2byte_gpr#0
 Op0f02: unconfigured register LDTR_base
 Op0f03: unconfigured register LDTR_base
 Op0f05: no definition for __syscall
@@ -64,3 +64,60 @@ Op0f3a62: symbolic slice width
 Op0f3a63: symbolic slice width
 Op0f3aCF: GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size
 Op0f3aDF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+OpV0f52: extract from Unit
+OpV0f53: extract from Unit
+OpV0fF0: no overload of read_mem for [Struct("MemRef")]
+OpV0f380C: symbolic slice width
+OpV0f380D: symbolic slice width
+OpV0f382A: no overload of read_mem for [Struct("MemRef")]
+OpV0f388C: no IR form of Wide([D(Bits(64), "v214"), Bits(192, 0)])
+OpV0f3890: split on known bits
+OpV0f3891: split on known bits
+OpV0f3892: split on known bits
+OpV0f3893: split on known bits
+OpV0f3896: no definition for __f32_fmsub
+OpV0f3897: no definition for __f32_fmadd
+OpV0f3898: no definition for __f32_fmadd
+OpV0f3899: no definition for __f32_fmadd
+OpV0f389A: no definition for __f32_fmsub
+OpV0f389B: no definition for __f32_fmsub
+OpV0f389C: no definition for __f32_fnmadd
+OpV0f389D: no definition for __f32_fnmadd
+OpV0f389E: no definition for __f32_fnmsub
+OpV0f389F: no definition for __f32_fnmsub
+OpV0f38A6: no definition for __f32_fmsub
+OpV0f38A7: no definition for __f32_fmadd
+OpV0f38A8: no definition for __f32_fmadd
+OpV0f38A9: no definition for __f32_fmadd
+OpV0f38AA: no definition for __f32_fmsub
+OpV0f38AB: no definition for __f32_fmsub
+OpV0f38AC: no definition for __f32_fnmadd
+OpV0f38AD: no definition for __f32_fnmadd
+OpV0f38AE: no definition for __f32_fnmsub
+OpV0f38AF: no definition for __f32_fnmsub
+OpV0f38B6: no definition for __f32_fmsub
+OpV0f38B7: no definition for __f32_fmadd
+OpV0f38B8: no definition for __f32_fmadd
+OpV0f38B9: no definition for __f32_fmadd
+OpV0f38BA: no definition for __f32_fmsub
+OpV0f38BB: no definition for __f32_fmsub
+OpV0f38BC: no definition for __f32_fnmadd
+OpV0f38BD: no definition for __f32_fnmadd
+OpV0f38BE: no definition for __f32_fnmsub
+OpV0f38BF: no definition for __f32_fnmsub
+OpV0f38CF: VGF2P8MULB: the field multiply unrolls past LLVM's scope depth (a runtime intrinsic's work)
+OpV0f38DB: AESIMC: the unrolled InvMixColumns overflows rustc's stack (a runtime intrinsic's work)
+OpV0f38DC: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+OpV0f38DD: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+OpV0f38DE: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+OpV0f38DF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+OpV0f3a05: symbolic slice width
+OpV0f3a1D: signature mismatch zeros []
+OpV0f3a44: signature mismatch zero_extend [Bits]
+OpV0f3a60: symbolic slice width
+OpV0f3a61: symbolic slice width
+OpV0f3a62: symbolic slice width
+OpV0f3a63: symbolic slice width
+OpV0f3aCE: VGF2P8AFFINEQB: the affine transform unrolls past LLVM's scope depth (a runtime intrinsic's work)
+OpV0f3aCF: GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size
+OpV0f3aDF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)

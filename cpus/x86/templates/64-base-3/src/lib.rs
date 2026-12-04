@@ -57211,7 +57211,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[34] {
                 st.fault(b, 13u8, Some(v[30]));
             }
-            v[36] = st.load(b, v[24], 8, None);
+            v[36] = if s_bool[22] {
+                st.load(b, v[24], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[37] = b.konst(Width::new(8), 0x1);
             v[38] = b.bin(BinOp::Add, v[36], v[37]);
             v[39] = b.extract(v[36], 7, Width::new(1));
@@ -57303,7 +57307,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[98] {
                 st.fault(b, 13u8, Some(v[94]));
             }
-            v[100] = st.load(b, v[88], 8, None);
+            v[100] = if s_bool[86] {
+                st.load(b, v[88], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[101] = b.konst(Width::new(8), 0x1);
             v[102] = b.bin(BinOp::Sub, v[100], v[101]);
             v[103] = b.extract(v[100], 7, Width::new(1));
@@ -57412,7 +57420,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[34] {
                 st.fault(b, 13u8, Some(v[30]));
             }
-            v[36] = st.load(b, v[24], 8, None);
+            v[36] = if s_bool[22] {
+                st.load(b, v[24], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[37] = b.konst(Width::new(8), 0x1);
             v[38] = b.bin(BinOp::Add, v[36], v[37]);
             v[39] = b.extract(v[36], 7, Width::new(1));
@@ -57504,7 +57516,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[98] {
                 st.fault(b, 13u8, Some(v[94]));
             }
-            v[100] = st.load(b, v[88], 8, None);
+            v[100] = if s_bool[86] {
+                st.load(b, v[88], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[101] = b.konst(Width::new(8), 0x1);
             v[102] = b.bin(BinOp::Sub, v[100], v[101]);
             v[103] = b.extract(v[100], 7, Width::new(1));
@@ -57613,7 +57629,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[34] {
                 st.fault(b, 13u8, Some(v[30]));
             }
-            v[36] = st.load(b, v[24], 8, None);
+            v[36] = if s_bool[22] {
+                st.load(b, v[24], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[37] = b.konst(Width::new(8), 0x1);
             v[38] = b.bin(BinOp::Add, v[36], v[37]);
             v[39] = b.extract(v[36], 7, Width::new(1));
@@ -57705,7 +57725,11 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[98] {
                 st.fault(b, 13u8, Some(v[94]));
             }
-            v[100] = st.load(b, v[88], 8, None);
+            v[100] = if s_bool[86] {
+                st.load(b, v[88], 8, None)
+            } else {
+                b.konst(Width::new(8), 0)
+            };
             v[101] = b.konst(Width::new(8), 0x1);
             v[102] = b.bin(BinOp::Sub, v[100], v[101]);
             v[103] = b.extract(v[100], 7, Width::new(1));
@@ -57928,10 +57952,12 @@ pub fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
 /// Cut: CONFIG, CTRL, DECODE, FAULT, MEM, STATE.
 pub fn OpFF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     match word & 0x100001c000 {
-        0x00000000 | 0x00004000 | 0x00008000 | 0x0000c000 => OpFF_0(word, b, st),
-        0x00010000 | 0x00014000 | 0x00018000 | 0x0001c000 => OpFF_1(word, b, st),
-        0x1000000000 | 0x1000004000 | 0x1000008000 | 0x100000c000 => OpFF_2(word, b, st),
-        0x1000010000 | 0x1000014000 | 0x1000018000 | 0x100001c000 => OpFF_3(word, b, st),
+        0x00000000 | 0x00004000 | 0x00008000 => OpFF_0(word, b, st),
+        0x0000c000 | 0x00010000 | 0x00014000 => OpFF_1(word, b, st),
+        0x00018000 | 0x0001c000 | 0x1000000000 => OpFF_2(word, b, st),
+        0x1000004000 | 0x1000008000 | 0x100000c000 => OpFF_3(word, b, st),
+        0x1000010000 | 0x1000014000 | 0x1000018000 => OpFF_4(word, b, st),
+        0x100001c000 => OpFF_5(word, b, st),
         _ => unreachable!(),
     }
 }
@@ -57978,7 +58004,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 32, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[35] = b.konst(Width::new(32), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 31, Width::new(1));
@@ -58071,7 +58101,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 32, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[100] = b.konst(Width::new(32), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 31, Width::new(1));
@@ -58164,7 +58198,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -58210,7 +58248,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -58243,7 +58285,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -58296,7 +58342,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 32, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[35] = b.konst(Width::new(32), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 31, Width::new(1));
@@ -58389,7 +58439,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 32, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[100] = b.konst(Width::new(32), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 31, Width::new(1));
@@ -58482,7 +58536,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -58528,7 +58586,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -58561,7 +58623,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -58614,7 +58680,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 32, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[35] = b.konst(Width::new(32), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 31, Width::new(1));
@@ -58707,7 +58777,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 32, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[100] = b.konst(Width::new(32), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 31, Width::new(1));
@@ -58800,7 +58874,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -58846,7 +58924,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -58879,7 +58961,11 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -58900,6 +58986,20 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
+        _ => unreachable!(),
+    }
+}
+
+/// Part 1 of [`OpFF`].
+fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 224];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 228];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 19];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 168];
+    const ENC: Encoding = Encoding::OpFF;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x100001c000 {
         0x0000c000 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);
@@ -59098,20 +59198,6 @@ fn OpFF_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 1 of [`OpFF`].
-fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 224];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 228];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 19];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 168];
-    const ENC: Encoding = Encoding::OpFF;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x100001c000 {
         0x00010000 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);
@@ -59144,7 +59230,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 16, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[35] = b.konst(Width::new(16), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 15, Width::new(1));
@@ -59237,7 +59327,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 16, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[100] = b.konst(Width::new(16), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 15, Width::new(1));
@@ -59330,7 +59424,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 16, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[165] = b.zext(v[164], Width::new(64));
             s_u128[166] = st.next_pc();
             s_u128[167] = (s_u128[166] >> 0) & 0xffff;
@@ -59378,7 +59476,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[193] {
                 st.fault(b, 13u8, Some(v[189]));
             }
-            v[195] = st.load(b, v[183], 16, None);
+            v[195] = if s_bool[181] {
+                st.load(b, v[183], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[196] = b.zext(v[195], Width::new(64));
             if s_bool[181] {
                 st.branch(b, Target::Dynamic(v[196]), None);
@@ -59412,7 +59514,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[216] {
                 st.fault(b, 13u8, Some(v[212]));
             }
-            v[218] = st.load(b, v[206], 16, None);
+            v[218] = if s_bool[204] {
+                st.load(b, v[206], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[219] = st.gpr(b, 4, 64, false);
             v[220] = b.konst(Width::new(64), 0x2);
             v[221] = b.bin(BinOp::Sub, v[219], v[220]);
@@ -59465,7 +59571,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 16, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[35] = b.konst(Width::new(16), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 15, Width::new(1));
@@ -59558,7 +59668,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 16, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[100] = b.konst(Width::new(16), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 15, Width::new(1));
@@ -59651,7 +59765,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 16, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[165] = b.zext(v[164], Width::new(64));
             s_u128[166] = st.next_pc();
             s_u128[167] = (s_u128[166] >> 0) & 0xffff;
@@ -59699,7 +59817,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[193] {
                 st.fault(b, 13u8, Some(v[189]));
             }
-            v[195] = st.load(b, v[183], 16, None);
+            v[195] = if s_bool[181] {
+                st.load(b, v[183], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[196] = b.zext(v[195], Width::new(64));
             if s_bool[181] {
                 st.branch(b, Target::Dynamic(v[196]), None);
@@ -59733,7 +59855,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[216] {
                 st.fault(b, 13u8, Some(v[212]));
             }
-            v[218] = st.load(b, v[206], 16, None);
+            v[218] = if s_bool[204] {
+                st.load(b, v[206], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[219] = st.gpr(b, 4, 64, false);
             v[220] = b.konst(Width::new(64), 0x2);
             v[221] = b.bin(BinOp::Sub, v[219], v[220]);
@@ -59754,6 +59880,20 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
+        _ => unreachable!(),
+    }
+}
+
+/// Part 2 of [`OpFF`].
+fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 224];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 228];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 19];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 168];
+    const ENC: Encoding = Encoding::OpFF;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x100001c000 {
         0x00018000 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);
@@ -59786,7 +59926,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 16, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[35] = b.konst(Width::new(16), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 15, Width::new(1));
@@ -59879,7 +60023,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 16, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[100] = b.konst(Width::new(16), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 15, Width::new(1));
@@ -59972,7 +60120,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 16, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[165] = b.zext(v[164], Width::new(64));
             s_u128[166] = st.next_pc();
             s_u128[167] = (s_u128[166] >> 0) & 0xffff;
@@ -60020,7 +60172,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[193] {
                 st.fault(b, 13u8, Some(v[189]));
             }
-            v[195] = st.load(b, v[183], 16, None);
+            v[195] = if s_bool[181] {
+                st.load(b, v[183], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[196] = b.zext(v[195], Width::new(64));
             if s_bool[181] {
                 st.branch(b, Target::Dynamic(v[196]), None);
@@ -60054,7 +60210,11 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[216] {
                 st.fault(b, 13u8, Some(v[212]));
             }
-            v[218] = st.load(b, v[206], 16, None);
+            v[218] = if s_bool[204] {
+                st.load(b, v[206], 16, None)
+            } else {
+                b.konst(Width::new(16), 0)
+            };
             v[219] = st.gpr(b, 4, 64, false);
             v[220] = b.konst(Width::new(64), 0x2);
             v[221] = b.bin(BinOp::Sub, v[219], v[220]);
@@ -60276,20 +60436,6 @@ fn OpFF_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 2 of [`OpFF`].
-fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 224];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 228];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 19];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 168];
-    const ENC: Encoding = Encoding::OpFF;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x100001c000 {
         0x1000000000 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);
@@ -60322,7 +60468,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 64, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[35] = b.konst(Width::new(64), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 63, Width::new(1));
@@ -60415,7 +60565,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 64, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[100] = b.konst(Width::new(64), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 63, Width::new(1));
@@ -60508,7 +60662,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -60554,7 +60712,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -60587,7 +60749,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -60608,6 +60774,20 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
+        _ => unreachable!(),
+    }
+}
+
+/// Part 3 of [`OpFF`].
+fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 224];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 228];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 19];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 168];
+    const ENC: Encoding = Encoding::OpFF;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x100001c000 {
         0x1000004000 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);
@@ -60640,7 +60820,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 64, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[35] = b.konst(Width::new(64), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 63, Width::new(1));
@@ -60733,7 +60917,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 64, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[100] = b.konst(Width::new(64), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 63, Width::new(1));
@@ -60826,7 +61014,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -60872,7 +61064,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -60905,7 +61101,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -60958,7 +61158,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 64, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[35] = b.konst(Width::new(64), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 63, Width::new(1));
@@ -61051,7 +61255,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 64, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[100] = b.konst(Width::new(64), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 63, Width::new(1));
@@ -61144,7 +61352,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -61190,7 +61402,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -61223,7 +61439,11 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -61446,8 +61666,8 @@ fn OpFF_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
     }
 }
 
-/// Part 3 of [`OpFF`].
-fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+/// Part 4 of [`OpFF`].
+fn OpFF_4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     let mut v = vec![relift_ir::Value(0); 224];
     let mut s_bool: Vec<bool> = vec![Default::default(); 228];
     let mut s_i128: Vec<i128> = vec![Default::default(); 19];
@@ -61488,7 +61708,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 64, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[35] = b.konst(Width::new(64), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 63, Width::new(1));
@@ -61581,7 +61805,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 64, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[100] = b.konst(Width::new(64), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 63, Width::new(1));
@@ -61674,7 +61902,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -61720,7 +61952,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -61753,7 +61989,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -61806,7 +62046,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 64, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[35] = b.konst(Width::new(64), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 63, Width::new(1));
@@ -61899,7 +62143,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 64, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[100] = b.konst(Width::new(64), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 63, Width::new(1));
@@ -61992,7 +62240,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -62038,7 +62290,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -62071,7 +62327,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -62124,7 +62384,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[32] {
                 st.fault(b, 13u8, Some(v[28]));
             }
-            v[34] = st.load(b, v[22], 64, None);
+            v[34] = if s_bool[20] {
+                st.load(b, v[22], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[35] = b.konst(Width::new(64), 0x1);
             v[36] = b.bin(BinOp::Add, v[34], v[35]);
             v[37] = b.extract(v[34], 63, Width::new(1));
@@ -62217,7 +62481,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[97] {
                 st.fault(b, 13u8, Some(v[93]));
             }
-            v[99] = st.load(b, v[87], 64, None);
+            v[99] = if s_bool[85] {
+                st.load(b, v[87], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[100] = b.konst(Width::new(64), 0x1);
             v[101] = b.bin(BinOp::Sub, v[99], v[100]);
             v[102] = b.extract(v[99], 63, Width::new(1));
@@ -62310,7 +62578,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[162] {
                 st.fault(b, 13u8, Some(v[158]));
             }
-            v[164] = st.load(b, v[152], 64, None);
+            v[164] = if s_bool[150] {
+                st.load(b, v[152], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             s_u128[165] = st.next_pc();
             v[166] = st.gpr(b, 4, 64, false);
             v[167] = b.konst(Width::new(64), 0x8);
@@ -62356,7 +62628,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[191] {
                 st.fault(b, 13u8, Some(v[187]));
             }
-            v[193] = st.load(b, v[181], 64, None);
+            v[193] = if s_bool[179] {
+                st.load(b, v[181], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             if s_bool[179] {
                 st.branch(b, Target::Dynamic(v[193]), None);
             }
@@ -62389,7 +62665,11 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[213] {
                 st.fault(b, 13u8, Some(v[209]));
             }
-            v[215] = st.load(b, v[203], 64, None);
+            v[215] = if s_bool[201] {
+                st.load(b, v[203], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[216] = st.gpr(b, 4, 64, false);
             v[217] = b.konst(Width::new(64), 0x8);
             v[218] = b.bin(BinOp::Sub, v[216], v[217]);
@@ -62410,6 +62690,20 @@ fn OpFF_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
+        _ => unreachable!(),
+    }
+}
+
+/// Part 5 of [`OpFF`].
+fn OpFF_5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 224];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 228];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 19];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 168];
+    const ENC: Encoding = Encoding::OpFF;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x100001c000 {
         0x100001c000 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);

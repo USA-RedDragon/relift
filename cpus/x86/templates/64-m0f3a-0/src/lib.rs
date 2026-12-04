@@ -7479,7 +7479,11 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[101] {
                 st.fault(b, 13u8, Some(v[97]));
             }
-            v[103] = st.load(b, v[91], 64, None);
+            v[103] = if s_bool[8] {
+                st.load(b, v[91], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[104] = st.get(b, regs::xmm((s_i128[86]) as u32));
             s_u128[106] = (s_u128[89] >> 0) & 0x1;
             s_i128[107] = s_u128[106] as i128;
@@ -7521,7 +7525,11 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[136] {
                 st.fault(b, 13u8, Some(v[132]));
             }
-            v[138] = st.load(b, v[126], 32, None);
+            v[138] = if s_bool[124] {
+                st.load(b, v[126], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[139] = st.get(b, regs::xmm((s_i128[86]) as u32));
             s_u128[141] = (s_u128[89] >> 0) & 0x3;
             s_i128[142] = s_u128[141] as i128;
@@ -7618,7 +7626,11 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[101] {
                 st.fault(b, 13u8, Some(v[97]));
             }
-            v[103] = st.load(b, v[91], 64, None);
+            v[103] = if s_bool[8] {
+                st.load(b, v[91], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[104] = st.get(b, regs::xmm((s_i128[86]) as u32));
             s_u128[106] = (s_u128[89] >> 0) & 0x1;
             s_i128[107] = s_u128[106] as i128;
@@ -7660,7 +7672,11 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[136] {
                 st.fault(b, 13u8, Some(v[132]));
             }
-            v[138] = st.load(b, v[126], 32, None);
+            v[138] = if s_bool[124] {
+                st.load(b, v[126], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[139] = st.get(b, regs::xmm((s_i128[86]) as u32));
             s_u128[141] = (s_u128[89] >> 0) & 0x3;
             s_i128[142] = s_u128[141] as i128;
@@ -7757,7 +7773,11 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[101] {
                 st.fault(b, 13u8, Some(v[97]));
             }
-            v[103] = st.load(b, v[91], 64, None);
+            v[103] = if s_bool[8] {
+                st.load(b, v[91], 64, None)
+            } else {
+                b.konst(Width::new(64), 0)
+            };
             v[104] = st.get(b, regs::xmm((s_i128[86]) as u32));
             s_u128[106] = (s_u128[89] >> 0) & 0x1;
             s_i128[107] = s_u128[106] as i128;
@@ -7799,7 +7819,11 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[136] {
                 st.fault(b, 13u8, Some(v[132]));
             }
-            v[138] = st.load(b, v[126], 32, None);
+            v[138] = if s_bool[124] {
+                st.load(b, v[126], 32, None)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
             v[139] = st.get(b, regs::xmm((s_i128[86]) as u32));
             s_u128[141] = (s_u128[89] >> 0) & 0x3;
             s_i128[142] = s_u128[141] as i128;

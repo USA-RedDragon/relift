@@ -1283,6 +1283,12 @@ dependencies = [
  "relift-cpu-x86-t32-m0f-2",
  "relift-cpu-x86-t32-m0f38-0",
  "relift-cpu-x86-t32-m0f3a-0",
+ "relift-cpu-x86-t32-v0f-0",
+ "relift-cpu-x86-t32-v0f-1",
+ "relift-cpu-x86-t32-v0f-2",
+ "relift-cpu-x86-t32-v0f38-0",
+ "relift-cpu-x86-t32-v0f38-1",
+ "relift-cpu-x86-t32-v0f3a-0",
  "relift-cpu-x86-t64-base-0",
  "relift-cpu-x86-t64-base-1",
  "relift-cpu-x86-t64-base-2",
@@ -1293,6 +1299,12 @@ dependencies = [
  "relift-cpu-x86-t64-m0f-3",
  "relift-cpu-x86-t64-m0f38-0",
  "relift-cpu-x86-t64-m0f3a-0",
+ "relift-cpu-x86-t64-v0f-0",
+ "relift-cpu-x86-t64-v0f-1",
+ "relift-cpu-x86-t64-v0f-2",
+ "relift-cpu-x86-t64-v0f38-0",
+ "relift-cpu-x86-t64-v0f38-1",
+ "relift-cpu-x86-t64-v0f3a-0",
  "relift-guest",
  "relift-ir",
 ]
@@ -1380,6 +1392,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-x86-t32-v0f-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t32-v0f-1"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t32-v0f-2"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t32-v0f38-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t32-v0f38-1"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t32-v0f3a-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-cpu-x86-t64-base-0"
 version = "0.1.0"
 dependencies = [
@@ -1453,6 +1513,54 @@ dependencies = [
 
 [[package]]
 name = "relift-cpu-x86-t64-m0f3a-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t64-v0f-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t64-v0f-1"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t64-v0f-2"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t64-v0f38-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t64-v0f38-1"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t64-v0f3a-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
