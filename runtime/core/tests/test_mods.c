@@ -1,7 +1,7 @@
 /**
  * @file test_mods.c
- * @brief Bundled mods: their settings' defaults and values, the variant for a
- * combination, exclusive pairs and the data writes in mod order.
+ * @brief Bundled mods: their settings' defaults and values, the flags a lifted
+ * function reads for a combination, exclusive pairs and the data writes in mod order.
  */
 #include "runner.h"
 
@@ -12,15 +12,12 @@
 #include <pthread.h>
 #include <unistd.h>
 
-static uint64_t v0(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 0; }
-static uint64_t v1(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 1; }
-static uint64_t v2(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 2; }
-static uint64_t v3(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 3; }
-
-static rl_fn g_slot = v0;
-static const uint16_t g_fn_mods[] = {0, 1};
-static const rl_fn g_variants[] = {v0, v1, v2, v3};
-static const rl_mod_fn g_fns[] = {{0x1000, &g_slot, 2, g_fn_mods, g_variants}};
+/** @brief The flags of mods a and b in the newest snapshot, bit 0 for a: the combination a lifted function runs. */
+static unsigned ab(void)
+{
+    const uint64_t *w = rl_mods_words();
+    return w ? (unsigned)(w[0] & 3u) : 0u;
+}
 static const uint8_t g_a[] = {1, 2};
 static const uint8_t g_b[] = {3};
 static const rl_mod_data g_da[] = {{0x2000, 2, g_a}};
@@ -42,7 +39,7 @@ static void declare(void)
     rl_settings_declare(g_defs, 3);
 }
 static const uint16_t g_excl[] = {1, 2};
-static const rl_mods g_mods = {3, g_list, 1, g_fns, 1, g_excl};
+static const rl_mods g_mods = {3, g_list, 1, 1, g_excl};
 
 static uint8_t g_mem[4];
 
@@ -53,13 +50,13 @@ static void write_mem(void *user, uint64_t addr, const uint8_t *bytes, uint32_t 
         g_mem[addr - 0x2000 + i] = bytes[i];
 }
 
-TEST(mods_defaults_pick_their_variant)
+TEST(mods_defaults_publish_their_flags)
 {
     bool on[3];
     declare();
     CHECK_EQ(rl_mods_choose(&g_mods, on), 0);
     CHECK(!on[0] && on[1] && !on[2]);
-    CHECK(g_slot == v2);
+    CHECK(ab() == 2u);
 }
 
 TEST(mods_settings_choose_and_later_wins)
@@ -70,7 +67,7 @@ TEST(mods_settings_choose_and_later_wins)
     rl_settings_args(7, argv);
     CHECK_EQ(rl_mods_choose(&g_mods, on), 0);
     CHECK(on[0] && on[1]);
-    CHECK(g_slot == v3);
+    CHECK(ab() == 3u);
     g_mem[0] = g_mem[1] = g_mem[2] = 0;
     rl_mods_each_data(&g_mods, on, write_mem, NULL);
     CHECK_EQ(g_mem[0], 1);
@@ -78,7 +75,7 @@ TEST(mods_settings_choose_and_later_wins)
     char *off[] = {"game", "--relift-set", "mod.a=false", "--relift-set", "mod.b=false"};
     rl_settings_args(5, off);
     CHECK_EQ(rl_mods_choose(&g_mods, on), 0);
-    CHECK(g_slot == v0);
+    CHECK(ab() == 0u);
 }
 
 TEST(mods_exclusive_pair_on_is_refused)
@@ -99,7 +96,7 @@ static const rl_setting_def g_live_defs[] = {
     {.key = "mod.b", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
     {.key = "mod.c", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
 };
-static const rl_mods g_live_mods = {3, g_live_list, 1, g_fns, 1, g_excl};
+static const rl_mods g_live_mods = {3, g_live_list, 1, 1, g_excl};
 
 static void read_mem(void *user, uint64_t addr, uint8_t *bytes, uint32_t size)
 {
@@ -123,7 +120,7 @@ TEST(live_mods_switch_at_the_frame_boundary_and_restore_the_game_bytes)
     rl_settings_declare(g_live_defs, 3);
     g_mem[0] = 7, g_mem[1] = 8, g_mem[2] = 9;
     CHECK_EQ(rl_mods_attach(&g_live_mods, read_mem, write_mem, NULL), 0);
-    CHECK(g_slot == v0 && !rl_mod_on(0));
+    CHECK(ab() == 0u && !rl_mod_on(0));
     CHECK_EQ(rl_mods_frame(), 0u);
     CHECK_EQ(rl_settings_frame(), 0u);
     CHECK_EQ(rl_pad_filter_add(press_x, NULL, 0), 0);
@@ -133,22 +130,22 @@ TEST(live_mods_switch_at_the_frame_boundary_and_restore_the_game_bytes)
     CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
     CHECK(!rl_setting_bool("mod.a"));
     CHECK_EQ(rl_mods_frame(), 0u);
-    CHECK(g_slot == v0);
+    CHECK(ab() == 0u);
     CHECK_EQ(rl_settings_frame(), 1u);
     CHECK_EQ(rl_mods_frame(), 1u);
-    CHECK(g_slot == v1 && rl_mod_on(0));
+    CHECK(ab() == 1u && rl_mod_on(0));
     CHECK(g_mem[0] == 1 && g_mem[1] == 2 && g_mem[2] == 9);
     rl_pad_filter(0, &pad);
     CHECK_EQ(pad.buttons, (uint32_t)RL_PAD_X);
     CHECK_EQ(rl_settings_set("mod.b", "true"), RL_SETTING_OK);
     rl_settings_frame();
     CHECK_EQ(rl_mods_frame(), 1u);
-    CHECK(g_slot == v3);
+    CHECK(ab() == 3u);
     CHECK(g_mem[0] == 1 && g_mem[1] == 3);
     CHECK_EQ(rl_settings_set("mod.a", "false"), RL_SETTING_OK);
     rl_settings_frame();
     CHECK_EQ(rl_mods_frame(), 1u);
-    CHECK(g_slot == v2 && !rl_mod_on(0) && rl_mod_on(1));
+    CHECK(ab() == 2u && !rl_mod_on(0) && rl_mod_on(1));
     CHECK(g_mem[0] == 7 && g_mem[1] == 3 && g_mem[2] == 9);
     pad.buttons = 0;
     rl_pad_filter(0, &pad);
@@ -156,7 +153,7 @@ TEST(live_mods_switch_at_the_frame_boundary_and_restore_the_game_bytes)
     CHECK_EQ(rl_settings_set("mod.b", "false"), RL_SETTING_OK);
     rl_settings_frame();
     rl_mods_frame();
-    CHECK(g_mem[0] == 7 && g_mem[1] == 8 && g_mem[2] == 9 && g_slot == v0);
+    CHECK(g_mem[0] == 7 && g_mem[1] == 8 && g_mem[2] == 9 && ab() == 0u);
     rl_pad_filters_reset();
     rl_mods_reset();
 }
@@ -186,11 +183,11 @@ TEST(start_mods_ignore_changes_while_running)
     declare();
     CHECK_EQ(rl_mods_attach(&g_mods, read_mem, write_mem, NULL), 0);
     (void)on;
-    CHECK(g_slot == v2);
+    CHECK(ab() == 2u);
     CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
     rl_settings_frame();
     CHECK_EQ(rl_mods_frame(), 0u);
-    CHECK(g_slot == v2 && !rl_mod_on(0));
+    CHECK(ab() == 2u && !rl_mod_on(0));
     rl_mods_reset();
 }
 
@@ -206,7 +203,7 @@ TEST(a_thousand_live_mods_are_chosen_and_switched)
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .def_int = k % 3 == 0};
         list[k] = (rl_mod){keys[k], 0, NULL, k % 2};
     }
-    const rl_mods many = {MANY, list, 0, NULL, 0, NULL};
+    const rl_mods many = {MANY, list, 0, NULL};
     rl_settings_reset();
     rl_mods_reset();
     rl_settings_declare(defs, MANY);
@@ -257,7 +254,7 @@ TEST(a_snapshot_never_mixes_the_flags_of_two_live_switches)
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME};
         list[k] = (rl_mod){keys[k], 0, NULL, 1};
     }
-    const rl_mods many = {FLIP_MODS, list, 0, NULL, 0, NULL};
+    const rl_mods many = {FLIP_MODS, list, 0, NULL};
     rl_settings_reset();
     rl_mods_reset();
     rl_settings_declare(defs, FLIP_MODS);

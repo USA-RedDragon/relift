@@ -220,13 +220,29 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             None => Vec::new(),
         })
         .collect();
+    // The choice at an instruction goes to its alternatives before the
+    // instruction runs, with the locals as they are where it starts.
+    let pre: Vec<Vec<usize>> = pcs
+        .iter()
+        .map(|&pc| {
+            crate::func::choices(env.alts, pc)
+                .into_iter()
+                .filter_map(|t| p.local(t))
+                .collect()
+        })
+        .collect();
     let mut work: Vec<usize> = (0..pcs.len()).rev().collect();
     let mut queued = vec![true; pcs.len()];
     while let Some(k) = work.pop() {
         queued[k] = false;
         let out = p.dirty_in[k].with(&p.shapes[k].sets);
-        for &j in &jumps[k] {
-            if p.dirty_in[j].union(&out) && !queued[j] {
+        let here = p.dirty_in[k].clone();
+        for (j, from) in jumps[k]
+            .iter()
+            .map(|&j| (j, &out))
+            .chain(pre[k].iter().map(|&j| (j, &here)))
+        {
+            if p.dirty_in[j].union(from) && !queued[j] {
                 queued[j] = true;
                 work.push(j);
             }
@@ -256,7 +272,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
     });
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); pcs.len()];
     for (k, js) in jumps.iter().enumerate() {
-        for &j in js {
+        for &j in js.iter().chain(&pre[k]) {
             preds[j].push(k);
         }
         if let Some(j) = p.kept[k].as_ref().and_then(|(ret, _)| p.local(*ret)) {
@@ -272,7 +288,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             (p.dirty_in[k].clone(), p.empty.clone())
         } else {
             let out = p.dirty_in[k].with(&s.sets);
-            let exit = exit_live(env, &p, blocks[k].expect("block"), &out);
+            let exit = exit_live(env, &p, k, blocks[k].expect("block"), &out);
             let end = if s.sync {
                 exit.with(&out)
             } else {
@@ -281,6 +297,9 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             let mut live = s.gets.with(&end.without(&s.sets));
             if s.guard {
                 live.union(shared_store.as_ref().unwrap_or(&p.dirty_in[k]));
+            }
+            for &a in &pre[k] {
+                live.union(&p.live_in[a]);
             }
             (live, exit)
         };
@@ -334,7 +353,7 @@ fn targets(env: &Env<'_>, b: &Block) -> Vec<u64> {
 
 /// The registers live where `b` leaves, after its writes, with `out` the
 /// registers that may be dirty there.
-fn exit_live(env: &Env<'_>, p: &Plan, b: &Block, out: &Regs) -> Regs {
+fn exit_live(env: &Env<'_>, p: &Plan, k: usize, b: &Block, out: &Regs) -> Regs {
     let side = |t: u64| match p.local(t) {
         Some(k) => p.live_in[k].clone(),
         None => out.clone(),
@@ -347,8 +366,8 @@ fn exit_live(env: &Env<'_>, p: &Plan, b: &Block, out: &Regs) -> Regs {
             if let Some(r) = p.lp_reg {
                 s.insert(r);
             }
-            if let Some((ret, k)) = p.at.get(&b.pc).and_then(|&i| p.kept[i].as_ref()) {
-                s.union(&side_kept(p, *ret, k));
+            if let Some((ret, kept)) = p.kept[k].as_ref() {
+                s.union(&side_kept(p, *ret, kept));
             }
             s
         }

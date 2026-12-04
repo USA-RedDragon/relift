@@ -169,6 +169,67 @@ fn program(undefined: bool, pointer: bool) -> Vec<u8> {
     text
 }
 
+/// The guest offset of the function [`slots_program`] calls.
+pub const SLOTS_FN: u64 = 0x100;
+
+/// The guest offset of the first of the sixteen `nop` slots of
+/// [`slots_program`]'s function.
+pub const SLOTS: u64 = SLOTS_FN + 0x10;
+
+/// `nop`.
+pub const NOP: u32 = 0xd503_201f;
+
+/// `add xd, xn, #imm`.
+pub fn add_x(rd: u32, rn: u32, imm: u32) -> u32 {
+    add_imm(rd, rn, imm)
+}
+
+/// `subs xd, xn, #imm`.
+pub fn subs_x(rd: u32, rn: u32, imm: u32) -> u32 {
+    subs_imm(rd, rn, imm)
+}
+
+/// `b.ne` by `off` bytes.
+pub fn b_ne(off: i32) -> u32 {
+    bne(off)
+}
+
+/// `b` by `off` bytes.
+pub fn b(off: i32) -> u32 {
+    0x1400_0000 | ((off as u32 >> 2) & 0x3ff_ffff)
+}
+
+/// The tiny program calling a function made for code mods: it sets x1 to
+/// 15 and x9, x10 to 0 and x11 to 3, runs sixteen `nop` slots, then prints
+/// the message from x0 + x10 for x1 - x9 bytes. Mods turn slots into adds
+/// of x9 or x10, branches and a loop.
+fn slots_program() -> Vec<u8> {
+    let code = [
+        movz(19, 3),
+        adr(0, 0x1000 - 0x04),
+        bl(SLOTS_FN as i32 - 0x08),
+        svc(0x27),
+        subs_imm(19, 19, 1),
+        bne(-0x10),
+        svc(0x07),
+        0x1400_0000,
+    ];
+    let mut text: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    text.resize(SLOTS_FN as usize, 0);
+    let mut body = vec![movz(1, 15), movz(9, 0), movz(10, 0), movz(11, 3)];
+    body.extend([NOP; 16]);
+    body.extend([0xcb00_0000 | (9 << 16) | (1 << 5) | 1, add(0, 0, 10), RET]);
+    for w in body {
+        text.extend_from_slice(&w.to_le_bytes());
+    }
+    text
+}
+
+/// As [`dump`], with the function of [`slots_program`].
+pub fn dump_slots(root: &Path) -> PathBuf {
+    dump_text(root, slots_program())
+}
+
 /// The scratch directory `name`, private to this process: tests run in
 /// several processes at once on one target directory (the workspace tests
 /// and a job that runs one of them), and a shared path would let one wipe

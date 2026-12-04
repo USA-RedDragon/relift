@@ -8,6 +8,7 @@
 //! cases. [`rom`] patches a handheld ROM into a ROM hack with its own
 //! identity.
 
+pub mod alts;
 pub mod bundled;
 pub mod cache;
 pub mod check;
@@ -16,7 +17,6 @@ pub mod hooks;
 pub mod rom;
 pub mod stage;
 pub mod user;
-pub mod variants;
 
 use std::collections::BTreeMap;
 use std::ops::Range;

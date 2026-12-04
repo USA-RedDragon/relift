@@ -204,6 +204,13 @@ static inline int rl_time_spent(rl_time *t) { return __atomic_load_n(&t->budget,
  */
 RL_RUNTIME_API RL_COLD_CALL void rl_preempt(rl_ctx *c);
 
+/**
+ * @brief The on flags of the bundled mods (relift/mods.h) in the newest snapshot, bit i of word i / 64 for mod i, or
+ * NULL before the mods are chosen. Valid until at least 64 newer snapshots are published: a lifted function with
+ * alternative instructions reads the flags it needs from it once, at its start, so one call runs one combination.
+ */
+RL_RUNTIME_API const uint64_t *rl_mods_words(void);
+
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif

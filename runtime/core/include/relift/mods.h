@@ -4,17 +4,14 @@
  * binary and switched on or off at start, live ones also while the game runs
  * (rl_mods_frame).
  *
- * relift lifts every function a bundled mod patches once per combination of
- * the mods whose code patches land in it (the original is combination 0), and routes every
- * call and dispatch entry of such a function through one slot. Each mod is a
- * bool game setting (relift/settings.h) the build declares. At start, after
- * the settings are read, the guest layer calls rl_mods_choose, which reads
- * each mod's setting, refuses
- * two exclusive mods on together, and points every slot at the variant for
- * the mods that are on; then rl_mods_each_data gives it the bytes the mods
- * that are on write into guest memory, in mod order.
+ * relift lifts every function bundled mods patch once, with each mod's code as alternative instructions at the
+ * addresses it writes: the function reads the mods' on flags once where a call starts (rl_mods_words) and runs the
+ * instructions of the mods that are on for the whole call. Each mod is a bool game setting (relift/settings.h) the
+ * build declares. At start, after the settings are read, the guest layer calls rl_mods_choose, which reads each mod's
+ * setting, refuses two exclusive mods on together and publishes the flags; then rl_mods_each_data gives it the bytes
+ * the mods that are on write into guest memory, in mod order.
  *
- * A hook adds no variant: any number of mods may hook one function, each hook is in the function's one lifted copy
+ * Any number of mods may patch or hook one function: each hook is in the function's one lifted copy
  * (in the mods' declared order) and returns at once while its mod is off (rl_mod_on).
  */
 #ifndef RELIFT_MODS_H
@@ -48,33 +45,12 @@ typedef struct rl_mod {
     uint32_t live;
 } rl_mod;
 
-/**
- * @brief A function some bundled mods patch: its slot and its variants,
- * indexed by a mask over mods (bit k set when mods[k] is on).
- */
-typedef struct rl_mod_fn {
-    /** @brief Guest entry address, for logs. */
-    uint64_t guest_addr;
-    /** @brief The slot every call and the dispatch entry go through. */
-    rl_fn *slot;
-    /** @brief Number of mods that patch the function (at most 8). */
-    uint32_t mod_count;
-    /** @brief Their indices in rl_mods.mods, in mod order. */
-    const uint16_t *mods;
-    /** @brief 1 << mod_count variants; 0 for a combination that cannot be on (exclusive mods). */
-    const rl_fn *variants;
-} rl_mod_fn;
-
 /** @brief Every bundled mod of a binary. */
 typedef struct rl_mods {
     /** @brief Number of mods. */
     uint32_t count;
     /** @brief The mods, in their declared order. */
     const rl_mod *mods;
-    /** @brief Number of patched functions. */
-    uint32_t fn_count;
-    /** @brief The patched functions. */
-    const rl_mod_fn *fns;
     /** @brief Number of exclusive pairs. */
     uint32_t exclusive_count;
     /** @brief Pairs of mod indices that cannot be on together, two entries per pair. */
@@ -82,10 +58,8 @@ typedef struct rl_mods {
 } rl_mods;
 
 /**
- * @brief Chooses which mods are on, from their settings, and points every
- * slot at its variant. on, when not NULL, receives one flag per mod. Returns
- * 0, or -1 after logging why when two exclusive mods are on or a combination
- * has no variant.
+ * @brief Chooses which mods are on, from their settings, and publishes their flags. on, when not NULL, receives one
+ * flag per mod. Returns 0, or -1 after logging why when two exclusive mods are on.
  */
 RL_RUNTIME_API int rl_mods_choose(const rl_mods *m, bool *on);
 
@@ -124,8 +98,8 @@ RL_RUNTIME_API int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod
 
 /**
  * @brief The frame boundary of the live mods, after rl_settings_frame: each live mod whose setting changed is switched
- * on or off. Every slot its functions go through is pointed at the variant for the new set (a call already running
- * finishes in the variant it entered), the data of mods turned off is returned to the game's bytes and the data of the
+ * on or off. A new flag snapshot is published for the new set (a call already running
+ * finishes with the mods it started with), the data of mods turned off is returned to the game's bytes and the data of the
  * mods on is written again in mod order, and rl_mod_on and the mod's pad filters follow. A mod turned on beside one
  * it is exclusive with stays off and its setting is set back to off, with a warning. Called by the core when the guest
  * presents a frame; does nothing before rl_mods_attach. Returns the number of mods switched.
