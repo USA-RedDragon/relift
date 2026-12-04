@@ -21,6 +21,8 @@
 #include "nvn_slots.h"
 
 #include <relift/frame.h>
+#include <relift/settings.h>
+#include <relift/upscale.h>
 
 #include <math.h>
 #include <stdlib.h>
