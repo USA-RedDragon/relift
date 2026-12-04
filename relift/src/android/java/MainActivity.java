@@ -222,8 +222,10 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
             maths.setChoice(math.trim());
         }
         launchedMath = maths.choice();
-        args.add("--relift-set");
-        args.add("gpu.math=" + launchedMath);
+        if (!Maths.AUTO.equals(launchedMath)) {
+            args.add("--relift-set");
+            args.add("gpu.math=" + launchedMath);
+        }
         // The Game settings shortcut (SettingsActivity) starts the game with its settings screen open first.
         if (getIntent().getBooleanExtra("relift_menu", false)) {
             args.add("--relift-set");

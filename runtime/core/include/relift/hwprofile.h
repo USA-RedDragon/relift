@@ -28,7 +28,7 @@ extern "C" {
 #endif
 
 /** @brief PCI vendor ids of the GPU makers the rules tell apart. */
-enum { RL_HW_NVIDIA = 0x10de, RL_HW_AMD = 0x1002, RL_HW_INTEL = 0x8086 };
+enum { RL_HW_NVIDIA = 0x10de, RL_HW_AMD = 0x1002, RL_HW_INTEL = 0x8086, RL_HW_QUALCOMM = 0x5143 };
 
 /** @brief The measured facts. */
 typedef struct rl_hw {
@@ -80,6 +80,8 @@ typedef struct rl_hw_choice {
     uint32_t upscaler, quality, dlss_model;
     /** @brief `picture.upscale_scale`: the window factor for guests drawn smaller than the screen. */
     int upscale_scale;
+    /** @brief `gpu.math`: true picks the host GPU's own float math (native), false the console's results (exact). */
+    bool native_math;
     char why[512];
 } rl_hw_choice;
 

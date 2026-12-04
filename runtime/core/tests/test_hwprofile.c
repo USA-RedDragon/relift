@@ -147,6 +147,44 @@ TEST(hwprofile_gpu_facts_come_from_the_device)
     CHECK(h.shared_memory && !h.matrix && !h.dlss_ready);
 }
 
+TEST(hwprofile_a_qualcomm_gpu_picks_native_shader_math)
+{
+    rl_hw_choice c;
+    rl_hw h = rtx(24576, true);
+    rl_hw_choose(&h, &c);
+    CHECK(!c.native_math);
+    h.vendor_id = RL_HW_AMD;
+    rl_hw_choose(&h, &c);
+    CHECK(!c.native_math);
+    memset(&h, 0, sizeof h);
+    h.vendor_id = RL_HW_QUALCOMM;
+    h.shared_memory = true;
+    rl_hw_choose(&h, &c);
+    CHECK(c.native_math);
+    CHECK(strstr(c.why, "native shader math") != NULL);
+}
+
+TEST(hwprofile_native_math_is_a_default_the_player_keeps)
+{
+    fresh();
+    unsetenv("RELIFT_GPU_MATH");
+    unsetenv("RELIFT_PROFILE");
+    setenv("RELIFT_PROFILE_FILE", "", 1);
+    rl_hw h;
+    memset(&h, 0, sizeof h);
+    h.vendor_id = RL_HW_QUALCOMM;
+    h.shared_memory = true;
+    rl_hwprofile_apply(&h);
+    CHECK_EQ(rl_setting_enum("gpu.math"), 1u);
+    CHECK_EQ(rl_settings_set("gpu.math", "exact"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("gpu.math"), 0u);
+    fresh();
+    h = rtx(24576, true);
+    rl_hwprofile_apply(&h);
+    CHECK_EQ(rl_setting_enum("gpu.math"), 0u);
+    unsetenv("RELIFT_PROFILE_FILE");
+}
+
 TEST(hwprofile_fingerprint_follows_the_facts_that_matter)
 {
     rl_hw a = rtx(24576, true), b = a;

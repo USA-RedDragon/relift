@@ -505,6 +505,7 @@ final class Ui {
         }
         b.note("How the game's shaders do their arithmetic on this phone's GPU.");
         b.label("For this game");
+        b.add(mathRadio(Maths.AUTO, ch, loaded), 26);
         b.add(mathRadio(Maths.EXACT, ch, loaded), 26);
         b.add(mathRadio(Maths.NATIVE, ch, loaded), 26);
         if (!pending) {

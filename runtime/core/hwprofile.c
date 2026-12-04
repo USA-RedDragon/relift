@@ -98,6 +98,12 @@ void rl_hw_choose(const rl_hw *h, rl_hw_choice *c)
         add(c, "4 threads or fewer: drawn at 33%");
     }
     c->upscale_scale = c->tier >= 4 ? 4 : c->tier >= 2 ? 3 : 2;
+    /* Qualcomm's Adreno has hardware multiply-add that the exact tables emulate step by step, and it is not
+     * an NVIDIA GPU, whose results the console's math matches. */
+    if (h->vendor_id == RL_HW_QUALCOMM) {
+        c->native_math = true;
+        add(c, "a Qualcomm GPU: native shader math (the setting gpu.math=exact keeps the console's results)");
+    }
 }
 
 uint64_t rl_hw_fingerprint(const rl_hw *h)
@@ -405,6 +411,7 @@ void rl_hwprofile_apply(const rl_hw *h)
     char scale[16];
     snprintf(scale, sizeof scale, "%d", c.upscale_scale);
     rl_settings_profile("picture.upscale_scale", scale);
+    rl_settings_profile("gpu.math", c.native_math ? "native" : "exact");
     uint64_t fp = rl_hw_fingerprint(h);
     char path[4200];
     uint64_t was = profile_path(path, sizeof path) ? stored_fingerprint(path) : 0;
