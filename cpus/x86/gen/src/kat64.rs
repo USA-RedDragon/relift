@@ -177,9 +177,11 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             }
             for op in [0xA4u8, 0xAC] {
                 rm(&[], &[0x0F, op], 2, 1, &mut f);
+                rm(&[0x66], &[0x0F, op], 2, 1, &mut f);
             }
             for op in [0xA5u8, 0xAD] {
                 rm(&[], &[0x0F, op], 2, 0, &mut f);
+                rm(&[0x66], &[0x0F, op], 2, 0, &mut f);
             }
         }
         "muldiv" => {
