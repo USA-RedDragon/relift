@@ -225,6 +225,49 @@ fn slots_program() -> Vec<u8> {
     text
 }
 
+/// The tiny program calling a function that runs a loop of 2^29 turns
+/// whose body is sixteen `nop` slots and a chain of an add and an
+/// exclusive or that no compiler folds, then returns the message length
+/// in x1: a measure of what mods' alternatives inside a hot loop cost.
+fn bench_program() -> Vec<u8> {
+    let code = [
+        movz(19, 3),
+        adr(0, 0x1000 - 0x04),
+        bl(SLOTS_FN as i32 - 0x08),
+        svc(0x27),
+        subs_imm(19, 19, 1),
+        bne(-0x10),
+        svc(0x07),
+        0x1400_0000,
+    ];
+    let mut text: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    text.resize(SLOTS_FN as usize, 0);
+    let mut body = vec![
+        0xd2a0_0000 | (0x2000 << 5) | 11,
+        movz(9, 1),
+        movz(10, 0),
+        movz(1, MSG.len() as u32),
+    ];
+    body.extend([NOP; 16]);
+    body.extend([
+        add(9, 9, 11),
+        0xca40_0000 | (9 << 16) | (3 << 10) | (9 << 5) | 9,
+        subs_imm(11, 11, 1),
+        bne(-0x4c),
+        RET,
+    ]);
+    for w in body {
+        text.extend_from_slice(&w.to_le_bytes());
+    }
+    text
+}
+
+/// As [`dump`], with the function of [`bench_program`]; its slots start at
+/// [`SLOTS`].
+pub fn dump_bench(root: &Path) -> PathBuf {
+    dump_text(root, bench_program())
+}
+
 /// As [`dump`], with the function of [`slots_program`].
 pub fn dump_slots(root: &Path) -> PathBuf {
     dump_text(root, slots_program())
