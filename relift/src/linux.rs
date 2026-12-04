@@ -328,21 +328,23 @@ pub fn import(
     );
     let wrote = crate::projectfile::write_stub(Path::new(crate::projectfile::FILE), &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
-        " {title} ({} bytes, aarch64 Linux{}), into {}{}, {}",
-        bytes.len(),
-        if count > 0 {
-            format!(
-                ", with {} and {} KiB of libraries",
-                noun(count, "file"),
-                size / 1024
-            )
-        } else {
-            String::new()
-        },
-        out.display(),
-        if wrote { "; wrote relift.toml" } else { "" },
-        duration(ui.elapsed())
-    )));
+            " {title} ({} bytes, {} Linux{}), into {}{}, {}",
+            bytes.len(),
+            relift_linux::cpu::Arch::of(object.machine)
+                .map_or("unknown", relift_linux::cpu::Arch::name),
+            if count > 0 {
+                format!(
+                    ", with {} and {} KiB of libraries",
+                    noun(count, "file"),
+                    size / 1024
+                )
+            } else {
+                String::new()
+            },
+            out.display(),
+            if wrote { "; wrote relift.toml" } else { "" },
+            duration(ui.elapsed())
+        )));
     ui.summary(&Line::new().text(match &entry {
         Some((file, true)) => format!("  kind: game (the desktop entry {} lists Game)", file.display()),
         Some((file, false)) => format!("  kind: application (the desktop entry {} does not list Game)", file.display()),
