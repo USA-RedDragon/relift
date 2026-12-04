@@ -161,31 +161,101 @@ impl Target for Arm64 {
     }
 }
 
-/// The constant `reg` holds at the trap at `pc` on i386, set by the
-/// straight-line instructions that fall into it (at most eight back):
+/// How many straight-line instructions back the walk for a register's
+/// constant goes: musl's x86-64 `__clone` sets `eax` ten instructions before
+/// its `syscall`.
+const X86_CONST_WALK: usize = 32;
+
+/// The constant `reg` holds at the trap at `pc` on x86, set by the
+/// straight-line instructions that fall into it ([`X86_CONST_WALK`] back):
 /// instructions have no fixed size, so the walk goes by each block's successor.
 fn x86_constant_before(f: &relift_analyze::Function, pc: u64, reg: relift_ir::Reg) -> Option<u128> {
+    let mut chain = Vec::new();
     let mut at = pc;
-    for _ in 0..8 {
-        let (&prev, Insn::Lifted(p)) = f.insts.iter().find(|(_, i)| {
+    for _ in 0..X86_CONST_WALK {
+        let Some((&prev, Insn::Lifted(p))) = f.insts.iter().find(|(_, i)| {
             matches!(i, Insn::Lifted(b) if b.exit.flow == Flow::Jump && b.exit.next == Next::Const(at))
-        })?
-        else {
-            return None;
+        }) else {
+            break;
         };
-        let set = p.insts.iter().find_map(|i| match i.op {
-            Op::Set(r, v) if r == reg => Some(v),
-            _ => None,
-        });
-        if let Some(v) = set {
-            return match p.insts[v.index()].op {
-                Op::Const(c) => Some(c.get()),
-                _ => None,
-            };
-        }
+        chain.push(&**p);
         at = prev;
     }
-    None
+    x86_constant_in(&chain, reg)
+}
+
+/// The constant `reg` holds after the blocks of `chain` (nearest first)
+/// ran in sequence, through the arithmetic a partial-register write is made
+/// of (`xor eax, eax` then `mov al, 56` is 56).
+fn x86_constant_in(chain: &[&relift_ir::Block], reg: relift_ir::Reg) -> Option<u128> {
+    let (block, older) = chain.split_first()?;
+    let Some(v) = block.insts.iter().rev().find_map(|i| match i.op {
+        Op::Set(r, v) if r == reg => Some(v),
+        _ => None,
+    }) else {
+        return x86_constant_in(older, reg);
+    };
+    x86_eval(block, v, &|r| {
+        (r == reg).then(|| x86_constant_in(older, reg)).flatten()
+    })
+}
+
+/// Whether `a` and `b` are the same expression of the registers the block
+/// reads (`xor eax, eax` xors two reads of `eax`).
+fn x86_same(block: &relift_ir::Block, a: relift_ir::Value, b: relift_ir::Value) -> bool {
+    if a == b {
+        return true;
+    }
+    let (Some(x), Some(y)) = (block.insts.get(a.index()), block.insts.get(b.index())) else {
+        return false;
+    };
+    if x.width != y.width {
+        return false;
+    }
+    match (&x.op, &y.op) {
+        (Op::Get(p), Op::Get(q)) => p == q,
+        (Op::Const(p), Op::Const(q)) => p == q,
+        (Op::Extract(p, i), Op::Extract(q, j)) => i == j && x86_same(block, *p, *q),
+        (Op::Ext(k, p), Op::Ext(l, q)) => k == l && x86_same(block, *p, *q),
+        _ => false,
+    }
+}
+
+/// The value of `v` in `block` when it is a constant, given the constants of
+/// the registers the block reads.
+fn x86_eval(
+    block: &relift_ir::Block,
+    v: relift_ir::Value,
+    get: &dyn Fn(relift_ir::Reg) -> Option<u128>,
+) -> Option<u128> {
+    use relift_ir::{BinOp, ExtKind};
+    let i = block.insts.get(v.index())?;
+    let width = i.width?;
+    let sub = |x| x86_eval(block, x, get);
+    let out = match i.op {
+        Op::Const(c) => c.get(),
+        Op::Get(r) => get(r)?,
+        Op::Ext(ExtKind::Zero, a) => sub(a)?,
+        Op::Extract(a, lo) => sub(a)? >> lo,
+        Op::Concat(h, l) => {
+            let lw = block.width_of(l)?.bits();
+            sub(h)?.checked_shl(lw)? | sub(l)?
+        }
+        Op::Bin(BinOp::Xor | BinOp::Sub, a, b) if x86_same(block, a, b) => 0,
+        Op::Bin(op, a, b) => {
+            let (a, b) = (sub(a)?, sub(b)?);
+            match op {
+                BinOp::And => a & b,
+                BinOp::Or => a | b,
+                BinOp::Xor => a ^ b,
+                BinOp::Add => a.wrapping_add(b),
+                BinOp::Sub => a.wrapping_sub(b),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    Some(out & width.mask())
 }
 
 /// `__NR_clone` on i386.
@@ -605,6 +675,48 @@ fn emit_module(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partial_register_write_after_xor_is_a_constant() {
+        use relift_cpu_x86::{lift::lift_bytes64, regs64::RAX};
+        let xor = lift_bytes64(&[0x31, 0xc0], 0x1000).expect("lifts").block;
+        let mov = lift_bytes64(&[0xb0, 0x38], 0x1002).expect("lifts").block;
+        assert_eq!(x86_constant_in(&[&mov, &xor], RAX), Some(56));
+        assert_eq!(x86_constant_in(&[&mov], RAX), None);
+        let full = lift_bytes64(&[0xb8, 0x38, 0, 0, 0], 0x1002).expect("lifts").block;
+        assert_eq!(x86_constant_in(&[&full], RAX), Some(56));
+    }
+
+    #[test]
+    fn musl_x86_64_clone_is_found_ten_instructions_before_the_syscall() {
+        use relift_analyze::{EntryKind, Function};
+        use relift_cpu_x86::lift::lift_bytes64;
+        let code: &[u8] = &[
+            0x31, 0xc0, 0xb0, 0x38, 0x49, 0x89, 0xfb, 0x48, 0x89, 0xd7, 0x4c, 0x89, 0xc2, 0x4d,
+            0x89, 0xc8, 0x4c, 0x8b, 0x54, 0x24, 0x08, 0x4d, 0x89, 0xd9, 0x48, 0x83, 0xe6, 0xf0,
+            0x48, 0x83, 0xee, 0x08, 0x48, 0x89, 0x0e, 0x0f, 0x05,
+        ];
+        let (mut insts, mut at) = (BTreeMap::new(), 0x1000u64);
+        let mut trap = 0;
+        while ((at - 0x1000) as usize) < code.len() {
+            let l = lift_bytes64(&code[(at - 0x1000) as usize..], at).expect("lifts");
+            if l.block.exit.flow != Flow::Jump {
+                trap = at;
+            }
+            let len = u64::from(l.len);
+            insts.insert(at, Insn::Lifted(std::sync::Arc::new(l.block)));
+            at += len;
+        }
+        let f = Function {
+            entry: 0x1000,
+            name: None,
+            kind: EntryKind::Called,
+            insts,
+            tables: BTreeMap::new(),
+            pads: BTreeSet::new(),
+        };
+        assert_eq!(x86_constant_before(&f, trap, relift_cpu_x86::regs64::RAX), Some(56));
+    }
 
     #[test]
     fn i386_lifts_through_the_generic_driver_too() {
