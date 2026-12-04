@@ -143,3 +143,32 @@ fn a_raced_locked_instruction_changes_nothing_and_runs_again() {
     assert_eq!(step(&cmpxchg, 5, 9, &mut mem).2, after);
     assert_eq!(mem.value, 9);
 }
+
+#[test]
+fn locked_inc_and_dec_in_long_mode_swap_at_the_instruction_width() {
+    use relift_cpu_x86::lift::lift_bytes64;
+    let cases: [(&[u8], u32); 6] = [
+        (&[0xF0, 0xFF, 0x00], 32),
+        (&[0xF0, 0x48, 0xFF, 0x00], 64),
+        (&[0xF0, 0x66, 0xFF, 0x00], 16),
+        (&[0xF0, 0xFE, 0x00], 8),
+        (&[0xF0, 0xFF, 0x05, 0x51, 0x22, 0, 0], 32),
+        (&[0xF0, 0x41, 0xFF, 0x46, 0x08], 32),
+    ];
+    for (code, bits) in cases {
+        let b = lift_bytes64(code, 0x1000)
+            .unwrap_or_else(|e| panic!("{code:02x?}: {e:?}"))
+            .block;
+        let swaps: Vec<u32> = b
+            .insts
+            .iter()
+            .filter(|i| matches!(i.op, Op::CompareSwap { .. }))
+            .map(|i| i.width.expect("a swap has a width").bits())
+            .collect();
+        assert_eq!(swaps, [bits], "{code:02x?}");
+        assert!(
+            !b.insts.iter().any(|i| matches!(i.op, Op::Store { .. })),
+            "{code:02x?}: no plain store is left"
+        );
+    }
+}
