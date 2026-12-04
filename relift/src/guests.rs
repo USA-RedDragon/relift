@@ -158,6 +158,24 @@ pub const GUESTS: &[Guest] = &[
         run: |s, _, ui| crate::n64::run(s, ui),
         report_root: None,
     },
+    Guest {
+        key: "windows",
+        label: "Windows",
+        input: "an x86-64 Windows program",
+        dev_build: true,
+        package: Package::Never,
+        sysroot: false,
+        is_input: crate::windows::is_input,
+        import: |s, p, _, ui| crate::windows::import(s, p, ui),
+        build: |s, mods, release, _, ui| {
+            if !mods.is_empty() {
+                return Err("mods are not supported for Windows programs yet".into());
+            }
+            crate::windows::build(s, release, ui)
+        },
+        run: crate::windows::run,
+        report_root: None,
+    },
 ];
 
 /// The guest `key` names, if it is one of the table.

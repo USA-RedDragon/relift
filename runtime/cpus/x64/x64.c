@@ -12,10 +12,13 @@
 
 static rl_x64_trap_hook *g_trap;
 static int (*g_safepoint)(rl_ctx *c, uint8_t *mem);
+static rl_x64_miss_hook *g_miss;
 static int g_trampoline;
 static unsigned g_address_bits = 47;
 
 void rl_x64_set_trap_hook(rl_x64_trap_hook *hook) { g_trap = hook; }
+
+void rl_x64_set_miss_hook(rl_x64_miss_hook *hook) { g_miss = hook; }
 
 void rl_x64_set_trampoline(int on) { g_trampoline = on != 0; }
 
@@ -159,6 +162,9 @@ uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
+    rl_fn h = g_miss ? g_miss(c, c->pc) : NULL;
+    if (h)
+        RL_MUSTTAIL return h(c, mem);
     rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
     rl_fn f = rl_core_miss_load(c, &m, c->mxcsr);
     if (f)
@@ -172,6 +178,11 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     c->pend.code = 0;
     if (c->entry_set && c->pc == c->entry_ra)
         return c->pc;
+    rl_fn h = g_miss ? g_miss(c, c->pc) : NULL;
+    if (h) {
+        c->pend.pc = 0;
+        RL_MUSTTAIL return h(c, mem);
+    }
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.pc = 0;
     rl_fn f = rl_core_miss_load(c, &m, c->mxcsr);

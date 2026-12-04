@@ -49,5 +49,6 @@ pub mod sms;
 pub mod switch;
 pub mod total;
 pub mod ui;
+pub mod windows;
 pub mod winres;
 pub mod xlate;

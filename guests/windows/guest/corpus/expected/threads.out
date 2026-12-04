@@ -1,0 +1,7 @@
+thread 1 exit 1105
+thread 2 exit 1205
+thread 3 exit 1305
+thread 4 exit 1405
+crt thread exit 77
+shared 11000 atomic 4000 main tls 5
+exit 0

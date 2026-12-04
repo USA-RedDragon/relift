@@ -1,0 +1,23 @@
+[package]
+name = "relift-windows"
+description = "The Windows guest: x86-64 PE programs lifted over `relift-objfile` and `relift-cpu-x86`, written back as host PE images of the same layout that run against the real system DLLs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-cpu-x86 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-objfile = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true

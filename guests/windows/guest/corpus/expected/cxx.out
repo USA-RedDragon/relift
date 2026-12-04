@@ -1,0 +1,16 @@
+make level 3
+make level 2
+make level 1
+make level 0
+drop level 0
+drop level 1
+drop level 2
+drop level 3
+caught bottom
+first inner
+rethrown inner again
+make qsort
+drop qsort
+caught 13 across qsort
+a,bb,ccc,dddd,eeeee,
+exit 0

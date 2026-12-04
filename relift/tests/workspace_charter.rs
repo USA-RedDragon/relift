@@ -83,6 +83,7 @@ const STANDALONE: &[&str] = &[
     "relift-sms-tools",
     "relift-switch-shaders",
     "relift-switch-tools",
+    "relift-windows-thunkgen",
 ];
 
 const CHARTERS: &[Charter] = &[
@@ -623,6 +624,28 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-windows-thunkgen",
+        why: "generates the Windows guest's callback table from the Win32 metadata (a pinned winmd file it reads itself)",
+        normal: &["sha2"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-windows",
+        why: "the Windows guest: x86-64 PE images lifted and written back as host PE images, over the PE reader, the x86 frontend, discovery and the C emitter",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-x86",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "relift-objfile",
+            "relift-proc",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-names",
         why: "guest symbols as host names (Switch today, any Itanium C++ guest), over the guest contract's naming trait only",
         normal: &["relift-guest"],
@@ -841,6 +864,7 @@ const CHARTERS: &[Charter] = &[
             "relift-names",
             "relift-switch-shaders",
             "relift-testguest",
+            "relift-windows",
             "serde",
             "serde_json",
             "sha2",
