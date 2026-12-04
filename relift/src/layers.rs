@@ -42,6 +42,9 @@ pub(crate) struct Layers {
     pub(crate) lifted_inc: &'static [&'static str],
     pub(crate) rt_inc: &'static [&'static str],
     pub(crate) lifted_opt: &'static str,
+    /// The optimization of lifted code in a release build, when it is not
+    /// [`crate::build::RELEASE_LIFTED_OPT`].
+    pub(crate) release_lifted_opt: Option<&'static str>,
     pub(crate) cache: &'static str,
     /// Whether the layers include the A64 header, which needs 16-byte
     /// compare-and-swap on an x86-64 host.
@@ -118,6 +121,7 @@ impl Layers {
         lifted_inc: &[],
         rt_inc: &[],
         lifted_opt: "-O1",
+        release_lifted_opt: None,
         cache: "",
         cx16: false,
         share_lifted: false,
@@ -199,7 +203,10 @@ pub(crate) fn compile_layers(
         .chain(pic.clone())
         .collect();
     let static_rt = (cross.is_none() && cfg!(windows)).then_some("-DRL_STATIC_RUNTIME".to_string());
-    let opt = crate::build::lifted_opt(release, layers.lifted_opt);
+    let opt = match layers.release_lifted_opt {
+        Some(o) if release => o,
+        _ => crate::build::lifted_opt(release, layers.lifted_opt),
+    };
     let lifted_flags: Vec<String> = base
         .iter()
         .map(|f| if f == "-O2" { opt.into() } else { f.clone() })
