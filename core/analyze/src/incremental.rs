@@ -7,7 +7,9 @@ use std::ops::Range;
 
 use relift_guest::{Frontend, Module};
 
-use crate::{Analysis, EntryKind, Function, Insn, Layout, Outline, Progress, each_lifted, explore};
+use crate::{
+    Analysis, EntryKind, Function, Insn, Known, Layout, Outline, Progress, each_lifted, explore,
+};
 
 /// What [`rediscover`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -130,7 +132,11 @@ pub fn rediscover<T: Send>(
         .filter(|o| !stale.contains(&o.entry))
         .map(|o| (o.entry, kinds[&o.entry]))
         .collect();
-    let (fresh, fresh_visits) = explore(fe, module, kinds, &skip, &names, on, visit);
+    let known = Known {
+        skip: &skip,
+        covered: &BTreeSet::new(),
+    };
+    let (fresh, fresh_visits) = explore(fe, module, kinds, known, &names, on, visit);
     let reused: Vec<Outline> = base
         .functions
         .values()

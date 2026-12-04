@@ -1,12 +1,12 @@
 //! Total AOT coverage: superset roots for the words discovery leaves out
 //! of a module's executable pages (`docs/abi.md` section 5.2).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use relift_guest::{Frontend, Module, SectionKind};
 use relift_ir::{Flow, Next};
 
-use crate::{EntryKind, Layout, Outline, discover_more};
+use crate::{EntryKind, Layout, Outline, discover_more_leaving};
 
 /// How many rounds of superset roots run before the rest is rooted at
 /// every word.
@@ -199,7 +199,14 @@ pub fn superset(fe: &(dyn Frontend + Sync), module: &Module, hot: &Layout) -> Su
             .chain(out.layout.functions.values())
             .map(|o| (o.entry, o.kind))
             .collect();
-        let found = discover_more(fe, module, &known, &roots);
+        let held: BTreeSet<u64> = hot
+            .functions
+            .values()
+            .chain(out.layout.functions.values())
+            .flat_map(|o| o.pcs())
+            .filter(|pc| !known.contains_key(pc))
+            .collect();
+        let found = discover_more_leaving(fe, module, &known, &held, &roots);
         let more = Layout::of(&found, fe.granule());
         for o in more.functions.values() {
             covered.cover(o);
