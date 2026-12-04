@@ -11,6 +11,7 @@ use crate::{
 const PT_LOAD: u32 = 1;
 const PT_DYNAMIC: u32 = 2;
 const PT_INTERP: u32 = 3;
+const PT_NOTE: u32 = 4;
 const PT_PHDR: u32 = 6;
 const PT_TLS: u32 = 7;
 const PT_GNU_EH_FRAME: u32 = 0x6474_e550;
@@ -329,6 +330,7 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
         bias: 0,
         exec_stack: false,
         gnu_stack: None,
+        bti: false,
     };
     for p in &phdrs {
         match p.kind {
@@ -350,6 +352,11 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
                     count: phnum,
                     entry_size: phentsize,
                 });
+            }
+            PT_NOTE => {
+                if let Some(notes) = slice(file, p.offset, p.filesz) {
+                    o.bti |= notes_ask_bti(notes, lay.wide);
+                }
             }
             PT_GNU_EH_FRAME => o.unwind = Some((p.vaddr, p.memsz)),
             PT_GNU_STACK => {
@@ -414,6 +421,52 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
         read_dynamic(lay, &mut o, d, dyn_symbols_section.map(|(_, s)| s))?;
     }
     Ok(o)
+}
+
+/// `GNU_PROPERTY_AARCH64_FEATURE_1_AND`, the property that holds the feature bits every object must have.
+const GNU_PROPERTY_AARCH64_FEATURE_1_AND: u32 = 0xc000_0000;
+/// `GNU_PROPERTY_AARCH64_FEATURE_1_BTI`.
+const GNU_PROPERTY_AARCH64_FEATURE_1_BTI: u32 = 1;
+const NT_GNU_PROPERTY_TYPE_0: u32 = 5;
+
+/// Whether the notes of a `PT_NOTE` segment hold a GNU property note whose AArch64 feature property has the BTI bit.
+/// A note is `namesz`, `descsz`, `type`, the name and the descriptor, each padded to 4 bytes; the properties in the
+/// descriptor are `type`, `datasz` and the data padded to 8 bytes in a 64-bit file and 4 in a 32-bit one.
+fn notes_ask_bti(notes: &[u8], wide: bool) -> bool {
+    let pad = |n: usize, to: usize| n.div_ceil(to) * to;
+    let mut at = 0;
+    while let (Some(namesz), Some(descsz), Some(kind)) = (
+        u32_at(notes, at),
+        u32_at(notes, at + 4),
+        u32_at(notes, at + 8),
+    ) {
+        let (namesz, descsz) = (namesz as usize, descsz as usize);
+        let name = at + 12;
+        let desc = name + pad(namesz, 4);
+        let Some(end) = desc.checked_add(descsz) else {
+            return false;
+        };
+        if end > notes.len() {
+            return false;
+        }
+        if kind == NT_GNU_PROPERTY_TYPE_0 && notes.get(name..name + namesz) == Some(b"GNU\0") {
+            let props = &notes[desc..end];
+            let mut p = 0;
+            while let (Some(ptype), Some(size)) = (u32_at(props, p), u32_at(props, p + 4)) {
+                let size = size as usize;
+                if ptype == GNU_PROPERTY_AARCH64_FEATURE_1_AND
+                    && size >= 4
+                    && u32_at(props, p + 8)
+                        .is_some_and(|f| f & GNU_PROPERTY_AARCH64_FEATURE_1_BTI != 0)
+                {
+                    return true;
+                }
+                p += 8 + pad(size, if wide { 8 } else { 4 });
+            }
+        }
+        at = desc + pad(descsz, 4);
+    }
+    false
 }
 
 fn read_sections(
@@ -1234,6 +1287,54 @@ mod tests {
         let mut big = f.clone();
         big[44] = 200;
         let _ = parse(&big);
+    }
+
+    fn gnu_note(props: &[(u32, u32)]) -> Vec<u8> {
+        let mut desc = Vec::new();
+        for &(ptype, data) in props {
+            desc.extend(ptype.to_le_bytes());
+            desc.extend(4u32.to_le_bytes());
+            desc.extend(data.to_le_bytes());
+            desc.extend(0u32.to_le_bytes());
+        }
+        let mut n = Vec::new();
+        n.extend(4u32.to_le_bytes());
+        n.extend((desc.len() as u32).to_le_bytes());
+        n.extend(NT_GNU_PROPERTY_TYPE_0.to_le_bytes());
+        n.extend(b"GNU\0");
+        n.extend(desc);
+        n
+    }
+
+    #[test]
+    fn a_gnu_property_note_asks_for_bti_only_through_the_aarch64_feature_bit() {
+        let and = GNU_PROPERTY_AARCH64_FEATURE_1_AND;
+        assert!(notes_ask_bti(&gnu_note(&[(and, 1)]), true));
+        assert!(notes_ask_bti(&gnu_note(&[(and, 3)]), true));
+        assert!(notes_ask_bti(
+            &gnu_note(&[(0xc000_0002, 0), (and, 1)]),
+            true
+        ));
+        assert!(!notes_ask_bti(&gnu_note(&[(and, 2)]), true));
+        assert!(!notes_ask_bti(&gnu_note(&[(0xc000_0002, 1)]), true));
+        assert!(!notes_ask_bti(&[], true));
+        let mut other = gnu_note(&[(and, 1)]);
+        other[12] = b'X';
+        assert!(!notes_ask_bti(&other, true));
+        let mut cut = gnu_note(&[(and, 1)]);
+        cut.truncate(cut.len() - 4);
+        assert!(!notes_ask_bti(&cut, true));
+        let mut two = vec![0u8; 0];
+        two.extend({
+            let mut n = Vec::new();
+            n.extend(4u32.to_le_bytes());
+            n.extend(0u32.to_le_bytes());
+            n.extend(1u32.to_le_bytes());
+            n.extend(b"GNU\0");
+            n
+        });
+        two.extend(gnu_note(&[(and, 1)]));
+        assert!(notes_ask_bti(&two, true));
     }
 
     #[test]
