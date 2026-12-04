@@ -271,6 +271,35 @@ impl Cache {
             &ImageSource {
                 cache: self,
                 linkedit,
+                segments: true,
+            },
+        )
+        .map_err(|e| format!("image at {addr:#x}: {e}"))
+    }
+
+    /// The image at `addr` with its tables (symbols, function starts,
+    /// fixups) but without the bytes of its segments: cheaper than
+    /// [`Cache::image`] when only the tables are wanted.
+    ///
+    /// # Errors
+    ///
+    /// The header is not mapped or does not parse.
+    pub fn tables(&self, addr: u64) -> Result<MachO, String> {
+        let link = self.commands(addr)?;
+        let head = self
+            .read(addr, link.header_size)
+            .ok_or("the load commands are not mapped")?;
+        let linkedit = link
+            .segment_commands
+            .iter()
+            .find(|s| s.name == "__LINKEDIT")
+            .cloned();
+        macho::parse_from(
+            &head,
+            &ImageSource {
+                cache: self,
+                linkedit,
+                segments: false,
             },
         )
         .map_err(|e| format!("image at {addr:#x}: {e}"))
@@ -396,6 +425,7 @@ impl Source for Commands {
 struct ImageSource<'c> {
     cache: &'c Cache,
     linkedit: Option<SegmentCommand>,
+    segments: bool,
 }
 
 impl Source for ImageSource<'_> {
@@ -406,7 +436,7 @@ impl Source for ImageSource<'_> {
     }
 
     fn segment(&self, seg: &SegmentCommand, size: u64) -> Option<Cow<'_, [u8]>> {
-        if seg.name == "__LINKEDIT" {
+        if seg.name == "__LINKEDIT" || !self.segments {
             return Some(Cow::Owned(Vec::new()));
         }
         self.cache.read(seg.vmaddr, size).map(Cow::Owned)
