@@ -254,7 +254,7 @@ fn ninja(
         let log = dir.join("build.log");
         let text = String::from_utf8_lossy(&out.stdout).into_owned()
             + &String::from_utf8_lossy(&out.stderr);
-        std::fs::write(&log, &text)?;
+        relift_cache::write_if_changed(&log, text.as_bytes())?;
         let errors: Vec<&str> = text
             .lines()
             .filter(|l| l.contains("error"))
@@ -302,9 +302,11 @@ fn flags(rt: &Path, release: bool) -> Flags {
         .map(|s| s.to_string())
         .chain(runtime_inc.iter().map(|p| inc(p)))
         .collect();
+    let lifted_opt = if release { "-O2" } else { "-O0" };
+    let lifted_common = [lifted_opt, "-ffp-contract=off", "-fno-sanitize=undefined"];
     let lifted: Vec<String> = ["-std=c11", "-gline-tables-only"]
         .iter()
-        .chain(common.iter())
+        .chain(lifted_common.iter())
         .map(|s| s.to_string())
         .chain(["core/include", "cpus/x64/include"].iter().map(|p| inc(p)))
         .collect();
@@ -501,6 +503,10 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
     let mut parts: Vec<(Vec<String>, Vec<PathBuf>, std::collections::BTreeSet<u64>)> = Vec::new();
     let mut next = images[0].base();
     let mut built: Vec<Part> = Vec::new();
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the loop rebases images in order against the previous one"
+    )]
     for i in 0..images.len() {
         if i > 0 {
             images[i].rebase(next)?;
@@ -581,7 +587,7 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
     for (img, part) in images.iter().zip(&built) {
         relift_cache::write_if_changed(&bin.join(&img.name), &part.merged)?;
     }
-    std::fs::copy(&dll, bin.join(RUNTIME_DLL))?;
+    relift_cache::write_if_changed(&bin.join(RUNTIME_DLL), &std::fs::read(&dll)?)?;
     let exe = bin.join(&images[0].name);
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {} functions, {} instructions lifted, {unlifted} not lifted, {}, {} in all",
