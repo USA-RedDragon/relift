@@ -40,12 +40,16 @@ struct Project {
 
 impl Project {
     fn new(name: &str) -> Option<Project> {
+        Project::with(name, tiny::dump)
+    }
+
+    fn with(name: &str, dump: fn(&Path) -> std::path::PathBuf) -> Option<Project> {
         if relift_build::find_tool("clang").is_none() {
             eprintln!("skipped: no clang on PATH");
             return None;
         }
         let root = tiny::scratch(name);
-        let dir = tiny::dump(&root);
+        let dir = dump(&root);
         let cache = root.join("cache").display().to_string();
         let out = tiny::relift(&dir, &["--cache-dir", &cache, "import", "../dump"]);
         assert!(
@@ -639,4 +643,107 @@ fn the_stored_mods_section_lists_code_bundled_and_accepted_mods() {
         .filter_map(|s| s["key"].as_str())
         .collect();
     assert!(keys.contains(&"mod.short"), "{keys:?}");
+}
+
+/// The sixteen mods of [`sixteen_mods_patching_one_function_match_the_plain_lift`]:
+/// each mod's writes (image offset, words) into the slots of
+/// [`tiny::slots_program`], in declared order. Mods 0 to 11 add one to x9 in
+/// their slot; 12 overwrites slots 0 and 1 with adds of x10 (the message
+/// start); 13 branches over slot 6; 14 makes slots 11 to 13 a loop that adds
+/// to x9 three times; 15 branches from slot 12 out of the slots, into the
+/// loop's middle when 14 is on.
+fn slot_mods() -> Vec<Vec<(u32, Vec<u32>)>> {
+    let slot = |k: u64| (tiny::SLOTS + 4 * k) as u32;
+    let mut out: Vec<Vec<(u32, Vec<u32>)>> = (0..12)
+        .map(|k| vec![(slot(k), vec![tiny::add_x(9, 9, 1)])])
+        .collect();
+    out.push(vec![(slot(0), vec![tiny::add_x(10, 10, 1); 2])]);
+    out.push(vec![(slot(5), vec![tiny::b(8)])]);
+    out.push(vec![(
+        slot(11),
+        vec![
+            tiny::add_x(9, 9, 1),
+            tiny::subs_x(11, 11, 1),
+            tiny::b_ne(-8),
+        ],
+    )]);
+    out.push(vec![(slot(12), vec![tiny::b(0x10)])]);
+    out
+}
+
+fn slot_ips(writes: &[&(u32, Vec<u32>)]) -> Vec<u8> {
+    let bytes: Vec<(u32, Vec<u8>)> = writes
+        .iter()
+        .map(|(at, ws)| (*at, ws.iter().flat_map(|w| w.to_le_bytes()).collect()))
+        .collect();
+    let recs: Vec<(u32, &[u8])> = bytes.iter().map(|(a, b)| (*a, b.as_slice())).collect();
+    ips32(&recs)
+}
+
+/// Sixteen bundled mods patch one function, overlapping and changing its
+/// control flow (a branch over a patched slot, a loop, a branch out of the
+/// slots into the loop): the one lifted function, switched by the mods on,
+/// prints for each sampled set of mods what the function lifted from the
+/// image with that set applied (the plain lift a variant was) prints.
+#[test]
+fn sixteen_mods_patching_one_function_match_the_plain_lift() {
+    let Some(p) = Project::with("mods-e2e-sixteen", tiny::dump_slots) else {
+        return;
+    };
+    let Some(q) = Project::with("mods-e2e-sixteen-ref", tiny::dump_slots) else {
+        return;
+    };
+    let mods = slot_mods();
+    for (k, w) in mods.iter().enumerate() {
+        let recs: Vec<&(u32, Vec<u32>)> = w.iter().collect();
+        put(&p.dir.join(format!("mods/m{k}/{ID}.ips")), &slot_ips(&recs));
+        let after: Vec<String> = (0..k).map(|j| format!("\"m{j}\"")).collect();
+        p.add_game_toml(&format!(
+            "\n[[mods.bundled]]\nname = \"m{k}\"\npatch = \"mods/m{k}\"\nafter = [{}]\n",
+            after.join(", ")
+        ));
+    }
+    ok(&p.build(&[]));
+    let samples: &[&[usize]] = &[
+        &[],
+        &[13],
+        &[14],
+        &[15],
+        &[11, 14],
+        &[14, 15],
+        &[0, 1, 12],
+        &[5, 6, 13],
+        &[1, 3, 5, 7, 9, 11, 13, 15],
+        &[0, 2, 4, 6, 8, 10, 12, 14],
+        &[2, 6, 11, 12, 14, 15],
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    for on in samples {
+        let mut args = Vec::new();
+        for k in *on {
+            args.push("--relift-set".to_string());
+            args.push(format!("mod.m{k}=true"));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let got = p.run(&args);
+        let recs: Vec<&(u32, Vec<u32>)> = on.iter().flat_map(|&k| mods[k].iter()).collect();
+        let user = q.root.join(format!("set{}", seen.len()));
+        put(
+            &user.join(format!("exefs_patches/set/{ID}.ips")),
+            &slot_ips(&recs),
+        );
+        if on.is_empty() {
+            ok(&q.build(&[]));
+        } else {
+            ok(&q.build(&["--mods", user.to_str().expect("utf-8")]));
+        }
+        let want = q.run(&[]);
+        assert_eq!(got, want, "mods on: {on:?}");
+        seen.insert(want);
+    }
+    assert!(
+        seen.len() >= 8,
+        "the samples print too few distinct lines: {seen:?}"
+    );
 }

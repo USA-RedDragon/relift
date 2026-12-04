@@ -128,9 +128,9 @@ order = 410
 | `source` | One C file of hooks (`relift/mod.h`, below); relative to the project. |
 | `exclusive` | Mods never on together with this one. |
 | `after` | Mods declared earlier that this one applies after when both are on. |
-| `apply` | `"start"` (the default): the mod is chosen at start. `"live"`: the player also switches it while the game runs (a settings screen, a launcher, an input script `set` step); the switch happens at the next frame boundary (the guest's present), where every function it touches is pointed at the variant for the new set of mods (a call already running finishes in the one it entered), its bytes are written or the game's own bytes put back, and its pad filters start or stop. A mod turned on beside one it is `exclusive` with stays off, with a warning. |
+| `apply` | `"start"` (the default): the mod is chosen at start. `"live"`: the player also switches it while the game runs (a settings screen, a launcher, an input script `set` step); the switch happens at the next frame boundary (the guest's present), where a new set of on flags is published for the functions it touches (a call already running finishes with the mods it started with), its bytes are written or the game's own bytes put back, and its pad filters start or stop. A mod turned on beside one it is `exclusive` with stays off, with a warning. |
 
-Every function a mod patches is lifted once for each mix of the mods whose code patches land in it, and the program picks the variant at start; at most four mods may patch the code of one function. Hooks add no variants: any number of mods may hook one function, the hooks run in the mods' declared order, and each runs only while its mod is on. Two mods may touch one function only when they are `exclusive` or ordered with `after`.
+Every function mods patch is lifted once, with each mod's code beside the game's at the addresses it writes; a call runs the code of the mods that are on when it starts. Its size grows with the mods' writes, not with their mixes, so any number of mods may patch or hook one function. The hooks run in the mods' declared order, and each runs only while its mod is on. Two mods may touch one function only when they are `exclusive` or ordered with `after`.
 
 ### Hooks
 

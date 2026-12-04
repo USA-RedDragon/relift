@@ -17,8 +17,8 @@ use relift_switch_formats::nso::Nso;
 
 use crate::hints::Hint;
 use crate::import::{BoxError, cache_root};
+use crate::mods::alts::ModulePlan;
 use crate::mods::stage::{Analyzed, Found, Input, Stage};
-use crate::mods::variants::ModulePlan;
 use crate::settings::Settings;
 use crate::switch::build::SWITCH_LAYERS;
 use crate::ui::Ui;
@@ -448,7 +448,7 @@ fn emit_modules(
             let mut names: BTreeMap<u64, String> =
                 heads.iter().map(|h| (h.entry, h.name.clone())).collect();
             for &e in &swapped {
-                let sw = crate::mods::variants::switch_name(i, e);
+                let sw = crate::mods::alts::switch_name(i, e);
                 names.insert(e, sw.clone());
                 overrides.retain(|o| o.entry != e);
                 overrides.push(relift_emit::Override {
@@ -460,8 +460,8 @@ fn emit_modules(
                     lifted_code: true,
                 });
             }
-            stage.emit_variants(
-                &crate::mods::variants::Variants {
+            let notes = stage.emit_patched(
+                &crate::mods::alts::Variants {
                     fe: &cpu,
                     index: i,
                     module: &module,
@@ -473,6 +473,9 @@ fn emit_modules(
                 },
                 &cdir.join("mods").join(i.to_string()),
             )?;
+            for n in notes {
+                ui.note(&Line::new().text(n));
+            }
         }
         let flags = fpsr.begin_module(i, &module, &layout, visits, &cpu, &overrides);
         if fpsr.has_linkage() {

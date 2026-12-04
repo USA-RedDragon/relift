@@ -1,6 +1,6 @@
 /**
  * @file mods.c
- * @brief Bundled code mods: the choice at start, the slot swap, the data
+ * @brief Bundled code mods: the choice at start, the on-flag snapshots, the data
  * writes and the live switch at frame boundaries (relift/mods.h).
  */
 #include "core.h"
@@ -56,6 +56,12 @@ uint32_t rl_mod_snapshot_count(const rl_mod_snapshot *s) { return s ? s->count :
 
 bool rl_mod_on(uint32_t index) { return rl_mod_snapshot_on(rl_mods_snapshot(), index); }
 
+const uint64_t *rl_mods_words(void)
+{
+    const rl_mod_snapshot *s = rl_mods_snapshot();
+    return s ? s->words : NULL;
+}
+
 /** @brief Publishes the flags of on (count of them) as a new snapshot, swapped in at once. Callers hold g_live.lock or run at start. */
 static int publish_flags(uint32_t count, const bool *on)
 {
@@ -80,31 +86,6 @@ static int publish_flags(uint32_t count, const bool *on)
 
 static int publish_on(const rl_mods *m, const bool *on) { return publish_flags(m->count, on); }
 
-/** @brief Points every slot at its variant for on; -1 after logging when a combination has none. */
-static int point(const rl_mods *m, const bool *on, bool apply)
-{
-    for (uint32_t f = 0; f < m->fn_count; f++) {
-        const rl_mod_fn *fn = &m->fns[f];
-        uint32_t mask = 0;
-        for (uint32_t k = 0; k < fn->mod_count && k < 8; k++)
-            if (fn->mods[k] < m->count && on[fn->mods[k]])
-                mask |= 1u << k;
-        if (!fn->variants[mask]) {
-            rl_log(RL_LOG_ERROR, "mods", "no variant of 0x%llx for the mods on", (unsigned long long)fn->guest_addr);
-            return -1;
-        }
-    }
-    for (uint32_t f = 0; apply && f < m->fn_count; f++) {
-        const rl_mod_fn *fn = &m->fns[f];
-        uint32_t mask = 0;
-        for (uint32_t k = 0; k < fn->mod_count && k < 8; k++)
-            if (fn->mods[k] < m->count && on[fn->mods[k]])
-                mask |= 1u << k;
-        __atomic_store_n(fn->slot, fn->variants[mask], __ATOMIC_RELEASE);
-    }
-    return 0;
-}
-
 int rl_mods_choose(const rl_mods *m, bool *on)
 {
     if (!m)
@@ -125,7 +106,7 @@ int rl_mods_choose(const rl_mods *m, bool *on)
             return -1;
         }
     }
-    if (point(m, local, true) != 0 || publish_on(m, local) != 0) {
+    if (publish_on(m, local) != 0) {
         free(local);
         return -1;
     }
@@ -251,13 +232,10 @@ uint32_t rl_mods_frame(void)
         refused[nrefused++] = m->mods[drop].key;
     }
     uint32_t switched = 0;
-    if (point(m, want, false) == 0) {
-        for (uint32_t i = 0; i < m->count; i++)
-            if (want[i] != g_live.on[i])
-                switched++;
-    }
+    for (uint32_t i = 0; i < m->count; i++)
+        if (want[i] != g_live.on[i])
+            switched++;
     if (switched) {
-        point(m, want, true);
         size_t j = 0;
         for (uint32_t i = 0; i < m->count; i++)
             for (uint32_t d = 0; d < m->mods[i].data_count; d++, j++)

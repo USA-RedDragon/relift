@@ -1,6 +1,6 @@
 //! The code mods' part of one `relift build`: the user mods applied to the
 //! loaded modules, the incremental analysis of each patched module, the
-//! conflict checks, and the bundled mods' plan, variants and `mods.c`.
+//! conflict checks, and the bundled mods' plan, patched functions and `mods.c`.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -11,10 +11,10 @@ use relift_analyze::{Function, Layout, Progress, Reuse};
 use relift_guest::{Frontend, Module};
 use relift_switch_formats::nso::Nso;
 
+use super::alts::{self, ModulePlan, PlannedHook, Variants};
 use super::bundled::{self, Bundled, SwapC};
 use super::conflicts::{self, ModWrites};
 use super::user::{self, Loaded, UserMod};
-use super::variants::{self, ModulePlan, PlannedHook, Variants};
 use super::{cache, hash_files, hooks};
 use crate::import::BoxError;
 
@@ -40,7 +40,7 @@ pub struct Stage {
     pub swaps: Vec<SwapC>,
     /// Per bundled mod: its data writes (guest address, bytes).
     pub data: Vec<Vec<(u64, Vec<u8>)>>,
-    /// The variants' C files.
+    /// The patched functions' C files.
     pub files: Vec<PathBuf>,
 }
 
@@ -277,7 +277,7 @@ impl Stage {
             .chain(hooked.iter().map(|&(.., addr)| addr..addr + granule))
             .collect();
         let a = &relift_analyze::touching(fe, module, layout, &ranges);
-        let touched = variants::touched_by_mods(a, granule, module.base, &per_mod);
+        let touched = alts::touched_by_mods(a, granule, module.base, &per_mod);
         let mut hook_touched: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
         let mut planned: Vec<Vec<PlannedHook>> = vec![Vec::new(); self.bundled.len()];
         for &(k, s, h, addr) in &hooked {
@@ -380,23 +380,30 @@ impl Stage {
         ))
     }
 
-    /// Lifts and emits the variants of a module's swapped functions into
-    /// `dir`.
+    /// Lifts and emits a module's patched functions, each with its mods'
+    /// alternatives, into `dir`.
     ///
     /// # Errors
     ///
-    /// As [`variants::emit`].
-    pub fn emit_variants(&mut self, v: &Variants<'_>, dir: &Path) -> Result<(), BoxError> {
-        let (files, swaps) = variants::emit(v, dir)?;
+    /// As [`alts::emit`].
+    /// Returns the notes to show.
+    pub fn emit_patched(&mut self, v: &Variants<'_>, dir: &Path) -> Result<Vec<String>, BoxError> {
+        let (files, swaps) = alts::emit(v, dir)?;
+        let mut notes = Vec::new();
+        for sw in swaps.iter().filter(|sw| sw.mixed_tables > 0) {
+            notes.push(format!(
+                "{}: the function at {:#x} has {} computed jumps whose tables differ between its mods' combinations; each is read under every combination",
+                v.module.name, sw.entry, sw.mixed_tables
+            ));
+        }
         self.files.extend(files);
         self.swaps.extend(swaps);
-        Ok(())
+        Ok(notes)
     }
 
     /// `mods.c` for the bundled mods, when there are any.
     pub fn mods_c(&self, headers: &[&str]) -> Option<String> {
-        (!self.bundled.is_empty())
-            .then(|| bundled::mods_c(headers, &self.bundled, &self.swaps, &self.data))
+        (!self.bundled.is_empty()).then(|| bundled::mods_c(headers, &self.bundled, &self.data))
     }
 
     /// Checks the settings reads of the bundled mods' sources against the
