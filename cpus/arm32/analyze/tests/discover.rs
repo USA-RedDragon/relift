@@ -1449,17 +1449,17 @@ fn big(m: &mut Machine, n: usize) {
 }
 
 #[test]
-fn a_candidate_that_runs_on_without_a_branch_for_long_is_rejected() {
+fn a_candidate_that_runs_on_through_text_is_rejected_but_a_long_unrolled_loop_is_not() {
     let mut m = Machine::new(Profile::V4t);
     let n = 20_000;
     big(&mut m, 2 * n + 0x100);
     scanned(&mut m, OTHER);
     m.thumb(OTHER, &[T_PUSH_LR]);
-    m.thumb(OTHER + 2, &vec![T_MOVS_R0_1; n]);
+    m.thumb(OTHER + 2, &vec![0x4141; n]);
     m.thumb(OTHER + 2 + 2 * n as u32, &[T_POP_PC]);
     let r = m.run(all(), arm(BASE));
     assert!(!found(&r, thumb(OTHER)));
-    let short = 1000;
+    let short = 30_000;
     let mut s = Machine::new(Profile::V4t);
     big(&mut s, 2 * short + 0x100);
     scanned(&mut s, OTHER);
@@ -1467,7 +1467,7 @@ fn a_candidate_that_runs_on_without_a_branch_for_long_is_rejected() {
     s.thumb(OTHER + 2, &vec![T_MOVS_R0_1; short]);
     s.thumb(OTHER + 2 + 2 * short as u32, &[T_POP_PC]);
     let r = s.run(all(), arm(BASE));
-    assert!(found(&r, thumb(OTHER)), "control: a long function");
+    assert!(found(&r, thumb(OTHER)), "control: a long unrolled function");
 }
 
 #[test]

@@ -1327,6 +1327,17 @@ impl<'a> Driver<'a> {
                     fed.extend(r.edges.iter().map(|e| e.target).filter(|t| t != l));
                 }
             }
+            let mut fed_in: HashSet<Loc> = HashSet::new();
+            for l in &reach {
+                if let Some(r) = self.runs.get(l) {
+                    fed_in.extend(
+                        r.edges
+                            .iter()
+                            .filter(|e| e.site.copy == e.target.copy && e.target != *l)
+                            .map(|e| e.target),
+                    );
+                }
+            }
             let bytes = |keep: &dyn Fn(&Loc) -> bool| {
                 let mut m: HashMap<(Option<u16>, u32), (bool, u32)> = HashMap::new();
                 for l in reach.iter().filter(|l| keep(l)) {
@@ -1354,7 +1365,9 @@ impl<'a> Driver<'a> {
                 .iter()
                 .filter(|l| !solid.contains(l))
                 .filter(|l| {
-                    guess(l) && l.thumb && l.copy.is_some_and(|c| self.arm_copy(c))
+                    (guess(l) || !fed_in.contains(l))
+                        && l.thumb
+                        && l.copy.is_some_and(|c| self.arm_copy(c))
                         || crosses(l, &strong)
                         || guess(l) && !fed.contains(l) && crosses(l, &medium)
                 })
