@@ -656,15 +656,20 @@ compile-check: $(VK_CHECK)
 
 # The desktop host backends, compiled (no link) with the flags VIDEO=sdl3 and AUDIO=real give them. The Android,
 # iOS, libvpx, dav1d and RmlUi glue need their platform or vendored builds and are checked where those build.
+# HOST_CHECK_HEADERS: a directory with SDL3/ and opus/ headers (scripts/ci/host-headers.sh) in place of
+# the pkg-config packages.
+HOST_CHECK_HEADERS ?=
 HOST_CHECK_SRCS := host/window_sdl3.c host/audio_sdl3.c host/data_sdl3.c host/opus_libopus.c
 host-check:
-	@if ! pkg-config --exists sdl3 opus; then \
-		if [ -n "$${CI:-}" ]; then echo "error: host-check needs pkg-config packages sdl3 and opus" >&2; exit 1; fi; \
+	@if [ -n "$(HOST_CHECK_HEADERS)" ]; then flags="-I$(HOST_CHECK_HEADERS)"; \
+	elif pkg-config --exists sdl3 opus; then flags="$$(pkg-config --cflags sdl3 opus)"; \
+	else \
+		if [ -n "$${CI:-}" ]; then echo "error: host-check needs pkg-config packages sdl3 and opus, or HOST_CHECK_HEADERS" >&2; exit 1; fi; \
 		echo "skipped: host-check, no pkg-config sdl3 and opus"; exit 0; \
 	fi; \
 	for f in $(HOST_CHECK_SRCS); do \
 		$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -DRL_HOST_VIDEO -DRL_HOST_AUDIO -DRL_HOST_OPUS \
-			$$(pkg-config --cflags sdl3 opus) -fsyntax-only $$f || exit 1; \
+			$$flags -fsyntax-only $$f || exit 1; \
 	done; echo "host-check: $(words $(HOST_CHECK_SRCS)) files compile"
 
 # The check tool's self-test (exit 77: no host Vulkan, skipped).
