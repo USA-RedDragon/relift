@@ -1,0 +1,7 @@
+send 17
+child 1240
+children 1
+quit 7 creates 1 timers 3 child msgs 1
+pixels at 1e140a 3264c8 80ef10 1e140a
+pixels 992953171
+exit 0
