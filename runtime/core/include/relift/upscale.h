@@ -40,6 +40,15 @@ enum {
     RL_UPSCALE_CHOICES
 };
 
+/**
+ * @brief The texture LOD bias a temporal upscaler adds to the samplers a game biases below 0, for a render share
+ * (the 3D's height over the console's, 1.0 = the console's size). The game draws at 3/4 of its output and biases
+ * world samplers by -0.5 for that, so an upscaler drawing from another share adds log2(share / 0.75): DLSS one mip
+ * step finer on top (NVIDIA's guide), FSR 2 and 3 only below 75% (0 at 75% and above). 0 for choices that are not
+ * temporal, for TAA and for a share that is not positive.
+ */
+RL_RUNTIME_API float rl_upscale_lod_bias(uint32_t choice, float share);
+
 /** @brief The temporal choice that runs where DLSS does not: one that runs on every GPU. */
 #define RL_UPSCALE_FALLBACK_TEMPORAL RL_UPSCALE_FSR2
 
