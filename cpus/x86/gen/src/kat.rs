@@ -395,15 +395,7 @@ pub fn run(
             out.status
         ));
     }
-    let cpu = std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|t| {
-            t.lines()
-                .find(|l| l.starts_with("model name"))
-                .and_then(|l| l.split_once(':'))
-                .map(|(_, v)| v.trim().to_string())
-        })
-        .unwrap_or_else(|| "an unknown CPU".into());
+    let cpu = crate::runner_cpu();
     let mut text = format!(
         "# {class}: {} vectors from {cpu} (relift-cpu-x86-gen kat)\n",
         recs.len()

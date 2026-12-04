@@ -1,6 +1,6 @@
 //! The emitted C of the IA-32 frontend's MMX, SSE and x87 instructions
 //! means what the native CPU does: every vector of
-//! `cpus/x86/tests/kat-fp` (this machine's CPU, `relift-cpu-x86-gen
+//! `cpus/x86/tests/kat-fp` (`relift-cpu-x86-gen
 //! kat-fp`; the line format is in `cpus/x86/gen/src/kat_fp.rs`) whose
 //! instruction lifts is emitted as a one-instruction function, compiled with
 //! clang at the lifted-code flags together with the runtime's
@@ -12,6 +12,19 @@
 //! left out, and so are those run with a floating-point exception
 //! unmasked, which relift does not lift yet (`TRAP_FP_UNMASKED`). Skipped
 //! with a note when clang is not on `PATH`.
+//!
+//! Every field is compared exactly against `kat-fp`, recorded on an AMD Zen 4:
+//! relift models one CPU (CPUID answers one fixed baseline), so its x87 last
+//! opcode and data pointer, DPPS and the rest are that CPU's on every host.
+//! The one exception is what the runtime computes with the host's own x87
+//! instruction, the transcendentals (FPATAN, FYL2X, FYL2XP1, F2XM1, FSIN, FCOS,
+//! FPTAN; `runtime/cpus/x86/fp.c`): their results differ between Intel and
+//! AMD, so on an x86 host the ST registers and the status word (with C1) of the
+//! `x87-trans` vectors are compared exactly against the set recorded on the
+//! host's vendor (`kat-fp-intel/x87-trans.txt` on Intel); a vendor with no
+//! recorded set fails. That lifted programs then differ between Intel and AMD
+//! hosts while CPUID names one CPU is a known gap: the exact answer is a
+//! software transcendental path that reproduces the modeled CPU on every host.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -200,6 +213,8 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let kat = root.join("cpus/x86/tests/kat-fp");
+    // The host-computed transcendentals of this host's vendor (see `host_trans`).
+    let host = host_trans(&root);
     let fe = X86;
     let mut cases: Vec<(u64, Vec<u8>, Block)> = Vec::new();
     let mut by_code: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
@@ -210,22 +225,12 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
         .collect();
     names.sort();
     let mut totals: BTreeMap<String, usize> = BTreeMap::new();
-    let mut recorded_by: BTreeMap<String, String> = BTreeMap::new();
     for path in names {
         let class = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         let text = std::fs::read_to_string(&path).expect("vectors");
-        // "# class: N vectors from CPU (...)": the CPU that recorded them.
-        if let Some(cpu) = text
-            .lines()
-            .next()
-            .and_then(|h| h.split_once(" vectors from "))
-            .and_then(|(_, r)| r.rsplit_once(" ("))
-        {
-            recorded_by.insert(class.clone(), cpu.0.to_string());
-        }
         for l in text.lines().filter(|l| !l.starts_with('#')) {
             *totals.entry(class.clone()).or_default() += 1;
             let (i, o) = l.split_once(" -> ").expect("arrow");
@@ -260,6 +265,12 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
                 if want[k] == "=" {
                     want[k] = i[from].to_string();
                 }
+            }
+            if class == "x87-trans"
+                && let Some(h) = host.as_ref().and_then(|h| h.get(i.join(" ").as_str()))
+            {
+                want[11] = h.0.clone();
+                want[17] = h.1.clone();
             }
             vectors.push(Vector {
                 case,
@@ -389,7 +400,6 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
     let lines: Vec<&str> = got.lines().collect();
     assert_eq!(lines.len(), vectors.len(), "one answer per vector");
     let mut bad = Vec::new();
-    let mut other_cpu_differ = 0usize;
     let mut ran: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unmasked = 0;
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
@@ -449,18 +459,8 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
             let code: String = cases[v.case].1.iter().map(|x| format!("{x:02x}")).collect();
             FALLBACK_MISMATCHES.iter().any(|(c, _)| *c == code)
         };
-        // The x87 transcendentals are each CPU's own (Intel and AMD differ;
-        // runtime/cpus/x86/fp.c runs the host's instruction): on another CPU
-        // than the one that recorded them only their result and status word
-        // may differ, and those are counted, not failed.
-        let other_cpu = v.class == "x87-trans"
-            && recorded_by.get(&v.class).is_some_and(|c| *c != host_cpu())
-            && errs.iter().all(|x| x == "st" || x == "fsw");
-        if !errs.is_empty() && (soft_only || other_cpu) {
+        if !errs.is_empty() && soft_only {
             e.1 += 1;
-            if other_cpu {
-                other_cpu_differ += 1;
-            }
         } else if !errs.is_empty() {
             e.1 += 1;
             let code: String = cases[v.case].1.iter().map(|x| format!("{x:02x}")).collect();
@@ -492,13 +492,6 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
     for (class, total) in &totals {
         let (n, d) = ran.get(class).copied().unwrap_or_default();
         eprintln!("{class}: {n} of {total} compared, {d} differ");
-    }
-    if other_cpu_differ > 0 {
-        eprintln!(
-            "{other_cpu_differ} x87-trans vectors differ in result or status only: recorded on {}, run on {}",
-            recorded_by.get("x87-trans").map_or("?", String::as_str),
-            host_cpu()
-        );
     }
     eprintln!(
         "{} cases, {} vectors compared, {} differ, {unmasked} with an exception unmasked (not lifted)",
@@ -598,16 +591,46 @@ fn fallback(exe: &Path, dir: &Path, cases: &[(u64, Vec<u8>, Block)], vectors: &[
     );
 }
 
-/// This machine's CPU model as /proc/cpuinfo names it, empty elsewhere.
-fn host_cpu() -> String {
-    std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|t| {
-            t.lines().find_map(|l| {
-                l.strip_prefix("model name")
-                    .and_then(|r| r.split_once(':'))
-                    .map(|(_, v)| v.trim().to_string())
-            })
-        })
-        .unwrap_or_default()
+/// The ST registers and status word of every `x87-trans` vector as this host's
+/// CPU vendor computes them, by the vector's input; `None` on an AMD host
+/// (`kat-fp` is AMD's) or a host that is not x86-64. Panics for an x86
+/// vendor with no recorded set.
+fn host_trans(root: &Path) -> Option<std::collections::HashMap<String, (String, String)>> {
+    let dir = host_vendor_dir()?;
+    let path = root.join("cpus/x86/tests").join(dir).join("x87-trans.txt");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut m = std::collections::HashMap::new();
+    for l in text.lines().filter(|l| !l.starts_with('#')) {
+        let (i, o) = l.split_once(" -> ").expect("arrow");
+        let o: Vec<&str> = o.split(' ').collect();
+        let fi: Vec<&str> = i.split(' ').collect();
+        let st = if o[17] == "=" { fi[14] } else { o[17] };
+        m.insert(i.to_string(), (o[11].to_string(), st.to_string()));
+    }
+    Some(m)
+}
+
+/// The vector folder of this host's CPU vendor's transcendentals, `None` for
+/// AMD (the main set) or a host that is not x86-64.
+fn host_vendor_dir() -> Option<&'static str> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        let r = std::arch::x86_64::__cpuid(0);
+        let mut v = [0u8; 12];
+        v[..4].copy_from_slice(&r.ebx.to_le_bytes());
+        v[4..8].copy_from_slice(&r.edx.to_le_bytes());
+        v[8..].copy_from_slice(&r.ecx.to_le_bytes());
+        match &v {
+            b"AuthenticAMD" => None,
+            b"GenuineIntel" => Some("kat-fp-intel"),
+            _ => panic!(
+                "no x87 transcendental vectors recorded on a {} CPU: record cpus/x86/tests/kat-fp-<vendor>/x87-trans.txt with relift-cpu-x86-gen kat-fp",
+                String::from_utf8_lossy(&v)
+            ),
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        None
+    }
 }
