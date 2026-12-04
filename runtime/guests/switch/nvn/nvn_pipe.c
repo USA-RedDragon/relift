@@ -2,10 +2,23 @@
  * @file nvn_pipe.c
  * @brief Pipelines and the persistent pipeline cache (see nvn_pipe.h).
  *
- * The cache file is "RLPLC001", the identity it was made for (device and
+ * The cache file is "RLPLC002", the identity it was made for (device and
  * driver UUIDs, driver version, vendor and device ids, the SHA-256 of the
  * build's shader table index), the SHA-256 of the driver's cache data, and
  * that data. Any difference discards the file.
+ *
+ * What the driver compiles of one program (its stage libraries, compute
+ * pipelines and whole pipelines) is kept in a cache of its own, a file per
+ * program under programs/ in the driver's folder: "RLPLP001", the device and
+ * driver identity, a hash of the program's translation, the SHA-256 of the
+ * data, its size and the data. A make opens the program's file into a
+ * driver cache, and once the pipeline is made writes the file again when the
+ * driver added to it and destroys the cache. The driver then holds no
+ * program's code once its pipelines are made: one cache of every program
+ * Ocarina warms held 6.7 GB of host memory in the driver for the whole run.
+ * A changed translation starts its program's file afresh, so a file never
+ * keeps code no table has. The file above keeps the rest: linked pipelines
+ * and the vertex input and fragment output libraries.
  */
 #include "nvn_module.h"
 #include "nvn_pipe.h"
@@ -22,7 +35,7 @@
 #include <dirent.h>
 #include <unistd.h>
 
-#define CACHE_MAGIC "RLPLC001"
+#define CACHE_MAGIC "RLPLC002"
 #define CACHE_IDENTITY 112u
 #define CACHE_HEAD (8u + 64u + CACHE_IDENTITY + 8u)
 #define SAVE_INTERVAL_NS (60ull * 1000000000ull)
@@ -275,7 +288,20 @@ static _Thread_local VkResult t_last_result = VK_SUCCESS;
 
 int nvn_pipe_last_result(void) { return (int)t_last_result; }
 
-static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out)
+/** @brief One program's cache (see the file comment), open for one make. */
+typedef struct prog_cache {
+    VkPipelineCache cache;
+    size_t loaded;
+    pthread_mutex_t *lock;
+    uint64_t hash;
+    char path[1100];
+} prog_cache;
+
+static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc);
+static void prog_close(prog_cache *pc);
+
+static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out,
+                                VkPipelineCache cache)
 {
     bool probe = P.warmed && P.cache_ctl;
     uint64_t t0 = rl_clock_ns();
@@ -286,7 +312,7 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
         screen_queue();
     if (!probe)
         nvn_gate_enter();
-    VkResult vr = VK(vkCreateGraphicsPipelines)(g.dev, P.cache, 1, ci, NULL, out);
+    VkResult vr = VK(vkCreateGraphicsPipelines)(g.dev, cache, 1, ci, NULL, out);
     if (!probe)
         nvn_gate_leave();
     bool compiled = false;
@@ -295,7 +321,7 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
         screen_queue();
         nvn_gate_enter();
         t0 = rl_clock_ns();
-        vr = VK(vkCreateGraphicsPipelines)(g.dev, P.cache, 1, ci, NULL, out);
+        vr = VK(vkCreateGraphicsPipelines)(g.dev, cache, 1, ci, NULL, out);
         nvn_gate_leave();
         compiled = true;
     }
@@ -816,9 +842,16 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
     bool stats = g.pipe_exec && stat_fs && part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
     if (stats)
         ci.flags |= PIPELINE_CAPTURE_STATISTICS;
+    prog_cache pc;
+    VkPipelineCache cache = stages ? prog_open(part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT ? use->mods[1]
+                                                                                                        : use->mods[0],
+                                               &pc)
+                                   : P.cache;
     VkPipeline p = NULL;
-    if (create_graphics(&ci, what, &p) != VK_SUCCESS)
+    if (create_graphics(&ci, what, &p, cache) != VK_SUCCESS)
         p = NULL;
+    if (stages)
+        prog_close(&pc);
     release_modules(&s);
     if (stats && p)
         nvn_pipe_stats_log(p, NULL, stat_fs);
@@ -986,9 +1019,12 @@ static VkPipeline monolithic(const nvn_pipe_key *k)
                                         .layout = k->mesh_mode == 2 ? P.mlayout : P.layout };
     if (g.pipe_exec && k->capture_stats)
         ci.flags |= PIPELINE_CAPTURE_STATISTICS;
+    prog_cache pc;
+    VkPipelineCache cache = prog_open(k->mods[NVN_STAGE_MESH] ? k->mods[NVN_STAGE_MESH] : k->mods[0], &pc);
     VkPipeline p = NULL;
-    if (create_graphics(&ci, k->mesh_mode ? "mesh pipeline" : "pipeline", &p) != VK_SUCCESS)
+    if (create_graphics(&ci, k->mesh_mode ? "mesh pipeline" : "pipeline", &p, cache) != VK_SUCCESS)
         p = NULL;
+    prog_close(&pc);
     release_modules(&s);
     return p;
 }
@@ -1298,7 +1334,7 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
                                         .pNext = &li,
                                         .layout = P.layout };
     VkPipeline p = NULL;
-    if (create_graphics(&ci, "linked pipeline", &p) != VK_SUCCESS)
+    if (create_graphics(&ci, "linked pipeline", &p, P.cache) != VK_SUCCESS)
         p = NULL;
     finish(e, p);
     return p;
@@ -1343,9 +1379,11 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
     else
         screen_queue();
     VkPipeline p = NULL;
+    prog_cache pc;
+    VkPipelineCache cache = prog_open(m, &pc);
     if (!probe)
         nvn_gate_enter();
-    VkResult vr = VK(vkCreateComputePipelines)(g.dev, P.cache, 1, &ci, NULL, &p);
+    VkResult vr = VK(vkCreateComputePipelines)(g.dev, cache, 1, &ci, NULL, &p);
     if (!probe)
         nvn_gate_leave();
     bool compiled = false;
@@ -1354,10 +1392,11 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
         screen_queue();
         nvn_gate_enter();
         t0 = rl_clock_ns();
-        vr = VK(vkCreateComputePipelines)(g.dev, P.cache, 1, &ci, NULL, &p);
+        vr = VK(vkCreateComputePipelines)(g.dev, cache, 1, &ci, NULL, &p);
         nvn_gate_leave();
         compiled = true;
     }
+    prog_close(&pc);
     nvn_module_release(m);
     bool late = compiled && !t_quiet;
     uint64_t dt = rl_clock_ns() - t0;
@@ -1602,6 +1641,162 @@ static bool cache_path(char *out, size_t n)
     return snprintf(out, n, "%s/pipeline-cache.bin", dir) < (int)n;
 }
 
+#define PROG_MAGIC "RLPLP001"
+/** @brief A program file's header: magic, the device and driver part of the identity, the translation's hash, the data's SHA-256 and size. */
+#define PROG_IDENTITY 48u
+#define PROG_HEAD (8u + PROG_IDENTITY + 8u + 64u + 8u)
+/** @brief Locks that keep two makes of one program from writing its file at once, by a hash of the key. */
+#define PROG_LOCKS 1024u
+static pthread_mutex_t g_prog_lock[PROG_LOCKS];
+static pthread_once_t g_prog_once = PTHREAD_ONCE_INIT;
+
+static void prog_locks_init(void)
+{
+    for (uint32_t i = 0; i < PROG_LOCKS; i++)
+        pthread_mutex_init(&g_prog_lock[i], NULL);
+}
+
+/** @brief The file of the program with key: programs/<first two digits>/<key>.bin in the driver's folder; makes its folder. */
+static bool prog_path(const char key[65], char *out, size_t n)
+{
+    char dir[1100], hex[33];
+    cache_root(dir, sizeof dir);
+    cache_uuid_hex(hex);
+    size_t l = strlen(dir);
+    snprintf(dir + l, sizeof dir - l, "/%s/programs/%.2s", hex, key);
+    nvn_mkdirs(dir);
+    return snprintf(out, n, "%s/%s.bin", dir, key) < (int)n;
+}
+
+/** @brief The data of pc's file when it was made for this device and driver and this translation, else NULL. */
+static void *prog_read(const prog_cache *pc, size_t *len)
+{
+    *len = 0;
+    FILE *f = fopen(pc->path, "rb");
+    if (!f)
+        return NULL;
+    uint8_t head[PROG_HEAD];
+    uint64_t hash = 0, n = 0;
+    bool ok = fread(head, 1, PROG_HEAD, f) == PROG_HEAD && !memcmp(head, PROG_MAGIC, 8) &&
+              !memcmp(head + 8, P.identity, PROG_IDENTITY);
+    for (int i = 0; ok && i < 8; i++) {
+        hash |= (uint64_t)head[8 + PROG_IDENTITY + i] << (8 * i);
+        n |= (uint64_t)head[8 + PROG_IDENTITY + 8 + 64 + i] << (8 * i);
+    }
+    ok = ok && hash == pc->hash && n && n < (1ull << 30);
+    void *buf = ok ? malloc((size_t)n) : NULL;
+    if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n) {
+        char sha[65];
+        rl_data_sha256(buf, (size_t)n, sha);
+        if (!memcmp(sha, head + 8 + PROG_IDENTITY + 8, 64)) {
+            fclose(f);
+            *len = (size_t)n;
+            return buf;
+        }
+    }
+    free(buf);
+    fclose(f);
+    return NULL;
+}
+
+/**
+ * @brief The driver cache to make a pipeline of program id in: the program's own (see the file comment), opened from
+ * its file, with pc holding it (prog_close writes and destroys it); P.cache for a program the build's shader table
+ * does not hold (a module the caller made) or when caching is off.
+ */
+static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc)
+{
+    memset(pc, 0, sizeof *pc);
+    char key[65];
+    if (!id || !P.cache || !nvn_module_identity(id, key, &pc->hash) || !prog_path(key, pc->path, sizeof pc->path))
+        return P.cache;
+    pthread_once(&g_prog_once, prog_locks_init);
+    pc->lock = &g_prog_lock[hash_bytes(key, 64) % PROG_LOCKS];
+    pthread_mutex_lock(pc->lock);
+    size_t len;
+    void *data = prog_read(pc, &len);
+    VkPipelineCacheCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+                                     .initialDataSize = len,
+                                     .pInitialData = data };
+    if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &pc->cache) != VK_SUCCESS) {
+        pc->cache = NULL;
+        ci.initialDataSize = 0;
+        ci.pInitialData = NULL;
+        if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &pc->cache) != VK_SUCCESS)
+            pc->cache = NULL;
+    }
+    free(data);
+    if (!pc->cache || VK(vkGetPipelineCacheData)(g.dev, pc->cache, &pc->loaded, NULL) != VK_SUCCESS) {
+        if (pc->cache)
+            VK(vkDestroyPipelineCache)(g.dev, pc->cache, NULL);
+        pthread_mutex_unlock(pc->lock);
+        memset(pc, 0, sizeof *pc);
+        return P.cache;
+    }
+    return pc->cache;
+}
+
+/** @brief Writes pc's file when the driver added to its cache, then destroys the cache: the driver keeps none of it. */
+static void prog_close(prog_cache *pc)
+{
+    if (!pc->lock)
+        return;
+    size_t n = 0;
+    uint8_t *buf = NULL;
+    if (VK(vkGetPipelineCacheData)(g.dev, pc->cache, &n, NULL) == VK_SUCCESS && n && n != pc->loaded &&
+        (buf = malloc(PROG_HEAD + n)) && VK(vkGetPipelineCacheData)(g.dev, pc->cache, &n, buf + PROG_HEAD) == VK_SUCCESS) {
+        memset(buf, 0, PROG_HEAD);
+        memcpy(buf, PROG_MAGIC, 8);
+        memcpy(buf + 8, P.identity, PROG_IDENTITY);
+        char sha[65];
+        rl_data_sha256(buf + PROG_HEAD, n, sha);
+        memcpy(buf + 8 + PROG_IDENTITY + 8, sha, 64);
+        for (int i = 0; i < 8; i++) {
+            buf[8 + PROG_IDENTITY + i] = (uint8_t)(pc->hash >> (8 * i));
+            buf[8 + PROG_IDENTITY + 8 + 64 + i] = (uint8_t)((uint64_t)n >> (8 * i));
+        }
+        char tmp[1160];
+        FILE *f = rl_file_save_begin(pc->path, tmp, sizeof tmp);
+        bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
+        if (!rl_file_save_end(f, tmp, pc->path, ok))
+            rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", pc->path, strerror(errno));
+    }
+    free(buf);
+    VK(vkDestroyPipelineCache)(g.dev, pc->cache, NULL);
+    pthread_mutex_unlock(pc->lock);
+    pc->lock = NULL;
+}
+
+/** @brief Removes the program files of a driver folder (programs/<two digits>/<key>.bin) and their folders. */
+static void prog_remove_all(const char *folder)
+{
+    char base[1200];
+    snprintf(base, sizeof base, "%s/programs", folder);
+    DIR *dp = opendir(base);
+    struct dirent *e;
+    while (dp && (e = readdir(dp))) {
+        if (e->d_name[0] == '.')
+            continue;
+        char sub[1300];
+        snprintf(sub, sizeof sub, "%s/%s", base, e->d_name);
+        DIR *d2 = opendir(sub);
+        struct dirent *e2;
+        while (d2 && (e2 = readdir(d2))) {
+            if (e2->d_name[0] == '.')
+                continue;
+            char file[1600];
+            snprintf(file, sizeof file, "%s/%s", sub, e2->d_name);
+            remove(file);
+        }
+        if (d2)
+            closedir(d2);
+        rmdir(sub);
+    }
+    if (dp)
+        closedir(dp);
+    rmdir(base);
+}
+
 /** @brief The use count in a driver folder's "used" file (0 when none): a higher one was used later. */
 static uint64_t folder_used(const char *root, const char *name)
 {
@@ -1698,6 +1893,7 @@ static void cache_prune(void)
             remove(path);
         }
         snprintf(path, sizeof path, "%s/%s", root, f[i].name);
+        prog_remove_all(path);
         if (rmdir(path) == 0)
             rl_log(RL_LOG_INFO, "nvn", "removed the pipeline cache of an older driver (%s)", f[i].name);
     }

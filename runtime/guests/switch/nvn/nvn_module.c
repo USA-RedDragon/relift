@@ -883,6 +883,38 @@ VkShaderModule nvn_module_acquire(nvn_shader_id id)
     return have;
 }
 
+bool nvn_module_identity(nvn_shader_id id, char key[65], uint64_t *spirv_hash)
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    if (m) {
+        memcpy(key, m->key, 65);
+        *spirv_hash = m->spirv_hash;
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (!m)
+        return false;
+    if (*spirv_hash)
+        return true;
+    size_t n;
+    uint32_t *w = nvn_shader_spirv(key, &n);
+    if (!w)
+        return false;
+    uint64_t hv = 0xcbf29ce484222325ull;
+    const uint8_t *b = (const uint8_t *)w;
+    for (size_t i = 0; i < 4 * n; i++)
+        hv = (hv ^ b[i]) * 0x100000001b3ull;
+    free(w);
+    hv |= !hv;
+    pthread_mutex_lock(&g_lock);
+    m->spirv_hash = hv;
+    pthread_mutex_unlock(&g_lock);
+    *spirv_hash = hv;
+    return true;
+}
+
 void nvn_module_release(nvn_shader_id id)
 {
     VkShaderModule *h;
