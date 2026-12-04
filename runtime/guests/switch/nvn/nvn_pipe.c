@@ -2,24 +2,10 @@
  * @file nvn_pipe.c
  * @brief Pipelines and the persistent pipeline cache (see nvn_pipe.h).
  *
- * The cache file is "RLPLC002", the identity it was made for (device and
+ * The cache file is "RLPLC001", the identity it was made for (device and
  * driver UUIDs, driver version, vendor and device ids, the SHA-256 of the
  * build's shader table index), the SHA-256 of the driver's cache data, and
  * that data. Any difference discards the file.
- *
- * What the driver compiles of a program (its stage libraries, compute
- * pipelines and whole pipelines) is kept in the cache of its group, the
- * programs whose keys start with the same byte: a file per group under
- * programs/ ("RLPLP002", the device and driver identity, the SHA-256 of the
- * data, its size and the data). During the warm-up a group's cache stays
- * open once a make opened it; at the warm-up's end every group is written
- * and destroyed, and after it a group a make opened is written (when the
- * driver added to it) and destroyed once no make has used it for 5 s. The
- * driver then holds only the groups in use in play: one cache of every program Ocarina warms held 6.7 GB of host
- * memory for the whole run. A file per program instead would repeat about
- * 2 MB the driver puts in every cache (measured on the RTX 3090), 80 GB for
- * Ocarina's 41,000 programs. The file above keeps the rest: linked pipelines
- * and the vertex input and fragment output libraries.
  */
 #include "nvn_module.h"
 #include "nvn_pipe.h"
@@ -36,7 +22,7 @@
 #include <dirent.h>
 #include <unistd.h>
 
-#define CACHE_MAGIC "RLPLC002"
+#define CACHE_MAGIC "RLPLC001"
 #define CACHE_IDENTITY 112u
 #define CACHE_HEAD (8u + 64u + CACHE_IDENTITY + 8u)
 #define SAVE_INTERVAL_NS (60ull * 1000000000ull)
@@ -251,13 +237,6 @@ static void finish(entry *e, VkPipeline p)
 
 /** @brief The calling thread makes the warm-up's own items, which the compile screen counts itself. */
 static _Thread_local bool t_quiet;
-/** @brief Whether the last create_graphics of this thread was a late compile (for stage_key_log). */
-static _Thread_local bool t_late_last;
-/**
- * @brief The calling thread made a vertex or fragment library of its own (a draw's, not found made by the warm-up) since
- * nvn_pipe_record_graphics last looked: that draw's pipeline key is one the warm-up lacks, and is recorded.
- */
-static _Thread_local bool t_made_stage;
 
 
 const char *nvn_pipe_why(void) { return t_why[0] ? t_why : "no reason was noted"; }
@@ -296,20 +275,7 @@ static _Thread_local VkResult t_last_result = VK_SUCCESS;
 
 int nvn_pipe_last_result(void) { return (int)t_last_result; }
 
-/** @brief One program's cache (see the file comment), open for one make. */
-typedef struct prog_cache {
-    uint32_t group;
-    bool held;
-} prog_cache;
-
-static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc);
-static void prog_close(prog_cache *pc);
-static void groups_close(void);
-static void groups_write(void);
-static void groups_close_idle(uint64_t now);
-
-static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out,
-                                VkPipelineCache cache)
+static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out)
 {
     bool probe = P.warmed && P.cache_ctl;
     uint64_t t0 = rl_clock_ns();
@@ -320,7 +286,7 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
         screen_queue();
     if (!probe)
         nvn_gate_enter();
-    VkResult vr = VK(vkCreateGraphicsPipelines)(g.dev, cache, 1, ci, NULL, out);
+    VkResult vr = VK(vkCreateGraphicsPipelines)(g.dev, P.cache, 1, ci, NULL, out);
     if (!probe)
         nvn_gate_leave();
     bool compiled = false;
@@ -329,13 +295,12 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
         screen_queue();
         nvn_gate_enter();
         t0 = rl_clock_ns();
-        vr = VK(vkCreateGraphicsPipelines)(g.dev, cache, 1, ci, NULL, out);
+        vr = VK(vkCreateGraphicsPipelines)(g.dev, P.cache, 1, ci, NULL, out);
         nvn_gate_leave();
         compiled = true;
     }
     /* Late: a compile after the warm-up that a draw waits for; the warm-up's own workers are not late. */
     bool late = compiled && !t_quiet;
-    t_late_last = late;
     uint64_t dt = rl_clock_ns() - t0;
     t_last_result = vr;
     if (compiled || !probe)
@@ -817,27 +782,6 @@ static const char *g_stats_fragment;
 
 void nvn_pipe_stats_for(const char *fs_key) { g_stats_fragment = fs_key; }
 
-/**
- * @brief RELIFT_PIPE_KEYS=1 logs the key of every stage library this launch makes, and a late compile's key always, in
- * one line: the module, the specialization constants (id=value), and the state the library bakes in. A warm-up that
- * leaves late compiles shows in the diff of the two sets.
- */
-static void stage_key_log(const char *what, const stage_key *sk, bool late)
-{
-    static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_PIPE_KEYS");
-        on = e && *e && *e != '0';
-    }
-    if (!on && !late)
-        return;
-    char buf[640];
-    int n = snprintf(buf, sizeof buf, "module %llx spec", (unsigned long long)sk->m);
-    for (uint32_t i = 0; i < sk->nspec && n < (int)sizeof buf - 24; i++)
-        n += snprintf(buf + n, sizeof buf - (size_t)n, " %x=%x", sk->map[i].constantID, sk->val[i]);
-    rl_log(RL_LOG_INFO, "nvn", "pipe-key %s %s%s", what, late ? "LATE " : "", buf);
-}
-
 /** @brief The library of kind bits for k (flags is one VkGraphicsPipelineLibraryFlagBitsEXT), made or waited for. */
 static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipelineLibraryFlagsEXT part, const nvn_pipe_key *k,
                           const char *what)
@@ -850,8 +794,6 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
         return e->p;
     bool stages = part == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT ||
                   part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
-    if (stages && !t_quiet && !t_release)
-        t_made_stage = true;
     nvn_pipe_key blank;
     const nvn_pipe_key *use = k;
     if (!stages) {
@@ -903,19 +845,10 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
     bool stats = g.pipe_exec && stat_fs && part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
     if (stats)
         ci.flags |= PIPELINE_CAPTURE_STATISTICS;
-    prog_cache pc;
-    VkPipelineCache cache = stages ? prog_open(part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT ? use->mods[1]
-                                                                                                        : use->mods[0],
-                                               &pc)
-                                   : P.cache;
     VkPipeline p = NULL;
-    if (create_graphics(&ci, what, &p, cache) != VK_SUCCESS)
+    if (create_graphics(&ci, what, &p) != VK_SUCCESS)
         p = NULL;
-    if (stages)
-        prog_close(&pc);
     release_modules(&s);
-    if (stages)
-        stage_key_log(what, (const stage_key *)key, t_late_last);
     if (stats && p)
         nvn_pipe_stats_log(p, NULL, stat_fs);
     if (p && t_release &&
@@ -1082,12 +1015,9 @@ static VkPipeline monolithic(const nvn_pipe_key *k)
                                         .layout = k->mesh_mode == 2 ? P.mlayout : P.layout };
     if (g.pipe_exec && k->capture_stats)
         ci.flags |= PIPELINE_CAPTURE_STATISTICS;
-    prog_cache pc;
-    VkPipelineCache cache = prog_open(k->mods[NVN_STAGE_MESH] ? k->mods[NVN_STAGE_MESH] : k->mods[0], &pc);
     VkPipeline p = NULL;
-    if (create_graphics(&ci, k->mesh_mode ? "mesh pipeline" : "pipeline", &p, cache) != VK_SUCCESS)
+    if (create_graphics(&ci, k->mesh_mode ? "mesh pipeline" : "pipeline", &p) != VK_SUCCESS)
         p = NULL;
-    prog_close(&pc);
     release_modules(&s);
     return p;
 }
@@ -1105,7 +1035,6 @@ static void *saver_main(void *arg)
     (void)arg;
     for (;;) {
         rl_sleep_ns(250000000ull);
-        groups_close_idle(rl_clock_ns());
         pthread_mutex_lock(&P.lock);
         bool due = nvn_pipe_save_due(rl_clock_ns(), P.saved_ns, P.late_at, P.dirty);
         pthread_mutex_unlock(&P.lock);
@@ -1398,7 +1327,7 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
                                         .pNext = &li,
                                         .layout = P.layout };
     VkPipeline p = NULL;
-    if (create_graphics(&ci, "linked pipeline", &p, P.cache) != VK_SUCCESS)
+    if (create_graphics(&ci, "linked pipeline", &p) != VK_SUCCESS)
         p = NULL;
     finish(e, p);
     return p;
@@ -1443,11 +1372,9 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
     else
         screen_queue();
     VkPipeline p = NULL;
-    prog_cache pc;
-    VkPipelineCache cache = prog_open(m, &pc);
     if (!probe)
         nvn_gate_enter();
-    VkResult vr = VK(vkCreateComputePipelines)(g.dev, cache, 1, &ci, NULL, &p);
+    VkResult vr = VK(vkCreateComputePipelines)(g.dev, P.cache, 1, &ci, NULL, &p);
     if (!probe)
         nvn_gate_leave();
     bool compiled = false;
@@ -1456,11 +1383,10 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
         screen_queue();
         nvn_gate_enter();
         t0 = rl_clock_ns();
-        vr = VK(vkCreateComputePipelines)(g.dev, cache, 1, &ci, NULL, &p);
+        vr = VK(vkCreateComputePipelines)(g.dev, P.cache, 1, &ci, NULL, &p);
         nvn_gate_leave();
         compiled = true;
     }
-    prog_close(&pc);
     nvn_module_release(m);
     bool late = compiled && !t_quiet;
     uint64_t dt = rl_clock_ns() - t0;
@@ -1578,12 +1504,7 @@ bool nvn_pipe_record_program(const char *key, uint32_t stage, const uint32_t wg[
 
 void nvn_pipe_record_graphics(const char *const keys[5], const nvn_pipe_key *k)
 {
-    /* With libraries a draw's pipeline adds nothing the libraries do not hold, except libraries the warm-up did not make
-     * (exact texture kinds, a state of its own): those draws are recorded whole, and the next launch makes their
-     * libraries before the first draw. */
-    bool made = t_made_stage;
-    t_made_stage = false;
-    if (P.gpl && !extra_stages(k) && !made)
+    if (P.gpl && !extra_stages(k))
         return;
     nvn_pipe_rec rec;
     memset(&rec, 0, sizeof rec);
@@ -1615,7 +1536,6 @@ const nvn_pipe_rec *nvn_pipe_recorded_at(uint32_t i) { return i < P.nold ? &P.ol
 void nvn_pipe_warmed(void)
 {
     P.warmed = true;
-    groups_close();
     nvn_module_release_idle();
     atomic_fetch_add_explicit(&g_gen, 1, memory_order_release);
     nvn_pipe_save();
@@ -1716,264 +1636,6 @@ static bool cache_path(char *out, size_t n)
     return snprintf(out, n, "%s/pipeline-cache.bin", dir) < (int)n;
 }
 
-#define PROG_MAGIC "RLPLP002"
-/** @brief A group file's header: magic, the device and driver part of the identity, the data's SHA-256 and size. */
-#define PROG_IDENTITY 48u
-#define PROG_HEAD (8u + PROG_IDENTITY + 64u + 8u)
-/** @brief Program groups: by the first byte of the program key. */
-#define PROG_GROUPS 256u
-
-/** @brief One group's driver cache while it is open, guarded by its lock. */
-static struct {
-    pthread_mutex_t lock;
-    VkPipelineCache cache;
-    /** @brief The data size at the last read or write of its file. */
-    size_t saved;
-    /** @brief Makes using the cache now: it is closed only when none is. */
-    uint32_t users;
-    /** @brief When the last make in it ended (rl_clock_ns). */
-    uint64_t last_ns;
-    /** @brief A cache group_close took out and is writing; a make in that time takes it back. */
-    VkPipelineCache closing;
-    /** @brief Keeps two writers of the group's file apart; makes never take it. */
-    pthread_mutex_t wlock;
-} g_group[PROG_GROUPS];
-
-/** @brief How long a group's cache stays open after its last make once the warm-up is over (groups_close_idle). */
-#define GROUP_IDLE_NS (5ull * 1000000000ull)
-static pthread_once_t g_group_once = PTHREAD_ONCE_INIT;
-
-static void group_locks_init(void)
-{
-    for (uint32_t i = 0; i < PROG_GROUPS; i++) {
-        pthread_mutex_init(&g_group[i].lock, NULL);
-        pthread_mutex_init(&g_group[i].wlock, NULL);
-    }
-}
-
-/** @brief The file of group i: programs/<two digits>.bin in the driver's folder; makes the folder. */
-static bool group_path(uint32_t i, char *out, size_t n)
-{
-    char dir[1100], hex[33];
-    cache_root(dir, sizeof dir);
-    cache_uuid_hex(hex);
-    size_t l = strlen(dir);
-    snprintf(dir + l, sizeof dir - l, "/%s/programs", hex);
-    nvn_mkdirs(dir);
-    return snprintf(out, n, "%s/%02x.bin", dir, i) < (int)n;
-}
-
-/** @brief The data of group i's file when it was made for this device and driver, else NULL. */
-static void *group_read(uint32_t i, size_t *len)
-{
-    *len = 0;
-    char path[1200];
-    FILE *f = group_path(i, path, sizeof path) ? fopen(path, "rb") : NULL;
-    if (!f)
-        return NULL;
-    uint8_t head[PROG_HEAD];
-    uint64_t n = 0;
-    bool ok = fread(head, 1, PROG_HEAD, f) == PROG_HEAD && !memcmp(head, PROG_MAGIC, 8) &&
-              !memcmp(head + 8, P.identity, PROG_IDENTITY);
-    for (int k = 0; ok && k < 8; k++)
-        n |= (uint64_t)head[8 + PROG_IDENTITY + 64 + k] << (8 * k);
-    ok = ok && n && n < (8ull << 30);
-    void *buf = ok ? malloc((size_t)n) : NULL;
-    if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n) {
-        char sha[65];
-        rl_data_sha256(buf, (size_t)n, sha);
-        if (!memcmp(sha, head + 8 + PROG_IDENTITY, 64)) {
-            fclose(f);
-            *len = (size_t)n;
-            return buf;
-        }
-    }
-    free(buf);
-    fclose(f);
-    return NULL;
-}
-
-/**
- * @brief Writes group i's file from cache c when c grew since the last read or write of the file. Called without the
- * group's lock (a make never waits on a write); the group's write lock keeps two writers of one file apart.
- */
-static void group_write(uint32_t i, VkPipelineCache c)
-{
-    pthread_mutex_lock(&g_group[i].wlock);
-    size_t n = 0;
-    uint8_t *buf = NULL;
-    char path[1200], tmp[1260];
-    if (VK(vkGetPipelineCacheData)(g.dev, c, &n, NULL) == VK_SUCCESS && n && n != g_group[i].saved &&
-        (buf = malloc(PROG_HEAD + n)) && VK(vkGetPipelineCacheData)(g.dev, c, &n, buf + PROG_HEAD) == VK_SUCCESS &&
-        group_path(i, path, sizeof path)) {
-        memset(buf, 0, PROG_HEAD);
-        memcpy(buf, PROG_MAGIC, 8);
-        memcpy(buf + 8, P.identity, PROG_IDENTITY);
-        char sha[65];
-        rl_data_sha256(buf + PROG_HEAD, n, sha);
-        memcpy(buf + 8 + PROG_IDENTITY, sha, 64);
-        for (int k = 0; k < 8; k++)
-            buf[8 + PROG_IDENTITY + 64 + k] = (uint8_t)((uint64_t)n >> (8 * k));
-        FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
-        bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
-        if (rl_file_save_end(f, tmp, path, ok))
-            g_group[i].saved = n;
-        else
-            rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));
-    }
-    free(buf);
-    pthread_mutex_unlock(&g_group[i].wlock);
-}
-
-/**
- * @brief Closes group i when no make uses it (and, with idle_ns, none has for that long): the cache leaves the group
- * under its lock, is written without it, then destroyed unless a make took it back meanwhile (prog_open).
- */
-static void group_close(uint32_t i, uint64_t now, uint64_t idle_ns)
-{
-    pthread_mutex_lock(&g_group[i].lock);
-    VkPipelineCache c = g_group[i].cache;
-    if (!c || g_group[i].users || (idle_ns && now - g_group[i].last_ns <= idle_ns)) {
-        pthread_mutex_unlock(&g_group[i].lock);
-        return;
-    }
-    g_group[i].cache = NULL;
-    g_group[i].closing = c;
-    pthread_mutex_unlock(&g_group[i].lock);
-    group_write(i, c);
-    pthread_mutex_lock(&g_group[i].lock);
-    bool gone = g_group[i].closing == c;
-    if (gone)
-        g_group[i].closing = NULL;
-    pthread_mutex_unlock(&g_group[i].lock);
-    if (gone)
-        VK(vkDestroyPipelineCache)(g.dev, c, NULL);
-}
-
-/** @brief Writes every open group's file that grew (group_write), keeping the groups open. */
-static void groups_write(void)
-{
-    pthread_once(&g_group_once, group_locks_init);
-    for (uint32_t i = 0; i < PROG_GROUPS; i++) {
-        pthread_mutex_lock(&g_group[i].lock);
-        VkPipelineCache c = g_group[i].cache;
-        if (c)
-            g_group[i].users++;
-        pthread_mutex_unlock(&g_group[i].lock);
-        if (!c)
-            continue;
-        group_write(i, c);
-        pthread_mutex_lock(&g_group[i].lock);
-        g_group[i].users--;
-        pthread_mutex_unlock(&g_group[i].lock);
-    }
-}
-
-/**
- * @brief Closes the groups no make has used for GROUP_IDLE_NS, once the warm-up is over (the saver thread calls it):
- * a group is written once after a run of makes in it, not after each, as the background warm-up walks the table's
- * programs in key order, group by group.
- */
-static void groups_close_idle(uint64_t now)
-{
-    if (!P.warmed)
-        return;
-    pthread_once(&g_group_once, group_locks_init);
-    for (uint32_t i = 0; i < PROG_GROUPS; i++)
-        group_close(i, now, GROUP_IDLE_NS);
-}
-
-/** @brief Closes every group no make uses (group_close). */
-static void groups_close(void)
-{
-    pthread_once(&g_group_once, group_locks_init);
-    for (uint32_t i = 0; i < PROG_GROUPS; i++)
-        group_close(i, 0, 0);
-}
-
-/**
- * @brief The driver cache to make a pipeline of program id in: its group's (see the file comment), opened from the
- * group's file when it is not open, with pc holding the group until prog_close; P.cache for a program the build's
- * shader table does not hold (a module the caller made) or when caching is off.
- */
-static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc)
-{
-    memset(pc, 0, sizeof *pc);
-    char key[65];
-    if (!id || !P.cache || !nvn_module_key(id, key))
-        return P.cache;
-    unsigned v = 0;
-    if (sscanf(key, "%2x", &v) != 1)
-        return P.cache;
-    pthread_once(&g_group_once, group_locks_init);
-    pc->group = v;
-    pthread_mutex_lock(&g_group[v].lock);
-    if (!g_group[v].cache && g_group[v].closing) {
-        g_group[v].cache = g_group[v].closing;
-        g_group[v].closing = NULL;
-    }
-    if (!g_group[v].cache) {
-        size_t len;
-        void *data = group_read(v, &len);
-        VkPipelineCacheCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
-                                         .initialDataSize = len,
-                                         .pInitialData = data };
-        if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &g_group[v].cache) != VK_SUCCESS) {
-            g_group[v].cache = NULL;
-            ci.initialDataSize = 0;
-            ci.pInitialData = NULL;
-            if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &g_group[v].cache) != VK_SUCCESS)
-                g_group[v].cache = NULL;
-        }
-        free(data);
-        g_group[v].saved = len;
-        if (!g_group[v].cache) {
-            pthread_mutex_unlock(&g_group[v].lock);
-            return P.cache;
-        }
-    }
-    pc->held = true;
-    g_group[v].users++;
-    VkPipelineCache c = g_group[v].cache;
-    pthread_mutex_unlock(&g_group[v].lock);
-    return c;
-}
-
-/**
- * @brief Ends a make in pc's group, which stays open: at the warm-up's end every group is closed, after it the ones
- * idle for GROUP_IDLE_NS (groups_close_idle). The group's lock is not held while the driver makes the pipeline: a make
- * waits in the compile gate (nvn_gate_enter), which a warm-up worker enters before it asks for a group.
- */
-static void prog_close(prog_cache *pc)
-{
-    if (!pc->held)
-        return;
-    pthread_mutex_lock(&g_group[pc->group].lock);
-    g_group[pc->group].users--;
-    g_group[pc->group].last_ns = rl_clock_ns();
-    pthread_mutex_unlock(&g_group[pc->group].lock);
-    pc->held = false;
-}
-
-/** @brief Removes the group files of a driver folder (programs/<two digits>.bin and their temporaries) and the folder. */
-static void prog_remove_all(const char *folder)
-{
-    char base[1200];
-    snprintf(base, sizeof base, "%s/programs", folder);
-    DIR *dp = opendir(base);
-    struct dirent *e;
-    while (dp && (e = readdir(dp))) {
-        if (e->d_name[0] == '.')
-            continue;
-        char file[1600];
-        snprintf(file, sizeof file, "%s/%s", base, e->d_name);
-        remove(file);
-    }
-    if (dp)
-        closedir(dp);
-    rmdir(base);
-}
-
 /** @brief The use count in a driver folder's "used" file (0 when none): a higher one was used later. */
 static uint64_t folder_used(const char *root, const char *name)
 {
@@ -2070,7 +1732,6 @@ static void cache_prune(void)
             remove(path);
         }
         snprintf(path, sizeof path, "%s/%s", root, f[i].name);
-        prog_remove_all(path);
         if (rmdir(path) == 0)
             rl_log(RL_LOG_INFO, "nvn", "removed the pipeline cache of an older driver (%s)", f[i].name);
     }
@@ -2152,7 +1813,6 @@ uint64_t nvn_pipe_cache_bytes(void) { return P.loaded; }
 
 void nvn_pipe_init(void)
 {
-    groups_close();
     make_identity();
     if (P.cache)
         VK(vkDestroyPipelineCache)(g.dev, P.cache, NULL);
@@ -2266,7 +1926,6 @@ static void save_locked(void);
 void nvn_pipe_save(void)
 {
     pthread_mutex_lock(&P.save_lock);
-    groups_write();
     save_locked();
     pthread_mutex_unlock(&P.save_lock);
 }

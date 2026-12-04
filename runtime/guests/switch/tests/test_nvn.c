@@ -354,12 +354,6 @@ TEST(nvn_warm_makes_the_rest_of_the_table_after_the_record_in_the_background)
     p = nvn_warm_plan_for("all-background", 1100, 12000);
     CHECK_EQ(p.total, 13100u);
     CHECK(!p.hold);
-    p = nvn_warm_plan_for("recorded", 1100, 12000);
-    CHECK_EQ(p.total, 1100u);
-    CHECK_EQ(p.extra, 0u);
-    CHECK(p.hold);
-    p = nvn_warm_plan_for("recorded", 0, 12000);
-    CHECK_EQ(p.total, 12000u);
     p = nvn_warm_plan_for("off", 1100, 12000);
     CHECK_EQ(p.total, 0u);
     CHECK_EQ(p.extra, 0u);

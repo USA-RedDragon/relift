@@ -27,8 +27,7 @@
  *   neither counted on the compile screen nor waited for by the first submit.
  *   A combat or scene the record has not seen then finds its programs made.
  *
- * RELIFT_PIPELINE_WARM is "registered" (the default: all of the above), "recorded" (as "registered" without the
- * background pass over the rest of the table, so a measured window sees no compile of its own making),
+ * RELIFT_PIPELINE_WARM is "registered" (the default: all of the above),
  * "all" (the table counted and waited for like the record), "all-background"
  * (as "all", and the first submit does not wait at all) or "off".
  *
@@ -550,8 +549,7 @@ nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t n
     bool all = mode && (!strcmp(mode, "all") || !strcmp(mode, "all-background"));
     p.table_counted = all || !nrecorded;
     p.total = nrecorded + (p.table_counted ? nshader : 0);
-    bool recorded_only = mode && !strcmp(mode, "recorded") && nrecorded;
-    p.extra = p.table_counted || recorded_only ? 0 : nshader;
+    p.extra = p.table_counted ? 0 : nshader;
     p.hold = !(mode && !strcmp(mode, "all-background"));
     return p;
 }
