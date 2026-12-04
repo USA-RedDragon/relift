@@ -315,6 +315,8 @@ typedef struct nvn_vkdev {
      * the hardware states NVN's multisample state sets (nvn_tir).
      */
     bool mixed_samples, coverage_to_color;
+    /** @brief VK_NV_coverage_reduction_mode with its feature: a pipeline can truncate coverage instead of merging it. */
+    bool coverage_reduction;
     /**
      * @brief The device is NVIDIA's: its alpha to coverage is the console GPU's dithered one (measured on the RTX 3090
      * by test_nvn_a2c.c: 4n coverage levels spread over a 2x2 pixel footprint, the footprint the driver selects

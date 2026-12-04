@@ -916,7 +916,7 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
 
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
 static struct {
-    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond;
+    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond, cr;
     VkPhysicalDeviceVulkan13Features f13;
     VkPhysicalDeviceVulkan12Features f12;
     VkPhysicalDeviceVulkan11Features f11;
@@ -1030,7 +1030,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     for (uint32_t i = 0; nvn_pipe_stats_on() && exts && i < next; i++)
         if (strstr(exts[i].extensionName, "performance_query"))
             rl_log(RL_LOG_INFO, "nvn", "the host driver has %s", exts[i].extensionName);
-    bool map2 = false, placed = false;
+    bool map2 = false, placed = false, cr_on = false;
     for (uint32_t i = 0; exts && i < next; i++) {
         map2 |= !strcmp(exts[i].extensionName, "VK_KHR_map_memory2");
         placed |= !strcmp(exts[i].extensionName, "VK_EXT_map_memory_placed");
@@ -1052,6 +1052,12 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         } else if (!strcmp(exts[i].extensionName, "VK_NV_framebuffer_mixed_samples")) {
             rl_vkdev_add_ext(b, "VK_NV_framebuffer_mixed_samples");
             g.mixed_samples = true;
+        } else if (!strcmp(exts[i].extensionName, "VK_NV_coverage_reduction_mode")) {
+            rl_vkdev_add_ext(b, "VK_NV_coverage_reduction_mode");
+            feat.cr = (ext_features){ .sType = (VkStructureType)1000250000 };
+            feat.cr.pNext = f13->pNext;
+            f13->pNext = &feat.cr;
+            cr_on = true;
         } else if (!strcmp(exts[i].extensionName, "VK_NV_fragment_coverage_to_color")) {
             rl_vkdev_add_ext(b, "VK_NV_fragment_coverage_to_color");
             g.coverage_to_color = true;
@@ -1110,6 +1116,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     /* conditionalRendering; inheritedConditionalRendering is not needed (no secondary command buffers). */
     g.cond_render = cond_on && feat.cond.b[0] && feat.f12.bufferDeviceAddress;
     feat.cond.b[1] = VK_FALSE;
+    g.coverage_reduction = cr_on && feat.cr.b[0];
     g.pipe_exec = nvn_pipe_stats_on() && feat.pexec.b[0];
     g.perf_query = getenv("RELIFT_GPU_COUNTERS") && feat.pq.b[0];
     feat.pq.b[1] = VK_FALSE;
