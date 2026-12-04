@@ -18,8 +18,9 @@ env:
 
 jobs:
   # Compiles every crate of relift's release build (its library, so not the
-  # fat LTO link of the program) into the shared cache, so the relift job
-  # below spends its 15 minutes on that link even with a cold cache.
+  # fat LTO link of the program) and hands its target dir to the relift job
+  # below as an artifact of this run, so that job spends its 15 minutes on
+  # the link even with a cold cache.
   crates:
     name: relift's release crates for ${{ matrix.arch }}
     runs-on: macos-latest
@@ -49,11 +50,19 @@ jobs:
           cache-workspace-crates: true
           shared-key: release-${{ matrix.rust }}
 
-      - name: Keep the cached x86 template crates current
-        run: . scripts/ci/lib.sh
-
       - name: Build relift's crates
-        run: cargo build --release --locked -p relift --lib --target ${{ matrix.rust }}
+        run: scripts/ci/release-mac.sh crates ${{ matrix.rust }}
+
+      - name: Pack the target dir
+        run: tar -cf "$RUNNER_TEMP/release-crates.tar" target
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-crates-${{ matrix.rust }}
+          path: ${{ runner.temp }}/release-crates.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
 
   relift:
     needs: crates
@@ -79,17 +88,16 @@ jobs:
           rustup target add ${{ matrix.rust }}
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: release-${{ matrix.rust }}
+          name: release-crates-${{ matrix.rust }}
+          path: ${{ runner.temp }}
 
-      - name: Keep the cached x86 template crates current
-        run: . scripts/ci/lib.sh
+      - name: Unpack the crates job's target dir
+        run: tar -xf "$RUNNER_TEMP/release-crates.tar" && rm "$RUNNER_TEMP/release-crates.tar"
 
       - name: Build relift
-        run: cargo build --release --locked -p relift --target ${{ matrix.rust }}
+        run: scripts/ci/release-mac.sh relift ${{ matrix.rust }}
 
       - name: Check what was built
         run: |
