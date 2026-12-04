@@ -261,3 +261,12 @@ TEST(x64_address_bits_are_kept)
     rl_x64_set_address_bits(47);
     CHECK_EQ(rl_x64_xcr0() & RL_X64_XF_SSE, RL_X64_XF_SSE);
 }
+
+TEST(x64_links_the_x87_arithmetic_of_the_ia32_layer)
+{
+    rl_u128 one = rl_x86_f80_from_int32(1, RL_X64_FCW_DEFAULT);
+    rl_u128 two = rl_x86_f80_add(one, one, RL_X64_FCW_DEFAULT);
+    CHECK_EQ((uint64_t)(one >> 64) & 0xffff, 0x3fff);
+    CHECK_EQ((uint64_t)(two >> 64) & 0xffff, 0x4000);
+    CHECK_EQ((uint64_t)two, 0x8000000000000000ull);
+}

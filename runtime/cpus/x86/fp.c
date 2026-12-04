@@ -13,7 +13,11 @@
  * the native known answers of cpus/x86/tests/kat-fp run as emitted C
  * (relift/tests/emit_x86_fp.rs).
  */
+#ifdef RL_FP_X64
+#include <relift/x64/abi.h>
+#else
 #include <relift/x86/abi.h>
+#endif
 
 #include "../../third_party/softfloat3e/softfloat.c"
 
