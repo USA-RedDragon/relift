@@ -1861,6 +1861,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-macos-formats"
+version = "0.1.0"
+dependencies = [
+ "relift-objfile",
+]
+
+[[package]]
 name = "relift-manifest"
 version = "0.1.0"
 dependencies = [
