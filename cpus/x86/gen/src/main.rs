@@ -976,3 +976,23 @@ fn main() -> ExitCode {
         _ => usage(),
     }
 }
+
+/// The CPU that ran the vectors, for a vector file's header:
+/// `RELIFT_KAT_CPU` when the runner runs elsewhere (over ssh), else this
+/// machine's `/proc/cpuinfo` model name.
+pub(crate) fn runner_cpu() -> String {
+    if let Ok(c) = std::env::var("RELIFT_KAT_CPU")
+        && !c.is_empty()
+    {
+        return c;
+    }
+    std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .find(|l| l.starts_with("model name"))
+                .and_then(|l| l.split_once(':'))
+                .map(|(_, v)| v.trim().to_string())
+        })
+        .unwrap_or_else(|| "an unknown CPU".into())
+}

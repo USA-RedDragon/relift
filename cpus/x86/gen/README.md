@@ -67,3 +67,12 @@ The MMX, SSE and x87 vectors are `tests/kat-fp/<class>.txt`, from
 
 `cpus/x86/tests/kat_fp.rs` runs them in the reference interpreter and
 `relift/tests/emit_x86_fp.rs` as emitted C.
+
+The x87 transcendentals run on the host's own x87 instruction, whose results
+differ between Intel and AMD, so `tests/kat-fp-intel/x87-trans.txt` holds that
+class recorded on an Intel CPU (a Rocket Lake), which `emit_x86_fp.rs` uses on
+Intel hosts. To record on another machine, run the runner there over ssh and
+name its CPU for the header:
+
+    RELIFT_KAT_CPU="11th Gen Intel(R) Core(TM) i9-11900KF @ 3.50GHz" \
+      relift-cpu-x86-gen kat-fp "$DIR/lib" "$DIR/sail-x86/model" ./runner-over-ssh.sh OUT
