@@ -30,14 +30,29 @@ fn link_tree(from: &Path, to: &Path) {
 
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the copy dir is creatable");
-    for e in std::fs::read_dir(from).expect("the dir reads").flatten() {
+    // Another job's scratch (a test's temporary folder) can go while the
+    // walk reads it: what is gone was no source of the build.
+    let Ok(dir) = std::fs::read_dir(from) else {
+        return;
+    };
+    for e in dir.flatten() {
         let (a, b) = (e.path(), to.join(e.file_name()));
         if a.is_dir() {
             copy_tree(&a, &b);
         } else {
-            relift_cache::write_if_changed(&b, &std::fs::read(&a).expect("the file reads"))
-                .expect("the file writes");
+            copy_file(&a, &b);
         }
+    }
+}
+
+/// Copies the file `a` to `b`, nothing when `a` went away meanwhile.
+fn copy_file(a: &Path, b: &Path) {
+    match std::fs::read(a) {
+        Ok(bytes) => {
+            relift_cache::write_if_changed(b, &bytes).expect("the file writes");
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => panic!("{}: {e}", a.display()),
     }
 }
 
@@ -59,8 +74,7 @@ fn copy_runtime(to: &Path) {
         if a.is_dir() {
             copy_tree(&a, &b);
         } else {
-            relift_cache::write_if_changed(&b, &std::fs::read(&a).expect("the file reads"))
-                .expect("the file writes");
+            copy_file(&a, &b);
         }
     }
 }
