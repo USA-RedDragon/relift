@@ -1,0 +1,7 @@
+# The Win32 metadata relift-win-thunkgen reads: windows-rs's copy
+# (MIT OR Apache-2.0), at a pinned commit. The generator refuses any other
+# file. Changing the pin means regenerating
+# runtime/guests/windows/gen/win32-callbacks.txt in the same change.
+commit = "2a317a1da2e682463ac6e47eecf1dc45f9b9117f"
+url = "https://raw.githubusercontent.com/microsoft/windows-rs/2a317a1da2e682463ac6e47eecf1dc45f9b9117f/crates/libs/default/Windows.Win32.winmd"
+sha256 = "146146e8362cc174af2564a6e06f83c12a112f974b042248b52d2a25604dcd92"
