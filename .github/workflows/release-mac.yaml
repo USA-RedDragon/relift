@@ -17,7 +17,45 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Compiles every crate of relift's release build (its library, so not the
+  # fat LTO link of the program) into the shared cache, so the relift job
+  # below spends its 15 minutes on that link even with a cold cache.
+  crates:
+    name: relift's release crates for ${{ matrix.arch }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            rust: aarch64-apple-darwin
+          - arch: x86_64
+            rust: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.rust }}
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-workspace-crates: true
+          shared-key: release-${{ matrix.rust }}
+
+      - name: Keep the cached x86 template crates current
+        run: . scripts/ci/lib.sh
+
+      - name: Build relift's crates
+        run: cargo build --release --locked -p relift --lib --target ${{ matrix.rust }}
+
   relift:
+    needs: crates
     name: relift for ${{ matrix.arch }}
     runs-on: macos-latest
     timeout-minutes: 15
@@ -43,7 +81,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-workspace-crates: true
-          key: release-${{ matrix.rust }}
+          shared-key: release-${{ matrix.rust }}
 
       - name: Keep the cached x86 template crates current
         run: . scripts/ci/lib.sh
