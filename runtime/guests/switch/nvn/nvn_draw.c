@@ -1129,6 +1129,23 @@ static int a2c_spec(replay *r, const module *frag, pipe_key *k)
     return RL_OK;
 }
 
+/** @brief Logs each distinct coverage modulation table the game binds, with its 16 entries. */
+static void log_coverage_table(const float v[16])
+{
+    static float seen[8][16];
+    static uint32_t nseen;
+    for (uint32_t i = 0; i < nseen && i < 8; i++)
+        if (!memcmp(seen[i], v, sizeof seen[i]))
+            return;
+    if (nseen < 8)
+        memcpy(seen[nseen], v, sizeof seen[0]);
+    nseen++;
+    rl_log(RL_LOG_INFO, "nvn",
+           "coverage modulation table: %g %g %g %g %g %g %g %g %g %g %g %g %g %g %g %g", (double)v[0], (double)v[1],
+           (double)v[2], (double)v[3], (double)v[4], (double)v[5], (double)v[6], (double)v[7], (double)v[8],
+           (double)v[9], (double)v[10], (double)v[11], (double)v[12], (double)v[13], (double)v[14], (double)v[15]);
+}
+
 /** @brief What a draw takes from the bound multisample state. */
 typedef struct ms_read {
     uint32_t samples;
@@ -1138,6 +1155,28 @@ typedef struct ms_read {
     /** @brief The programmable sample locations (x | y << 4 in 1/16 pixel), the same for every pixel. */
     uint8_t locations[16];
 } ms_read;
+
+/** @brief Logs each distinct multisample state a draw reads, with every field the console has (the game's own values). */
+static void log_multisample(const ms_read *m, uint32_t truncation, uint32_t grid)
+{
+    static uint32_t seen[32][8];
+    static uint32_t nseen;
+    uint32_t k[8] = { m->samples, m->a2c | m->dither << 1 | m->locations_on << 2 | truncation << 3 | grid << 4,
+                      m->raster, m->modulation, m->c2c, m->c2c_target, 0, 0 };
+    for (uint32_t i = 0; i < 16; i++)
+        k[6] = k[6] * 31u + m->locations[i], k[7] = k[7] * 37u + m->locations[i];
+    for (uint32_t i = 0; i < nseen && i < 32; i++)
+        if (!memcmp(seen[i], k, sizeof k))
+            return;
+    if (nseen < 32)
+        memcpy(seen[nseen], k, sizeof k);
+    nseen++;
+    rl_log(RL_LOG_INFO, "nvn",
+           "multisample state: samples %u a2c %d dither %d raster %u modulation %u coverage to color %u target %u "
+           "truncation %u locations %d grid %u",
+           m->samples, m->a2c, m->dither, m->raster, m->modulation, m->c2c, m->c2c_target, truncation, m->locations_on,
+           grid);
+}
 
 /**
  * Reads the bound multisample state through the driver's getters, once for each distinct state (the last
@@ -1190,9 +1229,6 @@ static int read_multisample(replay *r, ms_read *out)
         int rc = nvn_vk_getter(r, getters[i], st->multisample, 24, NULL, 0, 0, NULL, &v[i]);
         if (rc != RL_OK)
             return rc;
-        if (i == 6 && ((uint32_t)v[i] & 0xff))
-            return nvn_vk_stop(r, "multisample state with %s %u, which is not replayed yet", getters[i] + 23,
-                               (uint32_t)v[i] & 0xff);
     }
     out->raster = (uint32_t)v[3] & 0x1f;
     out->modulation = (uint32_t)v[4] & 3;
@@ -1228,6 +1264,10 @@ static int read_multisample(replay *r, ms_read *out)
                               "which is not replayed yet");
     out->a2c = (v[1] & 0xff) != 0;
     out->dither = (v[2] & 0xff) != 0;
+    log_multisample(out, (uint32_t)v[6] & 0xff, (uint32_t)v[7] & 0xff);
+    if ((uint32_t)v[6] & 0xff)
+        return nvn_vk_stop(r, "multisample state with %s %u, which is not replayed yet", getters[6] + 23,
+                           (uint32_t)v[6] & 0xff);
     memcpy(last, st->multisample, sizeof last);
     last_read = *out;
     have = true;
@@ -6145,6 +6185,12 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         return RL_OK;
     case NVN_CMD_BIND_COVERAGE_MODULATION_TABLE:
         st->modulation_table = e->x[1] != 0;
+        if (st->modulation_table) {
+            int rc = keep(r, e, 1, st->modulation_values, sizeof st->modulation_values, NULL);
+            if (rc != RL_OK)
+                return rc;
+            log_coverage_table(st->modulation_values);
+        }
         return RL_OK;
     case NVN_CMD_SET_PATCH_SIZE:
         return nvn_stats_mark(NVN_STATS_IGNORED);
