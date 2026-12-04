@@ -170,6 +170,26 @@ pub fn stub_paths(soname: &str) -> Vec<String> {
     .collect()
 }
 
+/// The guest paths a 64-bit stub answers to.
+pub fn stub_paths64(soname: &str) -> Vec<String> {
+    if soname.starts_with("relift-thunks-") {
+        return vec![format!("/lib/{soname}")];
+    }
+    [
+        "/lib",
+        "/usr/lib",
+        "/lib64",
+        "/usr/lib64",
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu",
+        "/lib/aarch64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu",
+    ]
+    .iter()
+    .map(|d| format!("{d}/{soname}"))
+    .collect()
+}
+
 fn elf_hash(name: &str) -> u32 {
     let mut h: u32 = 0;
     for b in name.bytes() {
@@ -211,6 +231,204 @@ pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
         .map(|(i, f)| (f.as_str(), 8 * i, 8))
         .collect();
     shared_object(&lib.stub_soname(), &syms, &code)
+}
+
+/// The 64-bit Linux guests that forward the GPU APIs: the generated thunks
+/// of `runtime/gpuapi/{gl,egl}/gen/<dir>` take the guest's registers as
+/// they are, and a stub's code is the guest's own instructions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lp64 {
+    /// x86-64: `movabs rax, slot; jmp rax`.
+    X86_64,
+    /// AArch64: `ldr x16, slot; br x16`.
+    Aarch64,
+}
+
+impl Lp64 {
+    /// The directory of the generated thunks.
+    pub fn dir(self) -> &'static str {
+        match self {
+            Lp64::X86_64 => "x86_64",
+            Lp64::Aarch64 => "aarch64",
+        }
+    }
+
+    fn machine(self) -> u16 {
+        match self {
+            Lp64::X86_64 => 62,
+            Lp64::Aarch64 => 183,
+        }
+    }
+}
+
+/// The wrapped libraries of a 64-bit guest under the runtime root
+/// `runtime`: `gl` (libGL.so.1) and `egl` (libEGL.so.1) from the function
+/// tables of `gpuapi/<name>/gen/<dir>/<name>.c`, sorted by soname.
+///
+/// # Errors
+///
+/// A generated table cannot be read or has no library line.
+pub fn manifests64(runtime: &Path, arch: Lp64) -> Result<Vec<Wrapped>, String> {
+    let mut out = Vec::new();
+    for name in ["gl", "egl"] {
+        let file = runtime.join(format!("gpuapi/{name}/gen/{}/{name}.c", arch.dir()));
+        let text =
+            std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let functions: Vec<String> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("    {\""))
+            .filter_map(|l| l.split_once('"').map(|(n, _)| n.to_string()))
+            .collect();
+        let head = format!("const tg64_lib tg_lib_{name} = {{\"");
+        let soname = text
+            .lines()
+            .find_map(|l| l.strip_prefix(head.as_str()))
+            .and_then(|l| l.split_once('"'))
+            .map(|(s, _)| s.to_string())
+            .ok_or_else(|| format!("{}: no tg64_lib line", file.display()))?;
+        out.push(Wrapped {
+            name: name.into(),
+            soname,
+            functions,
+            lifted: Vec::new(),
+        });
+    }
+    out.sort_by(|a, b| a.soname.cmp(&b.soname));
+    Ok(out)
+}
+
+/// The stub shared object of `lib` for a 64-bit guest, whose function `i`
+/// jumps to the slot at `slots[i]`: 16 bytes of code each.
+pub fn stub_so64(arch: Lp64, lib: &Wrapped, slots: &[u64]) -> Vec<u8> {
+    assert_eq!(lib.functions.len(), slots.len());
+    let mut code = Vec::with_capacity(16 * slots.len());
+    for slot in slots {
+        match arch {
+            Lp64::X86_64 => {
+                code.extend_from_slice(&[0x48, 0xb8]);
+                code.extend_from_slice(&slot.to_le_bytes());
+                code.extend_from_slice(&[0xff, 0xe0, 0xcc, 0xcc, 0xcc, 0xcc]);
+            }
+            Lp64::Aarch64 => {
+                code.extend_from_slice(&0x5800_0050u32.to_le_bytes());
+                code.extend_from_slice(&0xd61f_0200u32.to_le_bytes());
+                code.extend_from_slice(&slot.to_le_bytes());
+            }
+        }
+    }
+    let syms: Vec<(&str, usize, usize)> = lib
+        .functions
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.as_str(), 16 * i, 16))
+        .collect();
+    shared_object64(&lib.stub_soname(), arch.machine(), &syms, &code)
+}
+
+fn put64(v: &mut [u8], at: usize, x: u64) {
+    v[at..at + 8].copy_from_slice(&x.to_le_bytes());
+}
+
+/// The 64-bit shared object `soname` of machine code `machine` whose text
+/// holds `code` and exports the functions `syms` (name, offset in `code`,
+/// size): two segments (text read and execute, `.dynamic` read and write),
+/// a SysV hash table and no section headers.
+pub fn shared_object64(
+    soname: &str,
+    machine: u16,
+    syms: &[(&str, usize, usize)],
+    code: &[u8],
+) -> Vec<u8> {
+    let n = syms.len();
+    let mut strtab = vec![0u8];
+    let soname_off = strtab.len();
+    strtab.extend_from_slice(soname.as_bytes());
+    strtab.push(0);
+    let mut name_off = Vec::with_capacity(n);
+    for (f, _, _) in syms {
+        name_off.push(strtab.len());
+        strtab.extend_from_slice(f.as_bytes());
+        strtab.push(0);
+    }
+    let nsyms = n + 1;
+    let nbucket = (nsyms / 2).max(1);
+    let hash_off = 64 + 3 * 56;
+    let hash_len = 4 * (2 + nbucket + nsyms);
+    let sym_off = (hash_off + hash_len + 7) & !7;
+    let str_off = sym_off + 24 * nsyms;
+    let code_off = (str_off + strtab.len() + 15) & !15;
+    let text_end = code_off + code.len();
+    let data_off = (text_end + PAGE as usize - 1) & !(PAGE as usize - 1);
+    let dyn_len = 16 * 7;
+    let mut f = vec![0u8; data_off + dyn_len];
+    f[..4].copy_from_slice(b"\x7fELF");
+    f[4] = 2;
+    f[5] = 1;
+    f[6] = 1;
+    put16(&mut f, 16, 3);
+    put16(&mut f, 18, machine);
+    put32(&mut f, 20, 1);
+    put64(&mut f, 32, 64);
+    put16(&mut f, 52, 64);
+    put16(&mut f, 54, 56);
+    put16(&mut f, 56, 3);
+    put16(&mut f, 58, 64);
+    let phdr =
+        |f: &mut Vec<u8>, i: usize, kind: u32, off: usize, size: usize, flags: u32, align: u64| {
+            let at = 64 + 56 * i;
+            put32(f, at, kind);
+            put32(f, at + 4, flags);
+            put64(f, at + 8, off as u64);
+            put64(f, at + 16, off as u64);
+            put64(f, at + 24, off as u64);
+            put64(f, at + 32, size as u64);
+            put64(f, at + 40, size as u64);
+            put64(f, at + 48, align);
+        };
+    phdr(&mut f, 0, 1, 0, text_end, 5, PAGE);
+    phdr(&mut f, 1, 1, data_off, dyn_len, 6, PAGE);
+    phdr(&mut f, 2, 2, data_off, dyn_len, 6, 8);
+    assert!(hash_off + hash_len <= sym_off);
+    put32(&mut f, hash_off, nbucket as u32);
+    put32(&mut f, hash_off + 4, nsyms as u32);
+    let mut buckets = vec![0u32; nbucket];
+    let mut chains = vec![0u32; nsyms];
+    for (i, (name, _, _)) in syms.iter().enumerate() {
+        let sym = (i + 1) as u32;
+        let b = elf_hash(name) as usize % nbucket;
+        chains[sym as usize] = buckets[b];
+        buckets[b] = sym;
+    }
+    for (i, b) in buckets.iter().enumerate() {
+        put32(&mut f, hash_off + 8 + 4 * i, *b);
+    }
+    for (i, c) in chains.iter().enumerate() {
+        put32(&mut f, hash_off + 8 + 4 * nbucket + 4 * i, *c);
+    }
+    for (i, off) in name_off.iter().enumerate() {
+        let at = sym_off + 24 * (i + 1);
+        put32(&mut f, at, *off as u32);
+        f[at + 4] = 0x12;
+        put16(&mut f, at + 6, 1);
+        put64(&mut f, at + 8, (code_off + syms[i].1) as u64);
+        put64(&mut f, at + 16, syms[i].2 as u64);
+    }
+    f[str_off..str_off + strtab.len()].copy_from_slice(&strtab);
+    f[code_off..code_off + code.len()].copy_from_slice(code);
+    let dynamic = [
+        (4u64, hash_off as u64),
+        (5, str_off as u64),
+        (6, sym_off as u64),
+        (10, strtab.len() as u64),
+        (11, 24),
+        (14, soname_off as u64),
+        (0, 0),
+    ];
+    for (i, (tag, val)) in dynamic.iter().enumerate() {
+        put64(&mut f, data_off + 16 * i, *tag);
+        put64(&mut f, data_off + 16 * i + 8, *val);
+    }
+    f
 }
 
 /// The i386 shared object `soname` whose text holds `code` and exports the

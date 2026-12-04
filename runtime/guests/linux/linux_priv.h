@@ -267,6 +267,14 @@ void lx_guest_free(uint64_t addr, uint64_t size);
 int lx_thunks_init(void);
 /** @brief The guest address of the slot of function name of the wrapped library soname, or 0 when the library or function is not wrapped. The loader binds a wrapped soname's imports, and dlsym answers, with these. */
 uint64_t lx_thunk_lookup(const char *soname, const char *name);
+/** @brief A guest address whose call runs fn (a new slot in the thunk window), or 0 when the window is full. */
+uint64_t lx_thunk_slot(rl_fn fn);
+/** @brief The guest address of symbol name of library soname: its thunk slot, else the program's own symbol; 0 for none. */
+uint64_t lx_thunk_symbol(const char *soname, const char *name);
+/** @brief Allocates n zeroed bytes of guest memory from the thunks' heap, 16-aligned; 0 when out of memory. */
+uint64_t lx_heap_alloc(size_t n);
+/** @brief Frees what lx_heap_alloc gave (n is the size asked for). */
+void lx_heap_free(uint64_t g, size_t n);
 /** @brief Whether the program wraps the library soname, so the loader skips lifting it. */
 bool lx_thunk_lib_wrapped(const char *soname);
 

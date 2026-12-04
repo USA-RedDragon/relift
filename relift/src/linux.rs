@@ -257,7 +257,11 @@ pub fn import(
         paths: l.paths.clone(),
         bytes: l.bytes.clone(),
     }));
-    let wrapped = wrapped_libs(settings, &with_split(settings, &closure)?)?;
+    let wrapped = wrapped_libs(
+        settings,
+        object.machine,
+        &with_split(settings, object.machine, &closure)?,
+    )?;
     program::place_with(inputs, Vec::new(), &wrapped)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let out = crate::import::import_dir(settings, Path::new("."))?;
@@ -271,7 +275,7 @@ pub fn import(
     if dynamic && let Some(r) = &root {
         manifest.push_str(&format!("sysroot = {}\n", quote(r)));
     }
-    let all_wrapped = with_split(settings, &closure)?;
+    let all_wrapped = with_split(settings, object.machine, &closure)?;
     if !all_wrapped.is_empty() {
         let sonames: Vec<String> = all_wrapped.iter().map(|w| quote(w)).collect();
         manifest.push_str(&format!("wrapped = [{}]\n", sonames.join(", ")));
@@ -468,26 +472,41 @@ fn wrapped_sonames(
     settings: &Settings,
     object: &relift_objfile::Object,
 ) -> Result<Vec<String>, BoxError> {
-    if object.machine != Machine::X86 {
-        return Ok(Vec::new());
-    }
-    Ok(
-        relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))?
-            .into_iter()
-            .filter(|w| !w.split())
-            .map(|w| w.soname)
-            .collect(),
-    )
+    Ok(manifests_of(settings, object.machine)?
+        .into_iter()
+        .filter(|w| !w.split())
+        .map(|w| w.soname)
+        .collect())
+}
+
+/// The libraries the runtime wraps for a program of `machine`: the thunkgen
+/// tables for i386, the generated GL and EGL thunks for x86-64 and AArch64.
+fn manifests_of(
+    settings: &Settings,
+    machine: Machine,
+) -> Result<Vec<relift_linux::thunks::Wrapped>, BoxError> {
+    use relift_linux::thunks::{Lp64, manifests, manifests64};
+    let rt = crate::build::runtime_dir(settings);
+    Ok(match machine {
+        Machine::X86 => manifests(&rt)?,
+        Machine::X86_64 => manifests64(&rt, Lp64::X86_64)?,
+        Machine::Aarch64 => manifests64(&rt, Lp64::Aarch64)?,
+        _ => Vec::new(),
+    })
 }
 
 /// The sonames of the wrapped libraries a closure uses: the ones it left out
 /// and the split ones whose own copy it holds.
-fn with_split(settings: &Settings, closure: &sysroot::Closure) -> Result<Vec<String>, BoxError> {
+fn with_split(
+    settings: &Settings,
+    machine: Machine,
+    closure: &sysroot::Closure,
+) -> Result<Vec<String>, BoxError> {
     let mut v = closure.wrapped.clone();
     if closure.libraries.is_empty() {
         return Ok(v);
     }
-    for w in relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))? {
+    for w in manifests_of(settings, machine)? {
         if w.split() && closure.libraries.iter().any(|l| l.name == w.soname) {
             v.push(w.soname);
         }
@@ -498,12 +517,13 @@ fn with_split(settings: &Settings, closure: &sysroot::Closure) -> Result<Vec<Str
 /// The wrapped libraries named `sonames`, in slot order (sorted by soname).
 fn wrapped_libs(
     settings: &Settings,
+    machine: Machine,
     sonames: &[String],
 ) -> Result<Vec<relift_linux::thunks::Wrapped>, BoxError> {
     if sonames.is_empty() {
         return Ok(Vec::new());
     }
-    let all = relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))?;
+    let all = manifests_of(settings, machine)?;
     let wanted: Vec<_> = relift_linux::thunks::wanted(&all, sonames)
         .into_iter()
         .cloned()
@@ -522,9 +542,33 @@ fn wrapped_libs(
 /// the support code, the OpenGL hand-written part when GL is wrapped, and
 /// each library's generated thunks. They link with `-ldl -lpthread`, which
 /// every Linux build already does.
-fn thunk_sources(rt: &Path, wrapped: &[relift_linux::thunks::Wrapped]) -> Vec<PathBuf> {
+fn thunk_sources(
+    rt: &Path,
+    wrapped: &[relift_linux::thunks::Wrapped],
+    arch: relift_linux::cpu::Arch,
+) -> Vec<PathBuf> {
     if wrapped.is_empty() {
         return Vec::new();
+    }
+    let lp64 = match arch {
+        relift_linux::cpu::Arch::I386 => None,
+        relift_linux::cpu::Arch::X64 => Some(("x86_64", "arch_x64.c")),
+        relift_linux::cpu::Arch::Aarch64 => Some(("aarch64", "arch_a64.c")),
+    };
+    if let Some((dir, arch_c)) = lp64 {
+        let core = rt.join("gpuapi/lp64");
+        let mut out = vec![
+            core.join("tg64.c"),
+            core.join(arch_c),
+            core.join("gl_hand.c"),
+            core.join("egl_hand.c"),
+        ];
+        out.extend(
+            wrapped
+                .iter()
+                .map(|w| rt.join(format!("gpuapi/{0}/gen/{dir}/{0}.c", w.name))),
+        );
+        return out;
     }
     let dir = rt.join("guests/linux/thunks");
     let mut out = vec![dir.join("tg.c")];
@@ -736,7 +780,12 @@ pub fn build(
             |c| c.name().to_string()
         )
     ));
-    let wrapped = wrapped_libs(settings, &p.wrapped)?;
+    let machine = p
+        .inputs
+        .first()
+        .and_then(|i| elf::parse(&i.bytes).ok())
+        .map_or(Machine::Aarch64, |o| o.machine);
+    let wrapped = wrapped_libs(settings, machine, &p.wrapped)?;
     let mut program =
         program::place_with(p.inputs, p.data, &wrapped).map_err(|e| format!("{}: {e}", p.title))?;
     program.root = p.root.clone();
@@ -862,6 +911,7 @@ pub fn build(
     prog.extend(thunk_sources(
         &crate::build::runtime_dir(settings),
         &program.wrapped,
+        program.arch,
     ));
     let mut doc = crate::info::linux_document(&p.title);
     crate::kind::stamp(&mut doc)?;
@@ -981,8 +1031,8 @@ mod thunk_tests {
     #[test]
     fn the_thunk_sources_are_the_support_code_and_each_wrapped_librarys_table() {
         let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
-        assert!(thunk_sources(&rt, &[]).is_empty());
-        let z = thunk_sources(&rt, &[lib("z")]);
+        assert!(thunk_sources(&rt, &[], relift_linux::cpu::Arch::I386).is_empty());
+        let z = thunk_sources(&rt, &[lib("z")], relift_linux::cpu::Arch::I386);
         let names: Vec<_> = z
             .iter()
             .map(|p| p.strip_prefix(&rt).unwrap().display().to_string())
@@ -994,9 +1044,9 @@ mod thunk_tests {
                 "guests/linux/thunks/gen/z/tg_z.c"
             ]
         );
-        let both = thunk_sources(&rt, &[lib("gl"), lib("z")]);
+        let both = thunk_sources(&rt, &[lib("gl"), lib("z")], relift_linux::cpu::Arch::I386);
         assert!(both.iter().any(|p| p.ends_with("gl_hand.c")));
-        let sdl = thunk_sources(&rt, &[lib("sdl2")]);
+        let sdl = thunk_sources(&rt, &[lib("sdl2")], relift_linux::cpu::Arch::I386);
         assert!(sdl.iter().any(|p| p.ends_with("sdl2_hand.c")));
         assert!(sdl.iter().all(|p| p.is_file()));
         for f in z.iter().chain(&both) {

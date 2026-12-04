@@ -267,6 +267,35 @@ pub fn place_with(
                 ));
             }
         }
+        if out.is_empty() && arch != Arch::I386 && !wrapped.is_empty() {
+            let lp64 = if arch == Arch::X64 {
+                thunks::Lp64::X86_64
+            } else {
+                thunks::Lp64::Aarch64
+            };
+            let thunk = round_up(cursor.max(PAGE), PAGE);
+            cursor = thunk + THUNK_SLOTS * thunks::SLOT_BYTES + LIBRARY_ALIGN;
+            windows = Some(thunk);
+            let mut index = 0;
+            for lib in wrapped {
+                let slots: Vec<u64> = (0..lib.functions.len())
+                    .map(|i| thunks::slot_address(thunk, index + i))
+                    .collect();
+                index += lib.functions.len();
+                let stub = lib.stub_soname();
+                queue.push_back(Input {
+                    name: stub.clone(),
+                    role: Role::Library,
+                    paths: thunks::stub_paths64(&stub),
+                    bytes: thunks::stub_so64(lp64, lib, &slots),
+                });
+            }
+            if index as u64 > THUNK_SLOTS {
+                return Err(format!(
+                    "the wrapped libraries have {index} functions; the thunk window has {THUNK_SLOTS} slots"
+                ));
+            }
+        }
         if out.is_empty() && arch == Arch::X64 {
             queue.push_front(Input {
                 name: thunks::VDSO_X64_SONAME.into(),
@@ -313,9 +342,6 @@ pub fn place_with(
             });
         }
         preload.push(thunks::stub_paths(&lib.stub_soname()).remove(0));
-    }
-    if arch != Arch::I386 && !wrapped.is_empty() {
-        return Err("wrapped libraries are for i386 programs".into());
     }
     let thunk_base = windows;
     let vdso = out.iter().find(|m| m.role == Role::Vdso);
@@ -542,9 +568,15 @@ pub fn program_c(
         });
     }
     if !program.wrapped.is_empty() {
-        t.push_str("#include \"thunks/tg.h\"\n");
+        if program.arch == Arch::I386 {
+            t.push_str("#include \"thunks/tg.h\"\n");
+        }
         for w in &program.wrapped {
-            let _ = writeln!(t, "extern const tg_lib tg_lib_{};", w.name);
+            if program.arch == Arch::I386 {
+                let _ = writeln!(t, "extern const tg_lib tg_lib_{};", w.name);
+            } else {
+                let _ = writeln!(t, "extern const struct tg64_lib tg_lib_{};", w.name);
+            }
         }
         t.push_str("static const void *const thunk_libs[] = {");
         for w in &program.wrapped {
@@ -672,7 +704,7 @@ pub fn program_c(
         .unwrap_or(0);
     let vdso = program.vdso_base.unwrap_or(0);
     let thunk = program.thunk_base.unwrap_or(0);
-    let high = if vdso == 0 {
+    let high = if vdso == 0 && thunk == 0 {
         high
     } else {
         high.max(thunk + THUNK_SLOTS * 16)

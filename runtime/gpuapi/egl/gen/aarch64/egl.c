@@ -68,9 +68,15 @@ static void *tg64_egl_host(uint32_t i, const char *name)
     return tg64_egl_fns[i];
 }
 
+uint64_t tgh_eglChooseConfig(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglCreatePlatformWindowSurface(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglCreateWindowSurface(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglDestroySurface(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglGetConfigAttrib(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetDisplay(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetPlatformDisplay(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetProcAddress(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglSwapBuffers(rl_ctx *c, uint8_t *mem);
 
 static uint64_t tgt_eglBindAPI(rl_ctx *c, uint8_t *mem)
 {
@@ -94,25 +100,6 @@ static uint64_t tgt_eglBindTexImage(rl_ctx *c, uint8_t *mem)
     typedef uint32_t (*fn_t)(void *, void *, int32_t);
     fn_t fn = (fn_t)tg64_egl_host(1, "eglBindTexImage");
     uint32_t r = fn(a0, a1, a2);
-    tg64_set_ret(c, (uint64_t)r);
-    return tg64_end(k);
-}
-
-static uint64_t tgt_eglChooseConfig(rl_ctx *c, uint8_t *mem)
-{
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
-    uint64_t g1 = tg64_ai(k, 1);
-    const void *a1 = tg64_ptr(k, g1);
-    uint64_t g2 = tg64_ai(k, 2);
-    void *a2 = tg64_ptr(k, g2);
-    int32_t a3 = (int32_t)tg64_ai(k, 3);
-    uint64_t g4 = tg64_ai(k, 4);
-    void *a4 = tg64_ptr(k, g4);
-    typedef uint32_t (*fn_t)(void *, const void *, void *, int32_t, void *);
-    fn_t fn = (fn_t)tg64_egl_host(2, "eglChooseConfig");
-    uint32_t r = fn(a0, a1, a2, a3, a4);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
@@ -244,23 +231,6 @@ static uint64_t tgt_eglCreatePlatformPixmapSurface(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
-static uint64_t tgt_eglCreatePlatformWindowSurface(rl_ctx *c, uint8_t *mem)
-{
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
-    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
-    uint64_t g2 = tg64_ai(k, 2);
-    void *a2 = tg64_ptr(k, g2);
-    uint64_t g3 = tg64_ai(k, 3);
-    const void *a3 = tg64_ptr(k, g3);
-    typedef void * (*fn_t)(void *, void *, void *, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(11, "eglCreatePlatformWindowSurface");
-    void * r = fn(a0, a1, a2, a3);
-    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
-    return tg64_end(k);
-}
-
 static uint64_t tgt_eglCreateSync(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
@@ -272,22 +242,6 @@ static uint64_t tgt_eglCreateSync(rl_ctx *c, uint8_t *mem)
     typedef void * (*fn_t)(void *, uint32_t, const void *);
     fn_t fn = (fn_t)tg64_egl_host(12, "eglCreateSync");
     void * r = fn(a0, a1, a2);
-    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
-    return tg64_end(k);
-}
-
-static uint64_t tgt_eglCreateWindowSurface(rl_ctx *c, uint8_t *mem)
-{
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
-    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
-    uintptr_t a2 = (uintptr_t)tg64_ai(k, 2);
-    uint64_t g3 = tg64_ai(k, 3);
-    const void *a3 = tg64_ptr(k, g3);
-    typedef void * (*fn_t)(void *, void *, uintptr_t, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(13, "eglCreateWindowSurface");
-    void * r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
 }
@@ -318,19 +272,6 @@ static uint64_t tgt_eglDestroyImage(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
-static uint64_t tgt_eglDestroySurface(rl_ctx *c, uint8_t *mem)
-{
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
-    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
-    typedef uint32_t (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg64_egl_host(16, "eglDestroySurface");
-    uint32_t r = fn(a0, a1);
-    tg64_set_ret(c, (uint64_t)r);
-    return tg64_end(k);
-}
-
 static uint64_t tgt_eglDestroySync(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
@@ -340,22 +281,6 @@ static uint64_t tgt_eglDestroySync(rl_ctx *c, uint8_t *mem)
     typedef uint32_t (*fn_t)(void *, void *);
     fn_t fn = (fn_t)tg64_egl_host(17, "eglDestroySync");
     uint32_t r = fn(a0, a1);
-    tg64_set_ret(c, (uint64_t)r);
-    return tg64_end(k);
-}
-
-static uint64_t tgt_eglGetConfigAttrib(rl_ctx *c, uint8_t *mem)
-{
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
-    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
-    int32_t a2 = (int32_t)tg64_ai(k, 2);
-    uint64_t g3 = tg64_ai(k, 3);
-    void *a3 = tg64_ptr(k, g3);
-    typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
-    fn_t fn = (fn_t)tg64_egl_host(18, "eglGetConfigAttrib");
-    uint32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
@@ -565,19 +490,6 @@ static uint64_t tgt_eglSurfaceAttrib(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
-static uint64_t tgt_eglSwapBuffers(rl_ctx *c, uint8_t *mem)
-{
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
-    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
-    typedef uint32_t (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg64_egl_host(37, "eglSwapBuffers");
-    uint32_t r = fn(a0, a1);
-    tg64_set_ret(c, (uint64_t)r);
-    return tg64_end(k);
-}
-
 static uint64_t tgt_eglSwapInterval(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
@@ -654,7 +566,7 @@ static uint64_t tgt_eglWaitSync(rl_ctx *c, uint8_t *mem)
 static const tg64_fn tg64_egl_table[44] = {
     {"eglBindAPI", tgt_eglBindAPI},
     {"eglBindTexImage", tgt_eglBindTexImage},
-    {"eglChooseConfig", tgt_eglChooseConfig},
+    {"eglChooseConfig", tgh_eglChooseConfig},
     {"eglClientWaitSync", tgt_eglClientWaitSync},
     {"eglCopyBuffers", tgt_eglCopyBuffers},
     {"eglCreateContext", tgt_eglCreateContext},
@@ -663,14 +575,14 @@ static const tg64_fn tg64_egl_table[44] = {
     {"eglCreatePbufferSurface", tgt_eglCreatePbufferSurface},
     {"eglCreatePixmapSurface", tgt_eglCreatePixmapSurface},
     {"eglCreatePlatformPixmapSurface", tgt_eglCreatePlatformPixmapSurface},
-    {"eglCreatePlatformWindowSurface", tgt_eglCreatePlatformWindowSurface},
+    {"eglCreatePlatformWindowSurface", tgh_eglCreatePlatformWindowSurface},
     {"eglCreateSync", tgt_eglCreateSync},
-    {"eglCreateWindowSurface", tgt_eglCreateWindowSurface},
+    {"eglCreateWindowSurface", tgh_eglCreateWindowSurface},
     {"eglDestroyContext", tgt_eglDestroyContext},
     {"eglDestroyImage", tgt_eglDestroyImage},
-    {"eglDestroySurface", tgt_eglDestroySurface},
+    {"eglDestroySurface", tgh_eglDestroySurface},
     {"eglDestroySync", tgt_eglDestroySync},
-    {"eglGetConfigAttrib", tgt_eglGetConfigAttrib},
+    {"eglGetConfigAttrib", tgh_eglGetConfigAttrib},
     {"eglGetConfigs", tgt_eglGetConfigs},
     {"eglGetCurrentContext", tgt_eglGetCurrentContext},
     {"eglGetCurrentDisplay", tgt_eglGetCurrentDisplay},
@@ -689,7 +601,7 @@ static const tg64_fn tg64_egl_table[44] = {
     {"eglReleaseTexImage", tgt_eglReleaseTexImage},
     {"eglReleaseThread", tgt_eglReleaseThread},
     {"eglSurfaceAttrib", tgt_eglSurfaceAttrib},
-    {"eglSwapBuffers", tgt_eglSwapBuffers},
+    {"eglSwapBuffers", tgh_eglSwapBuffers},
     {"eglSwapInterval", tgt_eglSwapInterval},
     {"eglTerminate", tgt_eglTerminate},
     {"eglWaitClient", tgt_eglWaitClient},
