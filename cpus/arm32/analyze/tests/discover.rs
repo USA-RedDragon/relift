@@ -1056,6 +1056,68 @@ fn each_function_of_a_table_a_writer_copies_to_fast_ram_is_found_there() {
     );
 }
 
+/// The timing ROM's ITCM loop: table code copied to fast RAM whose ARM part
+/// ends in a `bx r12` to Thumb code. Nothing calls the copies, so a guess
+/// (the table's words) makes their functions.
+#[test]
+fn thumb_code_an_arm_function_in_a_copy_jumps_to_is_found() {
+    let mut m = Machine::new(Profile::V5te);
+    let fast = 0x02F0_0000;
+    let pool = BASE + 0x80;
+    let table = BASE + 0xA0;
+    let copy = BASE + 0x200;
+    let k = [BASE + 0x100, BASE + 0x180];
+    m.arm(
+        BASE,
+        &[
+            A_PUSH_R4_LR,
+            a_ldr_lit(3, BASE + 4, pool),
+            0xE7931100,
+            a_ldr_lit(0, BASE + 12, pool + 4),
+            0xE3A0_2040,
+            0xE1A0_0000,
+            a_bl(BASE + 24, copy),
+            a_ldr_lit(4, BASE + 28, pool + 4),
+            0xE1A0_0000,
+            A_POP_R4_PC,
+        ],
+    );
+    m.arm(pool, &[table, fast]);
+    m.arm(table, &[k[0], k[1]]);
+    m.arm(
+        k[0],
+        &[
+            0xE92D_4FF0,
+            0xE1A0_4001,
+            0xE1A0_3002,
+            0xE3A0_5001,
+            0xE3A0_6000,
+            0xE3A0_7001,
+            0xE3A0_8000,
+            0xE3A0_9001,
+            0xE28F_C004,
+            0xE38C_C001,
+            0xE12F_FF1C,
+            0x3801_1976,
+            0x46C0_D1FC,
+            0x46C0_4778,
+            0xE8BD_4FF0,
+            A_BX_LR,
+        ],
+    );
+    m.arm(k[1], &[A_MOV_R0_1, A_BX_LR]);
+    m.arm(
+        copy,
+        &[0xE491_3004, 0xE480_3004, 0xE252_2004, 0x1AFF_FFFB, A_BX_LR],
+    );
+    let r = m.run(all(), arm(BASE));
+    assert!(
+        r.functions.keys().any(|l| l.thumb && l.addr == fast + 0x2C),
+        "{:?}",
+        r.functions.keys().collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn table_functions_at_one_address_are_alternatives_not_rewrites() {
     let mut m = Machine::new(Profile::V5te);
