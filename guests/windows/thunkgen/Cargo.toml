@@ -1,0 +1,21 @@
+[package]
+name = "relift-windows-thunkgen"
+description = "`relift-win-thunkgen`: reads the Win32 metadata (windows-rs's Windows.Win32.winmd, pinned by sha256) and writes the Windows guest's callback table; standalone (nothing depends on it)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-win-thunkgen"
+path = "src/main.rs"
