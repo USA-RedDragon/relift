@@ -17,7 +17,7 @@ relift ships no game code, keys or data, and never will.
 |---|---|---|
 | Nintendo Switch | ARM64 | Test programs built with libnx run end to end, and CI runs synthetic ones. A commercial game reaches gameplay in test runs; most games are untested and many will fail. |
 | Nintendo Switch 2 | ARM64 | Shaders are translated from SM86 to SPIR-V at build time (`gpus/sm86`, `gpus/nv`), and the NVN2 graphics API runs over Vulkan. A retail game reaches its menus in test runs; most games stop early in their boot. |
-| Game Boy and Game Boy Color | SM83 | Test ROMs from public suites pass in CI. Retail games run in test runs. |
+| Game Boy and Game Boy Color | SM83 | Test ROMs from public suites pass in CI. Retail games run in test runs: 92 of a 100-game sample match the reference frame for frame, 13 of them running code the game writes at run time on the interpreter; code that discovery misses stops the program with a report. |
 | Game Boy Advance | ARMv4T | Public test ROMs pass and match the NanoBoyAdvance oracle in test runs. Retail games run in test runs; code that discovery misses stops the program with a report. |
 | Nintendo 64 | VR4300 and RSP | Public test ROMs for the CPU, the RSP and VI match the ares oracle in test runs. A retail game reaches gameplay in test runs and matches ares frame for frame through its intro. |
 | Nintendo DS | ARM946E-S and ARM7TDMI | relift imports and builds decrypted `.nds` dumps. A retail game runs through its boot and into its intro in test runs, compared frame by frame with the melonDS oracle. `--target android-arm64` builds one APK with the on-screen controller, the touch screen, sound, battery saves and both screens (stacked, side by side, large and small, or one on each display of a dual-screen device). |
