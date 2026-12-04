@@ -85,9 +85,13 @@ spirv_val_dir() {
 
 # Lavapipe from a pinned Mesa release, for the GPU translator's known answers.
 # Distribution packages lag: before 26.2 lavapipe draws nothing for the
-# translated native mesh pipelines.
-MESA_VERSION=26.3.0
-MESA_SHA256=91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a
+# translated native mesh pipelines. scripts/ci/patches/mesa-*.patch apply on
+# top: mesa-lvp-uniform-global-load makes a uniform global load in task and
+# mesh code run only when some invocation is active, so a load behind a
+# null check no longer reads address 0 on CPUs without AVX-512 (every mesh
+# case crashed there, on 26.3.0, 26.3.1 and main 3cab3758c alike).
+MESA_VERSION=26.3.1
+MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
 MESON_VERSION=1.9.1
 MESON_SHA256=f824ab770c041a202f532f69e114c971918ed2daff7ea56583d80642564598d0
 MESON_URL=https://files.pythonhosted.org/packages/9c/07/b48592d325cb86682829f05216e4efb2dc881762b8f1bafb48b57442307a/meson-$MESON_VERSION-py3-none-any.whl
@@ -96,13 +100,19 @@ MESON_URL=https://files.pythonhosted.org/packages/9c/07/b48592d325cb86682829f052
 # manifest. Needs LLVM, ninja, bison, flex, glslang, python3 with mako and
 # pyyaml, and the zlib, expat and zstd headers.
 lavapipe_icd() {
-  local dir="$CI_WORK/lavapipe-$MESA_SHA256"
+  local patches
+  patches=$(cat "$ROOT"/scripts/ci/patches/mesa-*.patch | sha256sum | cut -c1-16)
+  local dir="$CI_WORK/lavapipe-$MESA_SHA256-$patches"
   if [ ! -f "$dir/lvp_icd.json" ]; then
     fetch "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz" "$MESA_SHA256" "$dir/mesa.tar.xz" >&2
     fetch "$MESON_URL" "$MESON_SHA256" "$dir/meson.whl" >&2
     rm -rf "$dir/src" "$dir/build" "$dir/lib"
     mkdir -p "$dir/src" "$dir/lib"
     tar -xJf "$dir/mesa.tar.xz" -C "$dir/src" --strip-components=1
+    local pf
+    for pf in "$ROOT"/scripts/ci/patches/mesa-*.patch; do
+      patch -d "$dir/src" -p1 --quiet <"$pf" || return 1
+    done
     printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "%s")\nfrom mesonbuild.mesonmain import main\nsys.exit(main())\n' \
       "$dir/meson.whl" >"$dir/meson"
     chmod +x "$dir/meson"
