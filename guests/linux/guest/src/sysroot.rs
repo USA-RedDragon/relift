@@ -912,7 +912,10 @@ pub fn closure_with(
             let below = dir
                 .rsplit_once('/')
                 .is_some_and(|(parent, _)| dirs.iter().any(|d| normalize(d) == normalize(parent)));
-            if below && w.plugin_dirs.insert(dir.clone()) {
+            // A library search directory is not a plugin directory: sweeping
+            // it would import every library the sysroot has there.
+            let searched = dirs.iter().any(|d| normalize(d) == dir);
+            if below && !searched && w.plugin_dirs.insert(dir.clone()) {
                 pending.push((at, dir));
             }
         }
@@ -1084,6 +1087,30 @@ mod tests {
         assert!(names(&plain.libraries).contains(&"libgallium-25.so"));
         let w = ["libGL.so.1".to_string()];
         let c = closure_with(&object, &exe, "/app", &sys, &[], &w).expect("closure");
+        assert_eq!(names(&c.libraries), ["libc.so.6"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_spelled_library_directory_is_not_swept_as_a_plugin_directory() {
+        let exe = elf(&["libc.so.6"], None, Some("/lib/ld.so.1"));
+        let mut libc = elf(&[], None, None);
+        libc.extend_from_slice(b"\0/usr/lib/x86_64-linux-gnu\0");
+        let dir = root(
+            "libdir",
+            &[
+                ("/lib/ld.so.1", elf(&[], None, None)),
+                ("/etc/ld.so.conf", b"/usr/lib/x86_64-linux-gnu\n".to_vec()),
+                ("/usr/lib/x86_64-linux-gnu/libc.so.6", libc),
+                (
+                    "/usr/lib/x86_64-linux-gnu/libunneeded.so.1",
+                    elf(&[], None, None),
+                ),
+            ],
+        );
+        let sys = Sysroot::new(&dir).expect("sysroot");
+        let object = elf::parse(&exe).expect("parses");
+        let c = closure(&object, &exe, "/app", &sys).expect("closure");
         assert_eq!(names(&c.libraries), ["libc.so.6"]);
         let _ = std::fs::remove_dir_all(dir);
     }
