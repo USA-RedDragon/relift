@@ -1273,6 +1273,10 @@ static uint32_t menu_choices(const char *key, char (*values)[128], char (*labels
         return 2;
     }
 #endif
+    (void)key;
+    (void)values;
+    (void)labels;
+    (void)max;
     return 0;
 }
 
