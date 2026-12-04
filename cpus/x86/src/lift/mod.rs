@@ -72,13 +72,23 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     let map = h.map();
     let long = mode == Mode::Long;
     let at = |n: u32| wrap(mode, pc.wrapping_add(u64::from(n)));
-    if map == Map::M0f && h.opcode() == 0x31 && h.prefixes == 0 && !long {
+    if map == Map::M0f && h.opcode() == 0x31 && h.prefixes == 0 {
         let mut b = builder(mode, pc);
+        let (rax, rdx) = if long {
+            (regs64::RAX, regs64::RDX)
+        } else {
+            (regs::EAX, regs::EDX)
+        };
         let t = b.intrinsic(RDTSC, &[], Some(Width::W64));
         let lo = b.trunc(t, Width::W32);
         let hi = b.extract(t, 32, Width::W32);
-        b.set(regs::EAX, lo);
-        b.set(regs::EDX, hi);
+        let (lo, hi) = if long {
+            (b.zext(lo, Width::W64), b.zext(hi, Width::W64))
+        } else {
+            (lo, hi)
+        };
+        b.set(rax, lo);
+        b.set(rdx, hi);
         let block = b.finish(
             2,
             Exit {
@@ -88,18 +98,29 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
         );
         return Ok(Lifted { block, len: 2 });
     }
-    if map == Map::M0f && h.opcode() == 0xa2 && h.prefixes == 0 && !long {
+    if map == Map::M0f && h.opcode() == 0xa2 && h.prefixes == 0 {
         let mut b = builder(mode, pc);
-        let (leaf, sub) = (b.get(regs::EAX), b.get(regs::ECX));
+        let (rax, rbx, rcx, rdx) = if long {
+            (regs64::RAX, regs64::RBX, regs64::RCX, regs64::RDX)
+        } else {
+            (regs::EAX, regs::EBX, regs::ECX, regs::EDX)
+        };
+        let (leaf, sub) = (b.get(rax), b.get(rcx));
+        let (leaf, sub) = if long {
+            (b.trunc(leaf, Width::W32), b.trunc(sub, Width::W32))
+        } else {
+            (leaf, sub)
+        };
         let mut out = Vec::new();
         for r in 0..4u64 {
             let n = b.konst(Width::W32, u128::from(r));
-            out.push(b.intrinsic(CPUID, &[leaf, sub, n], Some(Width::W32)));
+            let v = b.intrinsic(CPUID, &[leaf, sub, n], Some(Width::W32));
+            out.push(if long { b.zext(v, Width::W64) } else { v });
         }
-        b.set(regs::EAX, out[0]);
-        b.set(regs::EBX, out[1]);
-        b.set(regs::ECX, out[2]);
-        b.set(regs::EDX, out[3]);
+        b.set(rax, out[0]);
+        b.set(rbx, out[1]);
+        b.set(rcx, out[2]);
+        b.set(rdx, out[3]);
         let block = b.finish(
             2,
             Exit {

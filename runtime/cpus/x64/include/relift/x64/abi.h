@@ -363,6 +363,17 @@ RL_RUNTIME_API uint64_t rl_x64_str(uint8_t *mem, uint32_t spec, uint64_t rsi, ui
  */
 RL_RUNTIME_API uint64_t rl_x64_strv(uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uint64_t n, uint64_t rax, uint64_t df);
 
+/**
+ * @brief Register reg (0 EAX, 1 EBX, 2 ECX, 3 EDX) of CPUID leaf `leaf`, subleaf `sub`
+ * (the intrinsic x86.cpuid): the CPU the IA-32 layer reports (relift/x86/abi.h
+ * rl_x86_cpuid, runtime/cpus/x86/cpuid.c), plus SYSCALL and LM in leaf
+ * 0x80000001 EDX; leaf 1 EDX and ECX are masked by edx1 and ecx1.
+ */
+RL_RUNTIME_API uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1, uint32_t ecx1);
+
+/** @brief The time stamp counter, the intrinsic x86.rdtsc: nanoseconds of the host's monotonic clock. */
+RL_RUNTIME_API uint64_t rl_x86_rdtsc(void);
+
 /** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs): the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
 /** @{ */
 rl_u128 rl_x86_f32_add(rl_u128, rl_u128, rl_u128);
