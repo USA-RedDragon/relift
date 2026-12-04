@@ -419,6 +419,7 @@ impl Stage for X86 {
     const MAX_SPLIT: u32 = 12;
     const WORD_TYPE: &'static str = "u64";
     const PURE_READS: &'static [&'static str] = &["st.next_pc(", "st.ea_seg("];
+    const MERGE_ARMS: bool = true;
 }
 
 /// Whether the templates are 64-bit mode's.

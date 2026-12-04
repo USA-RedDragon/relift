@@ -1333,6 +1333,7 @@ name = "relift-cpu-x86-t32-base-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1341,6 +1342,7 @@ name = "relift-cpu-x86-t32-base-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1349,6 +1351,7 @@ name = "relift-cpu-x86-t32-base-2"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1357,6 +1360,7 @@ name = "relift-cpu-x86-t32-m0f-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1365,6 +1369,7 @@ name = "relift-cpu-x86-t32-m0f-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1373,6 +1378,7 @@ name = "relift-cpu-x86-t32-m0f-2"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1381,11 +1387,21 @@ name = "relift-cpu-x86-t32-m0f38-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
 [[package]]
 name = "relift-cpu-x86-t32-m0f3a-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t32-shared"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
@@ -1397,6 +1413,7 @@ name = "relift-cpu-x86-t32-v0f-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1405,6 +1422,7 @@ name = "relift-cpu-x86-t32-v0f-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1413,6 +1431,7 @@ name = "relift-cpu-x86-t32-v0f-2"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1421,6 +1440,7 @@ name = "relift-cpu-x86-t32-v0f38-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1429,6 +1449,7 @@ name = "relift-cpu-x86-t32-v0f38-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1437,6 +1458,7 @@ name = "relift-cpu-x86-t32-v0f3a-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t32-shared",
  "relift-ir",
 ]
 
@@ -1445,6 +1467,7 @@ name = "relift-cpu-x86-t64-base-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1453,6 +1476,7 @@ name = "relift-cpu-x86-t64-base-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1461,6 +1485,7 @@ name = "relift-cpu-x86-t64-base-2"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1469,6 +1494,7 @@ name = "relift-cpu-x86-t64-base-3"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1477,6 +1503,7 @@ name = "relift-cpu-x86-t64-m0f-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1485,6 +1512,7 @@ name = "relift-cpu-x86-t64-m0f-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1493,6 +1521,7 @@ name = "relift-cpu-x86-t64-m0f-2"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1501,6 +1530,7 @@ name = "relift-cpu-x86-t64-m0f-3"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1509,11 +1539,21 @@ name = "relift-cpu-x86-t64-m0f38-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
 [[package]]
 name = "relift-cpu-x86-t64-m0f3a-0"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t64-shared"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
@@ -1525,6 +1565,7 @@ name = "relift-cpu-x86-t64-v0f-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1533,6 +1574,7 @@ name = "relift-cpu-x86-t64-v0f-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1541,6 +1583,7 @@ name = "relift-cpu-x86-t64-v0f-2"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1549,6 +1592,7 @@ name = "relift-cpu-x86-t64-v0f38-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1557,6 +1601,7 @@ name = "relift-cpu-x86-t64-v0f38-1"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 
@@ -1565,6 +1610,7 @@ name = "relift-cpu-x86-t64-v0f3a-0"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86-rt",
+ "relift-cpu-x86-t64-shared",
  "relift-ir",
 ]
 

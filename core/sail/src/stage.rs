@@ -71,6 +71,9 @@ pub trait Stage: Cpu {
     const WORD_TYPE: &'static str = "u32";
     /// State reads of the CPU's `St` without effects.
     const PURE_READS: &'static [&'static str] = &[];
+    /// Whether split arms with the same code become one arm with every
+    /// pattern; the code each word runs is the same either way.
+    const MERGE_ARMS: bool = false;
     /// Checks a finished run; a CPU layer refuses a run that left work undone.
     fn finish_run(_g: &Gen<'_, Self>) -> Result<(), String> {
         Ok(())
@@ -382,8 +385,19 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
             let _ = writeln!(code, "Ok(())");
         } else {
             let _ = writeln!(code, "match word & {split:#010x} {{");
+            let mut groups: Vec<(Vec<u64>, &Vec<String>)> = Vec::new();
             for (val, lines) in &arms {
-                let _ = writeln!(code, "{val:#010x} => {{");
+                match groups
+                    .iter_mut()
+                    .find(|(_, l)| C::MERGE_ARMS && *l == lines)
+                {
+                    Some((vals, _)) => vals.push(*val),
+                    None => groups.push((vec![*val], lines)),
+                }
+            }
+            for (vals, lines) in groups {
+                let pats: Vec<String> = vals.iter().map(|v| format!("{v:#010x}")).collect();
+                let _ = writeln!(code, "{} => {{", pats.join(" | "));
                 for l in lines {
                     let _ = writeln!(code, "{l}");
                 }

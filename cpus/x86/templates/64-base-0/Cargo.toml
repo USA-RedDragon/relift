@@ -17,6 +17,7 @@ doctest = false
 
 [dependencies]
 relift-cpu-x86-rt = { workspace = true }
+relift-cpu-x86-t64-shared = { workspace = true }
 relift-ir = { workspace = true }
 
 [lints]

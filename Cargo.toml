@@ -30,6 +30,8 @@ relift-gpu-table = { path = "gpus/table" }
 relift-cpu-x86 = { path = "cpus/x86" }
 relift-gpu-spvi = { path = "gpus/spvi" }
 relift-cpu-x86-rt = { path = "cpus/x86/rt" }
+relift-cpu-x86-t32-shared = { path = "cpus/x86/templates/32-shared" }
+relift-cpu-x86-t64-shared = { path = "cpus/x86/templates/64-shared" }
 relift-cpu-z80 = { path = "cpus/z80" }
 relift-gb = { path = "guests/gb/guest" }
 relift-gb-analyze = { path = "guests/gb/analyze" }

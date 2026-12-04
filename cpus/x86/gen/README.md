@@ -9,6 +9,13 @@ this crate on the shared Sail frontend `core/sail`. Neither the generator
 nor Sail is needed to build. `missing.txt` lists the opcodes without a
 template and why.
 
+The templates live in crates under `cpus/x86/templates`. Split arms that
+the model gives the same code share one arm, and statement runs that
+recur across templates (flags, effective addresses, vector lanes) are
+helpers in `templates/32-shared` and `templates/64-shared`
+(`src/outline.rs`); a helper makes the same builder calls in the same
+order, so the lifted IR does not change.
+
 `relift.sail` is relift's overlay: the decode entry, `eq_anything`, and the
 `$relift patch` lines of the CPU profile. `src/cut.rs` is the cut line:
 the fixed configuration (32-bit compatibility-mode user code at CPL 3,
