@@ -25,6 +25,7 @@
 //! | 0x0c | `blr ra` |
 //! | 0x0d | `cmpz ra` (sets `z`) |
 //! | 0x0e | `bz off` (branch when `z`) |
+//! | 0x0f | `andi ra, imm` (zero-extended) |
 
 use relift_ir::{
     Block, Builder, CmpOp, Endian, Exit, Flow, FpOp, Next, Order, Reg, RegDecl, RegFile, Width,
@@ -196,6 +197,13 @@ impl Frontend for Toy {
                     },
                     Flow::Jump,
                 )
+            }
+            0x0f => {
+                let x = b.get(a);
+                let k = b.konst(Width::W64, u128::from(imm));
+                let s = b.and(x, k);
+                b.set(a, s);
+                exit(Next::Const(next), Flow::Jump)
             }
             _ => return Err(fail()),
         };
