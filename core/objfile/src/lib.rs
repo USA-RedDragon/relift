@@ -478,7 +478,8 @@ impl Object {
     /// The code addresses stored as aligned pointer-sized words in data the file
     /// does not execute. Only a file linked for fixed addresses needs this:
     /// a position-independent file's relocations name its code pointers
-    /// exactly. A word counts when it is the address of a byte in code (a
+    /// exactly, while a fixed file's relocations (when it is dynamically
+    /// linked) name only its imports. A word counts when it is the address of a byte in code (a
     /// 4-byte aligned one, except for x86), so the result may include integers that happen to
     /// look like one.
     pub fn data_pointers(&self) -> Vec<u64> {
@@ -620,7 +621,7 @@ impl Object {
                 add(lazy, SeedKind::Relocation, None);
             }
         }
-        if self.kind == Kind::Fixed && self.relocations.is_empty() {
+        if self.kind == Kind::Fixed {
             for a in self.data_pointers() {
                 add(a, SeedKind::Pointer, None);
             }

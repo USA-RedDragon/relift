@@ -965,6 +965,10 @@ mod tests {
     }
 
     fn dynamic_file() -> Vec<u8> {
+        dynamic_file_with(true, None)
+    }
+
+    fn dynamic_file_with(shared: bool, pointer: Option<u64>) -> Vec<u8> {
         let strtab = b"\0libc.so\0main\0puts\0";
         let mut sym = vec![0u8; 24];
         for (name, info, shndx, value) in [(9u32, 0x12u8, 1u16, 0x1010u64), (14, 0x12, 0, 0)] {
@@ -1020,8 +1024,11 @@ mod tests {
             0,
         ]);
         put(0x300, &dynamic);
+        if let Some(p) = pointer {
+            put(0x380, &p.to_le_bytes());
+        }
         let b = Builder {
-            shared: true,
+            shared,
             entry: 0x1000,
             segments: vec![
                 text(0x1000),
@@ -1085,6 +1092,21 @@ mod tests {
         assert_eq!(
             after,
             before.iter().map(|a| a + 0x10_0000).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_fixed_executable_with_relocations_seeds_the_code_pointers_in_its_data() {
+        let o = parse(&dynamic_file_with(false, Some(0x1050))).expect("parses");
+        assert_eq!(o.kind, Kind::Fixed);
+        assert!(!o.relocations.is_empty());
+        let seeds: Vec<u64> = o.seeds().iter().map(|s| s.addr).collect();
+        assert!(seeds.contains(&0x1050), "{seeds:x?}");
+        let pic = parse(&dynamic_file_with(true, Some(0x1050))).expect("parses");
+        let seeds: Vec<u64> = pic.seeds().iter().map(|s| s.addr).collect();
+        assert!(
+            !seeds.contains(&0x1050),
+            "a relocatable file's relocations name its pointers: {seeds:x?}"
         );
     }
 
