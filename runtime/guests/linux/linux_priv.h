@@ -277,6 +277,8 @@ uint64_t lx_heap_alloc(size_t n);
 void lx_heap_free(uint64_t g, size_t n);
 /** @brief Whether the program wraps the library soname, so the loader skips lifting it. */
 bool lx_thunk_lib_wrapped(const char *soname);
+/** @brief Whether program p forwards a GPU API (libGL, libEGL or libvulkan): it draws into relift's window, so it runs under the window backend. */
+bool lx_program_draws(const rl_linux_program *p);
 
 /** @brief Applies READ_IMPLIES_EXEC to a protection: read access also grants execute access when the program's personality says so. */
 uint32_t lx_prot_implied(uint32_t prot);
