@@ -15,6 +15,11 @@ pub trait Form {
     /// The encoding's name; the template is a function of this name and
     /// `Encoding::<name>` is its id.
     fn name(&self) -> String;
+    /// The name of the template function: the encoding's name, unless the
+    /// form is a part of the encoding, which needs a name of its own.
+    fn fn_name(&self) -> String {
+        self.name()
+    }
     /// The word bits fixed for every word of the encoding, plus any bits the
     /// CPU layer fixes while generating.
     fn mask(&self) -> u64;
@@ -351,7 +356,8 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
         }
         let mut code = String::new();
         let name = enc.name();
-        let _ = writeln!(code, "/// `{name}`.");
+        let fname = enc.fn_name();
+        let _ = writeln!(code, "/// `{fname}`.");
         if split != 0 {
             let _ = writeln!(code, "///");
             let _ = writeln!(code, "/// Split on the word bits `{split:#010x}`.");
@@ -372,7 +378,7 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
         );
         let _ = writeln!(
             code,
-            "pub(super) fn {name}(word: {}, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {{",
+            "pub(super) fn {fname}(word: {}, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {{",
             C::WORD_TYPE
         );
         let _ = writeln!(code, "const ENC: Encoding = Encoding::{name};");

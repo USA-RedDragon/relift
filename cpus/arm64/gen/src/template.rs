@@ -26,17 +26,22 @@ pub fn group_of(word: u32) -> Option<&'static str> {
     })
 }
 
-struct Arm64Form(Encoding);
+/// An encoding, or the part of it whose words also have the bits `fix`
+/// set to `val` (a register of `MRS`, a field of `MSR (immediate)`).
+struct Arm64Form(Encoding, u32, u32);
 
 impl Form for Arm64Form {
     fn name(&self) -> String {
         self.0.name().to_string()
     }
+    fn fn_name(&self) -> String {
+        part_fn(self.0, self.1, self.2)
+    }
     fn mask(&self) -> u64 {
-        u64::from(self.0.mask())
+        u64::from(self.0.mask() | self.1)
     }
     fn value(&self) -> u64 {
-        u64::from(self.0.value())
+        u64::from(self.0.value() | self.2)
     }
     fn group(&self) -> Option<&'static str> {
         group_of(self.0.value())
@@ -51,7 +56,9 @@ impl Form for Arm64Form {
             x ^= x >> 17;
             x ^= x << 5;
             let w = value | (x & !known);
-            if relift_cpu_arm64::decode::decode(w).map(|i| i.encoding) == Some(self.0) {
+            if w & self.1 == self.2
+                && relift_cpu_arm64::decode::decode(w).map(|i| i.encoding) == Some(self.0)
+            {
                 return true;
             }
         }
@@ -59,7 +66,23 @@ impl Form for Arm64Form {
     }
 }
 
+/// The template function's name of the part of `enc` whose bits `fix` are
+/// `val`: the encoding's name, with the part's bits appended.
+pub fn part_fn(enc: Encoding, fix: u32, val: u32) -> String {
+    if fix == 0 {
+        enc.name().to_string()
+    } else {
+        format!("{}_{:08x}", enc.name(), val & fix)
+    }
+}
+
 /// Generates the template of `enc`.
 pub fn template(m: &Model, enc: Encoding) -> Result<Template, String> {
-    stage::template::<Arm64>(m, &Arm64Form(enc))
+    stage::template::<Arm64>(m, &Arm64Form(enc, 0, 0))
+}
+
+/// Generates the template of the words of `enc` whose bits `fix` are
+/// `val`.
+pub fn template_part(m: &Model, enc: Encoding, fix: u32, val: u32) -> Result<Template, String> {
+    stage::template::<Arm64>(m, &Arm64Form(enc, fix, val & fix))
 }

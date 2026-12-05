@@ -94,6 +94,7 @@ impl Frontend for Arm64 {
             _ if reg == regs::TPIDR_EL0 => Home::Field("c->tpidr_el0".into()),
             _ if reg == regs::FP_FLAGS => Home::Field("RL_FP_FLAGS_ON".into()),
             73..=82 => Home::Field(format!("rl_pac_keys[{}]", i - 73)),
+            _ if reg == regs::DIT => Home::Field("c->dit".into()),
             _ => Home::Field("c->tpidrro_el0".into()),
         }
     }
@@ -364,7 +365,8 @@ mod tests {
             f.home(regs::PacKey::GA.reg(false)),
             Home::Field("rl_pac_keys[9]".into())
         );
-        assert_eq!(f.regs().len(), 83);
+        assert_eq!(f.home(regs::DIT), Home::Field("c->dit".into()));
+        assert_eq!(f.regs().len(), 84);
     }
 
     #[test]

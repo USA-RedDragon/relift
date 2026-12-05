@@ -21,7 +21,7 @@ mod simd_shift_scalar;
 mod system;
 
 use super::GenFn;
-use crate::decode::Encoding;
+use crate::decode::{Encoding, Feature};
 
 /// The class files, in lookup order.
 const CLASSES: [fn(Encoding) -> Option<GenFn>; 18] = [
@@ -48,4 +48,35 @@ const CLASSES: [fn(Encoding) -> Option<GenFn>; 18] = [
 /// The generated template of `enc`, if there is one.
 pub(super) fn template(enc: Encoding) -> Option<GenFn> {
     CLASSES.iter().find_map(|t| t(enc))
+}
+
+/// A form part's template and the feature it needs.
+type Part = (GenFn, Option<Feature>);
+
+/// The class files' form parts, in lookup order.
+const PARTS: [fn(Encoding, u32) -> Option<Part>; 18] = [
+    int::part,
+    ldst::part,
+    excl::part,
+    branch::part,
+    system::part,
+    simd_ldst_multi::part,
+    simd_ldst_multi_post::part,
+    simd_ldst_single::part,
+    simd_same::part,
+    simd_same_ext::part,
+    simd_shift::part,
+    simd_shift_narrow::part,
+    simd_shift_scalar::part,
+    simd_misc::part,
+    simd_elem::part,
+    simd_elem_sat::part,
+    simd_other::part,
+    fp::part,
+];
+
+/// The generated template of the form part `word` of `enc` is in, and the
+/// feature the part needs, if there is one.
+pub(super) fn part(enc: Encoding, word: u32) -> Option<Part> {
+    PARTS.iter().find_map(|t| t(enc, word))
 }

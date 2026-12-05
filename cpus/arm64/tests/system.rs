@@ -228,3 +228,46 @@ fn counter_reads_are_intrinsics() {
             .any(|i| i.op == Op::intrinsic(system::CNTPCT, Vec::new()))
     );
 }
+
+const DIT_ENC: u32 = sysreg(3, 3, 4, 2, 5);
+
+/// `MSR DIT, #imm`: op1 3, CRm the bit, op2 2.
+fn msr_dit_imm(on: u32) -> u32 {
+    0xd500_401f | (3 << 16) | (on << 8) | (2 << 5)
+}
+
+#[test]
+fn dit_round_trips_on_a_cpu_with_feat_dit() {
+    let m2 = Cpu::new(Features::APPLE_M2, Va::BITS39);
+    let mut s = State::new(regs::regs().len());
+    let step = |word: u32, s: &mut State| {
+        let b = lift(word, PC, &m2).expect("lifts");
+        let mut m = FlatMemory {
+            base: PC,
+            bytes: vec![0; 16],
+        };
+        interp::run(&b, s, &mut m, &mut NoIntrinsics).expect("runs");
+    };
+    step(mrs(DIT_ENC, 9), &mut s);
+    assert_eq!(s.regs[regs::x(9).index()], 0);
+    step(msr_dit_imm(1), &mut s);
+    assert_eq!(s.regs[regs::DIT.index()], 1);
+    step(mrs(DIT_ENC, 9), &mut s);
+    assert_eq!(s.regs[regs::x(9).index()], 1 << 24);
+    s.regs[regs::x(2).index()] = !(1u128 << 24) & u128::from(u64::MAX);
+    step(msr(DIT_ENC, 2), &mut s);
+    assert_eq!(s.regs[regs::DIT.index()], 0);
+    s.regs[regs::x(2).index()] = 1 << 24;
+    step(msr(DIT_ENC, 2), &mut s);
+    step(mrs(DIT_ENC, 3), &mut s);
+    assert_eq!(s.regs[regs::x(3).index()], 1 << 24);
+    step(msr_dit_imm(0), &mut s);
+    assert_eq!(s.regs[regs::DIT.index()], 0);
+}
+
+#[test]
+fn dit_does_not_lift_without_feat_dit() {
+    let a57 = Cpu::new(Features::CORTEX_A57, Va::BITS39);
+    assert!(lift(mrs(DIT_ENC, 9), PC, &a57).is_err());
+    assert!(lift(msr(DIT_ENC, 9), PC, &a57).is_err());
+}

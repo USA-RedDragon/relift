@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use relift_cpu_arm64::decode::{Encoding, Features, decode};
+use relift_cpu_arm64::decode::{Features, decode};
 use relift_cpu_arm64::frontend::Arm64;
 use relift_cpu_arm64::lift::sail::SLOW_FPCR_FZ;
 use relift_emit::{Function, Insn, Options, emit};
@@ -292,23 +292,20 @@ fn fz_tolerant_forms_match_the_exact_layer_under_fz() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let forms = std::fs::read_to_string(root.join("cpus/arm64/gen/forms.txt"))
         .expect("forms.txt is readable");
-    let by_name: BTreeMap<&str, Encoding> = Encoding::all().map(|e| (e.name(), e)).collect();
     let fe = Arm64 {
         cpu: relift_cpu_arm64::cpu::Cpu::new(Features::ALL, relift_cpu_arm64::cpu::Va::BITS39),
     };
     let mut r = Rng(0x0f2f_2e6d);
     let mut cases: Vec<Case> = Vec::new();
     let mut forms_seen = 0;
-    for name in forms.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let enc = *by_name
-            .get(name)
-            .unwrap_or_else(|| panic!("form {name} decodes"));
+    for f in relift_cpu_arm64::lift::sail::FormLine::all(&forms) {
+        let enc = f.encoding;
         let mut got = 0;
         for _ in 0..200 {
             if got == WORDS {
                 break;
             }
-            let w = enc.value() | (r.next() as u32 & !enc.mask());
+            let w = f.value() | (r.next() as u32 & !f.mask());
             if decode(w).map(|i| i.encoding) != Some(enc) || (w >> 5) & 31 == 9 || w & 31 == 9 {
                 continue;
             }

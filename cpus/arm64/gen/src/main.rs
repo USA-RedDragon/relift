@@ -34,6 +34,7 @@ use std::fmt::Write as _;
 use std::process::ExitCode;
 
 use relift_cpu_arm64::decode::Encoding;
+use relift_cpu_arm64::lift::sail::FormLine;
 
 fn main() -> ExitCode {
     let run = std::thread::Builder::new()
@@ -242,12 +243,23 @@ fn real_main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "try" => {
+            relift_sail::eval::set_trace(true);
             for n in &args[3..] {
-                let Some(enc) = by_name(n) else {
+                let (name, part) = match n.split_once('@') {
+                    Some((a, b)) => (a, b.split_once('=')),
+                    None => (n.as_str(), None),
+                };
+                let Some(enc) = by_name(name) else {
                     println!("{n}: no such encoding");
                     continue;
                 };
-                match template::template(&m, enc) {
+                let hex =
+                    |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or(0);
+                let r = match part {
+                    Some((f, v)) => template::template_part(&m, enc, hex(f), hex(v)),
+                    None => template::template(&m, enc),
+                };
+                match r {
                     Ok(t) => println!("{}", t.code),
                     Err(e) => println!("{n}: FAIL {e}"),
                 }
@@ -257,32 +269,58 @@ fn real_main() -> ExitCode {
         "gen" if args.len() == 5 && CLASSES.contains(&args[4].as_str()) => {
             let class = args[4].as_str();
             let list = std::fs::read_to_string(&args[3]).expect("reads the encoding list");
-            let mut names: Vec<&str> = list
+            let mut lines: Vec<&str> = list
                 .lines()
                 .map(str::trim)
                 .filter(|l| !l.is_empty() && !l.starts_with('#'))
                 .collect();
-            names.sort();
-            names.dedup();
-            names.retain(|n| class_of(n) == class);
+            lines.sort();
+            lines.dedup();
+            let forms: Vec<(&str, FormLine)> = lines
+                .iter()
+                .filter_map(|l| Some((*l, FormLine::parse(l)?)))
+                .collect();
+            if forms.len() != lines.len() {
+                eprintln!("forms.txt has a line that is not NAME or NAME@FIX=VAL[+FEATURE]");
+                return ExitCode::FAILURE;
+            }
             let mut body = header(class);
             let mut table = String::new();
+            let mut parts = String::new();
             let (mut ok, mut bad) = (0, 0);
-            for n in names {
-                let Some(enc) = by_name(n) else {
-                    eprintln!("{n}: no such encoding");
-                    bad += 1;
-                    continue;
+            for (text, f) in forms
+                .iter()
+                .filter(|(_, f)| class_of(f.encoding.name()) == class)
+            {
+                let enc = f.encoding;
+                let r = if f.fix == 0 {
+                    template::template(&m, enc)
+                } else {
+                    template::template_part(&m, enc, f.fix, f.val)
                 };
-                match template::template(&m, enc) {
+                match r {
                     Ok(t) => {
                         body.push('\n');
                         body.push_str(&t.code);
-                        let _ = writeln!(table, "Encoding::{n} => {n},");
+                        let n = enc.name();
+                        if f.fix == 0 {
+                            let _ = writeln!(table, "Encoding::{n} => {n},");
+                        } else {
+                            let fname = template::part_fn(enc, f.fix, f.val);
+                            let feat = match f.feature {
+                                Some(x) => format!("Some(Feature::{x:?})"),
+                                None => "None".to_string(),
+                            };
+                            let _ = writeln!(
+                                parts,
+                                "Encoding::{n} if word & {:#010x} == {:#010x} => ({fname}, {feat}),",
+                                f.fix, f.val
+                            );
+                        }
                         ok += 1;
                     }
                     Err(e) => {
-                        eprintln!("{n}: {e}");
+                        eprintln!("{text}: {e}");
                         bad += 1;
                     }
                 }
@@ -291,6 +329,11 @@ fn real_main() -> ExitCode {
                 "\n/// The generated template of `enc`, if there is one.\npub(crate) fn template(enc: Encoding) -> Option<GenFn> {\nSome(match enc {\n",
             );
             body.push_str(&table);
+            body.push_str("_ => return None,\n})\n}\n");
+            body.push_str(
+                "\n/// The generated template of the part of `enc` that `word` is in, and the feature the part needs, if\n/// there is one.\npub(crate) fn part(enc: Encoding, word: u32) -> Option<(GenFn, Option<Feature>)> {\nSome(match enc {\n",
+            );
+            body.push_str(&parts);
             body.push_str("_ => return None,\n})\n}\n");
             print!("{body}");
             eprintln!("{ok} templates generated, {bad} failed");

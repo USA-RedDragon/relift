@@ -109,6 +109,7 @@ const LIFT_TIME_FEATURES: &[&str] = &[
     "FEAT_FPAC",
     "FEAT_FPACCOMBINE",
     "FEAT_BTI",
+    "FEAT_DIT",
 ];
 
 /// How a template sees a feature: `Some(true)` for a base feature,
@@ -124,18 +125,29 @@ pub fn feature(name: &str) -> Option<bool> {
     Some(false)
 }
 
-/// Stubs of `stubs.sail` whose empty body is right for a user-mode guest:
-/// hints with no architectural effect.
+/// Stubs of `stubs.sail` whose body is right for a user-mode guest: hints
+/// with no architectural effect, and `AArch64_CheckNVCondsIfCurrentEL`,
+/// which is the architecture's own definition (sail-arm left it out of the
+/// translation and restored the Armv9.3 one there).
 const STUBS_OK: &[&str] = &[
     "Hint_Yield",
     "Hint_PreloadData",
     "Hint_PreloadDataForWrite",
     "Hint_PreloadInstr",
     "SynchronizeContext",
+    "AArch64_CheckNVCondsIfCurrentEL",
 ];
 
 /// SCR_EL3.API and APK: pointer authentication does not trap to EL3.
 const SCR_EL3_PAC: u128 = (1 << 17) | (1 << 16);
+/// MDCR_EL2.HPMN as the model itself resets it (`reset.sail` sets it to
+/// `PMCR_EL0.N`, which is `NUM_PMU_COUNTERS`, 31), not a choice of relift's.
+/// The register is otherwise unconfigured, and `AArch64_SysRegWrite` reads
+/// it (through `PMUCounterMask`) for every system register write, so the
+/// staged run would reach `ConstrainUnpredictableInteger`. Only the PMU
+/// counter writes use the mask, and EL0 code never reaches those (they
+/// trap), so no template's semantics depends on the value.
+const MDCR_EL2_HPMN: u128 = 31;
 /// HCR_EL2.API and APK: nor to EL2.
 const HCR_EL2_PAC: u128 = (1 << 41) | (1 << 40);
 /// SCTLR_EL1.EnIA, EnIB, EnDA and EnDB: the kernel enables every key for
@@ -211,7 +223,11 @@ impl Cpu for Arm64 {
         if !is_flag(b, f) {
             return None;
         }
-        g.used_cut.insert("PSTATE.NZCV");
+        g.used_cut.insert(if f == "DIT" {
+            "PSTATE.DIT"
+        } else {
+            "PSTATE.NZCV"
+        });
         Some(Ok(g.dy(K::Bits(1), format!("st.get(b, regs::{f})"))))
     }
 
@@ -219,7 +235,11 @@ impl Cpu for Arm64 {
         if !is_flag(b, f) {
             return None;
         }
-        g.used_cut.insert("PSTATE.NZCV");
+        g.used_cut.insert(if f == "DIT" {
+            "PSTATE.DIT"
+        } else {
+            "PSTATE.NZCV"
+        });
         let r = (|| {
             let v = g.bitify(v)?;
             let x = g.dx(&v)?;
@@ -244,6 +264,7 @@ impl Cpu for Arm64 {
             "HCR_EL2" => (1 << 31) | HCR_EL2_PAC,
             "SCTLR_EL1" => SCTLR_EL1_EN_PAC,
             "TCR_EL1" => u128::from(TEMPLATE_VA.tcr_el1()),
+            "MDCR_EL2" => MDCR_EL2_HPMN,
             _ => 0,
         }
     }
@@ -268,8 +289,11 @@ impl Cpu for Arm64 {
     }
 }
 
+/// A `PSTATE` field the guest state holds as a one-bit register: the flags,
+/// and `DIT` (FEAT_DIT), which is a timing guarantee only, so relift keeps
+/// and reads back the bit exactly but promises nothing of the host's timing.
 fn is_flag(b: &Expr, f: &str) -> bool {
-    matches!(b, Expr::Id(n) if n == "PSTATE") && matches!(f, "N" | "Z" | "C" | "V")
+    matches!(b, Expr::Id(n) if n == "PSTATE") && matches!(f, "N" | "Z" | "C" | "V" | "DIT")
 }
 
 fn default_pstate(g: &Gen<'_, Arm64>) -> R<V> {

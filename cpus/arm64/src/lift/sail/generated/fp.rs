@@ -24205,6 +24205,14 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     })
 }
 
+/// The generated template of the part of `enc` that `word` is in, and the feature the part needs, if
+/// there is one.
+pub(crate) fn part(enc: Encoding, word: u32) -> Option<(GenFn, Option<Feature>)> {
+    Some(match enc {
+        _ => return None,
+    })
+}
+
 /// Table 0.
 static T0: [Op; 5] = [
     Op::Extract(6, 5, 0, Width::new(63)),
