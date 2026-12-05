@@ -13,6 +13,10 @@
 //! - FENCE: `H_Sync`, `LW_Sync`, `EIEIO_Sync` and `I_Sync`.
 //! - TRAP: `Trap`, the program interrupt of a trap instruction.
 //! - TB: `TimeBase`, the time base the runtime keeps.
+//! - FPR: `rFPR` and `wFPR`, the floating-point registers.
+//! - FPCORE: `FpCore`, IEEE arithmetic on finite operands
+//!   (`cpus/ppc/src/fpcore.rs`), and `FpSlow`, the slow path of FPSCR
+//!   settings the model does not cover.
 //! - DIV: `PPC_Div`, a division whose divisor the model has checked.
 //! - UNDEF: `UndefDiv` and `UndefHigh`, the profile's values where the ISA
 //!   leaves a result undefined.
@@ -34,6 +38,7 @@ const SYS: &[(&str, u32, &str)] = &[
     ("OV", 1, "OV"),
     ("CA", 1, "CA"),
     ("XERBC", 7, "XERBC"),
+    ("FPSCR", 32, "FPSCR"),
 ];
 
 /// Fails when a register of [`SYS`] has no slot of its name in the
@@ -76,6 +81,10 @@ const CUT: &[&str] = &[
     "I_Sync",
     "Trap",
     "TimeBase",
+    "rFPR",
+    "wFPR",
+    "FpCore",
+    "FpSlow",
 ];
 
 impl Cpu for Ppc {
@@ -112,7 +121,7 @@ impl Cpu for Ppc {
 }
 
 impl Stage for Ppc {
-    const PURE_READS: &'static [&'static str] = &["st.gpr(", "st.cr("];
+    const PURE_READS: &'static [&'static str] = &["st.gpr(", "st.cr(", "st.fpr(", "st.fp_core("];
 }
 
 /// A value argument as an IR value.
@@ -238,6 +247,33 @@ fn cut(g: &mut Gen<'_, Ppc>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Unit
         }
         "TimeBase" => g.dy(K::Bits(64), "st.time_base(b)".into()),
+        "rFPR" => {
+            let r = number(g, &a[0])?;
+            g.dy(K::Bits(64), format!("st.fpr(b, {r})"))
+        }
+        "wFPR" => {
+            let r = number(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set_fpr(b, {r}, {x}, {gd});"));
+            V::Unit
+        }
+        "FpCore" => {
+            let op = g.sx(&a[0])?;
+            let x = value(g, &a[1])?;
+            let y = value(g, &a[2])?;
+            let z = value(g, &a[3])?;
+            let ctl = value(g, &a[4])?;
+            g.dy(
+                K::Bits(69),
+                format!("st.fp_core(b, ({op}) as u8, {x}, {y}, {z}, {ctl})"),
+            )
+        }
+        "FpSlow" => {
+            let gd = g.gd();
+            g.effect(format!("st.fp_slow(b, {gd});"));
+            V::Unit
+        }
         "UndefHigh" => {
             let x = value(g, &a[0])?;
             let k = g.cint(&a[1])?;

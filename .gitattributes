@@ -8,6 +8,7 @@ cpus/spu/src/lift/generated.rs linguist-generated=true
 cpus/ppc/src/decode/generated.rs linguist-generated=true
 cpus/ppc/src/lift/generated.rs linguist-generated=true
 cpus/ppc/tests/xenia_kat.rs linguist-generated=true
+cpus/ppc/tests/xenia_fp_kat.rs linguist-generated=true
 cpus/arm32/src/decode/generated.rs linguist-generated=true
 cpus/arm32/src/lift/generated/*.rs linguist-generated=true
 cpus/arm32/src/lift/generated/mod.rs -linguist-generated

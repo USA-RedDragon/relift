@@ -1,6 +1,8 @@
 //! Whole programs, lifted one instruction at a time and run on the IR
-//! interpreter: `tests/prog/kat.c` (compiled C) and `tests/prog/gpr.c`
-//! (inline assembly for the instructions compilers rarely emit), built for
+//! interpreter: `tests/prog/kat.c` (compiled C), `tests/prog/gpr.c`
+//! (inline assembly for the instructions compilers rarely emit) and
+//! `tests/prog/fp.c` (every floating-point instruction over the operands
+//! and rounding modes that reach the FPSCR rules), built for
 //! 32-bit and 64-bit big-endian PowerPC Linux by `tests/prog/build.sh`,
 //! whose output under QEMU (`qemu-ppc`, `qemu-ppc -cpu 750cl` and
 //! `qemu-ppc64`) is in `tests/prog/expected.txt`.
@@ -9,10 +11,28 @@ use std::collections::HashMap;
 
 use relift_cpu_ppc::lift::{Options, SC_TRAP, lift_word};
 use relift_cpu_ppc::{Profile, regs};
-use relift_ir::interp::{self, FlatMemory, GuestMemory, NoIntrinsics, State};
+use relift_ir::interp::{self, Error, FlatMemory, GuestMemory, Intrinsics, State};
 use relift_ir::{Block, Flow};
 
 const BASE: u64 = 0x1000_0000;
+
+/// The FP core as the runtime gives it.
+struct Rt;
+
+impl Intrinsics for Rt {
+    fn call(&mut self, name: &'static str, a: &[u128]) -> Result<u128, Error> {
+        match name {
+            relift_cpu_ppc::fpcore::FCORE => Ok(relift_cpu_ppc::fpcore::eval(
+                a[0] as u8,
+                a[1] as u64,
+                a[2] as u64,
+                a[3] as u64,
+                a[4] as u8,
+            )),
+            _ => Err(Error::UnknownIntrinsic(name)),
+        }
+    }
+}
 const SIZE: usize = 0x20_0000;
 
 fn be(b: &[u8], off: usize, n: usize) -> u64 {
@@ -74,7 +94,7 @@ fn run(elf: &[u8], profile: Profile) -> (String, u64, usize) {
     };
     let mut cache: HashMap<u64, Block> = HashMap::new();
     let mut out = Vec::new();
-    for steps in 0..20_000_000usize {
+    for steps in 0..200_000_000usize {
         let block = match cache.get(&pc) {
             Some(b) => b,
             None => {
@@ -86,7 +106,7 @@ fn run(elf: &[u8], profile: Profile) -> (String, u64, usize) {
                 cache.entry(pc).or_insert(l.block)
             }
         };
-        let o = interp::run(block, &mut st, &mut mem, &mut NoIntrinsics)
+        let o = interp::run(block, &mut st, &mut mem, &mut Rt)
             .unwrap_or_else(|e| panic!("{pc:#x}: {e}"));
         if o.flow == Flow::Trap(SC_TRAP) {
             let r = |n: u8| st.regs[regs::gpr(n).index()] as u64;
@@ -141,4 +161,16 @@ fn the_64_bit_register_program_matches_qemu_on_xenon() {
     let (out, status, _) = run(include_bytes!("prog/gpr-ppc64"), Profile::Xenon);
     assert_eq!(out, expected("gpr-ppc64"));
     assert_eq!(status & 0xFF, 0);
+}
+
+#[test]
+fn the_32_bit_floating_point_program_matches_qemu_on_gekko() {
+    let (out, _, _) = run(include_bytes!("prog/fp-ppc32"), Profile::Gekko);
+    assert_eq!(out, expected("fp-ppc32"));
+}
+
+#[test]
+fn the_64_bit_floating_point_program_matches_qemu_on_xenon() {
+    let (out, _, _) = run(include_bytes!("prog/fp-ppc64"), Profile::Xenon);
+    assert_eq!(out, expected("fp-ppc64"));
 }

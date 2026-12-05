@@ -29,8 +29,18 @@ and store form (update, indexed, byte-reversed, multiple, string
 immediate), load and reserve with store conditional, traps, `sc`, `mftb`,
 the fences and the cache instructions (`dcbz` and Xenon's `dcbz128` zero
 their block). Most come from the Sail POWER model; what it lacks is
-relift's own Sail in `sail/ext.sail`. Not yet: the FPU, VMX and VMX128,
-paired singles and supervisor instructions. The plan is in
+relift's own Sail in `sail/ext.sail`.
+
+The FPU (`sail/fp.sail`, relift's own Sail in the model's style, 49
+encodings): loads and stores, arithmetic, fused multiply-add, `fsel`,
+`frsp`, the conversions, compares, sign moves and the FPSCR instructions,
+with FPSCR exact (every exception bit, FR, FI, FPRF, the four rounding
+modes, the ISA's NaN rules, what an enabled exception leaves unwritten).
+IEEE arithmetic on finite operands is the cut `FpCore`, the pure intrinsic
+`ppc.pure_fcore` (`src/fpcore.rs`, rounded once from the exact result).
+Enabled overflow and underflow (OE, UE) and non-IEEE mode (NI) leave
+through the guard `FP_SLOW` to the runtime. Not yet: `fres`, `frsqrte`,
+paired singles, VMX and VMX128, supervisor instructions. The plan is in
 `.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
 runtime CPU layer.
 
@@ -45,9 +55,15 @@ Tests:
   profile, all of them; the
   32-bit profile's mode rules; branch kinds; the 750's results for a
   division by zero.
-- `tests/program.rs`: `tests/prog/kat.c` (compiled C) and
+- `tests/kat.rs` also runs Xenia's 44 floating-point tests
+  (`tests/xenia_fp_kat.rs`) and checks the FPSCR rules QEMU does not model
+  (FR, single-precision classes, unordered `fcmpo`, `mtfsb1`, the
+  undefined high word of `fctiw` on each CPU).
+- `tests/program.rs`: `tests/prog/kat.c` (compiled C),
   `tests/prog/gpr.c` (inline assembly for the instructions compilers
-  rarely emit), built for 32-bit and 64-bit
+  rarely emit) and `tests/prog/fp.c` (every floating-point instruction
+  over 28 edge-case operands in the four rounding modes, results and
+  FPSCR), built for 32-bit and 64-bit
   big-endian PowerPC Linux by `tests/prog/build.sh` (clang and ld.lld, no
   libc), lifted one instruction at a time and run on the IR interpreter;
   its output must equal QEMU's (`tests/prog/expected.txt`, from

@@ -2,8 +2,8 @@
 //! bits; a 32-bit profile keeps the high words zero), the 32 condition
 //! register bits `cr0` to `cr31` (ISA bit `32 + i` of CR is `cr<i>`, so
 //! field n is `cr<4n>` to `cr<4n+3>`: LT, GT, EQ, SO), LR, CTR, and the XER
-//! fields SO, OV, CA and the byte count. The PC is not a slot: a block's
-//! exit gives it.
+//! fields SO, OV, CA and the byte count, the 32 floating-point registers
+//! `f0` to `f31` and FPSCR. The PC is not a slot: a block's exit gives it.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -12,7 +12,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 70] = [
+pub static DECLS: [RegDecl; 103] = [
     decl("r0", Width::W64),
     decl("r1", Width::W64),
     decl("r2", Width::W64),
@@ -83,6 +83,39 @@ pub static DECLS: [RegDecl; 70] = [
     decl("ov", Width::W1),
     decl("ca", Width::W1),
     decl("xerbc", Width::new(7)),
+    decl("f0", Width::W64),
+    decl("f1", Width::W64),
+    decl("f2", Width::W64),
+    decl("f3", Width::W64),
+    decl("f4", Width::W64),
+    decl("f5", Width::W64),
+    decl("f6", Width::W64),
+    decl("f7", Width::W64),
+    decl("f8", Width::W64),
+    decl("f9", Width::W64),
+    decl("f10", Width::W64),
+    decl("f11", Width::W64),
+    decl("f12", Width::W64),
+    decl("f13", Width::W64),
+    decl("f14", Width::W64),
+    decl("f15", Width::W64),
+    decl("f16", Width::W64),
+    decl("f17", Width::W64),
+    decl("f18", Width::W64),
+    decl("f19", Width::W64),
+    decl("f20", Width::W64),
+    decl("f21", Width::W64),
+    decl("f22", Width::W64),
+    decl("f23", Width::W64),
+    decl("f24", Width::W64),
+    decl("f25", Width::W64),
+    decl("f26", Width::W64),
+    decl("f27", Width::W64),
+    decl("f28", Width::W64),
+    decl("f29", Width::W64),
+    decl("f30", Width::W64),
+    decl("f31", Width::W64),
+    decl("fpscr", Width::W32),
 ];
 
 /// The register file.
@@ -114,3 +147,12 @@ pub const OV: Reg = Reg(67);
 pub const CA: Reg = Reg(68);
 /// XER byte count (bits 57 to 63 in IBM order).
 pub const XERBC: Reg = Reg(69);
+
+/// Floating-point register `n` (0 to 31).
+pub fn fpr(n: u8) -> Reg {
+    assert!(n < 32, "f{n} is not a floating-point register");
+    Reg(70 + u16::from(n))
+}
+
+/// The floating-point status and control register.
+pub const FPSCR: Reg = Reg(102);

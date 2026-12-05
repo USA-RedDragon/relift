@@ -5,6 +5,7 @@
 //! FPU, VMX, VMX128 and paired singles come next (`.work/design/ppc-guests.md`).
 
 pub mod decode;
+pub mod fpcore;
 pub mod lift;
 pub mod regs;
 

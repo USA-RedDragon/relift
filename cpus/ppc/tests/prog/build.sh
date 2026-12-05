@@ -20,4 +20,11 @@ for t in ppc32:powerpc-unknown-linux-gnu ppc64:powerpc64-unknown-linux-gnu; do
     clang --target="$triple" $abi -O2 -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -mno-altivec -fno-vectorize -fno-slp-vectorize \
         -nostdlib -static -fuse-ld=lld -Wl,--image-base=0x10000000 -Wl,-e,_start \
         -o "$out/gpr-$name" "$here/start.S" "$here/gpr.c"
+    wide=
+    if [ "$name" = ppc64 ]; then
+        wide=-DWIDE
+    fi
+    clang --target="$triple" $abi $wide -O2 -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -mno-altivec -fno-vectorize -fno-slp-vectorize \
+        -nostdlib -static -fuse-ld=lld -Wl,--image-base=0x10000000 -Wl,-e,_start \
+        -o "$out/fp-$name" "$here/start.S" "$here/fp.c"
 done
