@@ -708,6 +708,12 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         *pend = 1;
         return rl_pend_exit_process(c, 128 + MAC_SIGABRT), 0;
     }
+    case 336:
+        return mac_proc_info(a, r);
+    case 483:
+        return mac_csrctl(a);
+    case 38:
+        return mac_crossarch_trap();
     default:
         if (rl_report_unknown(0x4253440000000000ull | nr, "macos", "system call %u (%s) is not implemented (returns ENOSYS)", nr,
                               mac_bsd_name(nr) ? mac_bsd_name(nr) : "?"))

@@ -257,3 +257,44 @@ TEST(port_traps_answer_success_and_never_block)
     for (unsigned i = 0; i < sizeof port_traps / sizeof *port_traps; i++)
         CHECK_EQ(mac_mach(NULL, NULL, port_traps[i], a), 0u);
 }
+
+TEST(the_short_bsd_info_answers_this_process)
+{
+    uint8_t *mem = NULL;
+    static const rl_guest_desc guest = { .name = "macos", .page_size = MAC_PAGE, .address_bits = 47, .tick_hz = 24000000 };
+    if (!mac.vm.base) {
+        CHECK(rl_core_init(&guest, rl_arm64_cpu()) == 0);
+        CHECK(rl_vm_init(&mac.vm, MAC_RESERVE_BITS, 0) == 0);
+    }
+    mem = mac.vm.base;
+    CHECK(mem != NULL);
+    CHECK(rl_vm_set(&mac.vm, 0x220000000ull, MAC_PAGE, RL_VM_RW, 1, RL_VM_FRESH) == 0);
+    const uint64_t buf = 0x220000000ull;
+    uint64_t a[8] = { 2, (uint64_t)getpid(), 13, 1, buf, 64, 0, 0 }, r[2] = { 0, 0 };
+    CHECK_EQ(mac_proc_info(a, r), 0);
+    CHECK_EQ(r[0], 64u);
+    uint32_t w[16];
+    rl_vm_kernel_read(&mac.vm, w, buf, sizeof w);
+    CHECK_EQ(w[0], (uint32_t)getpid());
+    CHECK_EQ(w[1], (uint32_t)getppid());
+    CHECK_EQ(w[3], 2u);
+    CHECK_EQ(w[8] & 0x404010u, 0x404010u);
+    CHECK_EQ(w[8] & ~0x404092u, 0u);
+    CHECK_EQ(w[9], (uint32_t)geteuid());
+    CHECK_EQ(w[15], 0u);
+    a[5] = 63;
+    CHECK_EQ(mac_proc_info(a, r), 22);
+    a[1] = (uint64_t)getpid() + 1;
+    a[5] = 64;
+    CHECK_EQ(mac_proc_info(a, r), 3);
+    uint64_t d[8] = { 0xf, (uint64_t)getpid(), 0, 0, 0x1f1b03ac0ull, 0x170, 0, 0 };
+    CHECK_EQ(mac_proc_info(d, r), 0);
+    CHECK_EQ(mac_dyld_images(), 0x1f1b03ac0ull);
+}
+
+TEST(csrctl_check_is_refused_and_crossarch_is_not_translated)
+{
+    const uint64_t check[8] = { 0, 0x16fdff0dcull, 4, 0, 0, 0, 0, 0 };
+    CHECK_EQ(mac_csrctl(check), 1);
+    CHECK_EQ(mac_crossarch_trap(), 45);
+}
