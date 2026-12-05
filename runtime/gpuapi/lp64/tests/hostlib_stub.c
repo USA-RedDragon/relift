@@ -21,8 +21,10 @@ void *rl_hostlib_sym(void *lib, const char *name) { return lib ? dlsym(lib, name
 
 void *tg64_present_open(uint32_t *w, uint32_t *h)
 {
-    *w = 160;
-    *h = 120;
+    if (!*w || !*h) {
+        *w = 160;
+        *h = 120;
+    }
     return 0;
 }
 

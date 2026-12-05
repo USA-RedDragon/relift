@@ -20,6 +20,7 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 /** @brief The EGL soname. */
 #define TG64_EGL "libEGL.so.1"
@@ -27,6 +28,9 @@
 /** @brief EGL constants. */
 enum {
     TG64_EGL_PLATFORM_SURFACELESS = 0x31DD,
+    TG64_EGL_PLATFORM_X11 = 0x31D5,
+    /** @brief XWindowAttributes on LP64: width and height are the ints at 8 and 12; the whole is 136 bytes. */
+    TG64_XWA_SIZE = 256,
     TG64_EGL_SURFACE_TYPE = 0x3033,
     TG64_EGL_NONE = 0x3038,
     TG64_EGL_WIDTH = 0x3057,
@@ -73,10 +77,15 @@ static void *tg64_relift_display(void)
     return d;
 }
 
+/** @brief The guest's X11 Display the guest gave EGL (a guest address), 0 for none: its windows' sizes come from it. */
+static uint64_t tg64_x_display;
+
 uint64_t tgh_eglGetDisplay(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
+    if (tg64_ai(k, 0))
+        __atomic_store_n(&tg64_x_display, tg64_ai(k, 0), __ATOMIC_RELEASE);
     tg64_set_ret(c, (uint64_t)(uintptr_t)tg64_relift_display());
     return tg64_end(k);
 }
@@ -85,6 +94,8 @@ uint64_t tgh_eglGetPlatformDisplay(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
+    if (tg64_ai(k, 0) == TG64_EGL_PLATFORM_X11 && tg64_ai(k, 1))
+        __atomic_store_n(&tg64_x_display, tg64_ai(k, 1), __ATOMIC_RELEASE);
     tg64_set_ret(c, (uint64_t)(uintptr_t)tg64_relift_display());
     return tg64_end(k);
 }
@@ -137,10 +148,35 @@ uint64_t tgh_eglGetConfigAttrib(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
-/** @brief Makes the guest's window surface: a host pbuffer of relift's window size. */
-static void *tg64_window_surface(void *dpy, void *cfg)
+/**
+ * @brief The size of the guest's X window xwin, asked of the guest's own lifted libX11 (XGetWindowAttributes) on the
+ * display the guest gave EGL; 0 by 0 when there is none to ask.
+ */
+static void tg64_x_window_size(tg64_call *k, uint64_t xwin, uint32_t *w, uint32_t *h)
+{
+    uint64_t dpy = __atomic_load_n(&tg64_x_display, __ATOMIC_ACQUIRE);
+    uint64_t fn = tg64_guest_symbol("libX11.so.6", "XGetWindowAttributes");
+    if (!dpy || !xwin || !fn)
+        return;
+    uint64_t at = tg64_guest_alloc(TG64_XWA_SIZE);
+    if (!at)
+        return;
+    const uint64_t args[3] = {dpy, xwin, at};
+    if (tg64_guest_call(k, fn, args, 3)) {
+        int32_t x, y;
+        memcpy(&x, k->mem + at + 8, 4);
+        memcpy(&y, k->mem + at + 12, 4);
+        if (x > 0 && y > 0 && x <= 16384 && y <= 16384)
+            *w = (uint32_t)x, *h = (uint32_t)y;
+    }
+    tg64_guest_free(at, TG64_XWA_SIZE);
+}
+
+/** @brief Makes the guest's window surface for X window xwin: a host pbuffer of that window's size. */
+static void *tg64_window_surface(tg64_call *k, void *dpy, void *cfg, uint64_t xwin)
 {
     uint32_t w = 0, h = 0;
+    tg64_x_window_size(k, xwin, &w, &h);
     void *win = tg64_present_open(&w, &h);
     const int32_t attrs[] = {TG64_EGL_WIDTH, (int32_t)w, TG64_EGL_HEIGHT, (int32_t)h, TG64_EGL_NONE};
     void *s = ((void *(*)(void *, void *, const int32_t *))tg64_egl_fn("eglCreatePbufferSurface"))(dpy, cfg, attrs);
@@ -165,14 +201,22 @@ uint64_t tgh_eglCreateWindowSurface(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
-    void *s = tg64_window_surface((void *)(uintptr_t)tg64_ai(k, 0), (void *)(uintptr_t)tg64_ai(k, 1));
+    void *s = tg64_window_surface(k, (void *)(uintptr_t)tg64_ai(k, 0), (void *)(uintptr_t)tg64_ai(k, 1), tg64_ai(k, 2));
     tg64_set_ret(c, (uint64_t)(uintptr_t)s);
     return tg64_end(k);
 }
 
+/** @brief The platform form takes a pointer to the native window (for X11, to its Window). */
 uint64_t tgh_eglCreatePlatformWindowSurface(rl_ctx *c, uint8_t *mem)
 {
-    return tgh_eglCreateWindowSurface(c, mem);
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    uint64_t p = tg64_ai(k, 2), xwin = 0;
+    if (p)
+        memcpy(&xwin, mem + p, 8);
+    void *s = tg64_window_surface(k, (void *)(uintptr_t)tg64_ai(k, 0), (void *)(uintptr_t)tg64_ai(k, 1), xwin);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)s);
+    return tg64_end(k);
 }
 
 uint64_t tgh_eglDestroySurface(rl_ctx *c, uint8_t *mem)
