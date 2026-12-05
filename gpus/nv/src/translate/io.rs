@@ -139,6 +139,22 @@ pub const PUSH_WRITTEN_PAGES: u32 = 16;
 /// [`super::Interface::first_task_array`]).
 pub const PUSH_FIRST_TASKS: u32 = 32;
 
+/// Byte offset in a compute program's fixed-state push constant block, on
+/// a host that mirrors guest memory, of the 64-bit device address of the
+/// written-word mask: a store or atomic of whole words through a compute
+/// base sets, for each word it writes inside the window at
+/// [`PUSH_WORD_WINDOW`], bit `w % 32` of 32-bit mask word `w / 32`, where
+/// `w` is the word's offset from the window's start over 4. The runtime
+/// then copies back over the dispatch's bytes only the words the program
+/// wrote. It follows a geometry program's words ([`gscomp::PUSH_GS_OUT`]),
+/// whose members a compute program's block declares unused before it.
+pub const PUSH_WORD_MASK: u32 = 64;
+
+/// Byte offset of the written-word mask's window: the low word of the
+/// window's first guest GPU address, then its size in bytes (0: no window,
+/// nothing is marked).
+pub const PUSH_WORD_WINDOW: u32 = 72;
+
 /// Bits of the written-page bitmap (a power of two).
 pub const WRITTEN_PAGE_BITS: u32 = 1 << 20;
 
@@ -638,10 +654,16 @@ impl Ctx {
         let xfb = self.xfb_memory() || gs;
         let v2 = self.m.t_vec(u, 2);
         let first_tasks = self.io.mesh.first_tasks();
+        let word_mask = self.word_mask_on();
         // A geometry program as compute is never a mesh program: their
-        // push words from offset 32 do not meet.
-        let st = if gs {
-            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2, v2, u, v2])
+        // push words from offset 32 do not meet. The written-word mask
+        // (compute programs only) follows the geometry words, at offset 64.
+        let st = if gs || word_mask {
+            let mut m = vec![f, f, u, u, v2, v2, v2, v2, u, v2];
+            if word_mask {
+                m.extend([v2, v2]);
+            }
+            self.m.t_struct_unique(&m)
         } else if first_tasks {
             self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2])
         } else if xfb {
@@ -656,19 +678,23 @@ impl Ctx {
         self.m.member_deco(st, 1, 35, &[PUSH_ALPHA_REF]);
         self.m.member_deco(st, 2, 35, &[PUSH_SCALED_UNSIGNED]);
         self.m.member_deco(st, 3, 35, &[PUSH_SCALED_SIGNED]);
-        if self.host.mirror_writes || xfb || first_tasks {
+        if self.host.mirror_writes || xfb || first_tasks || word_mask {
             self.m.member_deco(st, 4, 35, &[PUSH_WRITTEN_PAGES]);
         }
-        if xfb || first_tasks {
+        if xfb || first_tasks || word_mask {
             self.m.member_deco(st, 5, 35, &[xfb::PUSH_XFB_SCRATCH]);
         }
-        if gs {
+        if gs || word_mask {
             self.m.member_deco(st, 6, 35, &[gscomp::PUSH_GS_RECORDS]);
             self.m.member_deco(st, 7, 35, &[gscomp::PUSH_GS_TABLE]);
             self.m.member_deco(st, 8, 35, &[gscomp::PUSH_GS_COUNT]);
             self.m.member_deco(st, 9, 35, &[gscomp::PUSH_GS_OUT]);
         } else if first_tasks {
             self.m.member_deco(st, 6, 35, &[PUSH_FIRST_TASKS]);
+        }
+        if word_mask {
+            self.m.member_deco(st, 10, 35, &[PUSH_WORD_MASK]);
+            self.m.member_deco(st, 11, 35, &[PUSH_WORD_WINDOW]);
         }
         let p = self.m.t_ptr(PUSH_CONSTANT, st);
         let var = self.m.global(p, PUSH_CONSTANT);
@@ -725,6 +751,31 @@ impl Ctx {
         let lo = self.m.emit(op::COMPOSITE_EXTRACT, u, &[w, 0]);
         let hi = self.m.emit(op::COMPOSITE_EXTRACT, u, &[w, 1]);
         (lo, hi)
+    }
+
+    /// Whether the program's push constant block holds the written-word
+    /// mask's address and window: a compute program on a host that mirrors
+    /// guest memory and has buffer device addresses.
+    pub(crate) fn word_mask_on(&self) -> bool {
+        self.stage == super::Stage::Compute && self.host.mirror_writes && self.host.bda
+    }
+
+    /// The (low, high) words of the written-word mask's address and the
+    /// window's (low address word, size) (see [`PUSH_WORD_MASK`]).
+    pub(crate) fn push_word_mask(&mut self) -> (u32, u32, u32, u32) {
+        let var = self.push_block();
+        let u = self.u32t();
+        let v2 = self.m.t_vec(u, 2);
+        let p = self.m.t_ptr(PUSH_CONSTANT, v2);
+        let mut words = [0u32; 4];
+        for (k, member) in [10u32, 11].into_iter().enumerate() {
+            let i = self.m.c_u32(member);
+            let ptr = self.m.emit(op::ACCESS_CHAIN, p, &[var, i]);
+            let w = self.m.emit(op::LOAD, v2, &[ptr]);
+            words[2 * k] = self.m.emit(op::COMPOSITE_EXTRACT, u, &[w, 0]);
+            words[2 * k + 1] = self.m.emit(op::COMPOSITE_EXTRACT, u, &[w, 1]);
+        }
+        (words[0], words[1], words[2], words[3])
     }
 
     /// The (low, high) words of the address of an indirect mesh draw's

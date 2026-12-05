@@ -851,3 +851,58 @@ fn a_geometry_program_for_the_compute_back_end_reads_vertices_from_memory() {
     assert_eq!((m.record_bytes, m.slots_per_primitive), (20, 1));
     assert!(s.interface.global_store);
 }
+
+/// The push constant member offsets (OpMemberDecorate Offset) a module
+/// declares, in order.
+fn push_offsets(words: &[u32]) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut i = 5;
+    while i < words.len() {
+        let n = (words[i] >> 16) as usize;
+        if words[i] & 0xffff == 72 && n >= 5 && words[i + 3] == 35 {
+            out.push(words[i + 4]);
+        }
+        i += n.max(1);
+    }
+    out
+}
+
+/// A geometry program for the compute back end on a host that mirrors
+/// guest memory keeps its own push words from offset 32 (records, table,
+/// count, out) and no written-word mask, which only compute programs'
+/// stores through a compute base set and which lies after them.
+#[test]
+fn a_geometry_program_as_compute_keeps_its_push_words_before_the_word_mask() {
+    use relift_gpu_nv::translate::{HostProfile, PUSH_WORD_MASK, PUSH_WORD_WINDOW};
+    let mut code = handles(0, &[4]);
+    code.extend([
+        mov_imm(1, 0),
+        ald(8, 0x80, 4, 4, false, false),
+        ast(0x80, 8, 1, 4, false),
+        out(OUT_EMIT, 1, 1),
+        out(OUT_FINAL, RZ, 1),
+    ]);
+    let sph = [(0, 1 << 28), (2, 1 << 24), (3, 1 << 24), (4, 1)];
+    let p = program(4, &sph, &code);
+    let host = HostProfile::presets()
+        .into_iter()
+        .find(|h| h.mirror_writes && h.bda)
+        .expect("a mirroring preset");
+    let o = Options {
+        gs_compute: true,
+        host,
+        xfb: Some(point_capture(&[0x20, 0x21, 0x22, 0x24], 16)),
+        ..Options::default()
+    };
+    let s = translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
+    let offs = push_offsets(&s.spirv);
+    for at in [32, 40, 48, 56] {
+        assert!(offs.contains(&at), "geometry push word at {at}: {offs:?}");
+    }
+    assert!(PUSH_WORD_MASK >= 64 && PUSH_WORD_WINDOW == PUSH_WORD_MASK + 8);
+    assert!(
+        !offs.contains(&PUSH_WORD_MASK) && !offs.contains(&PUSH_WORD_WINDOW),
+        "{offs:?}"
+    );
+    assert!(!s.interface.word_mask);
+}

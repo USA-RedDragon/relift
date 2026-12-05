@@ -342,7 +342,16 @@ typedef struct fixed_push {
             uint64_t gs_out;
         };
     };
+    /**
+     * @brief A compute program's written-word mask (PUSH_WORD_MASK): its device address, then the low word of the
+     * guest GPU address of its window's first byte and the window's size in bytes. A size of 0 marks nothing.
+     */
+    uint64_t word_mask;
+    uint32_t word_window[2];
 } fixed_push;
+_Static_assert(offsetof(fixed_push, gs_out) == 56, "PUSH_GS_OUT");
+_Static_assert(offsetof(fixed_push, word_mask) == 64, "PUSH_WORD_MASK");
+_Static_assert(offsetof(fixed_push, word_window) == 72, "PUSH_WORD_WINDOW");
 
 typedef nvn_module module;
 
