@@ -1,0 +1,47 @@
+# Seconds a hosted Linux runner spends building and running the cases of
+# each ROM of ci_cases.toml (release and dev builds together), from the
+# Game Boy corpus job's log. ci_corpus.py --part deals the ROMs to parts by
+# these, so the parts take about as long; a ROM missing here counts as the
+# median. Refresh them from a run's log when the parts drift apart.
+
+"age-test-roms/halt/ei-halt-dmgC-cgbBCE.gb" = 70
+"age-test-roms/m3-bg-bgp/m3-bg-bgp.gb" = 31
+"blargg/cpu_instrs/cpu_instrs.gb" = 319
+"blargg/cpu_instrs/individual/01-special.gb" = 24
+"blargg/halt_bug.gb" = 48
+"blargg/mem_timing-2/mem_timing.gb" = 67
+"blargg/mem_timing-2/rom_singles/01-read_timing.gb" = 53
+"blargg/oam_bug/oam_bug.gb" = 171
+"bully/bully.gb" = 99
+"cb-fetch-dma.gb" = 9
+"cgb-acid-hell/cgb-acid-hell.gbc" = 126
+"cgb-acid2/cgb-acid2.gbc" = 29
+"dmg-acid2/dmg-acid2.gb" = 25
+"gambatte/bgen/bgoff_bgon_sprite_above_window.gbc" = 10
+"gambatte/cgbpal_m3/cgbpal_m3end_1_cgb04c_out7.gbc" = 5
+"gambatte/oamdma/oamdma_src0000_srambankchange_1_dmg08_cgb04c_out4.gbc" = 10
+"gambatte/scx_during_m3/scx_0363c0/scx_during_m3_4.gbc" = 9
+"gambatte/sound/ch1_duty0_pattern_pos0_dmg08_cgb04c_outaudio0.gbc" = 3
+"gambatte/sound/ch1_duty0_pattern_pos7_dmg08_cgb04c_outaudio1.gbc" = 3
+"gbmicrotest/000-oam_lock.gb" = 2
+"gbmicrotest/oam_read_l1_d.gb" = 3
+"little-things-gb/firstwhite.gb" = 19
+"little-things-gb/tellinglys.gb" = 225
+"mbc3-tester/mbc3-tester.gb" = 143
+"mealybug-tearoom-tests/ppu/m2_win_en_toggle.gb" = 18
+"mooneye-test-suite-wilbertpol/acceptance/add_sp_e_timing.gb" = 24
+"mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_0_write-GS.gb" = 22
+"mooneye-test-suite-wilbertpol/madness/mgb_oam_dma_halt_sprites.gb" = 32
+"mooneye-test-suite-wilbertpol/manual-only/sprite_priority.gb" = 21
+"mooneye-test-suite/acceptance/add_sp_e_timing.gb" = 22
+"mooneye-test-suite/acceptance/reti_intr_timing.gb" = 19
+"mooneye-test-suite/madness/mgb_oam_dma_halt_sprites.gb" = 25
+"rtc3test/rtc3test.gb" = 181
+"same-suite/apu/channel_1/channel_1_align_cpu.gb" = 24
+"same-suite/dma/gbc_dma_cont.gb" = 10
+"same-suite/sgb/command_mlt_req.gb" = 21
+"scribbltests/lycscx/lycscx.gb" = 3
+"scribbltests/scxly/scxly.gb" = 3
+"scribbltests/statcount/statcount-auto.gb" = 25
+"strikethrough/strikethrough.gb" = 21
+"turtle-tests/window_y_trigger/window_y_trigger.gb" = 16
