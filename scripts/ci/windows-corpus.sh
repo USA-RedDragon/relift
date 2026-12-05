@@ -17,7 +17,9 @@
 # Needs: the pinned wine-stable in /opt/wine-stable, Xvfb (xvfb-run), zig, the
 # Vulkan loader, the relift binary (RELIFT) and the lavapipe build of
 # windows-lavapipe.sh.
-# Usage: [RELIFT=path] windows-corpus.sh
+# With PART/PARTS (such as 1/2), only the programs dealt to that part, by name
+# in order: the lift of each takes about a minute.
+# Usage: [RELIFT=path] windows-corpus.sh [PART/PARTS]
 . "$(dirname "$0")/lib.sh"
 
 export RELIFT_CI=1
@@ -65,6 +67,14 @@ if [ -z "${XVFB_INNER:-}" ]; then
 fi
 
 export LIFT_FLAGS=${LIFT_FLAGS-}
+if [ -n "${1:-}" ]; then
+  part=${1%/*} parts=${1#*/}
+  names=$(for s in "$corpus"/*.c "$corpus"/*.cpp; do basename "${s%.*}"; done | LC_ALL=C sort)
+  PROGRAMS=$(echo "$names" | awk -v p="$part" -v n="$parts" '(NR - 1) % n == p - 1' | tr '\n' ' ')
+  [ -n "${PROGRAMS// /}" ] || { echo "windows-corpus: no program in part $1" >&2; exit 1; }
+  export PROGRAMS
+  echo "part $1: $PROGRAMS"
+fi
 work="$CI_WORK/windows-corpus"
 rm -rf "$work"
 mkdir -p "$work"
