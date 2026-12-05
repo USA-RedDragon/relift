@@ -48,9 +48,9 @@ uint64_t tg64_guest_slot(rl_fn fn);
 uint64_t tg64_guest_symbol(const char *soname, const char *name);
 
 /**
- * @brief Opens relift's window for a guest window surface and gives the
- * surface size: RELIFT_GL_SIZE (WIDTHxHEIGHT, default 640x480). The window
- * is NULL when the run is headless.
+ * @brief Opens relift's window for a guest window surface of *w by *h pixels (the guest's own window size); when the
+ * size is not known (0), gives RELIFT_GL_SIZE (WIDTHxHEIGHT, default 640x480). The window is NULL when the run is
+ * headless.
  */
 void *tg64_present_open(uint32_t *w, uint32_t *h);
 /** @brief Shows a frame of w by h RGBA pixels, bottom row first (as glReadPixels gives it), in the window tg64_present_open gave. */

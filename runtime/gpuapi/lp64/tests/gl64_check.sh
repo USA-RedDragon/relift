@@ -67,6 +67,13 @@ for arch in x86_64 aarch64; do
         echo "gl64: $arch resolves fewer GL names than native" >&2
         status=1
     fi
+    if run "$out/gl64_harness_$arch" --window-size > "$out/wsize-$arch.txt"; then
+        echo "gl64: $arch $(tail -1 "$out/wsize-$arch.txt")"
+    else
+        cat "$out/wsize-$arch.txt"
+        echo "gl64: $arch a window surface does not take its X window's size" >&2
+        status=1
+    fi
     if run "$out/gl64_harness_$arch" --debug-output > "$out/debug-$arch.txt"; then
         echo "gl64: $arch $(cat "$out/debug-$arch.txt")"
     else

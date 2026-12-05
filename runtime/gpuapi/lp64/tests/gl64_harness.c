@@ -63,8 +63,13 @@ uint64_t tg64_guest_slot(rl_fn fn)
     return 0x8000;
 }
 
+/** @brief The guest address of the harness's XGetWindowAttributes (the guest's lifted libX11 stands in). */
+#define XGWA_FN 0x7200000000ull
+
 uint64_t tg64_guest_symbol(const char *soname, const char *name)
 {
+    if (strcmp(soname, "libX11.so.6") == 0 && strcmp(name, "XGetWindowAttributes") == 0)
+        return XGWA_FN;
     const tg64_lib *libs[] = {&tg_lib_gl, &tg_lib_egl};
     for (unsigned l = 0; l < 2; l++)
         if (strcmp(libs[l]->soname, soname) == 0)
@@ -228,6 +233,25 @@ static uint64_t debug_guest_fn(rl_ctx *c, uint8_t *m);
  */
 int rl_call_guest(rl_ctx *c, uint8_t *m, uint64_t entry)
 {
+    if (entry == XGWA_FN) {
+        /* XGetWindowAttributes(dpy, window, attrs): an 800x600 window 0x42 on display 0x1234; Status 1. */
+#ifdef TG64_X64
+        uint64_t dpy = c->r[7], win = c->r[6], at = c->r[2];
+#else
+        uint64_t dpy = c->x[0], win = c->x[1], at = c->x[2];
+#endif
+        int ok = dpy == 0x1234 && win == 0x42;
+        if (ok) {
+            int32_t wh[2] = {800, 600};
+            memcpy(m + at + 8, wh, 8);
+        }
+#ifdef TG64_X64
+        c->r[0] = (uint64_t)ok;
+#else
+        c->x[0] = (uint64_t)ok;
+#endif
+        return RL_OK;
+    }
     if (entry != DEBUG_FN) {
         fprintf(stderr, "harness: a guest call to %llx\n", (unsigned long long)entry);
         exit(2);
@@ -297,6 +321,29 @@ static int debug_output(void)
     return debug_seen == 2 && strcmp(debug_text, "from a driver thread") == 0 ? 0 : 8;
 }
 
+/**
+ * @brief A window surface has the size of the guest's X window, asked of the guest's XGetWindowAttributes on the
+ * display it gave eglGetDisplay (Neverball: an 800x600 window read back at a fixed 640x480 lost its top rows).
+ */
+static int window_size(void)
+{
+    gaddr d = EGLC("eglGetDisplay", I(0x1234));
+    const int32_t attrs[] = {EGL_SURFACE_TYPE_, 4 /* EGL_WINDOW_BIT */, EGL_RENDERABLE_TYPE_, EGL_OPENGL_BIT_, EGL_NONE_};
+    gaddr cfgs = galloc(8), n = galloc(4);
+    EGLC("eglChooseConfig", I(d), I(ints(attrs, sizeof attrs / 4)), I(cfgs), I(1), I(n));
+    uint64_t s = EGLC("eglCreateWindowSurface", I(d), I(rd64(cfgs)), I(0x42), I(0));
+    gaddr w = galloc(4), h = galloc(4);
+    EGLC("eglQuerySurface", I(d), I(s), I(EGL_WIDTH_), I(w));
+    EGLC("eglQuerySurface", I(d), I(s), I(EGL_HEIGHT_), I(h));
+    gaddr win = galloc(8);
+    memcpy(gp(win), &(uint64_t){0x42}, 8);
+    uint64_t s2 = EGLC("eglCreatePlatformWindowSurface", I(d), I(rd64(cfgs)), I(win), I(0));
+    gaddr w2 = galloc(4);
+    EGLC("eglQuerySurface", I(d), I(s2), I(EGL_WIDTH_), I(w2));
+    printf("window surface %ux%u, platform form width %u\n", rd32(w), rd32(h), rd32(w2));
+    return s && rd32(w) == 800 && rd32(h) == 600 && s2 && rd32(w2) == 800 ? 0 : 9;
+}
+
 int main(int argc, char **argv)
 {
     mem = mmap(NULL, WINDOW, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -310,6 +357,8 @@ int main(int argc, char **argv)
     gl_context();
     if (argc > 2 && strcmp(argv[1], "--names") == 0)
         return resolve_names(argv[2]);
+    if (argc > 1 && strcmp(argv[1], "--window-size") == 0)
+        return window_size();
     if (argc > 1 && strcmp(argv[1], "--debug-output") == 0)
         return debug_output();
     scenario(argc > 1 ? argv[1] : NULL);

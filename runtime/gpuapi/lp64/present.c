@@ -12,12 +12,15 @@
 
 void *tg64_present_open(uint32_t *w, uint32_t *h)
 {
-    unsigned x = 640, y = 480;
-    const char *s = getenv("RELIFT_GL_SIZE");
-    if (s && sscanf(s, "%ux%u", &x, &y) != 2)
-        x = 640, y = 480;
-    *w = x;
-    *h = y;
+    if (!*w || !*h) {
+        unsigned x = 640, y = 480;
+        const char *s = getenv("RELIFT_GL_SIZE");
+        if (s && sscanf(s, "%ux%u", &x, &y) != 2)
+            x = 640, y = 480;
+        *w = x;
+        *h = y;
+    }
+    uint32_t x = *w, y = *h;
     const rl_window_backend *b = rl_window_backend_current();
     return b ? (void *)b->open("relift", x, y) : NULL;
 }
