@@ -105,9 +105,18 @@ because Xenia's corpus expects that and Xenia keeps its fused path off so
 its tests pass, while the ISA and the Cell PPE fuse; and the estimates
 use the Cell PPE's tables (RPCS3). Neither is checked on a Xenon.
 `tests/prog/vmxfp.c` covers the rest, with NJ off and on, against
-`qemu-ppc64 -cpu 970` and the default CPU. Every Xenia vector test the
-model decodes passes; the 45 left are VMX128 (`VEC_OUTSIDE`). Not yet:
-the VMX128 encodings. The plan is in
+`qemu-ppc64 -cpu 970` and the default CPU.
+
+VMX128 (`sail/vmx128.sail`): Xenon's encodings in opcodes 4, 5 and 6
+with 7-bit register fields, from Xenia's opcode table and field layouts,
+since no public manual describes them: the VMX counterparts on all 128
+registers, plus vmaddfp128, vmaddcfp128, vnmsubfp128, the dot products
+vmsum3fp128 and vmsum4fp128, vpermwi128, vrlimi128, and vpkd3d128 and
+vupkd3d128 (Direct3D vertex formats). Every vector instruction of
+Xenia's opcode table (239) decodes to its namesake, and all 314 Xenia
+vector tests pass (the extractor encodes VMX128 itself, since llvm-mc
+does not know it). The dot product's summation order and the half
+conversions follow Xenia, not a Xenon. The plan is in
 `.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
 runtime CPU layer.
 
