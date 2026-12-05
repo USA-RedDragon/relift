@@ -36,7 +36,7 @@ Smaller entries below that touch these folders say so.
 | 3. Runtime and hosts | Windows, macOS, Linux arm64, Android, iOS, presentation, packaging, web |
 | 4. Player features | Anti-aliasing and upscalers, save states, input, launcher |
 | 5. Tooling, CI and docs | Test-ROM coverage, CI jobs, commands, docs |
-| 6. New guests | WebAssembly, macOS, NES, Genesis, PS1, SNES, 3DS, later systems |
+| 6. New guests | WebAssembly, macOS, NES, Genesis, PS1, SNES, 3DS, 32-bit PowerPC Linux, GameCube, PS3 SPU, later systems |
 
 ---
 
@@ -368,22 +368,29 @@ The Linux guests for IA-32 and x86-64 programs (`guests/linux`, `runtime/guests/
 - Where: `runtime/guests/linux/arch_x64.c`, `arch_i386.c`, `runtime/core/gdbstub.c`; `scripts/ci/gdb-linux.sh` is the arm64 check.
 - Verify: `scripts/ci/gdb-linux.sh` with an x86-64 program.
 
+#### Neverball: 64-bit GL games fail at the final link (small, fix on a branch, untested)
+
+- On branch `lane/linux-game-2` (not on main): Neverball, the open-source tilt-and-roll 3D game, lifted as an x86-64 Linux binary with libGL forwarded, compiles every object (3,488 C files, 5.9 GB of C, relift's peak 31.2 GB RSS) and fails only at the final link on undefined `tg64_present*`: the commit that added `runtime/gpuapi/lp64/present.c` never added it to the files the 64-bit thunks link, so every x86-64 or arm64 game that wraps libGL fails there. The fix, 8dbe2eb49 with the test `a_64_bit_guest_links_every_support_file_of_the_lp64_thunks`, is on that branch and has not been run yet (an earlier "tests pass" ran 0 tests, `--bin` instead of `--lib`).
+- Before the GL wrap the closure was 271 MB of guest code with Mesa, and relift was killed for memory at 48.5 GB.
+- Verify: the lp64 test run and passing, then Neverball built and run headless to its title screen.
+
 #### Running a real game (large, open ended)
 
-- Missing: every x86 and x86-64 test is a program built from the repository's own sources (`guests/linux/guest/corpus`) or the wrapped-library thunk tests (`guests/linux/thunkgen`, `runtime/guests/linux/thunks`: zlib, SDL2, OpenGL 1.x and 2.x, ALSA); no game is part of the tests, and the first one will show what the thunk sets and the system services lack.
+- Missing: every x86 and x86-64 test on main is a program built from the repository's own sources (`guests/linux/guest/corpus`) or the wrapped-library thunk tests (`guests/linux/thunkgen`, `runtime/guests/linux/thunks`: zlib, SDL2, OpenGL 1.x and 2.x, ALSA); no game is part of the tests, and the first one will show what the thunk sets and the system services lack.
 - Why: the point of the guest is games; each real program finds gaps a corpus does not.
 - Where: `guests/linux/thunkgen/libs/*.toml` (the libraries that are forwarded), `runtime/guests/linux`.
 - Verify: a run of a program you own, with the stop reports as the list of work; add each fix with a corpus or layer test, never a per-game hack.
 
 ### Windows
 
-The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windows.rs`) is in the coordinate-first list. What it does today: `relift import` takes an x86-64 PE program (its `.exe` and the DLLs it ships), lifts only those images, writes each back as a host PE of the same name, base and layout so the real loader resolves imports against the real system DLLs, and `relift run` runs it natively on Windows or under Wine elsewhere. System calls go to the real system DLLs, guest functions the system takes as callbacks get reverse stubs (`runtime/guests/windows/callbacks.txt`, generated tables from the Win32 metadata in `gen/win32-callbacks.txt`), and C++ and SEH exceptions work. The corpus in `guests/windows/guest/corpus` (hello, files, floats, threads, callbacks, C++, SEH, a window with drawn pixels, a D3D11 triangle and a Vulkan triangle) matches native output under Wine and in a Windows 11 virtual machine, on more than one Direct3D 11 provider.
+The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windows.rs`) is in the coordinate-first list. What it does today: `relift import` takes an x86-64 PE program (its `.exe` and the DLLs it ships), lifts only those images, writes each back as a host PE of the same name, base and layout so the real loader resolves imports against the real system DLLs, and `relift run` runs it natively on Windows or under Wine elsewhere. System calls go to the real system DLLs, guest functions the system takes as callbacks get reverse stubs (`runtime/guests/windows/callbacks.txt`, generated tables from the Win32 metadata in `gen/win32-callbacks.txt`), and C++ and SEH exceptions work. The corpus in `guests/windows/guest/corpus` (hello, files, floats, threads, callbacks, C++, SEH, a window with drawn pixels, a D3D11 triangle and a Vulkan triangle) matches native output under Wine and in a Windows 11 virtual machine, on more than one Direct3D 11 provider; CI runs it under Wine in two parts (`scripts/ci/windows-corpus.sh`).
 
-#### The Windows corpus has no CI job (small)
+#### Large images: Unity's Mono (medium, on branch `windows-m4`, not on main)
 
-- Missing: no job in `scripts/ci/all.sh` or `.github/workflows` builds or runs `guests/windows/guest/corpus` (a name search for `windows/guest/corpus`); the corpus runs by hand through `run.sh` and `vm-run.sh`.
-- Where: `guests/windows/guest/corpus/{build,lift,check,run}.sh`; `scripts/ci/wine.sh` is the Wine setup the cross jobs use.
-- Verify: a job under 15 minutes that lifts, runs under Wine and compares with `expected/`; a planted output change fails it. A lifted image is large (the design notes measure 860 MB for a 287 KB program built with `-O0`), so the job needs the shared lifted store.
+- Found on branch `windows-m4` (tip dd8a4159c, 23 commits not on main): Unity's `mono-2.0-bdwgc.dll` (SizeOfCode 0x572e00) lifts to a 2.27 GB code section in 3,524 objects. Two bugs came out of it, both fixed on that branch: Wine fills a section with one read and Linux returns at most 0x7ffff000 bytes a read, so the last 124 MiB loaded as zeros (dd8a4159c splits a section into pieces of at most 1 GiB); and the 3,524 objects made a 419 KB link command (4558c56c4 and 17d66e546 link through a response file). Native Mono under Wine 11.19 gives the same checksum as Linux mono (the branch's notes).
+- Missing: no record of a lifted Mono run after the split; the size itself (82 bytes of C per instruction in the branch's shard measurement) is the thing to bring down.
+- Where: `relift/src/windows.rs`, `core/build` (the response-file link), the branch's notes.
+- Verify: the lifted Mono DLL loaded by a Unity test program under Wine, output equal to the native run.
 
 #### A real D3D11 game (large)
 
@@ -674,8 +681,10 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 - Read first: the WebAssembly core specification and its test suite (Apache-2.0); `core/emit-wasm` for the opposite direction.
 - Verify: the specification's tests run through a build, with output equal to a reference engine's.
 
-### macOS (large, not started)
+### macOS (large, in progress on branch `mac-m1`, not on main)
 
+- On branch `mac-m1` (tip 1f3c5a71e, 33 commits not on main): an arm64 hello lifts with dyld and 46 shared-cache images (about 3.09 million instructions) and runs dyld and the libSystem initializers; it has not been seen to print. The guest runs on the Mac's own layout: 47-bit addresses with the top byte ignored for data only (TBID), because an M2 probe showed instruction-key PACs use bits 63:47 and data-key PACs 54:47 (3b647fa7f); the A64 templates gained a `_va47d` layout set (45 templates, the 1522 earlier ones byte-identical), and data accesses strip the tag so the exclusive monitor sees one address (1f3c5a71e). Restartable ranges are kept and acknowledged but not honored: no thread is moved to its recovery point until signal delivery exists. The layout's form check catches 42 of 45 forms (XPACD, XPACI and XPACLRI are missed).
+- Missing on main: everything below.
 - Missing: relift lifts no Mach-O program. `core/objfile` has an ELF reader (`elf.rs`) and a PE reader (`pe.rs`) and no Mach-O reader (checked by listing the folder; the Mach-O code in `core/build` and `core/info` only picks the link flags and the section name for relift's own builds). There is no `guests/macos` folder.
 - Why: a Mac guest would run x86-64 and arm64 Mac programs the way the Linux and Windows guests run theirs.
 - Plan: a Mach-O reader in `core/objfile`, a guest that lifts the program's own images and calls the system's libraries (the Windows guest, `guests/windows`, is the closer model than Linux's replaced system calls), and the arm64 side on the existing A64 lifter and the x86-64 side on `cpus/x86`. Open an issue with the plan first.
@@ -696,9 +705,10 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 - Read first: Sega Retro and the plutiedev hardware pages, the 68000 programmer's manual, ares (ISC) as an oracle and a source for ported device behavior.
 - Verify: 68000 known-answer sets (check licenses), public Genesis test ROMs, frame and audio hashes against ares.
 
-### Sony PlayStation (large)
+### Sony PlayStation (large, in progress on branch `mips-ps`, not on main)
 
-- Missing: `cpus/mips/src/r3000a` is a stub (the MIPS I decode table and the integer class) with no runtime layer, no GTE (the geometry coprocessor), and no guest.
+- On branch `mips-ps` (tip 424f762d4, 24 commits not on main, more uncommitted): the GPU software renderer (polygons, rectangles, lines, fills, VRAM transfers, 4/8/15-bit textures, the four blend modes, dithering, the mask bit) matches every pixel of the ps1-tests triangle, quad and transparency references, with draw timing fitted to ps1-tests' bandwidth logs (labeled inferred); the SPU has voices, the mixer, reverb, and CD-DA and XA-ADPCM with capture buffers; a lifted test PS-EXE runs. The oracle is Mednafen with a local SPU dump patch. Open there: the only recorded SPU comparison shows no sound from relift (Mednafen's first nonzero sample at 772, relift's none), and no CPU or GTE test-ROM suite runs end to end.
+- Missing on main: `cpus/mips/src/r3000a` is a stub (the MIPS I decode table and the integer class) with no runtime layer, no GTE (the geometry coprocessor), and no guest.
 - Plan: finish the `r3000a` profile (load delay slots, no FPU, no TLB, the GTE as COP2), a `runtime/cpus/mips` profile layer, then `guests/ps1` with the GPU, SPU, CD-ROM, DMA and memory card as devices; the BIOS is high level.
 - Read first: nocash PSX specs (psx-spx), `cpus/mips/README.md` (it notes what an R3000A layer adds).
 - Verify: public CPU and GTE test ROMs, an emulator oracle in `check/`.
@@ -717,6 +727,20 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 - Read first: 3dbrew.
 - Verify: public homebrew test programs, and checks like `relift-check` for the CPU profile.
 
+### 32-bit PowerPC Linux (medium, on branch `ppc`, not on main)
+
+- On branch `ppc` (tip 781fb6f4c): a PowerPC frontend and the Linux layer for 32-bit big-endian programs. All 19 static corpus programs match qemu-ppc recordings in the auto, trampoline and cold modes (57 of 57), and all 10 static-PIE builds (30 of 30), with big-endian dynamic sections and R_PPC relocations. Dynamically linked programs do not pass yet: the one recorded run, `args_env.dyn`, stops with exit 70.
+- The conditional-return gap: a conditional return or call through a register (`beqlr`, `bnectr`) leaves through a select of LR or CTR against the next address, which discovery treated as fully dynamic, so the fall-through was never lifted and the run stopped as missed code. 781fb6f4c gives that select its constant arm (also on branch `analyze-fallthrough`, 94cee4b9c); it is checked for no change on 56 arm64 and x86-64 programs, and how many PowerPC failures it closes is not recorded.
+- Also open there: ALSA and netlink ioctls refuse big-endian guests; 64-bit PowerPC.
+
+### GameCube (medium, on branch `gc-wii`, not on main)
+
+- On branch `gc-wii` (tip 96916a4ac): a supervisor test DOL's 33 UART lines equal Dolphin's interpreter and JIT, both on relift's IR interpreter and as emitted C; the 19 exception vectors libogc copies at start-up are lifted at build time from a boot trace; libogc's hello prints Dolphin's five lines on the IR interpreter only. Missing: hello lifted and run as emitted C (it needs a C runtime for the processor interface, the DSP mailbox, the decrementer and interrupts), and the hardware registers other than the UART only read back what was written.
+
+### PS3 SPU (medium, on branch `ps3`, not on main)
+
+- On branch `ps3` (tip 541dfb1ca): an SPU lifter generated from relift's own Sail model (integer, compare, branch, channel and single-precision forms), with each FP instruction checked on 4,000 operand sets against the ISA's rules. A probe built on that branch ran on a real PS3 and recorded 22,246 results (frest, frsqest, the double-precision forms and the conversions) in a file kept with the lane, not in git; it has not been compared with the model yet. Missing: double precision, and the estimate instructions and conversions at undefined scales, which stay unknown until that data is folded in.
+
 ### Later systems (large each, no plan yet)
 
-Dreamcast (SH-4 and PowerVR), GameCube and Wii (PowerPC), PlayStation 2 (R5900 MIPS and the vector units), Xbox 360 and PS3 (PowerPC with vector extensions) and Wii U are possible guests; none has code in the tree (`ls guests` shows `gb`, `gba`, `linux`, `n64`, `nds`, `sms`, `switch` and `windows`; `ls cpus` shows no SH-4, PowerPC or R5900). Start with an issue that argues the CPU description and the first public test ROM you can run.
+Dreamcast (SH-4 and PowerVR), Wii (PowerPC), PlayStation 2 (R5900 MIPS and the vector units), the PS3's PowerPC core, Xbox 360 and Wii U are possible guests; none has code on main (`ls guests` shows `gb`, `gba`, `linux`, `n64`, `nds`, `sms`, `switch` and `windows`; `ls cpus` shows no SH-4, PowerPC or R5900). Start with an issue that argues the CPU description and the first public test ROM you can run.
