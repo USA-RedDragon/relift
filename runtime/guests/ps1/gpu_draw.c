@@ -175,6 +175,9 @@ static void plot(const draw *d, int32_t x, int32_t y, int32_t r, int32_t g, int3
 /** @brief A pixel of a primitive with color (r, g, b) and, when textured, texture coordinates (u, v). */
 static void shade(const draw *d, int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, uint32_t u, uint32_t v, bool poly_dither)
 {
+    if (x < d->x1 || x > d->x2 || y < d->y1 || y > d->y2)
+        return;
+    d->m->gpu.drawn++;
     if (!d->textured) {
         plot(d, x, y, r, g, b, poly_dither && d->dither, d->semi, 0);
         return;
@@ -478,27 +481,74 @@ static void copy(rl_ps1 *m, const uint32_t *w)
         }
 }
 
+/**
+ * @brief GPU cycles per 1024 pixels by primitive (in CPU cycles), from the
+ * ps1-tests gpu/bandwidth hardware log: 400 draws of 320x240 timed in
+ * hblanks (NTSC, 2172 CPU cycles each: psx-spx's 3413 video cycles at
+ * 11/7 the CPU clock).
+ *
+ * inferred: the log measures throughput of whole-screen draws only; the
+ * rate is taken as per pixel inside the drawing area (the log's 1/4 and
+ * 1/2 off-screen quads cost what their visible pixels do, within 1% and
+ * 3%), with no per-primitive or per-line setup cost. Gouraud polygons and
+ * lines, which the log does not measure, take the flat polygon rates;
+ * 4-bit and 8-bit textures the 15-bit rate; textured and semi-transparent
+ * together the textured rate (the log's two agree).
+ */
+enum {
+    COST_FILL = 88,
+    COST_RECT = 550,
+    COST_RECT_SEMI = 829,
+    COST_RECT_TEX = 1096,
+    COST_POLY = 559,
+    COST_POLY_SEMI = 843,
+    COST_POLY_TEX = 2891,
+    COST_COPY = 1385,
+    COST_UPLOAD = 883,
+    COST_DOWNLOAD = 1142,
+};
+
+void ps1_gpu_busy(rl_ps1 *m, uint64_t pixels, uint32_t per1024)
+{
+    ps1_gpu *g = &m->gpu;
+    uint64_t now = ps1_now(m);
+    if (g->busy_until < now)
+        g->busy_until = now;
+    g->busy_until += (pixels * per1024 + 1023u) / 1024u;
+}
+
 void ps1_gpu_draw(rl_ps1 *m, const uint32_t *w, uint32_t n)
 {
     uint32_t op = w[0] >> 24;
+    bool tex = (op >> 2) & 1u, semi = (op >> 1) & 1u;
+    m->gpu.drawn = 0;
     switch (op >> 5) {
     case 1:
         polygon(m, w);
+        ps1_gpu_busy(m, m->gpu.drawn, tex ? COST_POLY_TEX : semi ? COST_POLY_SEMI : COST_POLY);
         return;
     case 2:
         lines(m, w, n);
+        ps1_gpu_busy(m, m->gpu.drawn, semi ? COST_POLY_SEMI : COST_POLY);
         return;
     case 3:
         rect(m, w);
+        ps1_gpu_busy(m, m->gpu.drawn, tex ? COST_RECT_TEX : semi ? COST_RECT_SEMI : COST_RECT);
         return;
-    case 4:
+    case 4: {
         copy(m, w);
+        uint64_t ww = ((w[3] - 1u) & 0x3FFu) + 1u, hh = (((w[3] >> 16) - 1u) & 0x1FFu) + 1u;
+        ps1_gpu_busy(m, ww * hh, COST_COPY);
         return;
+    }
     default:
         break;
     }
-    if (op == 0x02)
+    if (op == 0x02) {
         fill(m, w);
+        uint64_t ww = ((w[2] & 0x3FFu) + 0xFu) & ~0xFu, hh = (w[2] >> 16) & 0x1FFu;
+        ps1_gpu_busy(m, ww * hh, COST_FILL);
+    }
 }
 
 void ps1_gpu_upload_begin(rl_ps1 *m, const uint32_t *w)
@@ -529,6 +579,7 @@ void ps1_gpu_upload(rl_ps1 *m, uint32_t word)
 {
     upload_half(m, (uint16_t)word);
     upload_half(m, (uint16_t)(word >> 16));
+    ps1_gpu_busy(m, 2, COST_UPLOAD);
 }
 
 uint32_t ps1_gpu_download(rl_ps1 *m)
@@ -540,6 +591,7 @@ uint32_t ps1_gpu_download(rl_ps1 *m)
         uint32_t x = g->xfer_x + i % g->xfer_w, y = g->xfer_y + i / g->xfer_w;
         r |= (uint32_t)*at(m->vram, x, y) << (16u * k);
     }
+    ps1_gpu_busy(m, 2, COST_DOWNLOAD);
     return r;
 }
 

@@ -25,6 +25,18 @@
 #include <string.h>
 
 enum {
+    /**
+     * @brief A SyncMode 1 transfer to the GPU: cycles per block and per 256
+     * words.
+     *
+     * inferred: fitted to the ps1-tests dma/chopping hardware log (8192
+     * bytes in blocks of 1 to 128 words): 9.89 cycles per block plus 1.131
+     * per word (0x122 per 0x100), within 2% at every block size; psx-spx's
+     * table gives 0x110 per 0x100 and no block cost. Other channels'
+     * SyncMode 1 transfers are not measured there and keep psx-spx's rates.
+     */
+    GPU_BLOCK_CYCLES = 10,
+    GPU_SLICE_PER256 = 0x122,
     CHCR_FROM_RAM = 1u << 0,
     CHCR_BACKWARD = 1u << 1,
     CHCR_SYNC_SHIFT = 9,
@@ -230,6 +242,13 @@ static void run_block(rl_ps1 *m, uint32_t ch)
     if (sync == 1) {
         d->madr = a & 0xFFFFFFu;
         d->bcr &= 0xFFFFu;
+        if (ch == 2 && m->k) {
+            uint32_t bs = d->bcr & 0xFFFFu ? d->bcr & 0xFFFFu : 0x10000u;
+            uint32_t blocks = n / bs;
+            uint64_t extra = (uint64_t)blocks * GPU_BLOCK_CYCLES + ((uint64_t)n * (GPU_SLICE_PER256 - 0x110u) + 0xFFu) / 0x100u;
+            m->stats.dma_cycles += extra;
+            rl_sched_stall(m->k, extra);
+        }
     }
     took(m, ch, n);
 }

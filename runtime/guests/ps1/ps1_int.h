@@ -40,6 +40,9 @@ typedef struct ps1_gpu {
     uint32_t flip;
     uint32_t xfer_x, xfer_y, xfer_w, xfer_h, xfer_i;
     uint32_t disp_x, disp_y, hrange, vrange;
+    uint64_t drawn;
+    uint64_t busy_until;
+    rl_event event;
 } ps1_gpu;
 
 /** @brief The drive's timed actions (ps1_cdrom.due). */
@@ -236,6 +239,8 @@ bool ps1_dma_write(rl_ps1 *m, uint32_t paddr, uint32_t value);
 void ps1_gpu_reset(rl_ps1 *m);
 /** @brief Draws a whole GP0 command (polygon, line, rectangle, fill or VRAM copy) into VRAM. */
 void ps1_gpu_draw(rl_ps1 *m, const uint32_t *words, uint32_t n);
+/** @brief The GPU is busy for pixels more pixels at per1024 cycles per 1024 from now (or from when it is free). */
+void ps1_gpu_busy(rl_ps1 *m, uint64_t pixels, uint32_t per1024);
 /** @brief Starts a CPU-to-VRAM or VRAM-to-CPU transfer from its command's words. */
 void ps1_gpu_upload_begin(rl_ps1 *m, const uint32_t *words);
 /** @brief One data word of a CPU-to-VRAM transfer. */

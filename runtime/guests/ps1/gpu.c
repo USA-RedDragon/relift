@@ -42,7 +42,7 @@ enum {
 void ps1_gpu_reset(rl_ps1 *m)
 {
     memset(&m->gpu, 0, sizeof m->gpu);
-    m->gpu.stat = STAT_DISPLAY_OFF | 0x14802000u;
+    m->gpu.stat = STAT_DISPLAY_OFF | 0x00002000u;
 }
 
 void rl_ps1_set_gpu_sink(rl_ps1 *m, const rl_ps1_gpu_sink *sink)
@@ -230,9 +230,19 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         m->gpu_sink.display(m->gpu_sink.user, word);
 }
 
+/**
+ * @brief GPUSTAT. Bits 26 (ready for a command) and 28 (ready for DMA
+ * blocks) are clear while the GPU is busy drawing (ps1_gpu_busy).
+ *
+ * inferred: commands still take effect when they arrive (the 16-word
+ * command FIFO is not modeled); only the status bits and the DMA request
+ * follow the drawing time.
+ */
 uint32_t rl_ps1_gpustat(const rl_ps1 *m)
 {
-    uint32_t s = m->gpu.stat | STAT_READY_CMD | STAT_READY_DMA;
+    uint32_t s = m->gpu.stat;
+    if (ps1_now(m) >= m->gpu.busy_until)
+        s |= STAT_READY_CMD | STAT_READY_DMA;
     uint32_t dir = (s >> STAT_DMA_DIR_SHIFT) & 3u;
     s &= ~STAT_DMA_REQ;
     if (dir == 2 && (s & STAT_READY_DMA))
