@@ -63,15 +63,15 @@ pub(super) fn AUTIA1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
     Ok(())
 }
 
-/// `AUTIA1716_HI_hints_va47t`.
+/// `AUTIA1716_HI_hints_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn AUTIA1716_HI_hints_va47t(
+pub(super) fn AUTIA1716_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 74];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::AUTIA1716_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -81,35 +81,60 @@ pub(super) fn AUTIA1716_HI_hints_va47t(
     v[4] = b.get(crate::regs::PacKey::IA.reg(true));
     v[5] = b.get(crate::regs::PacKey::IA.reg(false));
     v[6] = b.concat(v[4], v[5]);
-    st.require_va(ENC, 47, true)?;
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T4);
+    v[40] = if s25 { v[34] } else { v[39] };
+    tab::run(b, &mut v, &T5);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    let s36: bool = st.has(Feature::PAuth2);
-    let s37: bool = !s36;
-    tab::run(b, &mut v, &T5);
-    let s49: bool = !s37;
-    let s50: bool = s1 && s49;
+    v[45] = b.pac(v[40], v[3], v[41], v[42]);
+    let s48: bool = s1 && s25;
+    let s49: bool = st.has(Feature::PAuth2);
+    let s50: bool = !s49;
     tab::run(b, &mut v, &T6);
-    let s58: bool = st.has(Feature::FPACCOMBINE);
-    let s59: bool = st.has(Feature::FPAC);
-    let s60: bool = s58 || s59;
-    let s61: bool = s50 && s60;
+    let s62: bool = !s50;
+    let s63: bool = s48 && s62;
     tab::run(b, &mut v, &T7);
-    if s61 {
-        align::pac_fault(b, v[65]);
+    let s71: bool = st.has(Feature::FPACCOMBINE);
+    let s72: bool = st.has(Feature::FPAC);
+    let s73: bool = s71 || s72;
+    let s74: bool = s63 && s73;
+    tab::run(b, &mut v, &T8);
+    if s74 {
+        align::pac_fault(b, v[78]);
     }
-    v[69] = if s37 { v[48] } else { v[57] };
+    v[82] = if s50 { v[61] } else { v[70] };
+    let s83: bool = !s25;
+    let s84: bool = s1 && s83;
+    let s85: bool = st.has(Feature::PAuth2);
+    let s86: bool = !s85;
+    tab::run(b, &mut v, &T9);
+    let s102: bool = !s86;
+    let s103: bool = s84 && s102;
+    tab::run(b, &mut v, &T10);
+    let s116: bool = st.has(Feature::FPACCOMBINE);
+    let s117: bool = st.has(Feature::FPAC);
+    let s118: bool = s116 || s117;
+    let s119: bool = s103 && s118;
+    tab::run(b, &mut v, &T11);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s86 { v[101] } else { v[115] };
+    v[128] = if s25 { v[82] } else { v[127] };
     if s1 {
-        st.x_set(b, 17, v[69], None);
+        st.x_set(b, 17, v[128], None);
     }
-    v[71] = b.get(crate::regs::PacKey::IA.reg(true));
-    v[73] = b.get(crate::regs::PacKey::IA.reg(false));
+    v[130] = b.get(crate::regs::PacKey::IA.reg(true));
+    v[132] = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
@@ -159,15 +184,15 @@ pub(super) fn AUTIASP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     Ok(())
 }
 
-/// `AUTIASP_HI_hints_va47t`.
+/// `AUTIASP_HI_hints_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
-pub(super) fn AUTIASP_HI_hints_va47t(
+pub(super) fn AUTIASP_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 74];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::AUTIASP_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -177,35 +202,60 @@ pub(super) fn AUTIASP_HI_hints_va47t(
     v[4] = b.get(crate::regs::PacKey::IA.reg(true));
     v[5] = b.get(crate::regs::PacKey::IA.reg(false));
     v[6] = b.concat(v[4], v[5]);
-    st.require_va(ENC, 47, true)?;
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T4);
+    v[40] = if s25 { v[34] } else { v[39] };
+    tab::run(b, &mut v, &T5);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    let s36: bool = st.has(Feature::PAuth2);
-    let s37: bool = !s36;
-    tab::run(b, &mut v, &T5);
-    let s49: bool = !s37;
-    let s50: bool = s1 && s49;
+    v[45] = b.pac(v[40], v[3], v[41], v[42]);
+    let s48: bool = s1 && s25;
+    let s49: bool = st.has(Feature::PAuth2);
+    let s50: bool = !s49;
     tab::run(b, &mut v, &T6);
-    let s58: bool = st.has(Feature::FPACCOMBINE);
-    let s59: bool = st.has(Feature::FPAC);
-    let s60: bool = s58 || s59;
-    let s61: bool = s50 && s60;
+    let s62: bool = !s50;
+    let s63: bool = s48 && s62;
     tab::run(b, &mut v, &T7);
-    if s61 {
-        align::pac_fault(b, v[65]);
+    let s71: bool = st.has(Feature::FPACCOMBINE);
+    let s72: bool = st.has(Feature::FPAC);
+    let s73: bool = s71 || s72;
+    let s74: bool = s63 && s73;
+    tab::run(b, &mut v, &T8);
+    if s74 {
+        align::pac_fault(b, v[78]);
     }
-    v[69] = if s37 { v[48] } else { v[57] };
+    v[82] = if s50 { v[61] } else { v[70] };
+    let s83: bool = !s25;
+    let s84: bool = s1 && s83;
+    let s85: bool = st.has(Feature::PAuth2);
+    let s86: bool = !s85;
+    tab::run(b, &mut v, &T9);
+    let s102: bool = !s86;
+    let s103: bool = s84 && s102;
+    tab::run(b, &mut v, &T10);
+    let s116: bool = st.has(Feature::FPACCOMBINE);
+    let s117: bool = st.has(Feature::FPAC);
+    let s118: bool = s116 || s117;
+    let s119: bool = s103 && s118;
+    tab::run(b, &mut v, &T11);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s86 { v[101] } else { v[115] };
+    v[128] = if s25 { v[82] } else { v[127] };
     if s1 {
-        st.x_set(b, 30, v[69], None);
+        st.x_set(b, 30, v[128], None);
     }
-    v[71] = b.get(crate::regs::PacKey::IA.reg(true));
-    v[73] = b.get(crate::regs::PacKey::IA.reg(false));
+    v[130] = b.get(crate::regs::PacKey::IA.reg(true));
+    v[132] = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
@@ -255,15 +305,15 @@ pub(super) fn AUTIAZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     Ok(())
 }
 
-/// `AUTIAZ_HI_hints_va47t`.
+/// `AUTIAZ_HI_hints_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn AUTIAZ_HI_hints_va47t(
+pub(super) fn AUTIAZ_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 74];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::AUTIAZ_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -273,35 +323,60 @@ pub(super) fn AUTIAZ_HI_hints_va47t(
     v[4] = b.get(crate::regs::PacKey::IA.reg(true));
     v[5] = b.get(crate::regs::PacKey::IA.reg(false));
     v[6] = b.concat(v[4], v[5]);
-    st.require_va(ENC, 47, true)?;
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T4);
+    v[40] = if s25 { v[34] } else { v[39] };
+    tab::run(b, &mut v, &T5);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    let s36: bool = st.has(Feature::PAuth2);
-    let s37: bool = !s36;
-    tab::run(b, &mut v, &T5);
-    let s49: bool = !s37;
-    let s50: bool = s1 && s49;
+    v[45] = b.pac(v[40], v[3], v[41], v[42]);
+    let s48: bool = s1 && s25;
+    let s49: bool = st.has(Feature::PAuth2);
+    let s50: bool = !s49;
     tab::run(b, &mut v, &T6);
-    let s58: bool = st.has(Feature::FPACCOMBINE);
-    let s59: bool = st.has(Feature::FPAC);
-    let s60: bool = s58 || s59;
-    let s61: bool = s50 && s60;
+    let s62: bool = !s50;
+    let s63: bool = s48 && s62;
     tab::run(b, &mut v, &T7);
-    if s61 {
-        align::pac_fault(b, v[65]);
+    let s71: bool = st.has(Feature::FPACCOMBINE);
+    let s72: bool = st.has(Feature::FPAC);
+    let s73: bool = s71 || s72;
+    let s74: bool = s63 && s73;
+    tab::run(b, &mut v, &T8);
+    if s74 {
+        align::pac_fault(b, v[78]);
     }
-    v[69] = if s37 { v[48] } else { v[57] };
+    v[82] = if s50 { v[61] } else { v[70] };
+    let s83: bool = !s25;
+    let s84: bool = s1 && s83;
+    let s85: bool = st.has(Feature::PAuth2);
+    let s86: bool = !s85;
+    tab::run(b, &mut v, &T9);
+    let s102: bool = !s86;
+    let s103: bool = s84 && s102;
+    tab::run(b, &mut v, &T10);
+    let s116: bool = st.has(Feature::FPACCOMBINE);
+    let s117: bool = st.has(Feature::FPAC);
+    let s118: bool = s116 || s117;
+    let s119: bool = s103 && s118;
+    tab::run(b, &mut v, &T11);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s86 { v[101] } else { v[115] };
+    v[128] = if s25 { v[82] } else { v[127] };
     if s1 {
-        st.x_set(b, 30, v[69], None);
+        st.x_set(b, 30, v[128], None);
     }
-    v[71] = b.get(crate::regs::PacKey::IA.reg(true));
-    v[73] = b.get(crate::regs::PacKey::IA.reg(false));
+    v[130] = b.get(crate::regs::PacKey::IA.reg(true));
+    v[132] = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
@@ -330,7 +405,7 @@ pub(super) fn AUTIB1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
     v[29] = b.pac(v[24], v[3], v[25], v[26]);
     let s32: bool = st.has(Feature::PAuth2);
     let s33: bool = !s32;
-    tab::run(b, &mut v, &T8);
+    tab::run(b, &mut v, &T12);
     let s49: bool = !s33;
     let s50: bool = s1 && s49;
     tab::run(b, &mut v, &T2);
@@ -351,15 +426,15 @@ pub(super) fn AUTIB1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
     Ok(())
 }
 
-/// `AUTIB1716_HI_hints_va47t`.
+/// `AUTIB1716_HI_hints_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn AUTIB1716_HI_hints_va47t(
+pub(super) fn AUTIB1716_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 74];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::AUTIB1716_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -369,35 +444,60 @@ pub(super) fn AUTIB1716_HI_hints_va47t(
     v[4] = b.get(crate::regs::PacKey::IB.reg(true));
     v[5] = b.get(crate::regs::PacKey::IB.reg(false));
     v[6] = b.concat(v[4], v[5]);
-    st.require_va(ENC, 47, true)?;
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T4);
+    v[40] = if s25 { v[34] } else { v[39] };
+    tab::run(b, &mut v, &T5);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    let s36: bool = st.has(Feature::PAuth2);
-    let s37: bool = !s36;
-    tab::run(b, &mut v, &T9);
-    let s49: bool = !s37;
-    let s50: bool = s1 && s49;
-    tab::run(b, &mut v, &T6);
-    let s58: bool = st.has(Feature::FPACCOMBINE);
-    let s59: bool = st.has(Feature::FPAC);
-    let s60: bool = s58 || s59;
-    let s61: bool = s50 && s60;
+    v[45] = b.pac(v[40], v[3], v[41], v[42]);
+    let s48: bool = s1 && s25;
+    let s49: bool = st.has(Feature::PAuth2);
+    let s50: bool = !s49;
+    tab::run(b, &mut v, &T13);
+    let s62: bool = !s50;
+    let s63: bool = s48 && s62;
     tab::run(b, &mut v, &T7);
-    if s61 {
-        align::pac_fault(b, v[65]);
+    let s71: bool = st.has(Feature::FPACCOMBINE);
+    let s72: bool = st.has(Feature::FPAC);
+    let s73: bool = s71 || s72;
+    let s74: bool = s63 && s73;
+    tab::run(b, &mut v, &T8);
+    if s74 {
+        align::pac_fault(b, v[78]);
     }
-    v[69] = if s37 { v[48] } else { v[57] };
+    v[82] = if s50 { v[61] } else { v[70] };
+    let s83: bool = !s25;
+    let s84: bool = s1 && s83;
+    let s85: bool = st.has(Feature::PAuth2);
+    let s86: bool = !s85;
+    tab::run(b, &mut v, &T14);
+    let s102: bool = !s86;
+    let s103: bool = s84 && s102;
+    tab::run(b, &mut v, &T10);
+    let s116: bool = st.has(Feature::FPACCOMBINE);
+    let s117: bool = st.has(Feature::FPAC);
+    let s118: bool = s116 || s117;
+    let s119: bool = s103 && s118;
+    tab::run(b, &mut v, &T11);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s86 { v[101] } else { v[115] };
+    v[128] = if s25 { v[82] } else { v[127] };
     if s1 {
-        st.x_set(b, 17, v[69], None);
+        st.x_set(b, 17, v[128], None);
     }
-    v[71] = b.get(crate::regs::PacKey::IB.reg(true));
-    v[73] = b.get(crate::regs::PacKey::IB.reg(false));
+    v[130] = b.get(crate::regs::PacKey::IB.reg(true));
+    v[132] = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 
@@ -426,7 +526,7 @@ pub(super) fn AUTIBSP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     v[29] = b.pac(v[24], v[3], v[25], v[26]);
     let s32: bool = st.has(Feature::PAuth2);
     let s33: bool = !s32;
-    tab::run(b, &mut v, &T8);
+    tab::run(b, &mut v, &T12);
     let s49: bool = !s33;
     let s50: bool = s1 && s49;
     tab::run(b, &mut v, &T2);
@@ -447,15 +547,15 @@ pub(super) fn AUTIBSP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     Ok(())
 }
 
-/// `AUTIBSP_HI_hints_va47t`.
+/// `AUTIBSP_HI_hints_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read, X_set.
-pub(super) fn AUTIBSP_HI_hints_va47t(
+pub(super) fn AUTIBSP_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 74];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::AUTIBSP_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -465,35 +565,60 @@ pub(super) fn AUTIBSP_HI_hints_va47t(
     v[4] = b.get(crate::regs::PacKey::IB.reg(true));
     v[5] = b.get(crate::regs::PacKey::IB.reg(false));
     v[6] = b.concat(v[4], v[5]);
-    st.require_va(ENC, 47, true)?;
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T4);
+    v[40] = if s25 { v[34] } else { v[39] };
+    tab::run(b, &mut v, &T5);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    let s36: bool = st.has(Feature::PAuth2);
-    let s37: bool = !s36;
-    tab::run(b, &mut v, &T9);
-    let s49: bool = !s37;
-    let s50: bool = s1 && s49;
-    tab::run(b, &mut v, &T6);
-    let s58: bool = st.has(Feature::FPACCOMBINE);
-    let s59: bool = st.has(Feature::FPAC);
-    let s60: bool = s58 || s59;
-    let s61: bool = s50 && s60;
+    v[45] = b.pac(v[40], v[3], v[41], v[42]);
+    let s48: bool = s1 && s25;
+    let s49: bool = st.has(Feature::PAuth2);
+    let s50: bool = !s49;
+    tab::run(b, &mut v, &T13);
+    let s62: bool = !s50;
+    let s63: bool = s48 && s62;
     tab::run(b, &mut v, &T7);
-    if s61 {
-        align::pac_fault(b, v[65]);
+    let s71: bool = st.has(Feature::FPACCOMBINE);
+    let s72: bool = st.has(Feature::FPAC);
+    let s73: bool = s71 || s72;
+    let s74: bool = s63 && s73;
+    tab::run(b, &mut v, &T8);
+    if s74 {
+        align::pac_fault(b, v[78]);
     }
-    v[69] = if s37 { v[48] } else { v[57] };
+    v[82] = if s50 { v[61] } else { v[70] };
+    let s83: bool = !s25;
+    let s84: bool = s1 && s83;
+    let s85: bool = st.has(Feature::PAuth2);
+    let s86: bool = !s85;
+    tab::run(b, &mut v, &T14);
+    let s102: bool = !s86;
+    let s103: bool = s84 && s102;
+    tab::run(b, &mut v, &T10);
+    let s116: bool = st.has(Feature::FPACCOMBINE);
+    let s117: bool = st.has(Feature::FPAC);
+    let s118: bool = s116 || s117;
+    let s119: bool = s103 && s118;
+    tab::run(b, &mut v, &T11);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s86 { v[101] } else { v[115] };
+    v[128] = if s25 { v[82] } else { v[127] };
     if s1 {
-        st.x_set(b, 30, v[69], None);
+        st.x_set(b, 30, v[128], None);
     }
-    v[71] = b.get(crate::regs::PacKey::IB.reg(true));
-    v[73] = b.get(crate::regs::PacKey::IB.reg(false));
+    v[130] = b.get(crate::regs::PacKey::IB.reg(true));
+    v[132] = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 
@@ -522,7 +647,7 @@ pub(super) fn AUTIBZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     v[29] = b.pac(v[24], v[3], v[25], v[26]);
     let s32: bool = st.has(Feature::PAuth2);
     let s33: bool = !s32;
-    tab::run(b, &mut v, &T8);
+    tab::run(b, &mut v, &T12);
     let s49: bool = !s33;
     let s50: bool = s1 && s49;
     tab::run(b, &mut v, &T2);
@@ -543,15 +668,15 @@ pub(super) fn AUTIBZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     Ok(())
 }
 
-/// `AUTIBZ_HI_hints_va47t`.
+/// `AUTIBZ_HI_hints_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn AUTIBZ_HI_hints_va47t(
+pub(super) fn AUTIBZ_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 74];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::AUTIBZ_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -561,35 +686,60 @@ pub(super) fn AUTIBZ_HI_hints_va47t(
     v[4] = b.get(crate::regs::PacKey::IB.reg(true));
     v[5] = b.get(crate::regs::PacKey::IB.reg(false));
     v[6] = b.concat(v[4], v[5]);
-    st.require_va(ENC, 47, true)?;
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T4);
+    v[40] = if s25 { v[34] } else { v[39] };
+    tab::run(b, &mut v, &T5);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    let s36: bool = st.has(Feature::PAuth2);
-    let s37: bool = !s36;
-    tab::run(b, &mut v, &T9);
-    let s49: bool = !s37;
-    let s50: bool = s1 && s49;
-    tab::run(b, &mut v, &T6);
-    let s58: bool = st.has(Feature::FPACCOMBINE);
-    let s59: bool = st.has(Feature::FPAC);
-    let s60: bool = s58 || s59;
-    let s61: bool = s50 && s60;
+    v[45] = b.pac(v[40], v[3], v[41], v[42]);
+    let s48: bool = s1 && s25;
+    let s49: bool = st.has(Feature::PAuth2);
+    let s50: bool = !s49;
+    tab::run(b, &mut v, &T13);
+    let s62: bool = !s50;
+    let s63: bool = s48 && s62;
     tab::run(b, &mut v, &T7);
-    if s61 {
-        align::pac_fault(b, v[65]);
+    let s71: bool = st.has(Feature::FPACCOMBINE);
+    let s72: bool = st.has(Feature::FPAC);
+    let s73: bool = s71 || s72;
+    let s74: bool = s63 && s73;
+    tab::run(b, &mut v, &T8);
+    if s74 {
+        align::pac_fault(b, v[78]);
     }
-    v[69] = if s37 { v[48] } else { v[57] };
+    v[82] = if s50 { v[61] } else { v[70] };
+    let s83: bool = !s25;
+    let s84: bool = s1 && s83;
+    let s85: bool = st.has(Feature::PAuth2);
+    let s86: bool = !s85;
+    tab::run(b, &mut v, &T14);
+    let s102: bool = !s86;
+    let s103: bool = s84 && s102;
+    tab::run(b, &mut v, &T10);
+    let s116: bool = st.has(Feature::FPACCOMBINE);
+    let s117: bool = st.has(Feature::FPAC);
+    let s118: bool = s116 || s117;
+    let s119: bool = s103 && s118;
+    tab::run(b, &mut v, &T11);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s86 { v[101] } else { v[115] };
+    v[128] = if s25 { v[82] } else { v[127] };
     if s1 {
-        st.x_set(b, 30, v[69], None);
+        st.x_set(b, 30, v[128], None);
     }
-    v[71] = b.get(crate::regs::PacKey::IB.reg(true));
-    v[73] = b.get(crate::regs::PacKey::IB.reg(false));
+    v[130] = b.get(crate::regs::PacKey::IB.reg(true));
+    v[132] = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 
@@ -612,7 +762,7 @@ pub(super) fn AXFLAG_M_pstate(word: u32, b: &mut Builder, st: &mut St) -> Result
     v[6] = b.or(v[4], v[5]);
     v[7] = st.get(b, regs::C);
     v[8] = st.get(b, regs::V);
-    tab::run(b, &mut v, &T10);
+    tab::run(b, &mut v, &T15);
     if s3 {
         st.set(b, regs::N, v[11], None);
     }
@@ -844,7 +994,7 @@ pub(super) fn MRS_RS_systemmove_000b42a0(
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: i128 = s1 as i128;
     v[4] = st.get(b, regs::DIT);
-    tab::run(b, &mut v, &T11);
+    tab::run(b, &mut v, &T16);
     st.x_set(b, s2 as u32, v[8], None);
     Ok(())
 }
@@ -895,7 +1045,7 @@ pub(super) fn MSR_SR_systemmove_000b42a0(
     v[5] = b.cmp(CmpOp::Ne, v[3], v[4]);
     v[6] = st.x_read(b, s2 as u32, 64);
     st.x_set(b, s2 as u32, v[3], Some(v[5]));
-    tab::run(b, &mut v, &T12);
+    tab::run(b, &mut v, &T17);
     v[11] = st.x_read(b, s2 as u32, 64);
     v[12] = b.extract(v[11], 24, Width::new(1));
     st.set(b, regs::DIT, v[12], None);
@@ -926,12 +1076,12 @@ pub(super) fn PACIA1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
     v[3] = st.x_read(b, 16, 64);
     v[4] = b.get(crate::regs::PacKey::IA.reg(true));
     v[5] = b.get(crate::regs::PacKey::IA.reg(false));
-    tab::run(b, &mut v, &T13);
+    tab::run(b, &mut v, &T18);
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T14);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -939,18 +1089,18 @@ pub(super) fn PACIA1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
         return Err(LiftError::Unsupported(ENC));
     }
     v[29] = b.pac(v[24], v[3], v[25], v[26]);
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T20);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
     let s42: bool = st.has(Feature::PAuth2);
     let s43: bool = !s42;
-    tab::run(b, &mut v, &T16);
+    tab::run(b, &mut v, &T21);
     v[53] = if s43 { v[50] } else { v[29] };
     v[55] = b.select(v[41], v[53], v[29]);
     let s56: bool = st.has(Feature::PAuth2);
     let s57: bool = !s56;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T22);
     v[77] = if s57 { v[64] } else { v[76] };
     if s1 {
         st.x_set(b, 17, v[77], None);
@@ -960,15 +1110,15 @@ pub(super) fn PACIA1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
     Ok(())
 }
 
-/// `PACIA1716_HI_hints_va47t`.
+/// `PACIA1716_HI_hints_va47d`.
 ///
 /// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn PACIA1716_HI_hints_va47t(
+pub(super) fn PACIA1716_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 84];
+    let mut v = vec![relift_ir::Value(0); 136];
     const ENC: Encoding = Encoding::PACIA1716_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -977,37 +1127,67 @@ pub(super) fn PACIA1716_HI_hints_va47t(
     v[3] = st.x_read(b, 16, 64);
     v[4] = b.get(crate::regs::PacKey::IA.reg(true));
     v[5] = b.get(crate::regs::PacKey::IA.reg(false));
-    tab::run(b, &mut v, &T18);
+    v[6] = b.concat(v[4], v[5]);
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[44] = if s25 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    tab::run(b, &mut v, &T20);
+    v[49] = b.pac(v[44], v[3], v[45], v[46]);
+    let s55: u128 = if s25 {
+        0xff7f800000000000u128
+    } else {
+        0x7f800000000000u128
+    };
+    v[56] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T25);
+    v[61] = b.konst(Width::new(64), s55);
+    v[62] = b.bin(BinOp::And, v[2], v[61]);
+    v[63] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T26);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let s46: bool = st.has(Feature::PAuth2);
-    let s47: bool = !s46;
-    tab::run(b, &mut v, &T21);
-    v[57] = if s47 { v[54] } else { v[33] };
-    v[59] = b.select(v[45], v[57], v[33]);
-    let s60: bool = st.has(Feature::PAuth2);
-    let s61: bool = !s60;
-    tab::run(b, &mut v, &T22);
-    v[79] = if s61 { v[68] } else { v[78] };
+    let s66: bool = st.has(Feature::PAuth2);
+    let s67: bool = !s66;
+    let s69: i128 = s29.wrapping_sub((1i128));
+    v[70] = b.konst(Width::new(128), (s69) as u128);
+    tab::run(b, &mut v, &T27);
+    let s74: i128 = s29.wrapping_sub((1i128));
+    let s75: u128 = rt::shl(0x1u128, s74, 64);
+    let s76: u128 = !s75 & 0xffffffffffffffff;
+    v[77] = b.konst(Width::new(64), s76);
+    tab::run(b, &mut v, &T28);
+    v[80] = b.konst(Width::new(128), (s74) as u128);
+    tab::run(b, &mut v, &T29);
+    v[85] = if s67 { v[82] } else { v[49] };
+    v[87] = b.select(v[65], v[85], v[49]);
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T30);
+    v[106] = if s25 { v[97] } else { v[105] };
+    tab::run(b, &mut v, &T31);
+    v[130] = if s25 { v[117] } else { v[129] };
+    v[131] = if s89 { v[106] } else { v[130] };
     if s1 {
-        st.x_set(b, 17, v[79], None);
+        st.x_set(b, 17, v[131], None);
     }
-    v[81] = b.get(crate::regs::PacKey::IA.reg(true));
-    v[83] = b.get(crate::regs::PacKey::IA.reg(false));
+    v[133] = b.get(crate::regs::PacKey::IA.reg(true));
+    v[135] = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
@@ -1024,12 +1204,12 @@ pub(super) fn PACIASP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     v[5] = st.sp_read(b);
     v[6] = b.get(crate::regs::PacKey::IA.reg(true));
     v[7] = b.get(crate::regs::PacKey::IA.reg(false));
-    tab::run(b, &mut v, &T23);
+    tab::run(b, &mut v, &T32);
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T24);
+    tab::run(b, &mut v, &T33);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -1037,18 +1217,18 @@ pub(super) fn PACIASP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
         return Err(LiftError::Unsupported(ENC));
     }
     v[31] = b.pac(v[26], v[5], v[27], v[28]);
-    tab::run(b, &mut v, &T25);
+    tab::run(b, &mut v, &T34);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
     let s44: bool = st.has(Feature::PAuth2);
     let s45: bool = !s44;
-    tab::run(b, &mut v, &T26);
+    tab::run(b, &mut v, &T35);
     v[55] = if s45 { v[52] } else { v[31] };
     v[57] = b.select(v[43], v[55], v[31]);
     let s58: bool = st.has(Feature::PAuth2);
     let s59: bool = !s58;
-    tab::run(b, &mut v, &T27);
+    tab::run(b, &mut v, &T36);
     v[79] = if s59 { v[66] } else { v[78] };
     if s3 {
         st.x_set(b, 30, v[79], None);
@@ -1058,15 +1238,15 @@ pub(super) fn PACIASP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     Ok(())
 }
 
-/// `PACIASP_HI_hints_va47t`.
+/// `PACIASP_HI_hints_va47d`.
 ///
 /// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, SetBTypeCompatible, X_read, X_set.
-pub(super) fn PACIASP_HI_hints_va47t(
+pub(super) fn PACIASP_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 86];
+    let mut v = vec![relift_ir::Value(0); 138];
     const ENC: Encoding = Encoding::PACIASP_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1075,37 +1255,67 @@ pub(super) fn PACIASP_HI_hints_va47t(
     v[5] = st.sp_read(b);
     v[6] = b.get(crate::regs::PacKey::IA.reg(true));
     v[7] = b.get(crate::regs::PacKey::IA.reg(false));
-    tab::run(b, &mut v, &T28);
+    v[8] = b.concat(v[6], v[7]);
+    let s21: bool = st.has(Feature::PAuth);
+    let s22: bool = !s21;
+    let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
+    let s27: bool = s26 == 0x1u128;
+    let s31: i128 = if s27 { (55i128) } else { (63i128) };
+    v[32] = b.extract(v[4], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T29);
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T37);
+    v[46] = if s27 { v[40] } else { v[45] };
+    tab::run(b, &mut v, &T38);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[35] = b.pac(v[30], v[5], v[31], v[32]);
-    tab::run(b, &mut v, &T30);
+    v[51] = b.pac(v[46], v[5], v[47], v[48]);
+    let s57: u128 = if s27 {
+        0xff7f800000000000u128
+    } else {
+        0x7f800000000000u128
+    };
+    v[58] = b.konst(Width::new(64), s57);
+    tab::run(b, &mut v, &T39);
+    v[63] = b.konst(Width::new(64), s57);
+    v[64] = b.bin(BinOp::And, v[4], v[63]);
+    v[65] = b.konst(Width::new(64), s57);
+    tab::run(b, &mut v, &T40);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let s48: bool = st.has(Feature::PAuth2);
-    let s49: bool = !s48;
-    tab::run(b, &mut v, &T31);
-    v[59] = if s49 { v[56] } else { v[35] };
-    v[61] = b.select(v[47], v[59], v[35]);
-    let s62: bool = st.has(Feature::PAuth2);
-    let s63: bool = !s62;
-    tab::run(b, &mut v, &T32);
-    v[81] = if s63 { v[70] } else { v[80] };
+    let s68: bool = st.has(Feature::PAuth2);
+    let s69: bool = !s68;
+    let s71: i128 = s31.wrapping_sub((1i128));
+    v[72] = b.konst(Width::new(128), (s71) as u128);
+    tab::run(b, &mut v, &T41);
+    let s76: i128 = s31.wrapping_sub((1i128));
+    let s77: u128 = rt::shl(0x1u128, s76, 64);
+    let s78: u128 = !s77 & 0xffffffffffffffff;
+    v[79] = b.konst(Width::new(64), s78);
+    tab::run(b, &mut v, &T42);
+    v[82] = b.konst(Width::new(128), (s76) as u128);
+    tab::run(b, &mut v, &T43);
+    v[87] = if s69 { v[84] } else { v[51] };
+    v[89] = b.select(v[67], v[87], v[51]);
+    let s90: bool = st.has(Feature::PAuth2);
+    let s91: bool = !s90;
+    tab::run(b, &mut v, &T44);
+    v[108] = if s27 { v[99] } else { v[107] };
+    tab::run(b, &mut v, &T45);
+    v[132] = if s27 { v[119] } else { v[131] };
+    v[133] = if s91 { v[108] } else { v[132] };
     if s3 {
-        st.x_set(b, 30, v[81], None);
+        st.x_set(b, 30, v[133], None);
     }
-    v[83] = b.get(crate::regs::PacKey::IA.reg(true));
-    v[85] = b.get(crate::regs::PacKey::IA.reg(false));
+    v[135] = b.get(crate::regs::PacKey::IA.reg(true));
+    v[137] = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
@@ -1122,12 +1332,12 @@ pub(super) fn PACIAZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     v[3] = st.x_read(b, 31, 64);
     v[4] = b.get(crate::regs::PacKey::IA.reg(true));
     v[5] = b.get(crate::regs::PacKey::IA.reg(false));
-    tab::run(b, &mut v, &T13);
+    tab::run(b, &mut v, &T18);
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T14);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -1135,18 +1345,18 @@ pub(super) fn PACIAZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
         return Err(LiftError::Unsupported(ENC));
     }
     v[29] = b.pac(v[24], v[3], v[25], v[26]);
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T20);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
     let s42: bool = st.has(Feature::PAuth2);
     let s43: bool = !s42;
-    tab::run(b, &mut v, &T16);
+    tab::run(b, &mut v, &T21);
     v[53] = if s43 { v[50] } else { v[29] };
     v[55] = b.select(v[41], v[53], v[29]);
     let s56: bool = st.has(Feature::PAuth2);
     let s57: bool = !s56;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T22);
     v[77] = if s57 { v[64] } else { v[76] };
     if s1 {
         st.x_set(b, 30, v[77], None);
@@ -1156,15 +1366,15 @@ pub(super) fn PACIAZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     Ok(())
 }
 
-/// `PACIAZ_HI_hints_va47t`.
+/// `PACIAZ_HI_hints_va47d`.
 ///
 /// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn PACIAZ_HI_hints_va47t(
+pub(super) fn PACIAZ_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 84];
+    let mut v = vec![relift_ir::Value(0); 136];
     const ENC: Encoding = Encoding::PACIAZ_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1173,37 +1383,67 @@ pub(super) fn PACIAZ_HI_hints_va47t(
     v[3] = st.x_read(b, 31, 64);
     v[4] = b.get(crate::regs::PacKey::IA.reg(true));
     v[5] = b.get(crate::regs::PacKey::IA.reg(false));
-    tab::run(b, &mut v, &T18);
+    v[6] = b.concat(v[4], v[5]);
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[44] = if s25 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    tab::run(b, &mut v, &T20);
+    v[49] = b.pac(v[44], v[3], v[45], v[46]);
+    let s55: u128 = if s25 {
+        0xff7f800000000000u128
+    } else {
+        0x7f800000000000u128
+    };
+    v[56] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T25);
+    v[61] = b.konst(Width::new(64), s55);
+    v[62] = b.bin(BinOp::And, v[2], v[61]);
+    v[63] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T26);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let s46: bool = st.has(Feature::PAuth2);
-    let s47: bool = !s46;
-    tab::run(b, &mut v, &T21);
-    v[57] = if s47 { v[54] } else { v[33] };
-    v[59] = b.select(v[45], v[57], v[33]);
-    let s60: bool = st.has(Feature::PAuth2);
-    let s61: bool = !s60;
-    tab::run(b, &mut v, &T22);
-    v[79] = if s61 { v[68] } else { v[78] };
+    let s66: bool = st.has(Feature::PAuth2);
+    let s67: bool = !s66;
+    let s69: i128 = s29.wrapping_sub((1i128));
+    v[70] = b.konst(Width::new(128), (s69) as u128);
+    tab::run(b, &mut v, &T27);
+    let s74: i128 = s29.wrapping_sub((1i128));
+    let s75: u128 = rt::shl(0x1u128, s74, 64);
+    let s76: u128 = !s75 & 0xffffffffffffffff;
+    v[77] = b.konst(Width::new(64), s76);
+    tab::run(b, &mut v, &T28);
+    v[80] = b.konst(Width::new(128), (s74) as u128);
+    tab::run(b, &mut v, &T29);
+    v[85] = if s67 { v[82] } else { v[49] };
+    v[87] = b.select(v[65], v[85], v[49]);
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T30);
+    v[106] = if s25 { v[97] } else { v[105] };
+    tab::run(b, &mut v, &T31);
+    v[130] = if s25 { v[117] } else { v[129] };
+    v[131] = if s89 { v[106] } else { v[130] };
     if s1 {
-        st.x_set(b, 30, v[79], None);
+        st.x_set(b, 30, v[131], None);
     }
-    v[81] = b.get(crate::regs::PacKey::IA.reg(true));
-    v[83] = b.get(crate::regs::PacKey::IA.reg(false));
+    v[133] = b.get(crate::regs::PacKey::IA.reg(true));
+    v[135] = b.get(crate::regs::PacKey::IA.reg(false));
     Ok(())
 }
 
@@ -1220,12 +1460,12 @@ pub(super) fn PACIB1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
     v[3] = st.x_read(b, 16, 64);
     v[4] = b.get(crate::regs::PacKey::IB.reg(true));
     v[5] = b.get(crate::regs::PacKey::IB.reg(false));
-    tab::run(b, &mut v, &T13);
+    tab::run(b, &mut v, &T18);
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T14);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -1233,18 +1473,18 @@ pub(super) fn PACIB1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
         return Err(LiftError::Unsupported(ENC));
     }
     v[29] = b.pac(v[24], v[3], v[25], v[26]);
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T20);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
     let s42: bool = st.has(Feature::PAuth2);
     let s43: bool = !s42;
-    tab::run(b, &mut v, &T16);
+    tab::run(b, &mut v, &T21);
     v[53] = if s43 { v[50] } else { v[29] };
     v[55] = b.select(v[41], v[53], v[29]);
     let s56: bool = st.has(Feature::PAuth2);
     let s57: bool = !s56;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T22);
     v[77] = if s57 { v[64] } else { v[76] };
     if s1 {
         st.x_set(b, 17, v[77], None);
@@ -1254,15 +1494,15 @@ pub(super) fn PACIB1716_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Res
     Ok(())
 }
 
-/// `PACIB1716_HI_hints_va47t`.
+/// `PACIB1716_HI_hints_va47d`.
 ///
 /// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn PACIB1716_HI_hints_va47t(
+pub(super) fn PACIB1716_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 84];
+    let mut v = vec![relift_ir::Value(0); 136];
     const ENC: Encoding = Encoding::PACIB1716_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1271,37 +1511,67 @@ pub(super) fn PACIB1716_HI_hints_va47t(
     v[3] = st.x_read(b, 16, 64);
     v[4] = b.get(crate::regs::PacKey::IB.reg(true));
     v[5] = b.get(crate::regs::PacKey::IB.reg(false));
-    tab::run(b, &mut v, &T18);
+    v[6] = b.concat(v[4], v[5]);
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[44] = if s25 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    tab::run(b, &mut v, &T20);
+    v[49] = b.pac(v[44], v[3], v[45], v[46]);
+    let s55: u128 = if s25 {
+        0xff7f800000000000u128
+    } else {
+        0x7f800000000000u128
+    };
+    v[56] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T25);
+    v[61] = b.konst(Width::new(64), s55);
+    v[62] = b.bin(BinOp::And, v[2], v[61]);
+    v[63] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T26);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let s46: bool = st.has(Feature::PAuth2);
-    let s47: bool = !s46;
-    tab::run(b, &mut v, &T21);
-    v[57] = if s47 { v[54] } else { v[33] };
-    v[59] = b.select(v[45], v[57], v[33]);
-    let s60: bool = st.has(Feature::PAuth2);
-    let s61: bool = !s60;
-    tab::run(b, &mut v, &T22);
-    v[79] = if s61 { v[68] } else { v[78] };
+    let s66: bool = st.has(Feature::PAuth2);
+    let s67: bool = !s66;
+    let s69: i128 = s29.wrapping_sub((1i128));
+    v[70] = b.konst(Width::new(128), (s69) as u128);
+    tab::run(b, &mut v, &T27);
+    let s74: i128 = s29.wrapping_sub((1i128));
+    let s75: u128 = rt::shl(0x1u128, s74, 64);
+    let s76: u128 = !s75 & 0xffffffffffffffff;
+    v[77] = b.konst(Width::new(64), s76);
+    tab::run(b, &mut v, &T28);
+    v[80] = b.konst(Width::new(128), (s74) as u128);
+    tab::run(b, &mut v, &T29);
+    v[85] = if s67 { v[82] } else { v[49] };
+    v[87] = b.select(v[65], v[85], v[49]);
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T30);
+    v[106] = if s25 { v[97] } else { v[105] };
+    tab::run(b, &mut v, &T31);
+    v[130] = if s25 { v[117] } else { v[129] };
+    v[131] = if s89 { v[106] } else { v[130] };
     if s1 {
-        st.x_set(b, 17, v[79], None);
+        st.x_set(b, 17, v[131], None);
     }
-    v[81] = b.get(crate::regs::PacKey::IB.reg(true));
-    v[83] = b.get(crate::regs::PacKey::IB.reg(false));
+    v[133] = b.get(crate::regs::PacKey::IB.reg(true));
+    v[135] = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 
@@ -1318,12 +1588,12 @@ pub(super) fn PACIBSP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     v[5] = st.sp_read(b);
     v[6] = b.get(crate::regs::PacKey::IB.reg(true));
     v[7] = b.get(crate::regs::PacKey::IB.reg(false));
-    tab::run(b, &mut v, &T23);
+    tab::run(b, &mut v, &T32);
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T24);
+    tab::run(b, &mut v, &T33);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -1331,18 +1601,18 @@ pub(super) fn PACIBSP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
         return Err(LiftError::Unsupported(ENC));
     }
     v[31] = b.pac(v[26], v[5], v[27], v[28]);
-    tab::run(b, &mut v, &T25);
+    tab::run(b, &mut v, &T34);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
     let s44: bool = st.has(Feature::PAuth2);
     let s45: bool = !s44;
-    tab::run(b, &mut v, &T26);
+    tab::run(b, &mut v, &T35);
     v[55] = if s45 { v[52] } else { v[31] };
     v[57] = b.select(v[43], v[55], v[31]);
     let s58: bool = st.has(Feature::PAuth2);
     let s59: bool = !s58;
-    tab::run(b, &mut v, &T27);
+    tab::run(b, &mut v, &T36);
     v[79] = if s59 { v[66] } else { v[78] };
     if s3 {
         st.x_set(b, 30, v[79], None);
@@ -1352,15 +1622,15 @@ pub(super) fn PACIBSP_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     Ok(())
 }
 
-/// `PACIBSP_HI_hints_va47t`.
+/// `PACIBSP_HI_hints_va47d`.
 ///
 /// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, SetBTypeCompatible, X_read, X_set.
-pub(super) fn PACIBSP_HI_hints_va47t(
+pub(super) fn PACIBSP_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 86];
+    let mut v = vec![relift_ir::Value(0); 138];
     const ENC: Encoding = Encoding::PACIBSP_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1369,37 +1639,67 @@ pub(super) fn PACIBSP_HI_hints_va47t(
     v[5] = st.sp_read(b);
     v[6] = b.get(crate::regs::PacKey::IB.reg(true));
     v[7] = b.get(crate::regs::PacKey::IB.reg(false));
-    tab::run(b, &mut v, &T28);
+    v[8] = b.concat(v[6], v[7]);
+    let s21: bool = st.has(Feature::PAuth);
+    let s22: bool = !s21;
+    let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
+    let s27: bool = s26 == 0x1u128;
+    let s31: i128 = if s27 { (55i128) } else { (63i128) };
+    v[32] = b.extract(v[4], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T29);
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T37);
+    v[46] = if s27 { v[40] } else { v[45] };
+    tab::run(b, &mut v, &T38);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[35] = b.pac(v[30], v[5], v[31], v[32]);
-    tab::run(b, &mut v, &T30);
+    v[51] = b.pac(v[46], v[5], v[47], v[48]);
+    let s57: u128 = if s27 {
+        0xff7f800000000000u128
+    } else {
+        0x7f800000000000u128
+    };
+    v[58] = b.konst(Width::new(64), s57);
+    tab::run(b, &mut v, &T39);
+    v[63] = b.konst(Width::new(64), s57);
+    v[64] = b.bin(BinOp::And, v[4], v[63]);
+    v[65] = b.konst(Width::new(64), s57);
+    tab::run(b, &mut v, &T40);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let s48: bool = st.has(Feature::PAuth2);
-    let s49: bool = !s48;
-    tab::run(b, &mut v, &T31);
-    v[59] = if s49 { v[56] } else { v[35] };
-    v[61] = b.select(v[47], v[59], v[35]);
-    let s62: bool = st.has(Feature::PAuth2);
-    let s63: bool = !s62;
-    tab::run(b, &mut v, &T32);
-    v[81] = if s63 { v[70] } else { v[80] };
+    let s68: bool = st.has(Feature::PAuth2);
+    let s69: bool = !s68;
+    let s71: i128 = s31.wrapping_sub((1i128));
+    v[72] = b.konst(Width::new(128), (s71) as u128);
+    tab::run(b, &mut v, &T41);
+    let s76: i128 = s31.wrapping_sub((1i128));
+    let s77: u128 = rt::shl(0x1u128, s76, 64);
+    let s78: u128 = !s77 & 0xffffffffffffffff;
+    v[79] = b.konst(Width::new(64), s78);
+    tab::run(b, &mut v, &T42);
+    v[82] = b.konst(Width::new(128), (s76) as u128);
+    tab::run(b, &mut v, &T43);
+    v[87] = if s69 { v[84] } else { v[51] };
+    v[89] = b.select(v[67], v[87], v[51]);
+    let s90: bool = st.has(Feature::PAuth2);
+    let s91: bool = !s90;
+    tab::run(b, &mut v, &T44);
+    v[108] = if s27 { v[99] } else { v[107] };
+    tab::run(b, &mut v, &T45);
+    v[132] = if s27 { v[119] } else { v[131] };
+    v[133] = if s91 { v[108] } else { v[132] };
     if s3 {
-        st.x_set(b, 30, v[81], None);
+        st.x_set(b, 30, v[133], None);
     }
-    v[83] = b.get(crate::regs::PacKey::IB.reg(true));
-    v[85] = b.get(crate::regs::PacKey::IB.reg(false));
+    v[135] = b.get(crate::regs::PacKey::IB.reg(true));
+    v[137] = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 
@@ -1416,12 +1716,12 @@ pub(super) fn PACIBZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     v[3] = st.x_read(b, 31, 64);
     v[4] = b.get(crate::regs::PacKey::IB.reg(true));
     v[5] = b.get(crate::regs::PacKey::IB.reg(false));
-    tab::run(b, &mut v, &T13);
+    tab::run(b, &mut v, &T18);
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T14);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -1429,18 +1729,18 @@ pub(super) fn PACIBZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
         return Err(LiftError::Unsupported(ENC));
     }
     v[29] = b.pac(v[24], v[3], v[25], v[26]);
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T20);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
     let s42: bool = st.has(Feature::PAuth2);
     let s43: bool = !s42;
-    tab::run(b, &mut v, &T16);
+    tab::run(b, &mut v, &T21);
     v[53] = if s43 { v[50] } else { v[29] };
     v[55] = b.select(v[41], v[53], v[29]);
     let s56: bool = st.has(Feature::PAuth2);
     let s57: bool = !s56;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T22);
     v[77] = if s57 { v[64] } else { v[76] };
     if s1 {
         st.x_set(b, 30, v[77], None);
@@ -1450,15 +1750,15 @@ pub(super) fn PACIBZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     Ok(())
 }
 
-/// `PACIBZ_HI_hints_va47t`.
+/// `PACIBZ_HI_hints_va47d`.
 ///
 /// Cut: CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read, X_set.
-pub(super) fn PACIBZ_HI_hints_va47t(
+pub(super) fn PACIBZ_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 84];
+    let mut v = vec![relift_ir::Value(0); 136];
     const ENC: Encoding = Encoding::PACIBZ_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1467,37 +1767,67 @@ pub(super) fn PACIBZ_HI_hints_va47t(
     v[3] = st.x_read(b, 31, 64);
     v[4] = b.get(crate::regs::PacKey::IB.reg(true));
     v[5] = b.get(crate::regs::PacKey::IB.reg(false));
-    tab::run(b, &mut v, &T18);
+    v[6] = b.concat(v[4], v[5]);
+    let s19: bool = st.has(Feature::PAuth);
+    let s20: bool = !s19;
+    let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
+    let s25: bool = s24 == 0x1u128;
+    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
     }
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[44] = if s25 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[33] = b.pac(v[28], v[3], v[29], v[30]);
-    tab::run(b, &mut v, &T20);
+    v[49] = b.pac(v[44], v[3], v[45], v[46]);
+    let s55: u128 = if s25 {
+        0xff7f800000000000u128
+    } else {
+        0x7f800000000000u128
+    };
+    v[56] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T25);
+    v[61] = b.konst(Width::new(64), s55);
+    v[62] = b.bin(BinOp::And, v[2], v[61]);
+    v[63] = b.konst(Width::new(64), s55);
+    tab::run(b, &mut v, &T26);
     if st.has(Feature::EPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let s46: bool = st.has(Feature::PAuth2);
-    let s47: bool = !s46;
-    tab::run(b, &mut v, &T21);
-    v[57] = if s47 { v[54] } else { v[33] };
-    v[59] = b.select(v[45], v[57], v[33]);
-    let s60: bool = st.has(Feature::PAuth2);
-    let s61: bool = !s60;
-    tab::run(b, &mut v, &T22);
-    v[79] = if s61 { v[68] } else { v[78] };
+    let s66: bool = st.has(Feature::PAuth2);
+    let s67: bool = !s66;
+    let s69: i128 = s29.wrapping_sub((1i128));
+    v[70] = b.konst(Width::new(128), (s69) as u128);
+    tab::run(b, &mut v, &T27);
+    let s74: i128 = s29.wrapping_sub((1i128));
+    let s75: u128 = rt::shl(0x1u128, s74, 64);
+    let s76: u128 = !s75 & 0xffffffffffffffff;
+    v[77] = b.konst(Width::new(64), s76);
+    tab::run(b, &mut v, &T28);
+    v[80] = b.konst(Width::new(128), (s74) as u128);
+    tab::run(b, &mut v, &T29);
+    v[85] = if s67 { v[82] } else { v[49] };
+    v[87] = b.select(v[65], v[85], v[49]);
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T30);
+    v[106] = if s25 { v[97] } else { v[105] };
+    tab::run(b, &mut v, &T31);
+    v[130] = if s25 { v[117] } else { v[129] };
+    v[131] = if s89 { v[106] } else { v[130] };
     if s1 {
-        st.x_set(b, 30, v[79], None);
+        st.x_set(b, 30, v[131], None);
     }
-    v[81] = b.get(crate::regs::PacKey::IB.reg(true));
-    v[83] = b.get(crate::regs::PacKey::IB.reg(false));
+    v[133] = b.get(crate::regs::PacKey::IB.reg(true));
+    v[135] = b.get(crate::regs::PacKey::IB.reg(false));
     Ok(())
 }
 
@@ -1547,7 +1877,7 @@ pub(super) fn XAFLAG_M_pstate(word: u32, b: &mut Builder, st: &mut St) -> Result
     v[4] = st.get(b, regs::C);
     v[5] = b.not(v[4]);
     v[6] = st.get(b, regs::Z);
-    tab::run(b, &mut v, &T33);
+    tab::run(b, &mut v, &T46);
     v[9] = st.get(b, regs::Z);
     v[10] = st.get(b, regs::C);
     v[11] = b.and(v[9], v[10]);
@@ -1584,31 +1914,36 @@ pub(super) fn XPACLRI_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s1: bool = st.has(Feature::PAuth);
     v[2] = st.x_read(b, 30, 64);
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T34);
+    tab::run(b, &mut v, &T47);
     if s1 {
         st.x_set(b, 30, v[20], None);
     }
     Ok(())
 }
 
-/// `XPACLRI_HI_hints_va47t`.
+/// `XPACLRI_HI_hints_va47d`.
 ///
 /// Cut: CalculateBottomPACBit, IsFeatureImplemented, X_read, X_set.
-pub(super) fn XPACLRI_HI_hints_va47t(
+pub(super) fn XPACLRI_HI_hints_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 25];
+    let mut v = vec![relift_ir::Value(0); 37];
     const ENC: Encoding = Encoding::XPACLRI_HI_hints;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: bool = st.has(Feature::PAuth);
     v[2] = st.x_read(b, 30, 64);
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T35);
+    let s15: bool = st.has(Feature::PAuth);
+    let s16: bool = !s15;
+    let s20: u128 = if s16 { 0x1u128 } else { 0x0u128 };
+    let s21: bool = s20 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T48);
+    v[36] = if s21 { v[30] } else { v[35] };
     if s1 {
-        st.x_set(b, 30, v[24], None);
+        st.x_set(b, 30, v[36], None);
     }
     Ok(())
 }
@@ -1673,21 +2008,21 @@ pub(crate) fn part(enc: Encoding, word: u32) -> Option<(GenFn, Option<Feature>)>
 
 /// The template of `enc` (the word `word`) for an address layout other than the 39-bit one without
 /// top-byte ignore, where its code differs, if there is one.
-pub(crate) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {
-    Some(match (enc, bits, tbi) {
-        (Encoding::AUTIA1716_HI_hints, 47, true) => AUTIA1716_HI_hints_va47t,
-        (Encoding::AUTIASP_HI_hints, 47, true) => AUTIASP_HI_hints_va47t,
-        (Encoding::AUTIAZ_HI_hints, 47, true) => AUTIAZ_HI_hints_va47t,
-        (Encoding::AUTIB1716_HI_hints, 47, true) => AUTIB1716_HI_hints_va47t,
-        (Encoding::AUTIBSP_HI_hints, 47, true) => AUTIBSP_HI_hints_va47t,
-        (Encoding::AUTIBZ_HI_hints, 47, true) => AUTIBZ_HI_hints_va47t,
-        (Encoding::PACIA1716_HI_hints, 47, true) => PACIA1716_HI_hints_va47t,
-        (Encoding::PACIASP_HI_hints, 47, true) => PACIASP_HI_hints_va47t,
-        (Encoding::PACIAZ_HI_hints, 47, true) => PACIAZ_HI_hints_va47t,
-        (Encoding::PACIB1716_HI_hints, 47, true) => PACIB1716_HI_hints_va47t,
-        (Encoding::PACIBSP_HI_hints, 47, true) => PACIBSP_HI_hints_va47t,
-        (Encoding::PACIBZ_HI_hints, 47, true) => PACIBZ_HI_hints_va47t,
-        (Encoding::XPACLRI_HI_hints, 47, true) => XPACLRI_HI_hints_va47t,
+pub(crate) fn layout(enc: Encoding, word: u32, va: crate::cpu::Va) -> Option<GenFn> {
+    Some(match (enc, va.bits, va.tbi, va.tbid) {
+        (Encoding::AUTIA1716_HI_hints, 47, true, true) => AUTIA1716_HI_hints_va47d,
+        (Encoding::AUTIASP_HI_hints, 47, true, true) => AUTIASP_HI_hints_va47d,
+        (Encoding::AUTIAZ_HI_hints, 47, true, true) => AUTIAZ_HI_hints_va47d,
+        (Encoding::AUTIB1716_HI_hints, 47, true, true) => AUTIB1716_HI_hints_va47d,
+        (Encoding::AUTIBSP_HI_hints, 47, true, true) => AUTIBSP_HI_hints_va47d,
+        (Encoding::AUTIBZ_HI_hints, 47, true, true) => AUTIBZ_HI_hints_va47d,
+        (Encoding::PACIA1716_HI_hints, 47, true, true) => PACIA1716_HI_hints_va47d,
+        (Encoding::PACIASP_HI_hints, 47, true, true) => PACIASP_HI_hints_va47d,
+        (Encoding::PACIAZ_HI_hints, 47, true, true) => PACIAZ_HI_hints_va47d,
+        (Encoding::PACIB1716_HI_hints, 47, true, true) => PACIB1716_HI_hints_va47d,
+        (Encoding::PACIBSP_HI_hints, 47, true, true) => PACIBSP_HI_hints_va47d,
+        (Encoding::PACIBZ_HI_hints, 47, true, true) => PACIBZ_HI_hints_va47d,
+        (Encoding::XPACLRI_HI_hints, 47, true, true) => XPACLRI_HI_hints_va47d,
         _ => return None,
     })
 }
@@ -1745,52 +2080,100 @@ static T3: [Op; 4] = [
 ];
 
 /// Table 4.
-static T4: [Op; 9] = [
-    Op::Extract(22, 2, 55, Width::new(1)),
-    Op::Sext(23, 22, Width::new(64)),
-    Op::Extract(24, 2, 56, Width::new(8)),
-    Op::Extract(25, 23, 0, Width::new(9)),
-    Op::Concat(26, 24, 25),
-    Op::Extract(27, 2, 0, Width::new(47)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 6, 64, Width::new(64)),
-    Op::Extract(30, 6, 0, Width::new(64)),
+static T4: [Op; 10] = [
+    Op::Extract(27, 2, 55, Width::new(1)),
+    Op::Sext(28, 27, Width::new(64)),
+    Op::Extract(30, 2, 56, Width::new(8)),
+    Op::Extract(31, 28, 0, Width::new(9)),
+    Op::Concat(32, 30, 31),
+    Op::Extract(33, 2, 0, Width::new(47)),
+    Op::Concat(34, 32, 33),
+    Op::Extract(37, 28, 0, Width::new(17)),
+    Op::Extract(38, 2, 0, Width::new(47)),
+    Op::Concat(39, 37, 38),
 ];
 
 /// Table 5.
-static T5: [Op; 9] = [
-    Op::Extract(39, 33, 47, Width::new(8)),
-    Op::Extract(40, 2, 47, Width::new(8)),
-    Op::Cmp(41, CmpOp::Eq, 39, 40),
-    Op::Extract(43, 28, 55, Width::new(9)),
-    Op::Konst(44, Width::new(2), 0x1u128),
-    Op::Concat(45, 43, 44),
-    Op::Extract(46, 28, 0, Width::new(53)),
-    Op::Concat(47, 45, 46),
-    Op::Select(48, 41, 28, 47),
+static T5: [Op; 2] = [
+    Op::Extract(41, 6, 64, Width::new(64)),
+    Op::Extract(42, 6, 0, Width::new(64)),
 ];
 
 /// Table 6.
-static T6: [Op; 7] = [
-    Op::Extract(51, 2, 47, Width::new(8)),
-    Op::Extract(52, 33, 47, Width::new(8)),
-    Op::Bin(53, BinOp::Xor, 51, 52),
-    Op::Extract(54, 2, 55, Width::new(9)),
-    Op::Concat(55, 54, 53),
-    Op::Extract(56, 2, 0, Width::new(47)),
-    Op::Concat(57, 55, 56),
+static T6: [Op; 9] = [
+    Op::Extract(52, 45, 47, Width::new(8)),
+    Op::Extract(53, 2, 47, Width::new(8)),
+    Op::Cmp(54, CmpOp::Eq, 52, 53),
+    Op::Extract(56, 40, 55, Width::new(9)),
+    Op::Konst(57, Width::new(2), 0x1u128),
+    Op::Concat(58, 56, 57),
+    Op::Extract(59, 40, 0, Width::new(53)),
+    Op::Concat(60, 58, 59),
+    Op::Select(61, 54, 40, 60),
 ];
 
 /// Table 7.
-static T7: [Op; 4] = [
-    Op::Extract(62, 57, 47, Width::new(8)),
-    Op::Extract(63, 57, 55, Width::new(1)),
-    Op::Sext(64, 63, Width::new(8)),
-    Op::Cmp(65, CmpOp::Ne, 62, 64),
+static T7: [Op; 7] = [
+    Op::Extract(64, 2, 47, Width::new(8)),
+    Op::Extract(65, 45, 47, Width::new(8)),
+    Op::Bin(66, BinOp::Xor, 64, 65),
+    Op::Extract(67, 2, 55, Width::new(9)),
+    Op::Concat(68, 67, 66),
+    Op::Extract(69, 2, 0, Width::new(47)),
+    Op::Concat(70, 68, 69),
 ];
 
 /// Table 8.
-static T8: [Op; 13] = [
+static T8: [Op; 4] = [
+    Op::Extract(75, 70, 47, Width::new(8)),
+    Op::Extract(76, 70, 55, Width::new(1)),
+    Op::Sext(77, 76, Width::new(8)),
+    Op::Cmp(78, CmpOp::Ne, 75, 77),
+];
+
+/// Table 9.
+static T9: [Op; 13] = [
+    Op::Extract(88, 45, 47, Width::new(8)),
+    Op::Extract(89, 2, 47, Width::new(8)),
+    Op::Cmp(90, CmpOp::Eq, 88, 89),
+    Op::Extract(91, 45, 56, Width::new(8)),
+    Op::Extract(92, 2, 56, Width::new(8)),
+    Op::Cmp(93, CmpOp::Eq, 91, 92),
+    Op::And(94, 90, 93),
+    Op::Extract(96, 40, 63, Width::new(1)),
+    Op::Konst(97, Width::new(2), 0x1u128),
+    Op::Concat(98, 96, 97),
+    Op::Extract(99, 40, 0, Width::new(61)),
+    Op::Concat(100, 98, 99),
+    Op::Select(101, 94, 40, 100),
+];
+
+/// Table 10.
+static T10: [Op; 12] = [
+    Op::Extract(104, 2, 47, Width::new(8)),
+    Op::Extract(105, 45, 47, Width::new(8)),
+    Op::Bin(106, BinOp::Xor, 104, 105),
+    Op::Extract(107, 2, 55, Width::new(9)),
+    Op::Concat(108, 107, 106),
+    Op::Extract(109, 2, 0, Width::new(47)),
+    Op::Concat(110, 108, 109),
+    Op::Extract(111, 110, 56, Width::new(8)),
+    Op::Extract(112, 45, 56, Width::new(8)),
+    Op::Bin(113, BinOp::Xor, 111, 112),
+    Op::Extract(114, 110, 0, Width::new(56)),
+    Op::Concat(115, 113, 114),
+];
+
+/// Table 11.
+static T11: [Op; 4] = [
+    Op::Extract(120, 115, 47, Width::new(17)),
+    Op::Extract(121, 115, 55, Width::new(1)),
+    Op::Sext(122, 121, Width::new(17)),
+    Op::Cmp(123, CmpOp::Ne, 120, 122),
+];
+
+/// Table 12.
+static T12: [Op; 13] = [
     Op::Extract(35, 29, 39, Width::new(16)),
     Op::Extract(36, 2, 39, Width::new(16)),
     Op::Cmp(37, CmpOp::Eq, 35, 36),
@@ -1806,46 +2189,63 @@ static T8: [Op; 13] = [
     Op::Select(48, 41, 24, 47),
 ];
 
-/// Table 9.
-static T9: [Op; 9] = [
-    Op::Extract(39, 33, 47, Width::new(8)),
-    Op::Extract(40, 2, 47, Width::new(8)),
-    Op::Cmp(41, CmpOp::Eq, 39, 40),
-    Op::Extract(43, 28, 55, Width::new(9)),
-    Op::Konst(44, Width::new(2), 0x2u128),
-    Op::Concat(45, 43, 44),
-    Op::Extract(46, 28, 0, Width::new(53)),
-    Op::Concat(47, 45, 46),
-    Op::Select(48, 41, 28, 47),
+/// Table 13.
+static T13: [Op; 9] = [
+    Op::Extract(52, 45, 47, Width::new(8)),
+    Op::Extract(53, 2, 47, Width::new(8)),
+    Op::Cmp(54, CmpOp::Eq, 52, 53),
+    Op::Extract(56, 40, 55, Width::new(9)),
+    Op::Konst(57, Width::new(2), 0x2u128),
+    Op::Concat(58, 56, 57),
+    Op::Extract(59, 40, 0, Width::new(53)),
+    Op::Concat(60, 58, 59),
+    Op::Select(61, 54, 40, 60),
 ];
 
-/// Table 10.
-static T10: [Op; 3] = [
+/// Table 14.
+static T14: [Op; 13] = [
+    Op::Extract(88, 45, 47, Width::new(8)),
+    Op::Extract(89, 2, 47, Width::new(8)),
+    Op::Cmp(90, CmpOp::Eq, 88, 89),
+    Op::Extract(91, 45, 56, Width::new(8)),
+    Op::Extract(92, 2, 56, Width::new(8)),
+    Op::Cmp(93, CmpOp::Eq, 91, 92),
+    Op::And(94, 90, 93),
+    Op::Extract(96, 40, 63, Width::new(1)),
+    Op::Konst(97, Width::new(2), 0x2u128),
+    Op::Concat(98, 96, 97),
+    Op::Extract(99, 40, 0, Width::new(61)),
+    Op::Concat(100, 98, 99),
+    Op::Select(101, 94, 40, 100),
+];
+
+/// Table 15.
+static T15: [Op; 3] = [
     Op::Not(9, 8),
     Op::And(10, 7, 9),
     Op::Konst(11, Width::new(1), 0x0u128),
 ];
 
-/// Table 11.
-static T11: [Op; 4] = [
+/// Table 16.
+static T16: [Op; 4] = [
     Op::Konst(5, Width::new(39), 0x0u128),
     Op::Concat(6, 5, 4),
     Op::Konst(7, Width::new(24), 0x0u128),
     Op::Concat(8, 6, 7),
 ];
 
-/// Table 12.
-static T12: [Op; 3] = [
+/// Table 17.
+static T17: [Op; 3] = [
     Op::Konst(8, Width::new(1), 1u128),
     Op::Konst(9, Width::new(1), 0u128),
     Op::Select(10, 5, 8, 9),
 ];
 
-/// Table 13.
-static T13: [Op; 2] = [Op::Concat(6, 4, 5), Op::Extract(19, 2, 63, Width::new(1))];
+/// Table 18.
+static T18: [Op; 2] = [Op::Concat(6, 4, 5), Op::Extract(19, 2, 63, Width::new(1))];
 
-/// Table 14.
-static T14: [Op; 6] = [
+/// Table 19.
+static T19: [Op; 6] = [
     Op::Sext(21, 19, Width::new(64)),
     Op::Extract(22, 21, 0, Width::new(25)),
     Op::Extract(23, 2, 0, Width::new(39)),
@@ -1854,8 +2254,8 @@ static T14: [Op; 6] = [
     Op::Extract(26, 6, 0, Width::new(64)),
 ];
 
-/// Table 15.
-static T15: [Op; 10] = [
+/// Table 20.
+static T20: [Op; 10] = [
     Op::Konst(32, Width::new(64), 0x7fff8000000000u128),
     Op::Bin(33, BinOp::And, 2, 32),
     Op::Konst(34, Width::new(64), 0x0u128),
@@ -1868,8 +2268,8 @@ static T15: [Op; 10] = [
     Op::And(41, 36, 40),
 ];
 
-/// Table 16.
-static T16: [Op; 6] = [
+/// Table 21.
+static T21: [Op; 6] = [
     Op::Extract(45, 29, 62, Width::new(1)),
     Op::Not(46, 45),
     Op::Extract(47, 29, 63, Width::new(1)),
@@ -1878,8 +2278,8 @@ static T16: [Op; 6] = [
     Op::Concat(50, 48, 49),
 ];
 
-/// Table 17.
-static T17: [Op; 16] = [
+/// Table 22.
+static T22: [Op; 16] = [
     Op::Extract(59, 55, 56, Width::new(8)),
     Op::Concat(60, 59, 19),
     Op::Extract(61, 55, 39, Width::new(16)),
@@ -1898,68 +2298,98 @@ static T17: [Op; 16] = [
     Op::Concat(76, 74, 75),
 ];
 
-/// Table 18.
-static T18: [Op; 2] = [Op::Concat(6, 4, 5), Op::Extract(21, 2, 55, Width::new(1))];
-
-/// Table 19.
-static T19: [Op; 8] = [
-    Op::Sext(23, 21, Width::new(64)),
-    Op::Extract(24, 2, 56, Width::new(8)),
-    Op::Extract(25, 23, 0, Width::new(9)),
-    Op::Concat(26, 24, 25),
-    Op::Extract(27, 2, 0, Width::new(47)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 6, 64, Width::new(64)),
-    Op::Extract(30, 6, 0, Width::new(64)),
-];
-
-/// Table 20.
-static T20: [Op; 10] = [
-    Op::Konst(36, Width::new(64), 0xff7f800000000000u128),
-    Op::Bin(37, BinOp::And, 2, 36),
-    Op::Konst(38, Width::new(64), 0x0u128),
-    Op::Cmp(39, CmpOp::Eq, 37, 38),
-    Op::Not(40, 39),
-    Op::Konst(41, Width::new(64), 0xff7f800000000000u128),
-    Op::Bin(42, BinOp::And, 2, 41),
-    Op::Konst(43, Width::new(64), 0xff7f800000000000u128),
-    Op::Cmp(44, CmpOp::Ne, 42, 43),
-    Op::And(45, 40, 44),
-];
-
-/// Table 21.
-static T21: [Op; 6] = [
-    Op::Extract(49, 33, 54, Width::new(1)),
-    Op::Not(50, 49),
-    Op::Extract(51, 33, 55, Width::new(9)),
-    Op::Concat(52, 51, 50),
-    Op::Extract(53, 33, 0, Width::new(54)),
-    Op::Concat(54, 52, 53),
-];
-
-/// Table 22.
-static T22: [Op; 14] = [
-    Op::Extract(63, 2, 56, Width::new(8)),
-    Op::Concat(64, 63, 21),
-    Op::Extract(65, 59, 47, Width::new(8)),
-    Op::Concat(66, 64, 65),
-    Op::Extract(67, 2, 0, Width::new(47)),
-    Op::Concat(68, 66, 67),
-    Op::Extract(71, 2, 56, Width::new(8)),
-    Op::Concat(72, 71, 21),
-    Op::Extract(73, 2, 47, Width::new(8)),
-    Op::Extract(74, 59, 47, Width::new(8)),
-    Op::Bin(75, BinOp::Xor, 73, 74),
-    Op::Concat(76, 72, 75),
-    Op::Extract(77, 2, 0, Width::new(47)),
-    Op::Concat(78, 76, 77),
-];
-
 /// Table 23.
-static T23: [Op; 2] = [Op::Concat(8, 6, 7), Op::Extract(21, 4, 63, Width::new(1))];
+static T23: [Op; 9] = [
+    Op::Sext(32, 30, Width::new(64)),
+    Op::Extract(34, 2, 56, Width::new(8)),
+    Op::Extract(35, 32, 0, Width::new(9)),
+    Op::Concat(36, 34, 35),
+    Op::Extract(37, 2, 0, Width::new(47)),
+    Op::Concat(38, 36, 37),
+    Op::Extract(41, 32, 0, Width::new(17)),
+    Op::Extract(42, 2, 0, Width::new(47)),
+    Op::Concat(43, 41, 42),
+];
 
 /// Table 24.
-static T24: [Op; 6] = [
+static T24: [Op; 2] = [
+    Op::Extract(45, 6, 64, Width::new(64)),
+    Op::Extract(46, 6, 0, Width::new(64)),
+];
+
+/// Table 25.
+static T25: [Op; 4] = [
+    Op::Bin(57, BinOp::And, 2, 56),
+    Op::Konst(58, Width::new(64), 0x0u128),
+    Op::Cmp(59, CmpOp::Eq, 57, 58),
+    Op::Not(60, 59),
+];
+
+/// Table 26.
+static T26: [Op; 2] = [Op::Cmp(64, CmpOp::Ne, 62, 63), Op::And(65, 60, 64)];
+
+/// Table 27.
+static T27: [Op; 3] = [
+    Op::Bin(71, BinOp::LShr, 49, 70),
+    Op::Extract(72, 71, 0, Width::new(1)),
+    Op::Not(73, 72),
+];
+
+/// Table 28.
+static T28: [Op; 2] = [
+    Op::Bin(78, BinOp::And, 49, 77),
+    Op::Zext(79, 73, Width::new(64)),
+];
+
+/// Table 29.
+static T29: [Op; 2] = [
+    Op::Bin(81, BinOp::Shl, 79, 80),
+    Op::Bin(82, BinOp::Or, 78, 81),
+];
+
+/// Table 30.
+static T30: [Op; 12] = [
+    Op::Extract(92, 2, 56, Width::new(8)),
+    Op::Concat(93, 92, 30),
+    Op::Extract(94, 87, 47, Width::new(8)),
+    Op::Concat(95, 93, 94),
+    Op::Extract(96, 2, 0, Width::new(47)),
+    Op::Concat(97, 95, 96),
+    Op::Extract(100, 87, 56, Width::new(8)),
+    Op::Concat(101, 100, 30),
+    Op::Extract(102, 87, 47, Width::new(8)),
+    Op::Concat(103, 101, 102),
+    Op::Extract(104, 2, 0, Width::new(47)),
+    Op::Concat(105, 103, 104),
+];
+
+/// Table 31.
+static T31: [Op; 18] = [
+    Op::Extract(110, 2, 56, Width::new(8)),
+    Op::Concat(111, 110, 30),
+    Op::Extract(112, 2, 47, Width::new(8)),
+    Op::Extract(113, 87, 47, Width::new(8)),
+    Op::Bin(114, BinOp::Xor, 112, 113),
+    Op::Concat(115, 111, 114),
+    Op::Extract(116, 2, 0, Width::new(47)),
+    Op::Concat(117, 115, 116),
+    Op::Extract(120, 2, 56, Width::new(8)),
+    Op::Extract(121, 87, 56, Width::new(8)),
+    Op::Bin(122, BinOp::Xor, 120, 121),
+    Op::Concat(123, 122, 30),
+    Op::Extract(124, 2, 47, Width::new(8)),
+    Op::Extract(125, 87, 47, Width::new(8)),
+    Op::Bin(126, BinOp::Xor, 124, 125),
+    Op::Concat(127, 123, 126),
+    Op::Extract(128, 2, 0, Width::new(47)),
+    Op::Concat(129, 127, 128),
+];
+
+/// Table 32.
+static T32: [Op; 2] = [Op::Concat(8, 6, 7), Op::Extract(21, 4, 63, Width::new(1))];
+
+/// Table 33.
+static T33: [Op; 6] = [
     Op::Sext(23, 21, Width::new(64)),
     Op::Extract(24, 23, 0, Width::new(25)),
     Op::Extract(25, 4, 0, Width::new(39)),
@@ -1968,8 +2398,8 @@ static T24: [Op; 6] = [
     Op::Extract(28, 8, 0, Width::new(64)),
 ];
 
-/// Table 25.
-static T25: [Op; 10] = [
+/// Table 34.
+static T34: [Op; 10] = [
     Op::Konst(34, Width::new(64), 0x7fff8000000000u128),
     Op::Bin(35, BinOp::And, 4, 34),
     Op::Konst(36, Width::new(64), 0x0u128),
@@ -1982,8 +2412,8 @@ static T25: [Op; 10] = [
     Op::And(43, 38, 42),
 ];
 
-/// Table 26.
-static T26: [Op; 6] = [
+/// Table 35.
+static T35: [Op; 6] = [
     Op::Extract(47, 31, 62, Width::new(1)),
     Op::Not(48, 47),
     Op::Extract(49, 31, 63, Width::new(1)),
@@ -1992,8 +2422,8 @@ static T26: [Op; 6] = [
     Op::Concat(52, 50, 51),
 ];
 
-/// Table 27.
-static T27: [Op; 16] = [
+/// Table 36.
+static T36: [Op; 16] = [
     Op::Extract(61, 57, 56, Width::new(8)),
     Op::Concat(62, 61, 21),
     Op::Extract(63, 57, 39, Width::new(16)),
@@ -2012,68 +2442,98 @@ static T27: [Op; 16] = [
     Op::Concat(78, 76, 77),
 ];
 
-/// Table 28.
-static T28: [Op; 2] = [Op::Concat(8, 6, 7), Op::Extract(23, 4, 55, Width::new(1))];
-
-/// Table 29.
-static T29: [Op; 8] = [
-    Op::Sext(25, 23, Width::new(64)),
-    Op::Extract(26, 4, 56, Width::new(8)),
-    Op::Extract(27, 25, 0, Width::new(9)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 4, 0, Width::new(47)),
-    Op::Concat(30, 28, 29),
-    Op::Extract(31, 8, 64, Width::new(64)),
-    Op::Extract(32, 8, 0, Width::new(64)),
+/// Table 37.
+static T37: [Op; 9] = [
+    Op::Sext(34, 32, Width::new(64)),
+    Op::Extract(36, 4, 56, Width::new(8)),
+    Op::Extract(37, 34, 0, Width::new(9)),
+    Op::Concat(38, 36, 37),
+    Op::Extract(39, 4, 0, Width::new(47)),
+    Op::Concat(40, 38, 39),
+    Op::Extract(43, 34, 0, Width::new(17)),
+    Op::Extract(44, 4, 0, Width::new(47)),
+    Op::Concat(45, 43, 44),
 ];
 
-/// Table 30.
-static T30: [Op; 10] = [
-    Op::Konst(38, Width::new(64), 0xff7f800000000000u128),
-    Op::Bin(39, BinOp::And, 4, 38),
-    Op::Konst(40, Width::new(64), 0x0u128),
-    Op::Cmp(41, CmpOp::Eq, 39, 40),
-    Op::Not(42, 41),
-    Op::Konst(43, Width::new(64), 0xff7f800000000000u128),
-    Op::Bin(44, BinOp::And, 4, 43),
-    Op::Konst(45, Width::new(64), 0xff7f800000000000u128),
-    Op::Cmp(46, CmpOp::Ne, 44, 45),
-    Op::And(47, 42, 46),
+/// Table 38.
+static T38: [Op; 2] = [
+    Op::Extract(47, 8, 64, Width::new(64)),
+    Op::Extract(48, 8, 0, Width::new(64)),
 ];
 
-/// Table 31.
-static T31: [Op; 6] = [
-    Op::Extract(51, 35, 54, Width::new(1)),
-    Op::Not(52, 51),
-    Op::Extract(53, 35, 55, Width::new(9)),
-    Op::Concat(54, 53, 52),
-    Op::Extract(55, 35, 0, Width::new(54)),
-    Op::Concat(56, 54, 55),
+/// Table 39.
+static T39: [Op; 4] = [
+    Op::Bin(59, BinOp::And, 4, 58),
+    Op::Konst(60, Width::new(64), 0x0u128),
+    Op::Cmp(61, CmpOp::Eq, 59, 60),
+    Op::Not(62, 61),
 ];
 
-/// Table 32.
-static T32: [Op; 14] = [
-    Op::Extract(65, 4, 56, Width::new(8)),
-    Op::Concat(66, 65, 23),
-    Op::Extract(67, 61, 47, Width::new(8)),
-    Op::Concat(68, 66, 67),
-    Op::Extract(69, 4, 0, Width::new(47)),
-    Op::Concat(70, 68, 69),
-    Op::Extract(73, 4, 56, Width::new(8)),
-    Op::Concat(74, 73, 23),
-    Op::Extract(75, 4, 47, Width::new(8)),
-    Op::Extract(76, 61, 47, Width::new(8)),
-    Op::Bin(77, BinOp::Xor, 75, 76),
-    Op::Concat(78, 74, 77),
-    Op::Extract(79, 4, 0, Width::new(47)),
-    Op::Concat(80, 78, 79),
+/// Table 40.
+static T40: [Op; 2] = [Op::Cmp(66, CmpOp::Ne, 64, 65), Op::And(67, 62, 66)];
+
+/// Table 41.
+static T41: [Op; 3] = [
+    Op::Bin(73, BinOp::LShr, 51, 72),
+    Op::Extract(74, 73, 0, Width::new(1)),
+    Op::Not(75, 74),
 ];
 
-/// Table 33.
-static T33: [Op; 2] = [Op::Not(7, 6), Op::And(8, 5, 7)];
+/// Table 42.
+static T42: [Op; 2] = [
+    Op::Bin(80, BinOp::And, 51, 79),
+    Op::Zext(81, 75, Width::new(64)),
+];
 
-/// Table 34.
-static T34: [Op; 5] = [
+/// Table 43.
+static T43: [Op; 2] = [
+    Op::Bin(83, BinOp::Shl, 81, 82),
+    Op::Bin(84, BinOp::Or, 80, 83),
+];
+
+/// Table 44.
+static T44: [Op; 12] = [
+    Op::Extract(94, 4, 56, Width::new(8)),
+    Op::Concat(95, 94, 32),
+    Op::Extract(96, 89, 47, Width::new(8)),
+    Op::Concat(97, 95, 96),
+    Op::Extract(98, 4, 0, Width::new(47)),
+    Op::Concat(99, 97, 98),
+    Op::Extract(102, 89, 56, Width::new(8)),
+    Op::Concat(103, 102, 32),
+    Op::Extract(104, 89, 47, Width::new(8)),
+    Op::Concat(105, 103, 104),
+    Op::Extract(106, 4, 0, Width::new(47)),
+    Op::Concat(107, 105, 106),
+];
+
+/// Table 45.
+static T45: [Op; 18] = [
+    Op::Extract(112, 4, 56, Width::new(8)),
+    Op::Concat(113, 112, 32),
+    Op::Extract(114, 4, 47, Width::new(8)),
+    Op::Extract(115, 89, 47, Width::new(8)),
+    Op::Bin(116, BinOp::Xor, 114, 115),
+    Op::Concat(117, 113, 116),
+    Op::Extract(118, 4, 0, Width::new(47)),
+    Op::Concat(119, 117, 118),
+    Op::Extract(122, 4, 56, Width::new(8)),
+    Op::Extract(123, 89, 56, Width::new(8)),
+    Op::Bin(124, BinOp::Xor, 122, 123),
+    Op::Concat(125, 124, 32),
+    Op::Extract(126, 4, 47, Width::new(8)),
+    Op::Extract(127, 89, 47, Width::new(8)),
+    Op::Bin(128, BinOp::Xor, 126, 127),
+    Op::Concat(129, 125, 128),
+    Op::Extract(130, 4, 0, Width::new(47)),
+    Op::Concat(131, 129, 130),
+];
+
+/// Table 46.
+static T46: [Op; 2] = [Op::Not(7, 6), Op::And(8, 5, 7)];
+
+/// Table 47.
+static T47: [Op; 5] = [
     Op::Extract(16, 2, 55, Width::new(1)),
     Op::Sext(17, 16, Width::new(64)),
     Op::Extract(18, 17, 0, Width::new(25)),
@@ -2081,13 +2541,16 @@ static T34: [Op; 5] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 35.
-static T35: [Op; 7] = [
-    Op::Extract(18, 2, 55, Width::new(1)),
-    Op::Sext(19, 18, Width::new(64)),
-    Op::Extract(20, 2, 56, Width::new(8)),
-    Op::Extract(21, 19, 0, Width::new(9)),
-    Op::Concat(22, 20, 21),
-    Op::Extract(23, 2, 0, Width::new(47)),
-    Op::Concat(24, 22, 23),
+/// Table 48.
+static T48: [Op; 10] = [
+    Op::Extract(23, 2, 55, Width::new(1)),
+    Op::Sext(24, 23, Width::new(64)),
+    Op::Extract(26, 2, 56, Width::new(8)),
+    Op::Extract(27, 24, 0, Width::new(9)),
+    Op::Concat(28, 26, 27),
+    Op::Extract(29, 2, 0, Width::new(47)),
+    Op::Concat(30, 28, 29),
+    Op::Extract(33, 24, 0, Width::new(17)),
+    Op::Extract(34, 2, 0, Width::new(47)),
+    Op::Concat(35, 33, 34),
 ];

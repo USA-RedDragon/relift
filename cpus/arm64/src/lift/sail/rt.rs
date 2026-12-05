@@ -68,7 +68,19 @@ impl St {
     /// its template's Arm semantics were generated for, which it tests at
     /// lift time.
     pub fn require_va(&self, encoding: Encoding, bits: u8, tbi: bool) -> Result<(), LiftError> {
-        let want = Va { bits, tbi };
+        self.require_layout(encoding, bits, tbi, false)
+    }
+
+    /// [`St::require_va`] for a layout whose top-byte ignore may apply to
+    /// data only (`tbid`).
+    pub fn require_layout(
+        &self,
+        encoding: Encoding,
+        bits: u8,
+        tbi: bool,
+        tbid: bool,
+    ) -> Result<(), LiftError> {
+        let want = Va { bits, tbi, tbid };
         if self.cpu.va == want {
             return Ok(());
         }

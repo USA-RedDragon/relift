@@ -14,6 +14,6 @@ pub(crate) fn part(_enc: Encoding, _word: u32) -> Option<(GenFn, Option<Feature>
 }
 
 /// The template of `enc` for another address layout, if there is one.
-pub(crate) fn layout(_enc: Encoding, _word: u32, _bits: u8, _tbi: bool) -> Option<GenFn> {
+pub(crate) fn layout(_enc: Encoding, _word: u32, _va: crate::cpu::Va) -> Option<GenFn> {
     None
 }

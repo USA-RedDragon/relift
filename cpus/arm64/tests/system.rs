@@ -182,10 +182,12 @@ fn pointer_authentication_lifts_only_for_the_template_address_layout() {
             Va {
                 bits: 48,
                 tbi: false,
+                tbid: false,
             },
             Va {
                 bits: 39,
                 tbi: true,
+                tbid: false,
             },
         ] {
             assert!(
@@ -202,7 +204,8 @@ fn pointer_authentication_lifts_only_for_the_template_address_layout() {
                 Features::CORTEX_A57,
                 Va {
                     bits: 48,
-                    tbi: true
+                    tbi: true,
+                    tbid: false,
                 }
             )
         )
@@ -212,10 +215,15 @@ fn pointer_authentication_lifts_only_for_the_template_address_layout() {
     assert_eq!(
         Va {
             bits: 48,
-            tbi: true
+            tbi: true,
+            tbid: false,
         }
         .tcr_el1(),
         16 | (16 << 16) | (3 << 37)
+    );
+    assert_eq!(
+        Va::BITS47_TBID.tcr_el1(),
+        17 | (17 << 16) | (3 << 37) | (3 << 51)
     );
 }
 

@@ -82,7 +82,7 @@ pub(super) fn part(enc: Encoding, word: u32) -> Option<Part> {
 }
 
 /// A class file's lookup of the template for another address layout.
-type LayoutFn = fn(Encoding, u32, u8, bool) -> Option<GenFn>;
+type LayoutFn = fn(Encoding, u32, crate::cpu::Va) -> Option<GenFn>;
 
 /// The class files' layout templates, in lookup order.
 const LAYOUTS: [LayoutFn; 18] = [
@@ -107,8 +107,7 @@ const LAYOUTS: [LayoutFn; 18] = [
 ];
 
 /// The template of `enc` (the word `word`) generated for the address layout
-/// of `bits` address bits and top-byte setting `tbi`, where it differs from
-/// the 39-bit one without top-byte ignore.
-pub(super) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {
-    LAYOUTS.iter().find_map(|t| t(enc, word, bits, tbi))
+/// `va`, where it differs from the 39-bit one without top-byte ignore.
+pub(super) fn layout(enc: Encoding, word: u32, va: crate::cpu::Va) -> Option<GenFn> {
+    LAYOUTS.iter().find_map(|t| t(enc, word, va))
 }

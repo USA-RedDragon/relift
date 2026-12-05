@@ -1333,7 +1333,14 @@ impl Arm64Cut for Gen<'_, Arm64> {
             }
             "CalculateBottomPACBit" => {
                 let va = template_va();
-                self.line(format!("st.require_va(ENC, {}, {})?;", va.bits, va.tbi));
+                if va.tbid {
+                    self.line(format!(
+                        "st.require_layout(ENC, {}, {}, true)?;",
+                        va.bits, va.tbi
+                    ));
+                } else {
+                    self.line(format!("st.require_va(ENC, {}, {})?;", va.bits, va.tbi));
+                }
                 V::Int(i128::from(va.bits))
             }
             "DataMemoryBarrier" | "DataSynchronizationBarrier" => {

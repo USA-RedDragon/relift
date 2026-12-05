@@ -141,15 +141,15 @@ pub(super) fn BLRAAZ_64_branch_reg(
     Ok(())
 }
 
-/// `BLRAAZ_64_branch_reg_va47t`.
+/// `BLRAAZ_64_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, X_read, X_set.
-pub(super) fn BLRAAZ_64_branch_reg_va47t(
+pub(super) fn BLRAAZ_64_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 75];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::BLRAAZ_64_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -166,35 +166,58 @@ pub(super) fn BLRAAZ_64_branch_reg_va47t(
     v[8] = b.get(crate::regs::PacKey::IA.reg(true));
     v[9] = b.get(crate::regs::PacKey::IA.reg(false));
     v[10] = b.concat(v[8], v[9]);
-    st.require_va(ENC, 47, true)?;
+    let s23: bool = st.has(Feature::PAuth);
+    let s24: bool = !s23;
+    let s28: u128 = if s24 { 0x1u128 } else { 0x0u128 };
+    let s29: bool = s28 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T11);
+    v[44] = if s29 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T12);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[37] = b.pac(v[32], v[7], v[33], v[34]);
-    let s40: bool = st.has(Feature::PAuth2);
-    let s41: bool = !s40;
-    tab::run(b, &mut v, &T12);
-    let s53: bool = !s41;
-    let s54: bool = s5 && s53;
+    v[49] = b.pac(v[44], v[7], v[45], v[46]);
+    let s52: bool = s5 && s29;
+    let s53: bool = st.has(Feature::PAuth2);
+    let s54: bool = !s53;
     tab::run(b, &mut v, &T13);
-    let s62: bool = st.has(Feature::FPACCOMBINE);
-    let s64: bool = s54 && s62;
+    let s66: bool = !s54;
+    let s67: bool = s52 && s66;
     tab::run(b, &mut v, &T14);
-    if s64 {
-        align::pac_fault(b, v[68]);
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s67 && s75;
+    tab::run(b, &mut v, &T15);
+    if s77 {
+        align::pac_fault(b, v[81]);
     }
-    v[72] = if s41 { v[52] } else { v[61] };
-    let s73: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    v[74] = b.konst(Width::new(64), s73);
+    v[85] = if s54 { v[65] } else { v[74] };
+    let s86: bool = !s29;
+    let s87: bool = s5 && s86;
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T16);
+    let s105: bool = !s89;
+    let s106: bool = s87 && s105;
+    tab::run(b, &mut v, &T17);
+    let s119: bool = st.has(Feature::FPACCOMBINE);
+    let s121: bool = s106 && s119;
+    tab::run(b, &mut v, &T18);
+    if s121 {
+        align::pac_fault(b, v[125]);
+    }
+    v[129] = if s89 { v[104] } else { v[118] };
+    v[130] = if s29 { v[85] } else { v[129] };
+    let s131: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    v[132] = b.konst(Width::new(64), s131);
     if s5 {
-        st.x_set(b, 30, v[74], None);
+        st.x_set(b, 30, v[132], None);
     }
     if s5 {
-        st.branch(b, Target::Dynamic(v[72]), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v[130]), Kind::Call, None);
     }
     Ok(())
 }
@@ -230,7 +253,7 @@ pub(super) fn BLRAA_64P_branch_reg(
     v[17] = b.get(crate::regs::PacKey::IA.reg(false));
     v[18] = b.concat(v[16], v[17]);
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -240,13 +263,13 @@ pub(super) fn BLRAA_64P_branch_reg(
     v[41] = b.pac(v[36], v[15], v[37], v[38]);
     let s44: bool = st.has(Feature::PAuth2);
     let s45: bool = !s44;
-    tab::run(b, &mut v, &T16);
+    tab::run(b, &mut v, &T20);
     let s61: bool = !s45;
     let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T21);
     let s75: bool = st.has(Feature::FPACCOMBINE);
     let s77: bool = s62 && s75;
-    tab::run(b, &mut v, &T18);
+    tab::run(b, &mut v, &T22);
     if s77 {
         align::pac_fault(b, v[81]);
     }
@@ -262,15 +285,15 @@ pub(super) fn BLRAA_64P_branch_reg(
     Ok(())
 }
 
-/// `BLRAA_64P_branch_reg_va47t`.
+/// `BLRAA_64P_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, SP_read, X_read, X_set.
-pub(super) fn BLRAA_64P_branch_reg_va47t(
+pub(super) fn BLRAA_64P_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 83];
+    let mut v = vec![relift_ir::Value(0); 141];
     const ENC: Encoding = Encoding::BLRAA_64P_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -292,35 +315,58 @@ pub(super) fn BLRAA_64P_branch_reg_va47t(
     v[16] = b.get(crate::regs::PacKey::IA.reg(true));
     v[17] = b.get(crate::regs::PacKey::IA.reg(false));
     v[18] = b.concat(v[16], v[17]);
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    let s31: bool = st.has(Feature::PAuth);
+    let s32: bool = !s31;
+    let s36: u128 = if s32 { 0x1u128 } else { 0x0u128 };
+    let s37: bool = s36 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[52] = if s37 { v[46] } else { v[51] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[45] = b.pac(v[40], v[15], v[41], v[42]);
-    let s48: bool = st.has(Feature::PAuth2);
-    let s49: bool = !s48;
-    tab::run(b, &mut v, &T20);
-    let s61: bool = !s49;
-    let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T21);
-    let s70: bool = st.has(Feature::FPACCOMBINE);
-    let s72: bool = s62 && s70;
-    tab::run(b, &mut v, &T22);
-    if s72 {
-        align::pac_fault(b, v[76]);
+    v[57] = b.pac(v[52], v[15], v[53], v[54]);
+    let s60: bool = s8 && s37;
+    let s61: bool = st.has(Feature::PAuth2);
+    let s62: bool = !s61;
+    tab::run(b, &mut v, &T25);
+    let s74: bool = !s62;
+    let s75: bool = s60 && s74;
+    tab::run(b, &mut v, &T26);
+    let s83: bool = st.has(Feature::FPACCOMBINE);
+    let s85: bool = s75 && s83;
+    tab::run(b, &mut v, &T27);
+    if s85 {
+        align::pac_fault(b, v[89]);
     }
-    v[80] = if s49 { v[60] } else { v[69] };
-    let s81: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    v[82] = b.konst(Width::new(64), s81);
+    v[93] = if s62 { v[73] } else { v[82] };
+    let s94: bool = !s37;
+    let s95: bool = s8 && s94;
+    let s96: bool = st.has(Feature::PAuth2);
+    let s97: bool = !s96;
+    tab::run(b, &mut v, &T28);
+    let s113: bool = !s97;
+    let s114: bool = s95 && s113;
+    tab::run(b, &mut v, &T29);
+    let s127: bool = st.has(Feature::FPACCOMBINE);
+    let s129: bool = s114 && s127;
+    tab::run(b, &mut v, &T30);
+    if s129 {
+        align::pac_fault(b, v[133]);
+    }
+    v[137] = if s97 { v[112] } else { v[126] };
+    v[138] = if s37 { v[93] } else { v[137] };
+    let s139: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    v[140] = b.konst(Width::new(64), s139);
     if s8 {
-        st.x_set(b, 30, v[82], None);
+        st.x_set(b, 30, v[140], None);
     }
     if s8 {
-        st.branch(b, Target::Dynamic(v[80]), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v[138]), Kind::Call, None);
     }
     Ok(())
 }
@@ -361,7 +407,7 @@ pub(super) fn BLRABZ_64_branch_reg(
     v[33] = b.pac(v[28], v[7], v[29], v[30]);
     let s36: bool = st.has(Feature::PAuth2);
     let s37: bool = !s36;
-    tab::run(b, &mut v, &T23);
+    tab::run(b, &mut v, &T31);
     let s53: bool = !s37;
     let s54: bool = s5 && s53;
     tab::run(b, &mut v, &T9);
@@ -383,15 +429,15 @@ pub(super) fn BLRABZ_64_branch_reg(
     Ok(())
 }
 
-/// `BLRABZ_64_branch_reg_va47t`.
+/// `BLRABZ_64_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, X_read, X_set.
-pub(super) fn BLRABZ_64_branch_reg_va47t(
+pub(super) fn BLRABZ_64_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 75];
+    let mut v = vec![relift_ir::Value(0); 133];
     const ENC: Encoding = Encoding::BLRABZ_64_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -408,35 +454,58 @@ pub(super) fn BLRABZ_64_branch_reg_va47t(
     v[8] = b.get(crate::regs::PacKey::IB.reg(true));
     v[9] = b.get(crate::regs::PacKey::IB.reg(false));
     v[10] = b.concat(v[8], v[9]);
-    st.require_va(ENC, 47, true)?;
+    let s23: bool = st.has(Feature::PAuth);
+    let s24: bool = !s23;
+    let s28: u128 = if s24 { 0x1u128 } else { 0x0u128 };
+    let s29: bool = s28 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T11);
+    v[44] = if s29 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T12);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[37] = b.pac(v[32], v[7], v[33], v[34]);
-    let s40: bool = st.has(Feature::PAuth2);
-    let s41: bool = !s40;
-    tab::run(b, &mut v, &T24);
-    let s53: bool = !s41;
-    let s54: bool = s5 && s53;
-    tab::run(b, &mut v, &T13);
-    let s62: bool = st.has(Feature::FPACCOMBINE);
-    let s64: bool = s54 && s62;
+    v[49] = b.pac(v[44], v[7], v[45], v[46]);
+    let s52: bool = s5 && s29;
+    let s53: bool = st.has(Feature::PAuth2);
+    let s54: bool = !s53;
+    tab::run(b, &mut v, &T32);
+    let s66: bool = !s54;
+    let s67: bool = s52 && s66;
     tab::run(b, &mut v, &T14);
-    if s64 {
-        align::pac_fault(b, v[68]);
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s67 && s75;
+    tab::run(b, &mut v, &T15);
+    if s77 {
+        align::pac_fault(b, v[81]);
     }
-    v[72] = if s41 { v[52] } else { v[61] };
-    let s73: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    v[74] = b.konst(Width::new(64), s73);
+    v[85] = if s54 { v[65] } else { v[74] };
+    let s86: bool = !s29;
+    let s87: bool = s5 && s86;
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T33);
+    let s105: bool = !s89;
+    let s106: bool = s87 && s105;
+    tab::run(b, &mut v, &T17);
+    let s119: bool = st.has(Feature::FPACCOMBINE);
+    let s121: bool = s106 && s119;
+    tab::run(b, &mut v, &T18);
+    if s121 {
+        align::pac_fault(b, v[125]);
+    }
+    v[129] = if s89 { v[104] } else { v[118] };
+    v[130] = if s29 { v[85] } else { v[129] };
+    let s131: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    v[132] = b.konst(Width::new(64), s131);
     if s5 {
-        st.x_set(b, 30, v[74], None);
+        st.x_set(b, 30, v[132], None);
     }
     if s5 {
-        st.branch(b, Target::Dynamic(v[72]), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v[130]), Kind::Call, None);
     }
     Ok(())
 }
@@ -472,7 +541,7 @@ pub(super) fn BLRAB_64P_branch_reg(
     v[17] = b.get(crate::regs::PacKey::IB.reg(false));
     v[18] = b.concat(v[16], v[17]);
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -482,13 +551,13 @@ pub(super) fn BLRAB_64P_branch_reg(
     v[41] = b.pac(v[36], v[15], v[37], v[38]);
     let s44: bool = st.has(Feature::PAuth2);
     let s45: bool = !s44;
-    tab::run(b, &mut v, &T25);
+    tab::run(b, &mut v, &T34);
     let s61: bool = !s45;
     let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T21);
     let s75: bool = st.has(Feature::FPACCOMBINE);
     let s77: bool = s62 && s75;
-    tab::run(b, &mut v, &T18);
+    tab::run(b, &mut v, &T22);
     if s77 {
         align::pac_fault(b, v[81]);
     }
@@ -504,15 +573,15 @@ pub(super) fn BLRAB_64P_branch_reg(
     Ok(())
 }
 
-/// `BLRAB_64P_branch_reg_va47t`.
+/// `BLRAB_64P_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, PC_read, SP_read, X_read, X_set.
-pub(super) fn BLRAB_64P_branch_reg_va47t(
+pub(super) fn BLRAB_64P_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 83];
+    let mut v = vec![relift_ir::Value(0); 141];
     const ENC: Encoding = Encoding::BLRAB_64P_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -534,35 +603,58 @@ pub(super) fn BLRAB_64P_branch_reg_va47t(
     v[16] = b.get(crate::regs::PacKey::IB.reg(true));
     v[17] = b.get(crate::regs::PacKey::IB.reg(false));
     v[18] = b.concat(v[16], v[17]);
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    let s31: bool = st.has(Feature::PAuth);
+    let s32: bool = !s31;
+    let s36: u128 = if s32 { 0x1u128 } else { 0x0u128 };
+    let s37: bool = s36 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[52] = if s37 { v[46] } else { v[51] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[45] = b.pac(v[40], v[15], v[41], v[42]);
-    let s48: bool = st.has(Feature::PAuth2);
-    let s49: bool = !s48;
+    v[57] = b.pac(v[52], v[15], v[53], v[54]);
+    let s60: bool = s8 && s37;
+    let s61: bool = st.has(Feature::PAuth2);
+    let s62: bool = !s61;
+    tab::run(b, &mut v, &T35);
+    let s74: bool = !s62;
+    let s75: bool = s60 && s74;
     tab::run(b, &mut v, &T26);
-    let s61: bool = !s49;
-    let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T21);
-    let s70: bool = st.has(Feature::FPACCOMBINE);
-    let s72: bool = s62 && s70;
-    tab::run(b, &mut v, &T22);
-    if s72 {
-        align::pac_fault(b, v[76]);
+    let s83: bool = st.has(Feature::FPACCOMBINE);
+    let s85: bool = s75 && s83;
+    tab::run(b, &mut v, &T27);
+    if s85 {
+        align::pac_fault(b, v[89]);
     }
-    v[80] = if s49 { v[60] } else { v[69] };
-    let s81: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
-    v[82] = b.konst(Width::new(64), s81);
+    v[93] = if s62 { v[73] } else { v[82] };
+    let s94: bool = !s37;
+    let s95: bool = s8 && s94;
+    let s96: bool = st.has(Feature::PAuth2);
+    let s97: bool = !s96;
+    tab::run(b, &mut v, &T36);
+    let s113: bool = !s97;
+    let s114: bool = s95 && s113;
+    tab::run(b, &mut v, &T29);
+    let s127: bool = st.has(Feature::FPACCOMBINE);
+    let s129: bool = s114 && s127;
+    tab::run(b, &mut v, &T30);
+    if s129 {
+        align::pac_fault(b, v[133]);
+    }
+    v[137] = if s97 { v[112] } else { v[126] };
+    v[138] = if s37 { v[93] } else { v[137] };
+    let s139: u128 = pc.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    v[140] = b.konst(Width::new(64), s139);
     if s8 {
-        st.x_set(b, 30, v[82], None);
+        st.x_set(b, 30, v[140], None);
     }
     if s8 {
-        st.branch(b, Target::Dynamic(v[80]), Kind::Call, None);
+        st.branch(b, Target::Dynamic(v[138]), Kind::Call, None);
     }
     Ok(())
 }
@@ -657,15 +749,15 @@ pub(super) fn BRAAZ_64_branch_reg(
     Ok(())
 }
 
-/// `BRAAZ_64_branch_reg_va47t`.
+/// `BRAAZ_64_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read.
-pub(super) fn BRAAZ_64_branch_reg_va47t(
+pub(super) fn BRAAZ_64_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 73];
+    let mut v = vec![relift_ir::Value(0); 131];
     const ENC: Encoding = Encoding::BRAAZ_64_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -682,30 +774,53 @@ pub(super) fn BRAAZ_64_branch_reg_va47t(
     v[8] = b.get(crate::regs::PacKey::IA.reg(true));
     v[9] = b.get(crate::regs::PacKey::IA.reg(false));
     v[10] = b.concat(v[8], v[9]);
-    st.require_va(ENC, 47, true)?;
+    let s23: bool = st.has(Feature::PAuth);
+    let s24: bool = !s23;
+    let s28: u128 = if s24 { 0x1u128 } else { 0x0u128 };
+    let s29: bool = s28 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T11);
+    v[44] = if s29 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T12);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[37] = b.pac(v[32], v[7], v[33], v[34]);
-    let s40: bool = st.has(Feature::PAuth2);
-    let s41: bool = !s40;
-    tab::run(b, &mut v, &T12);
-    let s53: bool = !s41;
-    let s54: bool = s5 && s53;
+    v[49] = b.pac(v[44], v[7], v[45], v[46]);
+    let s52: bool = s5 && s29;
+    let s53: bool = st.has(Feature::PAuth2);
+    let s54: bool = !s53;
     tab::run(b, &mut v, &T13);
-    let s62: bool = st.has(Feature::FPACCOMBINE);
-    let s64: bool = s54 && s62;
+    let s66: bool = !s54;
+    let s67: bool = s52 && s66;
     tab::run(b, &mut v, &T14);
-    if s64 {
-        align::pac_fault(b, v[68]);
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s67 && s75;
+    tab::run(b, &mut v, &T15);
+    if s77 {
+        align::pac_fault(b, v[81]);
     }
-    v[72] = if s41 { v[52] } else { v[61] };
+    v[85] = if s54 { v[65] } else { v[74] };
+    let s86: bool = !s29;
+    let s87: bool = s5 && s86;
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T16);
+    let s105: bool = !s89;
+    let s106: bool = s87 && s105;
+    tab::run(b, &mut v, &T17);
+    let s119: bool = st.has(Feature::FPACCOMBINE);
+    let s121: bool = s106 && s119;
+    tab::run(b, &mut v, &T18);
+    if s121 {
+        align::pac_fault(b, v[125]);
+    }
+    v[129] = if s89 { v[104] } else { v[118] };
+    v[130] = if s29 { v[85] } else { v[129] };
     if s5 {
-        st.branch(b, Target::Dynamic(v[72]), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v[130]), Kind::Jump, None);
     }
     Ok(())
 }
@@ -741,7 +856,7 @@ pub(super) fn BRAA_64P_branch_reg(
     v[17] = b.get(crate::regs::PacKey::IA.reg(false));
     v[18] = b.concat(v[16], v[17]);
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -751,13 +866,13 @@ pub(super) fn BRAA_64P_branch_reg(
     v[41] = b.pac(v[36], v[15], v[37], v[38]);
     let s44: bool = st.has(Feature::PAuth2);
     let s45: bool = !s44;
-    tab::run(b, &mut v, &T16);
+    tab::run(b, &mut v, &T20);
     let s61: bool = !s45;
     let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T21);
     let s75: bool = st.has(Feature::FPACCOMBINE);
     let s77: bool = s62 && s75;
-    tab::run(b, &mut v, &T18);
+    tab::run(b, &mut v, &T22);
     if s77 {
         align::pac_fault(b, v[81]);
     }
@@ -768,15 +883,15 @@ pub(super) fn BRAA_64P_branch_reg(
     Ok(())
 }
 
-/// `BRAA_64P_branch_reg_va47t`.
+/// `BRAA_64P_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
-pub(super) fn BRAA_64P_branch_reg_va47t(
+pub(super) fn BRAA_64P_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 81];
+    let mut v = vec![relift_ir::Value(0); 139];
     const ENC: Encoding = Encoding::BRAA_64P_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -798,30 +913,53 @@ pub(super) fn BRAA_64P_branch_reg_va47t(
     v[16] = b.get(crate::regs::PacKey::IA.reg(true));
     v[17] = b.get(crate::regs::PacKey::IA.reg(false));
     v[18] = b.concat(v[16], v[17]);
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    let s31: bool = st.has(Feature::PAuth);
+    let s32: bool = !s31;
+    let s36: u128 = if s32 { 0x1u128 } else { 0x0u128 };
+    let s37: bool = s36 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[52] = if s37 { v[46] } else { v[51] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[45] = b.pac(v[40], v[15], v[41], v[42]);
-    let s48: bool = st.has(Feature::PAuth2);
-    let s49: bool = !s48;
-    tab::run(b, &mut v, &T20);
-    let s61: bool = !s49;
-    let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T21);
-    let s70: bool = st.has(Feature::FPACCOMBINE);
-    let s72: bool = s62 && s70;
-    tab::run(b, &mut v, &T22);
-    if s72 {
-        align::pac_fault(b, v[76]);
+    v[57] = b.pac(v[52], v[15], v[53], v[54]);
+    let s60: bool = s8 && s37;
+    let s61: bool = st.has(Feature::PAuth2);
+    let s62: bool = !s61;
+    tab::run(b, &mut v, &T25);
+    let s74: bool = !s62;
+    let s75: bool = s60 && s74;
+    tab::run(b, &mut v, &T26);
+    let s83: bool = st.has(Feature::FPACCOMBINE);
+    let s85: bool = s75 && s83;
+    tab::run(b, &mut v, &T27);
+    if s85 {
+        align::pac_fault(b, v[89]);
     }
-    v[80] = if s49 { v[60] } else { v[69] };
+    v[93] = if s62 { v[73] } else { v[82] };
+    let s94: bool = !s37;
+    let s95: bool = s8 && s94;
+    let s96: bool = st.has(Feature::PAuth2);
+    let s97: bool = !s96;
+    tab::run(b, &mut v, &T28);
+    let s113: bool = !s97;
+    let s114: bool = s95 && s113;
+    tab::run(b, &mut v, &T29);
+    let s127: bool = st.has(Feature::FPACCOMBINE);
+    let s129: bool = s114 && s127;
+    tab::run(b, &mut v, &T30);
+    if s129 {
+        align::pac_fault(b, v[133]);
+    }
+    v[137] = if s97 { v[112] } else { v[126] };
+    v[138] = if s37 { v[93] } else { v[137] };
     if s8 {
-        st.branch(b, Target::Dynamic(v[80]), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v[138]), Kind::Jump, None);
     }
     Ok(())
 }
@@ -862,7 +1000,7 @@ pub(super) fn BRABZ_64_branch_reg(
     v[33] = b.pac(v[28], v[7], v[29], v[30]);
     let s36: bool = st.has(Feature::PAuth2);
     let s37: bool = !s36;
-    tab::run(b, &mut v, &T23);
+    tab::run(b, &mut v, &T31);
     let s53: bool = !s37;
     let s54: bool = s5 && s53;
     tab::run(b, &mut v, &T9);
@@ -879,15 +1017,15 @@ pub(super) fn BRABZ_64_branch_reg(
     Ok(())
 }
 
-/// `BRABZ_64_branch_reg_va47t`.
+/// `BRABZ_64_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, X_read.
-pub(super) fn BRABZ_64_branch_reg_va47t(
+pub(super) fn BRABZ_64_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 73];
+    let mut v = vec![relift_ir::Value(0); 131];
     const ENC: Encoding = Encoding::BRABZ_64_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -904,30 +1042,53 @@ pub(super) fn BRABZ_64_branch_reg_va47t(
     v[8] = b.get(crate::regs::PacKey::IB.reg(true));
     v[9] = b.get(crate::regs::PacKey::IB.reg(false));
     v[10] = b.concat(v[8], v[9]);
-    st.require_va(ENC, 47, true)?;
+    let s23: bool = st.has(Feature::PAuth);
+    let s24: bool = !s23;
+    let s28: u128 = if s24 { 0x1u128 } else { 0x0u128 };
+    let s29: bool = s28 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T11);
+    v[44] = if s29 { v[38] } else { v[43] };
+    tab::run(b, &mut v, &T12);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[37] = b.pac(v[32], v[7], v[33], v[34]);
-    let s40: bool = st.has(Feature::PAuth2);
-    let s41: bool = !s40;
-    tab::run(b, &mut v, &T24);
-    let s53: bool = !s41;
-    let s54: bool = s5 && s53;
-    tab::run(b, &mut v, &T13);
-    let s62: bool = st.has(Feature::FPACCOMBINE);
-    let s64: bool = s54 && s62;
+    v[49] = b.pac(v[44], v[7], v[45], v[46]);
+    let s52: bool = s5 && s29;
+    let s53: bool = st.has(Feature::PAuth2);
+    let s54: bool = !s53;
+    tab::run(b, &mut v, &T32);
+    let s66: bool = !s54;
+    let s67: bool = s52 && s66;
     tab::run(b, &mut v, &T14);
-    if s64 {
-        align::pac_fault(b, v[68]);
+    let s75: bool = st.has(Feature::FPACCOMBINE);
+    let s77: bool = s67 && s75;
+    tab::run(b, &mut v, &T15);
+    if s77 {
+        align::pac_fault(b, v[81]);
     }
-    v[72] = if s41 { v[52] } else { v[61] };
+    v[85] = if s54 { v[65] } else { v[74] };
+    let s86: bool = !s29;
+    let s87: bool = s5 && s86;
+    let s88: bool = st.has(Feature::PAuth2);
+    let s89: bool = !s88;
+    tab::run(b, &mut v, &T33);
+    let s105: bool = !s89;
+    let s106: bool = s87 && s105;
+    tab::run(b, &mut v, &T17);
+    let s119: bool = st.has(Feature::FPACCOMBINE);
+    let s121: bool = s106 && s119;
+    tab::run(b, &mut v, &T18);
+    if s121 {
+        align::pac_fault(b, v[125]);
+    }
+    v[129] = if s89 { v[104] } else { v[118] };
+    v[130] = if s29 { v[85] } else { v[129] };
     if s5 {
-        st.branch(b, Target::Dynamic(v[72]), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v[130]), Kind::Jump, None);
     }
     Ok(())
 }
@@ -963,7 +1124,7 @@ pub(super) fn BRAB_64P_branch_reg(
     v[17] = b.get(crate::regs::PacKey::IB.reg(false));
     v[18] = b.concat(v[16], v[17]);
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T15);
+    tab::run(b, &mut v, &T19);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -973,13 +1134,13 @@ pub(super) fn BRAB_64P_branch_reg(
     v[41] = b.pac(v[36], v[15], v[37], v[38]);
     let s44: bool = st.has(Feature::PAuth2);
     let s45: bool = !s44;
-    tab::run(b, &mut v, &T25);
+    tab::run(b, &mut v, &T34);
     let s61: bool = !s45;
     let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T17);
+    tab::run(b, &mut v, &T21);
     let s75: bool = st.has(Feature::FPACCOMBINE);
     let s77: bool = s62 && s75;
-    tab::run(b, &mut v, &T18);
+    tab::run(b, &mut v, &T22);
     if s77 {
         align::pac_fault(b, v[81]);
     }
@@ -990,15 +1151,15 @@ pub(super) fn BRAB_64P_branch_reg(
     Ok(())
 }
 
-/// `BRAB_64P_branch_reg_va47t`.
+/// `BRAB_64P_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
-pub(super) fn BRAB_64P_branch_reg_va47t(
+pub(super) fn BRAB_64P_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 81];
+    let mut v = vec![relift_ir::Value(0); 139];
     const ENC: Encoding = Encoding::BRAB_64P_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1020,30 +1181,53 @@ pub(super) fn BRAB_64P_branch_reg_va47t(
     v[16] = b.get(crate::regs::PacKey::IB.reg(true));
     v[17] = b.get(crate::regs::PacKey::IB.reg(false));
     v[18] = b.concat(v[16], v[17]);
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T19);
+    let s31: bool = st.has(Feature::PAuth);
+    let s32: bool = !s31;
+    let s36: u128 = if s32 { 0x1u128 } else { 0x0u128 };
+    let s37: bool = s36 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T23);
+    v[52] = if s37 { v[46] } else { v[51] };
+    tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[45] = b.pac(v[40], v[15], v[41], v[42]);
-    let s48: bool = st.has(Feature::PAuth2);
-    let s49: bool = !s48;
+    v[57] = b.pac(v[52], v[15], v[53], v[54]);
+    let s60: bool = s8 && s37;
+    let s61: bool = st.has(Feature::PAuth2);
+    let s62: bool = !s61;
+    tab::run(b, &mut v, &T35);
+    let s74: bool = !s62;
+    let s75: bool = s60 && s74;
     tab::run(b, &mut v, &T26);
-    let s61: bool = !s49;
-    let s62: bool = s8 && s61;
-    tab::run(b, &mut v, &T21);
-    let s70: bool = st.has(Feature::FPACCOMBINE);
-    let s72: bool = s62 && s70;
-    tab::run(b, &mut v, &T22);
-    if s72 {
-        align::pac_fault(b, v[76]);
+    let s83: bool = st.has(Feature::FPACCOMBINE);
+    let s85: bool = s75 && s83;
+    tab::run(b, &mut v, &T27);
+    if s85 {
+        align::pac_fault(b, v[89]);
     }
-    v[80] = if s49 { v[60] } else { v[69] };
+    v[93] = if s62 { v[73] } else { v[82] };
+    let s94: bool = !s37;
+    let s95: bool = s8 && s94;
+    let s96: bool = st.has(Feature::PAuth2);
+    let s97: bool = !s96;
+    tab::run(b, &mut v, &T36);
+    let s113: bool = !s97;
+    let s114: bool = s95 && s113;
+    tab::run(b, &mut v, &T29);
+    let s127: bool = st.has(Feature::FPACCOMBINE);
+    let s129: bool = s114 && s127;
+    tab::run(b, &mut v, &T30);
+    if s129 {
+        align::pac_fault(b, v[133]);
+    }
+    v[137] = if s97 { v[112] } else { v[126] };
+    v[138] = if s37 { v[93] } else { v[137] };
     if s8 {
-        st.branch(b, Target::Dynamic(v[80]), Kind::Jump, None);
+        st.branch(b, Target::Dynamic(v[138]), Kind::Jump, None);
     }
     Ok(())
 }
@@ -1093,21 +1277,21 @@ pub(super) fn B_only_condbranch(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s5: u128 = (s1 >> 1) & 0x7;
     let s6: bool = s5 == 0x0u128;
     v[7] = st.get(b, regs::Z);
-    tab::run(b, &mut v, &T27);
+    tab::run(b, &mut v, &T37);
     let s11: bool = s5 == 0x1u128;
     v[13] = st.get(b, regs::C);
-    tab::run(b, &mut v, &T28);
+    tab::run(b, &mut v, &T38);
     let s18: bool = s5 == 0x2u128;
     v[20] = st.get(b, regs::N);
-    tab::run(b, &mut v, &T29);
+    tab::run(b, &mut v, &T39);
     let s25: bool = s5 == 0x3u128;
     v[27] = st.get(b, regs::V);
-    tab::run(b, &mut v, &T30);
+    tab::run(b, &mut v, &T40);
     let s32: bool = s5 == 0x4u128;
     v[34] = st.get(b, regs::C);
-    tab::run(b, &mut v, &T31);
+    tab::run(b, &mut v, &T41);
     v[37] = st.get(b, regs::Z);
-    tab::run(b, &mut v, &T32);
+    tab::run(b, &mut v, &T42);
     let s43: bool = s5 == 0x5u128;
     v[45] = st.get(b, regs::N);
     v[46] = st.get(b, regs::V);
@@ -1117,7 +1301,7 @@ pub(super) fn B_only_condbranch(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[53] = st.get(b, regs::V);
     v[54] = b.cmp(CmpOp::Eq, v[52], v[53]);
     v[55] = st.get(b, regs::Z);
-    tab::run(b, &mut v, &T33);
+    tab::run(b, &mut v, &T43);
     v[66] = if s50 { v[58] } else { v[65] };
     v[68] = if s43 { v[47] } else { v[66] };
     v[70] = if s32 { v[40] } else { v[68] };
@@ -1150,7 +1334,7 @@ pub(super) fn CBNZ_32_compbranch(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = (s2 << 2) | 0x0u128;
     let s5: u128 = rt::sext(s4, 21, 64);
     v[6] = st.x_read(b, s3 as u32, 32);
-    tab::run(b, &mut v, &T34);
+    tab::run(b, &mut v, &T44);
     let s11: u128 = pc.wrapping_add(s5) & 0xffffffffffffffff;
     st.branch(b, Target::Const(s11 as u64), Kind::Jump, Some(v[10]));
     Ok(())
@@ -1170,7 +1354,7 @@ pub(super) fn CBNZ_64_compbranch(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = (s2 << 2) | 0x0u128;
     let s5: u128 = rt::sext(s4, 21, 64);
     v[6] = st.x_read(b, s3 as u32, 64);
-    tab::run(b, &mut v, &T35);
+    tab::run(b, &mut v, &T45);
     let s11: u128 = pc.wrapping_add(s5) & 0xffffffffffffffff;
     st.branch(b, Target::Const(s11 as u64), Kind::Jump, Some(v[10]));
     Ok(())
@@ -1190,7 +1374,7 @@ pub(super) fn CBZ_32_compbranch(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = (s2 << 2) | 0x0u128;
     let s5: u128 = rt::sext(s4, 21, 64);
     v[6] = st.x_read(b, s3 as u32, 32);
-    tab::run(b, &mut v, &T36);
+    tab::run(b, &mut v, &T46);
     let s11: u128 = pc.wrapping_add(s5) & 0xffffffffffffffff;
     st.branch(b, Target::Const(s11 as u64), Kind::Jump, Some(v[10]));
     Ok(())
@@ -1210,7 +1394,7 @@ pub(super) fn CBZ_64_compbranch(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = (s2 << 2) | 0x0u128;
     let s5: u128 = rt::sext(s4, 21, 64);
     v[6] = st.x_read(b, s3 as u32, 64);
-    tab::run(b, &mut v, &T37);
+    tab::run(b, &mut v, &T47);
     let s11: u128 = pc.wrapping_add(s5) & 0xffffffffffffffff;
     st.branch(b, Target::Const(s11 as u64), Kind::Jump, Some(v[10]));
     Ok(())
@@ -1240,7 +1424,7 @@ pub(super) fn RETAA_64E_branch_reg(
     v[7] = b.get(crate::regs::PacKey::IA.reg(false));
     v[8] = b.concat(v[6], v[7]);
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T38);
+    tab::run(b, &mut v, &T48);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -1250,13 +1434,13 @@ pub(super) fn RETAA_64E_branch_reg(
     v[31] = b.pac(v[26], v[5], v[27], v[28]);
     let s34: bool = st.has(Feature::PAuth2);
     let s35: bool = !s34;
-    tab::run(b, &mut v, &T39);
+    tab::run(b, &mut v, &T49);
     let s51: bool = !s35;
     let s52: bool = s3 && s51;
-    tab::run(b, &mut v, &T40);
+    tab::run(b, &mut v, &T50);
     let s65: bool = st.has(Feature::FPACCOMBINE);
     let s67: bool = s52 && s65;
-    tab::run(b, &mut v, &T41);
+    tab::run(b, &mut v, &T51);
     if s67 {
         align::pac_fault(b, v[71]);
     }
@@ -1267,15 +1451,15 @@ pub(super) fn RETAA_64E_branch_reg(
     Ok(())
 }
 
-/// `RETAA_64E_branch_reg_va47t`.
+/// `RETAA_64E_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
-pub(super) fn RETAA_64E_branch_reg_va47t(
+pub(super) fn RETAA_64E_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 71];
+    let mut v = vec![relift_ir::Value(0); 129];
     const ENC: Encoding = Encoding::RETAA_64E_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1290,30 +1474,53 @@ pub(super) fn RETAA_64E_branch_reg_va47t(
     v[6] = b.get(crate::regs::PacKey::IA.reg(true));
     v[7] = b.get(crate::regs::PacKey::IA.reg(false));
     v[8] = b.concat(v[6], v[7]);
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T42);
+    let s21: bool = st.has(Feature::PAuth);
+    let s22: bool = !s21;
+    let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
+    let s27: bool = s26 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T52);
+    v[42] = if s27 { v[36] } else { v[41] };
+    tab::run(b, &mut v, &T53);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[35] = b.pac(v[30], v[5], v[31], v[32]);
-    let s38: bool = st.has(Feature::PAuth2);
-    let s39: bool = !s38;
-    tab::run(b, &mut v, &T43);
-    let s51: bool = !s39;
-    let s52: bool = s3 && s51;
-    tab::run(b, &mut v, &T44);
-    let s60: bool = st.has(Feature::FPACCOMBINE);
-    let s62: bool = s52 && s60;
-    tab::run(b, &mut v, &T45);
-    if s62 {
-        align::pac_fault(b, v[66]);
+    v[47] = b.pac(v[42], v[5], v[43], v[44]);
+    let s50: bool = s3 && s27;
+    let s51: bool = st.has(Feature::PAuth2);
+    let s52: bool = !s51;
+    tab::run(b, &mut v, &T54);
+    let s64: bool = !s52;
+    let s65: bool = s50 && s64;
+    tab::run(b, &mut v, &T55);
+    let s73: bool = st.has(Feature::FPACCOMBINE);
+    let s75: bool = s65 && s73;
+    tab::run(b, &mut v, &T56);
+    if s75 {
+        align::pac_fault(b, v[79]);
     }
-    v[70] = if s39 { v[50] } else { v[59] };
+    v[83] = if s52 { v[63] } else { v[72] };
+    let s84: bool = !s27;
+    let s85: bool = s3 && s84;
+    let s86: bool = st.has(Feature::PAuth2);
+    let s87: bool = !s86;
+    tab::run(b, &mut v, &T57);
+    let s103: bool = !s87;
+    let s104: bool = s85 && s103;
+    tab::run(b, &mut v, &T58);
+    let s117: bool = st.has(Feature::FPACCOMBINE);
+    let s119: bool = s104 && s117;
+    tab::run(b, &mut v, &T59);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s87 { v[102] } else { v[116] };
+    v[128] = if s27 { v[83] } else { v[127] };
     if s3 {
-        st.branch(b, Target::Dynamic(v[70]), Kind::Return, None);
+        st.branch(b, Target::Dynamic(v[128]), Kind::Return, None);
     }
     Ok(())
 }
@@ -1342,7 +1549,7 @@ pub(super) fn RETAB_64E_branch_reg(
     v[7] = b.get(crate::regs::PacKey::IB.reg(false));
     v[8] = b.concat(v[6], v[7]);
     st.require_va(ENC, 39, false)?;
-    tab::run(b, &mut v, &T38);
+    tab::run(b, &mut v, &T48);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
@@ -1352,13 +1559,13 @@ pub(super) fn RETAB_64E_branch_reg(
     v[31] = b.pac(v[26], v[5], v[27], v[28]);
     let s34: bool = st.has(Feature::PAuth2);
     let s35: bool = !s34;
-    tab::run(b, &mut v, &T46);
+    tab::run(b, &mut v, &T60);
     let s51: bool = !s35;
     let s52: bool = s3 && s51;
-    tab::run(b, &mut v, &T40);
+    tab::run(b, &mut v, &T50);
     let s65: bool = st.has(Feature::FPACCOMBINE);
     let s67: bool = s52 && s65;
-    tab::run(b, &mut v, &T41);
+    tab::run(b, &mut v, &T51);
     if s67 {
         align::pac_fault(b, v[71]);
     }
@@ -1369,15 +1576,15 @@ pub(super) fn RETAB_64E_branch_reg(
     Ok(())
 }
 
-/// `RETAB_64E_branch_reg_va47t`.
+/// `RETAB_64E_branch_reg_va47d`.
 ///
 /// Cut: AArch64_PACFailException, BranchTo, CalculateBottomPACBit, ComputePACQARMA, IsFeatureImplemented, PACKEY, SP_read, X_read.
-pub(super) fn RETAB_64E_branch_reg_va47t(
+pub(super) fn RETAB_64E_branch_reg_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 71];
+    let mut v = vec![relift_ir::Value(0); 129];
     const ENC: Encoding = Encoding::RETAB_64E_branch_reg;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1392,30 +1599,53 @@ pub(super) fn RETAB_64E_branch_reg_va47t(
     v[6] = b.get(crate::regs::PacKey::IB.reg(true));
     v[7] = b.get(crate::regs::PacKey::IB.reg(false));
     v[8] = b.concat(v[6], v[7]);
-    st.require_va(ENC, 47, true)?;
-    tab::run(b, &mut v, &T42);
+    let s21: bool = st.has(Feature::PAuth);
+    let s22: bool = !s21;
+    let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
+    let s27: bool = s26 == 0x1u128;
+    st.require_layout(ENC, 47, true, true)?;
+    tab::run(b, &mut v, &T52);
+    v[42] = if s27 { v[36] } else { v[41] };
+    tab::run(b, &mut v, &T53);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    v[35] = b.pac(v[30], v[5], v[31], v[32]);
-    let s38: bool = st.has(Feature::PAuth2);
-    let s39: bool = !s38;
-    tab::run(b, &mut v, &T47);
-    let s51: bool = !s39;
-    let s52: bool = s3 && s51;
-    tab::run(b, &mut v, &T44);
-    let s60: bool = st.has(Feature::FPACCOMBINE);
-    let s62: bool = s52 && s60;
-    tab::run(b, &mut v, &T45);
-    if s62 {
-        align::pac_fault(b, v[66]);
+    v[47] = b.pac(v[42], v[5], v[43], v[44]);
+    let s50: bool = s3 && s27;
+    let s51: bool = st.has(Feature::PAuth2);
+    let s52: bool = !s51;
+    tab::run(b, &mut v, &T61);
+    let s64: bool = !s52;
+    let s65: bool = s50 && s64;
+    tab::run(b, &mut v, &T55);
+    let s73: bool = st.has(Feature::FPACCOMBINE);
+    let s75: bool = s65 && s73;
+    tab::run(b, &mut v, &T56);
+    if s75 {
+        align::pac_fault(b, v[79]);
     }
-    v[70] = if s39 { v[50] } else { v[59] };
+    v[83] = if s52 { v[63] } else { v[72] };
+    let s84: bool = !s27;
+    let s85: bool = s3 && s84;
+    let s86: bool = st.has(Feature::PAuth2);
+    let s87: bool = !s86;
+    tab::run(b, &mut v, &T62);
+    let s103: bool = !s87;
+    let s104: bool = s85 && s103;
+    tab::run(b, &mut v, &T58);
+    let s117: bool = st.has(Feature::FPACCOMBINE);
+    let s119: bool = s104 && s117;
+    tab::run(b, &mut v, &T59);
+    if s119 {
+        align::pac_fault(b, v[123]);
+    }
+    v[127] = if s87 { v[102] } else { v[116] };
+    v[128] = if s27 { v[83] } else { v[127] };
     if s3 {
-        st.branch(b, Target::Dynamic(v[70]), Kind::Return, None);
+        st.branch(b, Target::Dynamic(v[128]), Kind::Return, None);
     }
     Ok(())
 }
@@ -1461,7 +1691,7 @@ pub(super) fn TBNZ_only_testbranch(
             let s8: u128 = rt::sext(s7, 16, 64);
             v[9] = st.x_read(b, s4 as u32, 32);
             v[10] = b.konst(Width::new(128), (s6) as u128);
-            tab::run(b, &mut v, &T48);
+            tab::run(b, &mut v, &T63);
             let s15: u128 = pc.wrapping_add(s8) & 0xffffffffffffffff;
             st.branch(b, Target::Const(s15 as u64), Kind::Jump, Some(v[14]));
             Ok(())
@@ -1477,7 +1707,7 @@ pub(super) fn TBNZ_only_testbranch(
             let s8: u128 = rt::sext(s7, 16, 64);
             v[9] = st.x_read(b, s4 as u32, 64);
             v[10] = b.konst(Width::new(128), (s6) as u128);
-            tab::run(b, &mut v, &T48);
+            tab::run(b, &mut v, &T63);
             let s15: u128 = pc.wrapping_add(s8) & 0xffffffffffffffff;
             st.branch(b, Target::Const(s15 as u64), Kind::Jump, Some(v[14]));
             Ok(())
@@ -1512,7 +1742,7 @@ pub(super) fn TBZ_only_testbranch(
             let s8: u128 = rt::sext(s7, 16, 64);
             v[9] = st.x_read(b, s4 as u32, 32);
             v[10] = b.konst(Width::new(128), (s6) as u128);
-            tab::run(b, &mut v, &T49);
+            tab::run(b, &mut v, &T64);
             let s15: u128 = pc.wrapping_add(s8) & 0xffffffffffffffff;
             st.branch(b, Target::Const(s15 as u64), Kind::Jump, Some(v[14]));
             Ok(())
@@ -1528,7 +1758,7 @@ pub(super) fn TBZ_only_testbranch(
             let s8: u128 = rt::sext(s7, 16, 64);
             v[9] = st.x_read(b, s4 as u32, 64);
             v[10] = b.konst(Width::new(128), (s6) as u128);
-            tab::run(b, &mut v, &T49);
+            tab::run(b, &mut v, &T64);
             let s15: u128 = pc.wrapping_add(s8) & 0xffffffffffffffff;
             st.branch(b, Target::Const(s15 as u64), Kind::Jump, Some(v[14]));
             Ok(())
@@ -1577,18 +1807,18 @@ pub(crate) fn part(enc: Encoding, word: u32) -> Option<(GenFn, Option<Feature>)>
 
 /// The template of `enc` (the word `word`) for an address layout other than the 39-bit one without
 /// top-byte ignore, where its code differs, if there is one.
-pub(crate) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {
-    Some(match (enc, bits, tbi) {
-        (Encoding::BLRAAZ_64_branch_reg, 47, true) => BLRAAZ_64_branch_reg_va47t,
-        (Encoding::BLRAA_64P_branch_reg, 47, true) => BLRAA_64P_branch_reg_va47t,
-        (Encoding::BLRABZ_64_branch_reg, 47, true) => BLRABZ_64_branch_reg_va47t,
-        (Encoding::BLRAB_64P_branch_reg, 47, true) => BLRAB_64P_branch_reg_va47t,
-        (Encoding::BRAAZ_64_branch_reg, 47, true) => BRAAZ_64_branch_reg_va47t,
-        (Encoding::BRAA_64P_branch_reg, 47, true) => BRAA_64P_branch_reg_va47t,
-        (Encoding::BRABZ_64_branch_reg, 47, true) => BRABZ_64_branch_reg_va47t,
-        (Encoding::BRAB_64P_branch_reg, 47, true) => BRAB_64P_branch_reg_va47t,
-        (Encoding::RETAA_64E_branch_reg, 47, true) => RETAA_64E_branch_reg_va47t,
-        (Encoding::RETAB_64E_branch_reg, 47, true) => RETAB_64E_branch_reg_va47t,
+pub(crate) fn layout(enc: Encoding, word: u32, va: crate::cpu::Va) -> Option<GenFn> {
+    Some(match (enc, va.bits, va.tbi, va.tbid) {
+        (Encoding::BLRAAZ_64_branch_reg, 47, true, true) => BLRAAZ_64_branch_reg_va47d,
+        (Encoding::BLRAA_64P_branch_reg, 47, true, true) => BLRAA_64P_branch_reg_va47d,
+        (Encoding::BLRABZ_64_branch_reg, 47, true, true) => BLRABZ_64_branch_reg_va47d,
+        (Encoding::BLRAB_64P_branch_reg, 47, true, true) => BLRAB_64P_branch_reg_va47d,
+        (Encoding::BRAAZ_64_branch_reg, 47, true, true) => BRAAZ_64_branch_reg_va47d,
+        (Encoding::BRAA_64P_branch_reg, 47, true, true) => BRAA_64P_branch_reg_va47d,
+        (Encoding::BRABZ_64_branch_reg, 47, true, true) => BRABZ_64_branch_reg_va47d,
+        (Encoding::BRAB_64P_branch_reg, 47, true, true) => BRAB_64P_branch_reg_va47d,
+        (Encoding::RETAA_64E_branch_reg, 47, true, true) => RETAA_64E_branch_reg_va47d,
+        (Encoding::RETAB_64E_branch_reg, 47, true, true) => RETAB_64E_branch_reg_va47d,
         _ => return None,
     })
 }
@@ -1691,52 +1921,100 @@ static T10: [Op; 4] = [
 ];
 
 /// Table 11.
-static T11: [Op; 9] = [
-    Op::Extract(26, 6, 55, Width::new(1)),
-    Op::Sext(27, 26, Width::new(64)),
-    Op::Extract(28, 6, 56, Width::new(8)),
-    Op::Extract(29, 27, 0, Width::new(9)),
-    Op::Concat(30, 28, 29),
-    Op::Extract(31, 6, 0, Width::new(47)),
-    Op::Concat(32, 30, 31),
-    Op::Extract(33, 10, 64, Width::new(64)),
-    Op::Extract(34, 10, 0, Width::new(64)),
+static T11: [Op; 10] = [
+    Op::Extract(31, 6, 55, Width::new(1)),
+    Op::Sext(32, 31, Width::new(64)),
+    Op::Extract(34, 6, 56, Width::new(8)),
+    Op::Extract(35, 32, 0, Width::new(9)),
+    Op::Concat(36, 34, 35),
+    Op::Extract(37, 6, 0, Width::new(47)),
+    Op::Concat(38, 36, 37),
+    Op::Extract(41, 32, 0, Width::new(17)),
+    Op::Extract(42, 6, 0, Width::new(47)),
+    Op::Concat(43, 41, 42),
 ];
 
 /// Table 12.
-static T12: [Op; 9] = [
-    Op::Extract(43, 37, 47, Width::new(8)),
-    Op::Extract(44, 6, 47, Width::new(8)),
-    Op::Cmp(45, CmpOp::Eq, 43, 44),
-    Op::Extract(47, 32, 55, Width::new(9)),
-    Op::Konst(48, Width::new(2), 0x1u128),
-    Op::Concat(49, 47, 48),
-    Op::Extract(50, 32, 0, Width::new(53)),
-    Op::Concat(51, 49, 50),
-    Op::Select(52, 45, 32, 51),
+static T12: [Op; 2] = [
+    Op::Extract(45, 10, 64, Width::new(64)),
+    Op::Extract(46, 10, 0, Width::new(64)),
 ];
 
 /// Table 13.
-static T13: [Op; 7] = [
-    Op::Extract(55, 6, 47, Width::new(8)),
-    Op::Extract(56, 37, 47, Width::new(8)),
-    Op::Bin(57, BinOp::Xor, 55, 56),
-    Op::Extract(58, 6, 55, Width::new(9)),
-    Op::Concat(59, 58, 57),
-    Op::Extract(60, 6, 0, Width::new(47)),
-    Op::Concat(61, 59, 60),
+static T13: [Op; 9] = [
+    Op::Extract(56, 49, 47, Width::new(8)),
+    Op::Extract(57, 6, 47, Width::new(8)),
+    Op::Cmp(58, CmpOp::Eq, 56, 57),
+    Op::Extract(60, 44, 55, Width::new(9)),
+    Op::Konst(61, Width::new(2), 0x1u128),
+    Op::Concat(62, 60, 61),
+    Op::Extract(63, 44, 0, Width::new(53)),
+    Op::Concat(64, 62, 63),
+    Op::Select(65, 58, 44, 64),
 ];
 
 /// Table 14.
-static T14: [Op; 4] = [
-    Op::Extract(65, 61, 47, Width::new(8)),
-    Op::Extract(66, 61, 55, Width::new(1)),
-    Op::Sext(67, 66, Width::new(8)),
-    Op::Cmp(68, CmpOp::Ne, 65, 67),
+static T14: [Op; 7] = [
+    Op::Extract(68, 6, 47, Width::new(8)),
+    Op::Extract(69, 49, 47, Width::new(8)),
+    Op::Bin(70, BinOp::Xor, 68, 69),
+    Op::Extract(71, 6, 55, Width::new(9)),
+    Op::Concat(72, 71, 70),
+    Op::Extract(73, 6, 0, Width::new(47)),
+    Op::Concat(74, 72, 73),
 ];
 
 /// Table 15.
-static T15: [Op; 7] = [
+static T15: [Op; 4] = [
+    Op::Extract(78, 74, 47, Width::new(8)),
+    Op::Extract(79, 74, 55, Width::new(1)),
+    Op::Sext(80, 79, Width::new(8)),
+    Op::Cmp(81, CmpOp::Ne, 78, 80),
+];
+
+/// Table 16.
+static T16: [Op; 13] = [
+    Op::Extract(91, 49, 47, Width::new(8)),
+    Op::Extract(92, 6, 47, Width::new(8)),
+    Op::Cmp(93, CmpOp::Eq, 91, 92),
+    Op::Extract(94, 49, 56, Width::new(8)),
+    Op::Extract(95, 6, 56, Width::new(8)),
+    Op::Cmp(96, CmpOp::Eq, 94, 95),
+    Op::And(97, 93, 96),
+    Op::Extract(99, 44, 63, Width::new(1)),
+    Op::Konst(100, Width::new(2), 0x1u128),
+    Op::Concat(101, 99, 100),
+    Op::Extract(102, 44, 0, Width::new(61)),
+    Op::Concat(103, 101, 102),
+    Op::Select(104, 97, 44, 103),
+];
+
+/// Table 17.
+static T17: [Op; 12] = [
+    Op::Extract(107, 6, 47, Width::new(8)),
+    Op::Extract(108, 49, 47, Width::new(8)),
+    Op::Bin(109, BinOp::Xor, 107, 108),
+    Op::Extract(110, 6, 55, Width::new(9)),
+    Op::Concat(111, 110, 109),
+    Op::Extract(112, 6, 0, Width::new(47)),
+    Op::Concat(113, 111, 112),
+    Op::Extract(114, 113, 56, Width::new(8)),
+    Op::Extract(115, 49, 56, Width::new(8)),
+    Op::Bin(116, BinOp::Xor, 114, 115),
+    Op::Extract(117, 113, 0, Width::new(56)),
+    Op::Concat(118, 116, 117),
+];
+
+/// Table 18.
+static T18: [Op; 4] = [
+    Op::Extract(122, 118, 47, Width::new(17)),
+    Op::Extract(123, 118, 55, Width::new(1)),
+    Op::Sext(124, 123, Width::new(17)),
+    Op::Cmp(125, CmpOp::Ne, 122, 124),
+];
+
+/// Table 19.
+static T19: [Op; 7] = [
     Op::Extract(32, 9, 55, Width::new(1)),
     Op::Sext(33, 32, Width::new(64)),
     Op::Extract(34, 33, 0, Width::new(25)),
@@ -1746,8 +2024,8 @@ static T15: [Op; 7] = [
     Op::Extract(38, 18, 0, Width::new(64)),
 ];
 
-/// Table 16.
-static T16: [Op; 13] = [
+/// Table 20.
+static T20: [Op; 13] = [
     Op::Extract(47, 41, 39, Width::new(16)),
     Op::Extract(48, 9, 39, Width::new(16)),
     Op::Cmp(49, CmpOp::Eq, 47, 48),
@@ -1763,8 +2041,8 @@ static T16: [Op; 13] = [
     Op::Select(60, 53, 36, 59),
 ];
 
-/// Table 17.
-static T17: [Op; 12] = [
+/// Table 21.
+static T21: [Op; 12] = [
     Op::Extract(63, 9, 39, Width::new(16)),
     Op::Extract(64, 41, 39, Width::new(16)),
     Op::Bin(65, BinOp::Xor, 63, 64),
@@ -1779,61 +2057,109 @@ static T17: [Op; 12] = [
     Op::Concat(74, 72, 73),
 ];
 
-/// Table 18.
-static T18: [Op; 4] = [
+/// Table 22.
+static T22: [Op; 4] = [
     Op::Extract(78, 74, 39, Width::new(25)),
     Op::Extract(79, 74, 55, Width::new(1)),
     Op::Sext(80, 79, Width::new(25)),
     Op::Cmp(81, CmpOp::Ne, 78, 80),
 ];
 
-/// Table 19.
-static T19: [Op; 9] = [
-    Op::Extract(34, 9, 55, Width::new(1)),
-    Op::Sext(35, 34, Width::new(64)),
-    Op::Extract(36, 9, 56, Width::new(8)),
-    Op::Extract(37, 35, 0, Width::new(9)),
-    Op::Concat(38, 36, 37),
-    Op::Extract(39, 9, 0, Width::new(47)),
-    Op::Concat(40, 38, 39),
-    Op::Extract(41, 18, 64, Width::new(64)),
-    Op::Extract(42, 18, 0, Width::new(64)),
-];
-
-/// Table 20.
-static T20: [Op; 9] = [
-    Op::Extract(51, 45, 47, Width::new(8)),
-    Op::Extract(52, 9, 47, Width::new(8)),
-    Op::Cmp(53, CmpOp::Eq, 51, 52),
-    Op::Extract(55, 40, 55, Width::new(9)),
-    Op::Konst(56, Width::new(2), 0x1u128),
-    Op::Concat(57, 55, 56),
-    Op::Extract(58, 40, 0, Width::new(53)),
-    Op::Concat(59, 57, 58),
-    Op::Select(60, 53, 40, 59),
-];
-
-/// Table 21.
-static T21: [Op; 7] = [
-    Op::Extract(63, 9, 47, Width::new(8)),
-    Op::Extract(64, 45, 47, Width::new(8)),
-    Op::Bin(65, BinOp::Xor, 63, 64),
-    Op::Extract(66, 9, 55, Width::new(9)),
-    Op::Concat(67, 66, 65),
-    Op::Extract(68, 9, 0, Width::new(47)),
-    Op::Concat(69, 67, 68),
-];
-
-/// Table 22.
-static T22: [Op; 4] = [
-    Op::Extract(73, 69, 47, Width::new(8)),
-    Op::Extract(74, 69, 55, Width::new(1)),
-    Op::Sext(75, 74, Width::new(8)),
-    Op::Cmp(76, CmpOp::Ne, 73, 75),
-];
-
 /// Table 23.
-static T23: [Op; 13] = [
+static T23: [Op; 10] = [
+    Op::Extract(39, 9, 55, Width::new(1)),
+    Op::Sext(40, 39, Width::new(64)),
+    Op::Extract(42, 9, 56, Width::new(8)),
+    Op::Extract(43, 40, 0, Width::new(9)),
+    Op::Concat(44, 42, 43),
+    Op::Extract(45, 9, 0, Width::new(47)),
+    Op::Concat(46, 44, 45),
+    Op::Extract(49, 40, 0, Width::new(17)),
+    Op::Extract(50, 9, 0, Width::new(47)),
+    Op::Concat(51, 49, 50),
+];
+
+/// Table 24.
+static T24: [Op; 2] = [
+    Op::Extract(53, 18, 64, Width::new(64)),
+    Op::Extract(54, 18, 0, Width::new(64)),
+];
+
+/// Table 25.
+static T25: [Op; 9] = [
+    Op::Extract(64, 57, 47, Width::new(8)),
+    Op::Extract(65, 9, 47, Width::new(8)),
+    Op::Cmp(66, CmpOp::Eq, 64, 65),
+    Op::Extract(68, 52, 55, Width::new(9)),
+    Op::Konst(69, Width::new(2), 0x1u128),
+    Op::Concat(70, 68, 69),
+    Op::Extract(71, 52, 0, Width::new(53)),
+    Op::Concat(72, 70, 71),
+    Op::Select(73, 66, 52, 72),
+];
+
+/// Table 26.
+static T26: [Op; 7] = [
+    Op::Extract(76, 9, 47, Width::new(8)),
+    Op::Extract(77, 57, 47, Width::new(8)),
+    Op::Bin(78, BinOp::Xor, 76, 77),
+    Op::Extract(79, 9, 55, Width::new(9)),
+    Op::Concat(80, 79, 78),
+    Op::Extract(81, 9, 0, Width::new(47)),
+    Op::Concat(82, 80, 81),
+];
+
+/// Table 27.
+static T27: [Op; 4] = [
+    Op::Extract(86, 82, 47, Width::new(8)),
+    Op::Extract(87, 82, 55, Width::new(1)),
+    Op::Sext(88, 87, Width::new(8)),
+    Op::Cmp(89, CmpOp::Ne, 86, 88),
+];
+
+/// Table 28.
+static T28: [Op; 13] = [
+    Op::Extract(99, 57, 47, Width::new(8)),
+    Op::Extract(100, 9, 47, Width::new(8)),
+    Op::Cmp(101, CmpOp::Eq, 99, 100),
+    Op::Extract(102, 57, 56, Width::new(8)),
+    Op::Extract(103, 9, 56, Width::new(8)),
+    Op::Cmp(104, CmpOp::Eq, 102, 103),
+    Op::And(105, 101, 104),
+    Op::Extract(107, 52, 63, Width::new(1)),
+    Op::Konst(108, Width::new(2), 0x1u128),
+    Op::Concat(109, 107, 108),
+    Op::Extract(110, 52, 0, Width::new(61)),
+    Op::Concat(111, 109, 110),
+    Op::Select(112, 105, 52, 111),
+];
+
+/// Table 29.
+static T29: [Op; 12] = [
+    Op::Extract(115, 9, 47, Width::new(8)),
+    Op::Extract(116, 57, 47, Width::new(8)),
+    Op::Bin(117, BinOp::Xor, 115, 116),
+    Op::Extract(118, 9, 55, Width::new(9)),
+    Op::Concat(119, 118, 117),
+    Op::Extract(120, 9, 0, Width::new(47)),
+    Op::Concat(121, 119, 120),
+    Op::Extract(122, 121, 56, Width::new(8)),
+    Op::Extract(123, 57, 56, Width::new(8)),
+    Op::Bin(124, BinOp::Xor, 122, 123),
+    Op::Extract(125, 121, 0, Width::new(56)),
+    Op::Concat(126, 124, 125),
+];
+
+/// Table 30.
+static T30: [Op; 4] = [
+    Op::Extract(130, 126, 47, Width::new(17)),
+    Op::Extract(131, 126, 55, Width::new(1)),
+    Op::Sext(132, 131, Width::new(17)),
+    Op::Cmp(133, CmpOp::Ne, 130, 132),
+];
+
+/// Table 31.
+static T31: [Op; 13] = [
     Op::Extract(39, 33, 39, Width::new(16)),
     Op::Extract(40, 6, 39, Width::new(16)),
     Op::Cmp(41, CmpOp::Eq, 39, 40),
@@ -1849,21 +2175,38 @@ static T23: [Op; 13] = [
     Op::Select(52, 45, 28, 51),
 ];
 
-/// Table 24.
-static T24: [Op; 9] = [
-    Op::Extract(43, 37, 47, Width::new(8)),
-    Op::Extract(44, 6, 47, Width::new(8)),
-    Op::Cmp(45, CmpOp::Eq, 43, 44),
-    Op::Extract(47, 32, 55, Width::new(9)),
-    Op::Konst(48, Width::new(2), 0x2u128),
-    Op::Concat(49, 47, 48),
-    Op::Extract(50, 32, 0, Width::new(53)),
-    Op::Concat(51, 49, 50),
-    Op::Select(52, 45, 32, 51),
+/// Table 32.
+static T32: [Op; 9] = [
+    Op::Extract(56, 49, 47, Width::new(8)),
+    Op::Extract(57, 6, 47, Width::new(8)),
+    Op::Cmp(58, CmpOp::Eq, 56, 57),
+    Op::Extract(60, 44, 55, Width::new(9)),
+    Op::Konst(61, Width::new(2), 0x2u128),
+    Op::Concat(62, 60, 61),
+    Op::Extract(63, 44, 0, Width::new(53)),
+    Op::Concat(64, 62, 63),
+    Op::Select(65, 58, 44, 64),
 ];
 
-/// Table 25.
-static T25: [Op; 13] = [
+/// Table 33.
+static T33: [Op; 13] = [
+    Op::Extract(91, 49, 47, Width::new(8)),
+    Op::Extract(92, 6, 47, Width::new(8)),
+    Op::Cmp(93, CmpOp::Eq, 91, 92),
+    Op::Extract(94, 49, 56, Width::new(8)),
+    Op::Extract(95, 6, 56, Width::new(8)),
+    Op::Cmp(96, CmpOp::Eq, 94, 95),
+    Op::And(97, 93, 96),
+    Op::Extract(99, 44, 63, Width::new(1)),
+    Op::Konst(100, Width::new(2), 0x2u128),
+    Op::Concat(101, 99, 100),
+    Op::Extract(102, 44, 0, Width::new(61)),
+    Op::Concat(103, 101, 102),
+    Op::Select(104, 97, 44, 103),
+];
+
+/// Table 34.
+static T34: [Op; 13] = [
     Op::Extract(47, 41, 39, Width::new(16)),
     Op::Extract(48, 9, 39, Width::new(16)),
     Op::Cmp(49, CmpOp::Eq, 47, 48),
@@ -1879,98 +2222,115 @@ static T25: [Op; 13] = [
     Op::Select(60, 53, 36, 59),
 ];
 
-/// Table 26.
-static T26: [Op; 9] = [
-    Op::Extract(51, 45, 47, Width::new(8)),
-    Op::Extract(52, 9, 47, Width::new(8)),
-    Op::Cmp(53, CmpOp::Eq, 51, 52),
-    Op::Extract(55, 40, 55, Width::new(9)),
-    Op::Konst(56, Width::new(2), 0x2u128),
-    Op::Concat(57, 55, 56),
-    Op::Extract(58, 40, 0, Width::new(53)),
-    Op::Concat(59, 57, 58),
-    Op::Select(60, 53, 40, 59),
+/// Table 35.
+static T35: [Op; 9] = [
+    Op::Extract(64, 57, 47, Width::new(8)),
+    Op::Extract(65, 9, 47, Width::new(8)),
+    Op::Cmp(66, CmpOp::Eq, 64, 65),
+    Op::Extract(68, 52, 55, Width::new(9)),
+    Op::Konst(69, Width::new(2), 0x2u128),
+    Op::Concat(70, 68, 69),
+    Op::Extract(71, 52, 0, Width::new(53)),
+    Op::Concat(72, 70, 71),
+    Op::Select(73, 66, 52, 72),
 ];
 
-/// Table 27.
-static T27: [Op; 2] = [
+/// Table 36.
+static T36: [Op; 13] = [
+    Op::Extract(99, 57, 47, Width::new(8)),
+    Op::Extract(100, 9, 47, Width::new(8)),
+    Op::Cmp(101, CmpOp::Eq, 99, 100),
+    Op::Extract(102, 57, 56, Width::new(8)),
+    Op::Extract(103, 9, 56, Width::new(8)),
+    Op::Cmp(104, CmpOp::Eq, 102, 103),
+    Op::And(105, 101, 104),
+    Op::Extract(107, 52, 63, Width::new(1)),
+    Op::Konst(108, Width::new(2), 0x2u128),
+    Op::Concat(109, 107, 108),
+    Op::Extract(110, 52, 0, Width::new(61)),
+    Op::Concat(111, 109, 110),
+    Op::Select(112, 105, 52, 111),
+];
+
+/// Table 37.
+static T37: [Op; 2] = [
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
 
-/// Table 28.
-static T28: [Op; 2] = [
+/// Table 38.
+static T38: [Op; 2] = [
     Op::Konst(14, Width::new(1), 0x1u128),
     Op::Cmp(15, CmpOp::Eq, 13, 14),
 ];
 
-/// Table 29.
-static T29: [Op; 2] = [
+/// Table 39.
+static T39: [Op; 2] = [
     Op::Konst(21, Width::new(1), 0x1u128),
     Op::Cmp(22, CmpOp::Eq, 20, 21),
 ];
 
-/// Table 30.
-static T30: [Op; 2] = [
+/// Table 40.
+static T40: [Op; 2] = [
     Op::Konst(28, Width::new(1), 0x1u128),
     Op::Cmp(29, CmpOp::Eq, 27, 28),
 ];
 
-/// Table 31.
-static T31: [Op; 2] = [
+/// Table 41.
+static T41: [Op; 2] = [
     Op::Konst(35, Width::new(1), 0x1u128),
     Op::Cmp(36, CmpOp::Eq, 34, 35),
 ];
 
-/// Table 32.
-static T32: [Op; 3] = [
+/// Table 42.
+static T42: [Op; 3] = [
     Op::Konst(38, Width::new(1), 0x0u128),
     Op::Cmp(39, CmpOp::Eq, 37, 38),
     Op::And(40, 36, 39),
 ];
 
-/// Table 33.
-static T33: [Op; 4] = [
+/// Table 43.
+static T43: [Op; 4] = [
     Op::Konst(56, Width::new(1), 0x0u128),
     Op::Cmp(57, CmpOp::Eq, 55, 56),
     Op::And(58, 54, 57),
     Op::Konst(65, Width::new(1), 1u128),
 ];
 
-/// Table 34.
-static T34: [Op; 4] = [
+/// Table 44.
+static T44: [Op; 4] = [
     Op::Konst(7, Width::new(32), 0x0u128),
     Op::Cmp(8, CmpOp::Eq, 6, 7),
     Op::Konst(9, Width::new(1), 0u128),
     Op::Cmp(10, CmpOp::Eq, 8, 9),
 ];
 
-/// Table 35.
-static T35: [Op; 4] = [
+/// Table 45.
+static T45: [Op; 4] = [
     Op::Konst(7, Width::new(64), 0x0u128),
     Op::Cmp(8, CmpOp::Eq, 6, 7),
     Op::Konst(9, Width::new(1), 0u128),
     Op::Cmp(10, CmpOp::Eq, 8, 9),
 ];
 
-/// Table 36.
-static T36: [Op; 4] = [
+/// Table 46.
+static T46: [Op; 4] = [
     Op::Konst(7, Width::new(32), 0x0u128),
     Op::Cmp(8, CmpOp::Eq, 6, 7),
     Op::Konst(9, Width::new(1), 1u128),
     Op::Cmp(10, CmpOp::Eq, 8, 9),
 ];
 
-/// Table 37.
-static T37: [Op; 4] = [
+/// Table 47.
+static T47: [Op; 4] = [
     Op::Konst(7, Width::new(64), 0x0u128),
     Op::Cmp(8, CmpOp::Eq, 6, 7),
     Op::Konst(9, Width::new(1), 1u128),
     Op::Cmp(10, CmpOp::Eq, 8, 9),
 ];
 
-/// Table 38.
-static T38: [Op; 7] = [
+/// Table 48.
+static T48: [Op; 7] = [
     Op::Extract(22, 4, 55, Width::new(1)),
     Op::Sext(23, 22, Width::new(64)),
     Op::Extract(24, 23, 0, Width::new(25)),
@@ -1980,8 +2340,8 @@ static T38: [Op; 7] = [
     Op::Extract(28, 8, 0, Width::new(64)),
 ];
 
-/// Table 39.
-static T39: [Op; 13] = [
+/// Table 49.
+static T49: [Op; 13] = [
     Op::Extract(37, 31, 39, Width::new(16)),
     Op::Extract(38, 4, 39, Width::new(16)),
     Op::Cmp(39, CmpOp::Eq, 37, 38),
@@ -1997,8 +2357,8 @@ static T39: [Op; 13] = [
     Op::Select(50, 43, 26, 49),
 ];
 
-/// Table 40.
-static T40: [Op; 12] = [
+/// Table 50.
+static T50: [Op; 12] = [
     Op::Extract(53, 4, 39, Width::new(16)),
     Op::Extract(54, 31, 39, Width::new(16)),
     Op::Bin(55, BinOp::Xor, 53, 54),
@@ -2013,61 +2373,109 @@ static T40: [Op; 12] = [
     Op::Concat(64, 62, 63),
 ];
 
-/// Table 41.
-static T41: [Op; 4] = [
+/// Table 51.
+static T51: [Op; 4] = [
     Op::Extract(68, 64, 39, Width::new(25)),
     Op::Extract(69, 64, 55, Width::new(1)),
     Op::Sext(70, 69, Width::new(25)),
     Op::Cmp(71, CmpOp::Ne, 68, 70),
 ];
 
-/// Table 42.
-static T42: [Op; 9] = [
-    Op::Extract(24, 4, 55, Width::new(1)),
-    Op::Sext(25, 24, Width::new(64)),
-    Op::Extract(26, 4, 56, Width::new(8)),
-    Op::Extract(27, 25, 0, Width::new(9)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 4, 0, Width::new(47)),
-    Op::Concat(30, 28, 29),
-    Op::Extract(31, 8, 64, Width::new(64)),
-    Op::Extract(32, 8, 0, Width::new(64)),
+/// Table 52.
+static T52: [Op; 10] = [
+    Op::Extract(29, 4, 55, Width::new(1)),
+    Op::Sext(30, 29, Width::new(64)),
+    Op::Extract(32, 4, 56, Width::new(8)),
+    Op::Extract(33, 30, 0, Width::new(9)),
+    Op::Concat(34, 32, 33),
+    Op::Extract(35, 4, 0, Width::new(47)),
+    Op::Concat(36, 34, 35),
+    Op::Extract(39, 30, 0, Width::new(17)),
+    Op::Extract(40, 4, 0, Width::new(47)),
+    Op::Concat(41, 39, 40),
 ];
 
-/// Table 43.
-static T43: [Op; 9] = [
-    Op::Extract(41, 35, 47, Width::new(8)),
-    Op::Extract(42, 4, 47, Width::new(8)),
-    Op::Cmp(43, CmpOp::Eq, 41, 42),
-    Op::Extract(45, 30, 55, Width::new(9)),
-    Op::Konst(46, Width::new(2), 0x1u128),
-    Op::Concat(47, 45, 46),
-    Op::Extract(48, 30, 0, Width::new(53)),
-    Op::Concat(49, 47, 48),
-    Op::Select(50, 43, 30, 49),
+/// Table 53.
+static T53: [Op; 2] = [
+    Op::Extract(43, 8, 64, Width::new(64)),
+    Op::Extract(44, 8, 0, Width::new(64)),
 ];
 
-/// Table 44.
-static T44: [Op; 7] = [
-    Op::Extract(53, 4, 47, Width::new(8)),
-    Op::Extract(54, 35, 47, Width::new(8)),
-    Op::Bin(55, BinOp::Xor, 53, 54),
-    Op::Extract(56, 4, 55, Width::new(9)),
-    Op::Concat(57, 56, 55),
-    Op::Extract(58, 4, 0, Width::new(47)),
-    Op::Concat(59, 57, 58),
+/// Table 54.
+static T54: [Op; 9] = [
+    Op::Extract(54, 47, 47, Width::new(8)),
+    Op::Extract(55, 4, 47, Width::new(8)),
+    Op::Cmp(56, CmpOp::Eq, 54, 55),
+    Op::Extract(58, 42, 55, Width::new(9)),
+    Op::Konst(59, Width::new(2), 0x1u128),
+    Op::Concat(60, 58, 59),
+    Op::Extract(61, 42, 0, Width::new(53)),
+    Op::Concat(62, 60, 61),
+    Op::Select(63, 56, 42, 62),
 ];
 
-/// Table 45.
-static T45: [Op; 4] = [
-    Op::Extract(63, 59, 47, Width::new(8)),
-    Op::Extract(64, 59, 55, Width::new(1)),
-    Op::Sext(65, 64, Width::new(8)),
-    Op::Cmp(66, CmpOp::Ne, 63, 65),
+/// Table 55.
+static T55: [Op; 7] = [
+    Op::Extract(66, 4, 47, Width::new(8)),
+    Op::Extract(67, 47, 47, Width::new(8)),
+    Op::Bin(68, BinOp::Xor, 66, 67),
+    Op::Extract(69, 4, 55, Width::new(9)),
+    Op::Concat(70, 69, 68),
+    Op::Extract(71, 4, 0, Width::new(47)),
+    Op::Concat(72, 70, 71),
 ];
 
-/// Table 46.
-static T46: [Op; 13] = [
+/// Table 56.
+static T56: [Op; 4] = [
+    Op::Extract(76, 72, 47, Width::new(8)),
+    Op::Extract(77, 72, 55, Width::new(1)),
+    Op::Sext(78, 77, Width::new(8)),
+    Op::Cmp(79, CmpOp::Ne, 76, 78),
+];
+
+/// Table 57.
+static T57: [Op; 13] = [
+    Op::Extract(89, 47, 47, Width::new(8)),
+    Op::Extract(90, 4, 47, Width::new(8)),
+    Op::Cmp(91, CmpOp::Eq, 89, 90),
+    Op::Extract(92, 47, 56, Width::new(8)),
+    Op::Extract(93, 4, 56, Width::new(8)),
+    Op::Cmp(94, CmpOp::Eq, 92, 93),
+    Op::And(95, 91, 94),
+    Op::Extract(97, 42, 63, Width::new(1)),
+    Op::Konst(98, Width::new(2), 0x1u128),
+    Op::Concat(99, 97, 98),
+    Op::Extract(100, 42, 0, Width::new(61)),
+    Op::Concat(101, 99, 100),
+    Op::Select(102, 95, 42, 101),
+];
+
+/// Table 58.
+static T58: [Op; 12] = [
+    Op::Extract(105, 4, 47, Width::new(8)),
+    Op::Extract(106, 47, 47, Width::new(8)),
+    Op::Bin(107, BinOp::Xor, 105, 106),
+    Op::Extract(108, 4, 55, Width::new(9)),
+    Op::Concat(109, 108, 107),
+    Op::Extract(110, 4, 0, Width::new(47)),
+    Op::Concat(111, 109, 110),
+    Op::Extract(112, 111, 56, Width::new(8)),
+    Op::Extract(113, 47, 56, Width::new(8)),
+    Op::Bin(114, BinOp::Xor, 112, 113),
+    Op::Extract(115, 111, 0, Width::new(56)),
+    Op::Concat(116, 114, 115),
+];
+
+/// Table 59.
+static T59: [Op; 4] = [
+    Op::Extract(120, 116, 47, Width::new(17)),
+    Op::Extract(121, 116, 55, Width::new(1)),
+    Op::Sext(122, 121, Width::new(17)),
+    Op::Cmp(123, CmpOp::Ne, 120, 122),
+];
+
+/// Table 60.
+static T60: [Op; 13] = [
     Op::Extract(37, 31, 39, Width::new(16)),
     Op::Extract(38, 4, 39, Width::new(16)),
     Op::Cmp(39, CmpOp::Eq, 37, 38),
@@ -2083,29 +2491,46 @@ static T46: [Op; 13] = [
     Op::Select(50, 43, 26, 49),
 ];
 
-/// Table 47.
-static T47: [Op; 9] = [
-    Op::Extract(41, 35, 47, Width::new(8)),
-    Op::Extract(42, 4, 47, Width::new(8)),
-    Op::Cmp(43, CmpOp::Eq, 41, 42),
-    Op::Extract(45, 30, 55, Width::new(9)),
-    Op::Konst(46, Width::new(2), 0x2u128),
-    Op::Concat(47, 45, 46),
-    Op::Extract(48, 30, 0, Width::new(53)),
-    Op::Concat(49, 47, 48),
-    Op::Select(50, 43, 30, 49),
+/// Table 61.
+static T61: [Op; 9] = [
+    Op::Extract(54, 47, 47, Width::new(8)),
+    Op::Extract(55, 4, 47, Width::new(8)),
+    Op::Cmp(56, CmpOp::Eq, 54, 55),
+    Op::Extract(58, 42, 55, Width::new(9)),
+    Op::Konst(59, Width::new(2), 0x2u128),
+    Op::Concat(60, 58, 59),
+    Op::Extract(61, 42, 0, Width::new(53)),
+    Op::Concat(62, 60, 61),
+    Op::Select(63, 56, 42, 62),
 ];
 
-/// Table 48.
-static T48: [Op; 4] = [
+/// Table 62.
+static T62: [Op; 13] = [
+    Op::Extract(89, 47, 47, Width::new(8)),
+    Op::Extract(90, 4, 47, Width::new(8)),
+    Op::Cmp(91, CmpOp::Eq, 89, 90),
+    Op::Extract(92, 47, 56, Width::new(8)),
+    Op::Extract(93, 4, 56, Width::new(8)),
+    Op::Cmp(94, CmpOp::Eq, 92, 93),
+    Op::And(95, 91, 94),
+    Op::Extract(97, 42, 63, Width::new(1)),
+    Op::Konst(98, Width::new(2), 0x2u128),
+    Op::Concat(99, 97, 98),
+    Op::Extract(100, 42, 0, Width::new(61)),
+    Op::Concat(101, 99, 100),
+    Op::Select(102, 95, 42, 101),
+];
+
+/// Table 63.
+static T63: [Op; 4] = [
     Op::Bin(11, BinOp::LShr, 9, 10),
     Op::Extract(12, 11, 0, Width::new(1)),
     Op::Konst(13, Width::new(1), 0x1u128),
     Op::Cmp(14, CmpOp::Eq, 12, 13),
 ];
 
-/// Table 49.
-static T49: [Op; 4] = [
+/// Table 64.
+static T64: [Op; 4] = [
     Op::Bin(11, BinOp::LShr, 9, 10),
     Op::Extract(12, 11, 0, Width::new(1)),
     Op::Konst(13, Width::new(1), 0x0u128),
