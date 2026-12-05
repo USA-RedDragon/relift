@@ -1,0 +1,237 @@
+//! The Gekko frontend of the GameCube guest: `relift-cpu-ppc`'s, reshaped
+//! for the runtime's GameCube layer (`runtime/guests/gc`).
+//!
+//! Every plain load and store becomes an I/O access whose class the address
+//! map ([`io_map`]) gives: MEM1's cached window (0x80000000) is plain memory
+//! in the host window, anything else (the uncached window at 0xC0000000,
+//! the device registers, the locked cache later) goes to the machine
+//! through `rl_gc_cpu_read` and `rl_gc_cpu_write`. Exclusive accesses
+//! (`lwarx`, `stwcx.`) stay plain memory accesses: the SDKs use them only
+//! on MEM1. Everything else is the PowerPC frontend's.
+
+use relift_cpu_ppc::{Ppc, Profile};
+use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
+use relift_ir::{AddrClass, Block, FpOp, IoKind, IoMap, IoRange, Op, Order, Reg, RegFile, Width};
+
+/// The first address of MEM1's cached window.
+pub const MEM1_CACHED: u64 = 0x8000_0000;
+/// Bytes of MEM1.
+pub const MEM1_SIZE: u64 = 0x180_0000;
+
+/// The address map: MEM1's cached window is memory, everything else the
+/// machine's.
+#[must_use]
+pub fn io_map() -> IoMap {
+    IoMap {
+        ranges: vec![IoRange {
+            first: MEM1_CACHED,
+            last: MEM1_CACHED + MEM1_SIZE - 1,
+            read: AddrClass::Memory,
+            write: AddrClass::Memory,
+        }],
+        default: AddrClass::Device,
+    }
+}
+
+/// The GameCube frontend: Gekko in its own (32-bit) mode.
+#[derive(Clone, Copy, Debug)]
+pub struct Gekko {
+    cpu: Ppc,
+}
+
+impl Default for Gekko {
+    fn default() -> Gekko {
+        Gekko {
+            cpu: Ppc::new(Profile::Gekko, false),
+        }
+    }
+}
+
+/// Turns the plain loads and stores of `b` into I/O accesses the map
+/// classifies.
+fn route(b: &mut Block) {
+    for i in &mut b.insts {
+        i.op = match i.op {
+            Op::Load {
+                addr,
+                endian,
+                order: Order::Plain,
+            } => Op::IoLoad {
+                addr,
+                endian,
+                kind: IoKind::Any,
+            },
+            Op::Store {
+                addr,
+                value,
+                endian,
+                order: Order::Plain,
+            } => Op::IoStore {
+                addr,
+                value,
+                endian,
+                kind: IoKind::Any,
+            },
+            ref o => o.clone(),
+        };
+    }
+}
+
+impl Frontend for Gekko {
+    fn granule(&self) -> u64 {
+        self.cpu.granule()
+    }
+
+    fn regs(&self) -> RegFile {
+        self.cpu.regs()
+    }
+
+    fn stack_pointer(&self) -> Option<Reg> {
+        self.cpu.stack_pointer()
+    }
+
+    fn link_register(&self) -> Option<Reg> {
+        self.cpu.link_register()
+    }
+
+    fn preserved(&self) -> Vec<Reg> {
+        self.cpu.preserved()
+    }
+
+    fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
+        let mut b = self.cpu.lift(bytes, pc)?;
+        route(&mut b);
+        Ok(b)
+    }
+
+    fn abi_headers(&self) -> &'static [&'static str] {
+        &["relift/ppc/abi.h", "relift/gc/run.h"]
+    }
+
+    fn home(&self, reg: Reg) -> Home {
+        self.cpu.home(reg)
+    }
+
+    fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        self.cpu.intrinsic(name, args)
+    }
+
+    fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
+        self.cpu.intrinsic_list()
+    }
+
+    fn trap(&self, code: u32) -> String {
+        self.cpu.trap(code)
+    }
+
+    fn undefined(&self, pc: u64, insn: u64) -> String {
+        self.cpu.undefined(pc, insn)
+    }
+
+    fn monitor(&self) -> &'static str {
+        self.cpu.monitor()
+    }
+
+    fn preempt_resume_fn(&self) -> &'static str {
+        self.cpu.preempt_resume_fn()
+    }
+
+    fn preempt_clock(&self) -> Option<&'static str> {
+        self.cpu.preempt_clock()
+    }
+
+    fn return_link(&self) -> Option<ReturnLink> {
+        self.cpu.return_link()
+    }
+
+    fn fp(
+        &self,
+        op: FpOp,
+        from: Width,
+        to: Width,
+        args: &[String],
+        reg: &dyn Fn(Reg) -> String,
+    ) -> Option<String> {
+        self.cpu.fp(op, from, to, args, reg)
+    }
+
+    fn clock(&self) -> Option<&'static str> {
+        Some("c->time")
+    }
+
+    fn io_calls(&self) -> (&'static str, &'static str) {
+        ("rl_gc_cpu_read", "rl_gc_cpu_write")
+    }
+
+    fn fp_state(&self) -> Vec<Reg> {
+        self.cpu.fp_state()
+    }
+
+    fn guard_state(&self, code: u32) -> Option<Reg> {
+        self.cpu.guard_state(code)
+    }
+
+    fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        self.cpu.guard_slow(code, pc, insn)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lift(word: u32) -> Block {
+        let b = Gekko::default()
+            .lift(&word.to_be_bytes(), 0x8000_3100)
+            .expect("lifts");
+        b.verify().expect("verifies");
+        b
+    }
+
+    #[test]
+    fn plain_loads_and_stores_go_through_the_map() {
+        let lwz = lift(0x8064_0010); // lwz r3, 16(r4)
+        assert!(lwz.insts.iter().any(|i| matches!(
+            i.op,
+            Op::IoLoad {
+                kind: IoKind::Any,
+                ..
+            }
+        )));
+        assert!(!lwz.insts.iter().any(|i| matches!(i.op, Op::Load { .. })));
+        let stw = lift(0x9064_0010); // stw r3, 16(r4)
+        assert!(stw.insts.iter().any(|i| matches!(
+            i.op,
+            Op::IoStore {
+                kind: IoKind::Any,
+                ..
+            }
+        )));
+        let lwarx = lift(0x7C60_2028); // lwarx r3, 0, r4
+        assert!(
+            !lwarx
+                .insts
+                .iter()
+                .any(|i| matches!(i.op, Op::IoLoad { .. })),
+            "an exclusive load stays a memory access"
+        );
+    }
+
+    #[test]
+    fn the_map_keeps_only_the_cached_mem1_window_as_memory() {
+        let m = io_map();
+        assert_eq!(m.class_of(0x8000_3100, false), AddrClass::Memory);
+        assert_eq!(m.class_of(0x817F_FFFF, false), AddrClass::Memory);
+        assert_eq!(m.class_of(0x8180_0000, false), AddrClass::Device);
+        assert_eq!(m.class_of(0xC000_3100, false), AddrClass::Device);
+        assert_eq!(m.class_of(0xCC00_6800, true), AddrClass::Device);
+    }
+
+    #[test]
+    fn device_accesses_call_the_gamecube_machine() {
+        let f = Gekko::default();
+        assert_eq!(f.io_calls(), ("rl_gc_cpu_read", "rl_gc_cpu_write"));
+        assert_eq!(f.clock(), Some("c->time"));
+        assert!(f.abi_headers().contains(&"relift/gc/run.h"));
+    }
+}
