@@ -125,3 +125,26 @@ pub fn mutate(block: &mut Block) -> String {
         }
     }
 }
+
+/// Breaks `block` in one register only: every read and write of `from`
+/// goes to `to` instead (registers of the same width), so the run can only
+/// catch it by comparing `from`. `None` when the block never touches `from`.
+pub fn swap_reg(block: &mut Block, from: relift_ir::Reg, to: relift_ir::Reg) -> Option<String> {
+    let mut n = 0;
+    for inst in &mut block.insts {
+        match &mut inst.op {
+            Op::Get(r) | Op::Set(r, _) if *r == from => {
+                *r = to;
+                n += 1;
+            }
+            _ => {}
+        }
+    }
+    (n > 0).then(|| {
+        format!(
+            "{n} accesses of reg {} moved to reg {}",
+            from.index(),
+            to.index()
+        )
+    })
+}
