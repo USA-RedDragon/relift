@@ -235,3 +235,25 @@ TEST(loader_pac_signing_matches_the_lifted_templates)
         CHECK_EQ(mac_pac_sign(golden[i][0], golden[i][1], 0), golden[i][2]);
     rl_pac_setup(mode, saved);
 }
+
+TEST(every_mach_trap_reaches_its_own_handler)
+{
+    unsigned answered = 0;
+    for (uint32_t nr = 0; nr < 256; nr++) {
+        const mac_trap *t = mac_mach_trap(nr);
+        if (!t)
+            continue;
+        answered++;
+        CHECK(mac_mach_name(nr) != NULL);
+        CHECK(strcmp(t->name, mac_mach_name(nr)) == 0);
+    }
+    CHECK_EQ(answered, 28u);
+}
+
+TEST(port_traps_answer_success_and_never_block)
+{
+    static const uint32_t port_traps[] = { 12, 18, 19, 21, 25, 41, 42 };
+    const uint64_t a[8] = { 0x103, 0xa03, 0, 1, 0, 0, 0, 0 };
+    for (unsigned i = 0; i < sizeof port_traps / sizeof *port_traps; i++)
+        CHECK_EQ(mac_mach(NULL, NULL, port_traps[i], a), 0u);
+}
