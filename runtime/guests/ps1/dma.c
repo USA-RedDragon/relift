@@ -3,9 +3,17 @@
  * @brief The DMA controller (ps1.h): seven channels with MADR, BCR and CHCR
  * at 0x1F801080 + 0x10 * n, DPCR and DICR. Channel 6 (OTC) clears an
  * ordering table in RAM; the other channels move words between RAM and the
- * device port a device layer installs (rl_ps1_set_dma_port). A transfer runs
- * whole when it starts; its cycles are not charged yet (a known gap, as for
- * memory timing).
+ * device port a device layer installs (rl_ps1_set_dma_port). A transfer
+ * moves its words when it starts and the CPU is stalled for its duration
+ * (rl_sched_stall); the channel stays busy, and its DICR flag and interrupt
+ * come, at the cycle the transfer ends (a scheduler event). The duration is
+ * psx-spx's per-channel rate ("DMA Transfer Rates"): per 100h words, 110h
+ * cycles for MDEC, GPU and OTC, 420h for the SPU, 1400h for PIO, and for the
+ * CD-ROM 1800h with the BIOS's delay setting or 2800h with the one games
+ * use (the DEV5 delay register's bit 8; psx-spx gives both values, which
+ * register value picks which is inferred). Not modeled: the CPU running on
+ * from its cache or scratchpad during a transfer, the GPU's pace in
+ * SyncMode 1 (ps1-tests dma/chopping) and chopping.
  *
  * Facts: psx-spx "DMA Channels" and the hardware log of ps1-tests dma/otc-test
  * and dma/dpcr (MIT): OTC's CHCR keeps only bits 24, 28 and 30 with bit 1
@@ -75,6 +83,44 @@ static void ram_put(rl_ps1 *m, uint32_t a, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
+/** @brief The cycles a transfer of n words takes on channel ch. */
+uint64_t ps1_dma_cycles(const rl_ps1 *m, uint32_t ch, uint64_t n)
+{
+    static const uint32_t per256[7] = {0x110, 0x110, 0x110, 0x2800, 0x420, 0x1400, 0x110};
+    uint64_t rate = per256[ch];
+    if (ch == 3 && !(m->mc1[4] & 0x100u))
+        rate = 0x1800;
+    return (n * rate + 0xFFu) / 0x100u;
+}
+
+static void done(rl_ps1 *m, uint32_t ch);
+
+static void finish(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    (void)when;
+    rl_ps1 *m = e->opaque;
+    done(m, (uint32_t)(e - m->dma_event));
+}
+
+/** @brief A transfer of n words on channel ch has moved its data: the CPU waits for its duration, and it completes at the cycle it ends. */
+static void took(rl_ps1 *m, uint32_t ch, uint64_t n)
+{
+    uint64_t c = ps1_dma_cycles(m, ch, n);
+    m->stats.dma_cycles += c;
+    if (!m->k) {
+        done(m, ch);
+        return;
+    }
+    rl_sched_stall(m->k, c);
+    rl_event *e = &m->dma_event[ch];
+    if (rl_event_queued(e))
+        rl_sched_cancel(m->s, e);
+    e->fire = finish;
+    e->opaque = m;
+    rl_sched_post(m->s, e, rl_sched_now(m->k));
+}
+
 /** @brief The end of a transfer: CHCR's start bits clear, DICR's flag for the channel when its enable is set. */
 static void done(rl_ps1 *m, uint32_t ch)
 {
@@ -95,7 +141,7 @@ static void run_otc(rl_ps1 *m)
     for (uint32_t i = 0; i < n; i++, a -= 4u)
         ram_put(m, a, i + 1u == n ? 0xFFFFFFu : (a - 4u) & 0xFFFFFFu);
     d->madr = a & 0xFFFFFFu;
-    done(m, 6);
+    took(m, 6, n);
 }
 
 /** @brief A block transfer (sync mode 0 or 1) through the channel's port. */
@@ -118,7 +164,7 @@ static void run_block(rl_ps1 *m, uint32_t ch)
         d->madr = a & 0xFFFFFFu;
         d->bcr &= 0xFFFFu;
     }
-    done(m, ch);
+    took(m, ch, n);
 }
 
 /** @brief A linked-list transfer (sync mode 2, the GPU's): each node's header gives the next node and the word count. */
@@ -127,16 +173,18 @@ static void run_list(rl_ps1 *m, uint32_t ch)
     ps1_dma *d = &m->dma[ch];
     const rl_ps1_dma_port *p = &m->dma_port[ch];
     uint32_t a = d->madr & 0xFFFFFCu;
+    uint64_t words = 0;
     for (uint32_t guard = 0; guard < 0x100000u; guard++) {
         uint32_t head = ram_word(m, a);
         for (uint32_t i = 1; i <= head >> 24; i++)
             p->write(p->user, ram_word(m, a + 4u * i));
+        words += 1u + (head >> 24);
         if (head & 0x800000u)
             break;
         a = head & 0xFFFFFCu;
     }
     d->madr = 0xFFFFFFu;
-    done(m, ch);
+    took(m, ch, words);
 }
 
 /** @brief Starts channel ch when its CHCR asks for it and DPCR enables it. */

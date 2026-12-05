@@ -11,6 +11,9 @@
 
 #include <relift/r3000a/abi.h>
 
+/** @brief The cycles the lifted code charges for every load, the instruction included: a load from RAM (relift-cpu-mips's r3000a LOAD_CYCLES). */
+#define RL_PS1_LOAD_CYCLES 5
+
 /** @brief A CPU load of size 1, 2 or 4 bytes at physical address addr that is not RAM; the value as a number. */
 RL_RUNTIME_API uint64_t rl_ps1_io_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size);
 /** @brief A CPU store of size 1, 2 or 4 bytes at physical address addr that is not RAM. */

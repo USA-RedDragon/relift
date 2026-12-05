@@ -161,6 +161,19 @@ RL_RUNTIME_API bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32
 /** @brief A CPU store of size 1, 2 or 4 bytes. Returns false for a bus error. */
 RL_RUNTIME_API bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value);
 
+/**
+ * @brief The cycles a CPU load of size bytes at paddr takes, the
+ * instruction included, with the memory control registers as the BIOS sets
+ * them: the nearest whole numbers of the ps1-tests cpu/access-time hardware
+ * log (RAM 5, scratchpad 1, BIOS 7/13/25 for 8/16/32 bits, the I/O
+ * registers 3, the CD-ROM 8/14/26, the SPU 18/18/39, the cache control
+ * register 1/2/2, expansion 1 7/13/25, expansion 2 11/26/56). The log's
+ * fractions come from DRAM refresh, which is not modeled; neither are
+ * other delay register values, the write queue (stores cost nothing
+ * extra) or instruction fetches.
+ */
+RL_RUNTIME_API uint32_t rl_ps1_access_cycles(uint32_t paddr, uint32_t size);
+
 /** @brief The cache control register (0xFFFE0130). */
 RL_RUNTIME_API uint32_t rl_ps1_cache_control(const rl_ps1 *m);
 
@@ -231,6 +244,8 @@ typedef struct rl_ps1_stats {
     uint64_t io_unhandled;
     /** @brief DMA transfers that could not start because their channel has no device port yet. */
     uint64_t dma_no_device;
+    /** @brief Cycles the CPU waited for DMA. */
+    uint64_t dma_cycles;
     /** @brief Whole GP0 commands. */
     uint64_t gpu_commands;
 } rl_ps1_stats;

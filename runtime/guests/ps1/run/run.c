@@ -1,7 +1,8 @@
 /**
  * @file run.c
  * @brief The PlayStation program under the R3000A layer (ps1run.h): the
- * bus of lifted code, the exception entry of a guard, the return to a twin,
+ * bus of lifted code (a load outside RAM takes the cycles of its region,
+ * less the RAM load the lifted instruction already charged), the exception entry of a guard, the return to a twin,
  * the interrupt line and the PS-EXE loader.
  */
 #include "ps1run.h"
@@ -33,6 +34,7 @@ bool rl_ps1_load_exe(rl_ps1 *m, const uint8_t *bytes, size_t len, rl_ps1_exe *ou
 uint64_t rl_ps1_io_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
     (void)mem;
+    c->time.budget -= (int64_t)rl_ps1_access_cycles((uint32_t)addr, size) - RL_PS1_LOAD_CYCLES;
     uint32_t v = 0;
     if (!rl_ps1_read(machine(c), (uint32_t)addr, size, &v))
         rl_guest_fatal(c, "ps1", "bus error: a load of %u bytes at 0x%08x", size, (uint32_t)addr);

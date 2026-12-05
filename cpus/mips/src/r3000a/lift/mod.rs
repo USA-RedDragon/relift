@@ -14,7 +14,7 @@ use super::regs;
 use crate::common;
 use crate::common::lift::Profile;
 use crate::common::rt::Core;
-pub use rt::{EXC_GUARD, Exc, IN_DELAY, St};
+pub use rt::{EXC_GUARD, Exc, IN_DELAY, LOAD_CYCLES, St};
 
 /// Why an instruction did not lift.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

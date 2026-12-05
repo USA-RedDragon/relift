@@ -619,3 +619,47 @@ TEST(gpu_takes_a_linked_list_through_dma_channel_2)
     CHECK_EQ(gs.last[0], 0x02000000u);
     rl_ps1_destroy(m);
 }
+
+/* ps1-tests cpu/access-time (hardware log), rounded to whole cycles. */
+TEST(access_cycles_follow_the_hardware_log)
+{
+    CHECK_EQ(rl_ps1_access_cycles(0x00001000u, 4), 5u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_SCRATCH_BASE, 4), 1u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_BIOS_BASE, 1), 7u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_BIOS_BASE, 2), 13u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_BIOS_BASE, 4), 25u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_EXP2_BASE, 4), 56u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_I_STAT, 4), 3u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_GP1, 4), 3u);
+    CHECK_EQ(rl_ps1_access_cycles(0x1F801800u, 2), 14u);
+    CHECK_EQ(rl_ps1_access_cycles(0x1F801DAAu, 4), 39u);
+    CHECK_EQ(rl_ps1_access_cycles(RL_PS1_CACHE_CTRL, 4), 2u);
+}
+
+/* psx-spx DMA Transfer Rates: OTC 110h cycles per 100h words; the CPU waits, the flag comes at the end. */
+TEST(dma_stalls_the_cpu_and_completes_at_its_last_cycle)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_attach(m, s, k);
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x0F654321u));
+    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 22)));
+    uint64_t c0 = rl_sched_cycles(k);
+    CHECK(rl_ps1_write(m, OTC_MADR, 4, 0x13FCu));
+    CHECK(rl_ps1_write(m, OTC_BCR, 4, 256));
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0x11000002u));
+    CHECK_EQ(rl_sched_cycles(k) - c0, 0x110u);
+    CHECK_EQ(ram32(m, 0x1000), 0xFFFFFFu);
+    CHECK_EQ(rd32(m, OTC_CHCR) & 0x01000000u, 0x01000000u);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, 0u);
+    rl_sched_run(k);
+    CHECK_EQ(rd32(m, OTC_CHCR) & 0x01000000u, 0u);
+    CHECK_EQ(rd32(m, DICR) & (1u << 30), 1u << 30);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, RL_PS1_IRQ_DMA);
+    rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+}
