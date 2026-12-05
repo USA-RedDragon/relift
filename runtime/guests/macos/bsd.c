@@ -817,6 +817,22 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 550:
         r[0] = 0;
         return do_map_with_linking(a);
+    case 12: {
+        char path[1024], hp[1024];
+        if (!mac_get_str(path, a[0], sizeof path))
+            return D_EFAULT;
+        r[0] = 0;
+        return chdir(mac_host_path(path, hp, sizeof hp)) == 0 ? 0 : mac_errno(errno);
+    }
+    case 13: {
+        mac_fd *f = fd_of(a[0]);
+        if (!f)
+            return D_EBADF;
+        if (f->host < 0)
+            return 20;
+        r[0] = 0;
+        return fchdir(f->host) == 0 ? 0 : mac_errno(errno);
+    }
     case 336:
         return mac_proc_info(a, r);
     case 483:

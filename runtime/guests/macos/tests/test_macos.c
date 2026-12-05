@@ -585,3 +585,35 @@ TEST(fixed_mappings_above_the_window_are_refused_not_moved)
     const uint64_t mm[8] = { high, MAC_PAGE, 3, 0x1012, (uint64_t)-1, 0, 0, 0 };
     CHECK_EQ(mac_bsd(NULL, NULL, 197, mm, r, &(int){ 0 }), 12);
 }
+
+/** chdir and fchdir move the process's working directory, which relative paths the guest opens resolve against; a
+ * descriptor that is not a directory answers ENOTDIR and a bad one EBADF, as on the Mac. */
+TEST(chdir_and_fchdir_move_the_working_directory)
+{
+    uint64_t m = fs_mem();
+    CHECK(m != 0);
+    char here[1024];
+    CHECK(getcwd(here, sizeof here) != NULL);
+    rl_vm_kernel_write(&mac.vm, m, "/", 2);
+    uint64_t r[2] = { 0, 0 };
+    const uint64_t c[8] = { m, 0, 0, 0, 0, 0, 0, 0 };
+    CHECK_EQ(mac_bsd(NULL, NULL, 12, c, r, &(int){ 0 }), 0);
+    char now[1024];
+    CHECK(getcwd(now, sizeof now) != NULL);
+    CHECK(strcmp(now, "/") == 0);
+    int fd = -1;
+    for (int i = 3; i < MAC_FDS; i++)
+        if (!mac.fds[i].used) {
+            fd = i;
+            break;
+        }
+    CHECK(fd > 0);
+    mac.fds[fd] = (mac_fd){ .used = true, .host = open(here, O_RDONLY | O_DIRECTORY) };
+    const uint64_t f[8] = { (uint64_t)fd, 0, 0, 0, 0, 0, 0, 0 };
+    CHECK_EQ(mac_bsd(NULL, NULL, 13, f, r, &(int){ 0 }), 0);
+    CHECK(getcwd(now, sizeof now) != NULL);
+    CHECK(strcmp(now, here) == 0);
+    close(mac.fds[fd].host);
+    mac.fds[fd].used = false;
+    CHECK_EQ(mac_bsd(NULL, NULL, 13, f, r, &(int){ 0 }), 9);
+}
