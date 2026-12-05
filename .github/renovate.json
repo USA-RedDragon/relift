@@ -65,7 +65,8 @@
         "commands": [
           "cargo update --manifest-path gpus/xlate/Cargo.toml --workspace",
           "cargo update --manifest-path check/Cargo.toml --workspace",
-          "cargo update --manifest-path guests/gb/devices/Cargo.toml --workspace"
+          "cargo update --manifest-path guests/gb/devices/Cargo.toml --workspace",
+          "cargo update --manifest-path cpus/rtcode/Cargo.toml --workspace"
         ],
         "fileFilters": [
           "**/Cargo.lock"
