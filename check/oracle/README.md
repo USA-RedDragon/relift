@@ -54,6 +54,9 @@ How a run works:
   the sequence ends on a zero word. Other sequences run in one go, which
   keeps the exclusive monitor.
 - SVC, HVC and SMC are refused, since they would reach the host kernel.
+  On macOS so is BRK #0xB000 to #0xBFFF: xnu kills a process that hits
+  that range (`user_brk_descriptors` in `osfmk/arm64/sleh.c`) instead of
+  delivering SIGTRAP, which ended the whole harness.
 
 Known limits:
 - macOS ignores PSTATE.DIT in a signal context on return: a bit set there
