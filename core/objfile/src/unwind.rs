@@ -14,11 +14,33 @@ pub struct LandingPad {
     pub addr: u64,
 }
 
+/// How an image's unwind tables store words: the byte order, the size of
+/// an absolute pointer (`DW_EH_PE_absptr`), and the guest address of the
+/// image's first byte, which an absolute pointer is taken from to give an
+/// image offset (pc-relative and data-relative ones are offsets already).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Format {
+    /// Whether words are big-endian.
+    pub big_endian: bool,
+    /// Bytes in an address: 4 or 8.
+    pub address_bytes: usize,
+    /// The guest address of image offset 0.
+    pub image_base: u64,
+}
+
+impl Format {
+    /// Little-endian with 64-bit addresses (AArch64, x86-64).
+    pub const LE64: Format = Format {
+        big_endian: false,
+        address_bytes: 8,
+        image_base: 0,
+    };
+}
+
 struct Reader<'a> {
     img: &'a [u8],
     at: usize,
-    /// The size of a pointer in bytes: what `DW_EH_PE_absptr` reads.
-    word: usize,
+    fmt: Format,
 }
 
 impl Reader<'_> {
@@ -60,18 +82,17 @@ impl Reader<'_> {
         self.at += n;
         let mut w = [0u8; 8];
         w[..n].copy_from_slice(b);
+        if self.fmt.big_endian {
+            w[..n].reverse();
+        }
         Some(u64::from_le_bytes(w))
     }
 
-    /// A value in DWARF pointer encoding `enc`, as an image offset; `None`
-    /// for the omitted encoding and for encodings no toolchain emits here.
-    fn encoded(&mut self, enc: u8, data_base: usize) -> Option<u64> {
-        if enc == 0xff {
-            return None;
-        }
-        let field = self.at as u64;
-        let raw = match enc & 0x0f {
-            0x00 => self.fixed(self.word)?,
+    /// A number in the value format of DWARF pointer encoding `enc` (its
+    /// low four bits), as stored: a length or an offset, not an address.
+    fn value(&mut self, enc: u8) -> Option<u64> {
+        Some(match enc & 0x0f {
+            0x00 => self.fixed(self.fmt.address_bytes)?,
             0x04 | 0x0c => self.fixed(8)?,
             0x01 => self.uleb()?,
             0x02 => self.fixed(2)?,
@@ -80,9 +101,20 @@ impl Reader<'_> {
             0x0a => self.fixed(2)? as u16 as i16 as i64 as u64,
             0x0b => self.fixed(4)? as u32 as i32 as i64 as u64,
             _ => return None,
-        };
+        })
+    }
+
+    /// A pointer in DWARF pointer encoding `enc`, as an image offset; `None`
+    /// for the omitted encoding and for encodings no toolchain emits here.
+    fn encoded(&mut self, enc: u8, data_base: usize) -> Option<u64> {
+        if enc == 0xff {
+            return None;
+        }
+        let field = self.at as u64;
+        let raw = self.value(enc)?;
         match enc & 0x70 {
-            0x00 => Some(raw),
+            0x00 if raw == 0 => Some(0),
+            0x00 => Some(raw.wrapping_sub(self.fmt.image_base)),
             0x10 => Some(field.wrapping_add(raw)),
             0x30 => Some((data_base as u64).wrapping_add(raw)),
             _ => None,
@@ -97,8 +129,8 @@ struct Cie {
     augmented: bool,
 }
 
-fn parse_cie(img: &[u8], at: usize, data_base: usize, word: usize) -> Option<Cie> {
-    let mut r = Reader { img, at, word };
+fn parse_cie(img: &[u8], at: usize, data_base: usize, fmt: Format) -> Option<Cie> {
+    let mut r = Reader { img, at, fmt };
     let len = r.fixed(4)? as usize;
     if len == 0 || len == 0xffff_ffff {
         return None;
@@ -156,17 +188,12 @@ fn parse_cie(img: &[u8], at: usize, data_base: usize, word: usize) -> Option<Cie
 /// SDK's linker script puts the start symbol there) or an `.eh_frame_hdr`
 /// (version 1, with an `.eh_frame` pointer of `DW_EH_PE_pcrel |
 /// DW_EH_PE_sdata4`); the records are walked to their zero terminator. A
-/// malformed entry gives no pads.
-pub fn landing_pads(img: &[u8], start: usize, base: u64) -> Vec<LandingPad> {
-    landing_pads_of_word(img, start, base, 8)
-}
-
-/// [`landing_pads`] for a guest whose pointers are `word` bytes (4 for IA-32, where a static link
-/// writes the personality and the LSDA as `DW_EH_PE_absptr`).
-pub fn landing_pads_of_word(img: &[u8], start: usize, base: u64, word: usize) -> Vec<LandingPad> {
-    let mut out: Vec<LandingPad> = fdes(img, start)
+/// malformed entry gives no pads. `fmt` gives the image's byte order and
+/// address size.
+pub fn landing_pads(img: &[u8], start: usize, base: u64, fmt: Format) -> Vec<LandingPad> {
+    let mut out: Vec<LandingPad> = fdes(img, start, fmt)
         .into_iter()
-        .flat_map(|at| fde_pads(img, at, start, base, word))
+        .flat_map(|at| fde_pads(img, at, start, base, fmt))
         .collect();
     out.sort();
     out.dedup();
@@ -175,23 +202,21 @@ pub fn landing_pads_of_word(img: &[u8], start: usize, base: u64, word: usize) ->
 
 /// The function starts of the FDEs of the unwind table at image offset
 /// `start` (laid out as for [`landing_pads`]), as image offsets.
-pub fn fde_starts(img: &[u8], start: usize) -> Vec<u64> {
-    fde_starts_of_word(img, start, 8)
-}
-
-/// [`fde_starts`] for a guest whose pointers are `word` bytes.
-pub fn fde_starts_of_word(img: &[u8], start: usize, word: usize) -> Vec<u64> {
-    fdes(img, start)
+pub fn fde_starts(img: &[u8], start: usize, fmt: Format) -> Vec<u64> {
+    fdes(img, start, fmt)
         .into_iter()
-        .filter_map(|at| fde_start(img, at, start, word))
+        .filter_map(|at| fde_start(img, at, start, fmt))
         .collect()
 }
 
-fn fdes(img: &[u8], start: usize) -> Vec<usize> {
+fn fdes(img: &[u8], start: usize, fmt: Format) -> Vec<usize> {
     let word = |o: usize| -> Option<u32> {
-        Some(u32::from_le_bytes(
-            img.get(o..o.checked_add(4)?)?.try_into().ok()?,
-        ))
+        let w: [u8; 4] = img.get(o..o.checked_add(4)?)?.try_into().ok()?;
+        Some(if fmt.big_endian {
+            u32::from_be_bytes(w)
+        } else {
+            u32::from_le_bytes(w)
+        })
     };
     let mut at = start;
     if img.get(start) == Some(&1) && img.get(start + 1) == Some(&0x1b) {
@@ -219,20 +244,20 @@ fn fdes(img: &[u8], start: usize) -> Vec<usize> {
     out
 }
 
-fn fde_start(img: &[u8], at: usize, data_base: usize, word: usize) -> Option<u64> {
-    let mut r = Reader { img, at, word };
+fn fde_start(img: &[u8], at: usize, data_base: usize, fmt: Format) -> Option<u64> {
+    let mut r = Reader { img, at, fmt };
     r.fixed(4)?;
     let id_at = r.at;
     let id = r.fixed(4)?;
-    let cie = parse_cie(img, id_at.checked_sub(id as usize)?, data_base, word)?;
+    let cie = parse_cie(img, id_at.checked_sub(id as usize)?, data_base, fmt)?;
     if !cie.augmented {
         return None;
     }
     r.encoded(cie.fde_enc, data_base)
 }
 
-fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, word: usize) -> Vec<LandingPad> {
-    let mut r = Reader { img, at, word };
+fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, fmt: Format) -> Vec<LandingPad> {
+    let mut r = Reader { img, at, fmt };
     let Some(len) = r.fixed(4) else {
         return Vec::new();
     };
@@ -246,7 +271,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, word: usize) -> 
     let Some(cie_at) = id_at.checked_sub(id as usize) else {
         return Vec::new();
     };
-    let Some(cie) = parse_cie(img, cie_at, data_base, word) else {
+    let Some(cie) = parse_cie(img, cie_at, data_base, fmt) else {
         return Vec::new();
     };
     if !cie.augmented || !cie.has_lsda {
@@ -254,7 +279,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, word: usize) -> 
     }
     let (Some(start), Some(_range), Some(_alen)) = (
         r.encoded(cie.fde_enc, data_base),
-        r.encoded(cie.fde_enc & 0x0f, data_base),
+        r.value(cie.fde_enc),
         r.uleb(),
     ) else {
         return Vec::new();
@@ -267,14 +292,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, word: usize) -> 
     if absent {
         return Vec::new();
     }
-    // An absolute encoding (a static non-PIE link's `DW_EH_PE_udata4` or `absptr`) holds the guest
-    // address of the LSDA, not an image offset.
-    let lsda = if cie.lsda_enc & 0x70 == 0 {
-        lsda.wrapping_sub(base)
-    } else {
-        lsda
-    };
-    call_sites(img, lsda as usize, start, data_base, word)
+    call_sites(img, lsda as usize, start, data_base, fmt)
         .unwrap_or_default()
         .into_iter()
         .map(|(site, len, pad)| LandingPad {
@@ -291,7 +309,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, word: usize) -> 
 /// malformed. PE images built by GCC-compatible toolchains point at the
 /// same LSDA format from their exception table's handler data.
 pub fn lsda_call_sites(img: &[u8], lsda: usize, start: u64) -> Option<Vec<(u64, u64, u64)>> {
-    call_sites(img, lsda, start, 0, 8)
+    call_sites(img, lsda, start, 0, Format::LE64)
 }
 
 fn call_sites(
@@ -299,13 +317,9 @@ fn call_sites(
     lsda: usize,
     start: u64,
     data_base: usize,
-    word: usize,
+    fmt: Format,
 ) -> Option<Vec<(u64, u64, u64)>> {
-    let mut r = Reader {
-        img,
-        at: lsda,
-        word,
-    };
+    let mut r = Reader { img, at: lsda, fmt };
     let lp_enc = r.u8()?;
     let lp_start = if lp_enc == 0xff {
         start
@@ -321,9 +335,9 @@ fn call_sites(
     let end = r.at.checked_add(cs_len)?;
     let mut out = Vec::new();
     while r.at < end {
-        let site = r.encoded(cs_enc & 0x0f, data_base)?;
-        let len = r.encoded(cs_enc & 0x0f, data_base)?;
-        let pad = r.encoded(cs_enc & 0x0f, data_base)?;
+        let site = r.value(cs_enc)?;
+        let len = r.value(cs_enc)?;
+        let pad = r.value(cs_enc)?;
         r.uleb()?;
         if pad != 0 {
             out.push((start.wrapping_add(site), len, lp_start.wrapping_add(pad)));
@@ -336,8 +350,18 @@ fn call_sites(
 mod tests {
     use super::*;
 
-    fn put32(v: &mut Vec<u8>, x: u32) {
-        v.extend_from_slice(&x.to_le_bytes());
+    const BE32: Format = Format {
+        big_endian: true,
+        address_bytes: 4,
+        image_base: 0,
+    };
+
+    fn put32(v: &mut Vec<u8>, x: u32, big: bool) {
+        v.extend_from_slice(&if big {
+            x.to_be_bytes()
+        } else {
+            x.to_le_bytes()
+        });
     }
 
     fn lsda(call_sites: &[(u8, u8, u8)]) -> Vec<u8> {
@@ -351,40 +375,45 @@ mod tests {
     }
 
     /// A `zPLR` CIE at 0 and one FDE for a function at 0x1000 whose LSDA
-    /// follows the records, with 1-byte uleb call-site fields.
-    fn table(call_sites: &[(u8, u8, u8)]) -> Vec<u8> {
+    /// follows the records, with 1-byte uleb call-site fields, its words in
+    /// big-endian order when `big`.
+    fn table_in(call_sites: &[(u8, u8, u8)], big: bool) -> Vec<u8> {
         let mut t = Vec::new();
         let mut cie = Vec::new();
-        put32(&mut cie, 0);
+        put32(&mut cie, 0, big);
         cie.extend_from_slice(&[
             1, b'z', b'P', b'L', b'R', 0, 4, 0x78, 30, 7, 0x9b, 0, 0, 0, 0, 0x1b, 0x1b,
         ]);
         while cie.len() % 4 != 0 {
             cie.push(0);
         }
-        put32(&mut t, cie.len() as u32);
+        put32(&mut t, cie.len() as u32, big);
         t.extend(cie);
         let fde_at = t.len();
         let lsda_field = fde_at + 4 + 4 + 4 + 4 + 1;
         let lsda_at = fde_at + 4 + 20;
         let mut fde = Vec::new();
-        put32(&mut fde, (fde_at + 4) as u32);
-        put32(&mut fde, 0x1000u32.wrapping_sub((fde_at + 8) as u32));
-        put32(&mut fde, 0x40);
+        put32(&mut fde, (fde_at + 4) as u32, big);
+        put32(&mut fde, 0x1000u32.wrapping_sub((fde_at + 8) as u32), big);
+        put32(&mut fde, 0x40, big);
         fde.push(4);
-        put32(&mut fde, (lsda_at - lsda_field) as u32);
+        put32(&mut fde, (lsda_at - lsda_field) as u32, big);
         fde.resize(20, 0);
-        put32(&mut t, fde.len() as u32);
+        put32(&mut t, fde.len() as u32, big);
         t.extend(fde);
         t.extend(lsda(call_sites));
-        put32(&mut t, 0);
+        put32(&mut t, 0, big);
         t
+    }
+
+    fn table(call_sites: &[(u8, u8, u8)]) -> Vec<u8> {
+        table_in(call_sites, false)
     }
 
     #[test]
     fn the_landing_pads_of_an_lsda_are_read() {
         let t = table(&[(0x10, 4, 0x30), (0x20, 8, 0), (0x24, 4, 0x34)]);
-        let pads = landing_pads(&t, 0, 0x8000_0000);
+        let pads = landing_pads(&t, 0, 0x8000_0000, Format::LE64);
         assert_eq!(
             pads,
             [
@@ -468,21 +497,146 @@ mod tests {
         let mut t = table(&[(0x10, 4, 0x30)]);
         let fde_at = 4 + u32::from_le_bytes(t[..4].try_into().unwrap()) as usize;
         t[fde_at + 17..fde_at + 21].fill(0);
-        assert!(landing_pads(&t, 0, 0x8000_0000).is_empty());
-        assert_eq!(fde_starts(&t, 0), [0x1000]);
+        assert!(landing_pads(&t, 0, 0x8000_0000, Format::LE64).is_empty());
+        assert_eq!(fde_starts(&t, 0, Format::LE64), [0x1000]);
     }
 
     #[test]
     fn the_function_starts_of_the_records_are_read() {
         let t = table(&[(0x10, 4, 0x30)]);
-        assert_eq!(fde_starts(&t, 0), [0x1000]);
-        assert!(fde_starts(&[0, 0, 0, 0], 0).is_empty());
-        assert!(fde_starts(&[], 0).is_empty());
+        assert_eq!(fde_starts(&t, 0, Format::LE64), [0x1000]);
+        assert!(fde_starts(&[0, 0, 0, 0], 0, Format::LE64).is_empty());
+        assert!(fde_starts(&[], 0, Format::LE64).is_empty());
     }
 
     #[test]
     fn a_table_with_no_lsda_gives_no_pads() {
-        assert!(landing_pads(&[0, 0, 0, 0], 0, 0).is_empty());
-        assert!(landing_pads(&[], 0, 0).is_empty());
+        assert!(landing_pads(&[0, 0, 0, 0], 0, 0, Format::LE64).is_empty());
+        assert!(landing_pads(&[], 0, 0, Format::LE64).is_empty());
+    }
+
+    #[test]
+    fn a_big_endian_table_reads_the_same_pads_and_starts() {
+        let sites = [(0x10, 4, 0x30), (0x20, 8, 0), (0x24, 4, 0x34)];
+        let (le, be) = (table_in(&sites, false), table_in(&sites, true));
+        assert_ne!(le, be);
+        assert_eq!(
+            landing_pads(&be, 0, 0x8000_0000, BE32),
+            landing_pads(&le, 0, 0x8000_0000, Format::LE64)
+        );
+        assert_eq!(fde_starts(&be, 0, BE32), [0x1000]);
+        assert!(landing_pads(&be, 0, 0x8000_0000, Format::LE64).is_empty());
+    }
+
+    /// A big-endian 32-bit table as clang emits for a static PowerPC
+    /// program: a `zPLR` CIE whose personality and LSDA pointers are
+    /// absolute (`DW_EH_PE_absptr`), an FDE for a function at image offset
+    /// 0x1000 whose LSDA lies at image offset 0x200, the image based at
+    /// 0x1_0000.
+    #[test]
+    fn absolute_lsda_pointers_are_addresses() {
+        let base = 0x1_0000u32;
+        let mut t = Vec::new();
+        let mut cie = Vec::new();
+        put32(&mut cie, 0, true);
+        cie.extend_from_slice(&[1, b'z', b'P', b'L', b'R', 0, 4, 0x7c, 65, 7, 0x00]);
+        put32(&mut cie, base + 0x900, true);
+        cie.extend_from_slice(&[0x00, 0x1b]);
+        while cie.len() % 4 != 0 {
+            cie.push(0);
+        }
+        put32(&mut t, cie.len() as u32, true);
+        t.extend(cie);
+        let fde_at = t.len();
+        let mut fde = Vec::new();
+        put32(&mut fde, (fde_at + 4) as u32, true);
+        put32(&mut fde, 0x1000u32.wrapping_sub((fde_at + 8) as u32), true);
+        put32(&mut fde, 0x40, true);
+        fde.push(4);
+        put32(&mut fde, base + 0x200, true);
+        put32(&mut t, fde.len() as u32, true);
+        t.extend(fde);
+        put32(&mut t, 0, true);
+        t.resize(0x200, 0);
+        t.extend(lsda(&[(0x30, 8, 0x3c)]));
+        let fmt = Format {
+            big_endian: true,
+            address_bytes: 4,
+            image_base: u64::from(base),
+        };
+        assert_eq!(
+            landing_pads(&t, 0, u64::from(base), fmt),
+            [LandingPad {
+                site: 0x1_1030,
+                len: 8,
+                addr: 0x1_103c
+            }]
+        );
+        assert!(
+            landing_pads(&t, 0, u64::from(base), BE32).is_empty(),
+            "taken as an offset it misses"
+        );
+    }
+
+    #[test]
+    fn call_sites_are_offsets_whatever_the_image_base() {
+        let sites = [(0x10, 4, 0x30)];
+        let le = table_in(&sites, false);
+        let based = Format {
+            image_base: 0x1_0000,
+            ..Format::LE64
+        };
+        assert_eq!(
+            landing_pads(&le, 0, 0x8000_0000, based),
+            landing_pads(&le, 0, 0x8000_0000, Format::LE64)
+        );
+    }
+
+    #[test]
+    fn an_absolute_pointer_is_the_address_size() {
+        let fmt = |address_bytes| Format {
+            big_endian: true,
+            address_bytes,
+            image_base: 0,
+        };
+        let img = [0, 0, 0x04, 0xa5, 0x20, 0, 0x1b, 0];
+        let mut r = Reader {
+            img: &img,
+            at: 0,
+            fmt: fmt(4),
+        };
+        assert_eq!(r.encoded(0x00, 0), Some(0x4a5));
+        assert_eq!(r.at, 4);
+        let mut r = Reader {
+            img: &img,
+            at: 0,
+            fmt: fmt(8),
+        };
+        assert_eq!(r.encoded(0x00, 0), Some(0x0000_04a5_2000_1b00));
+        let based = Format {
+            image_base: 0x400,
+            ..fmt(4)
+        };
+        let mut r = Reader {
+            img: &img,
+            at: 0,
+            fmt: based,
+        };
+        assert_eq!(
+            r.encoded(0x00, 0),
+            Some(0xa5),
+            "an absolute pointer is an address"
+        );
+        let zero = [0u8; 4];
+        let mut r = Reader {
+            img: &zero,
+            at: 0,
+            fmt: based,
+        };
+        assert_eq!(
+            r.encoded(0x00, 0),
+            Some(0),
+            "a zero pointer stays zero (no LSDA)"
+        );
     }
 }

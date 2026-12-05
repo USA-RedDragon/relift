@@ -471,6 +471,19 @@ impl Object {
         }
     }
 
+    /// How the file's unwind tables store words: its byte order and
+    /// address size, for an image whose first byte is at `image_base`.
+    pub fn unwind_format(&self, image_base: u64) -> unwind::Format {
+        unwind::Format {
+            image_base,
+            big_endian: self.big_endian,
+            address_bytes: match self.word_size {
+                WordSize::Bits64 => 8,
+                WordSize::Bits32 => 4,
+            },
+        }
+    }
+
     /// The 64-bit word of the file's data at `addr`, in the file's byte
     /// order.
     pub fn read_u64(&self, addr: u64) -> Option<u64> {
@@ -615,11 +628,8 @@ impl Object {
             && let Ok(img) = self.image(u64::MAX)
             && let Some(start) = addr.checked_sub(img.base)
         {
-            for off in unwind::fde_starts_of_word(
-                &img.bytes,
-                start as usize,
-                self.word_size.bytes() as usize,
-            ) {
+            for off in unwind::fde_starts(&img.bytes, start as usize, self.unwind_format(img.base))
+            {
                 let a = img.base.wrapping_add(off);
                 if self.is_code(a) {
                     add(a, SeedKind::Unwind, None);
