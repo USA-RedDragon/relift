@@ -45,6 +45,9 @@ pub struct Lifted {
     pub escaping: BTreeSet<u64>,
     /// The module analysis read.
     pub module: Module,
+    /// The chained `.pdata` fragments no function discovery found held, so
+    /// they were rooted on their own (`program::chained_fragments`).
+    pub uncovered_fragments: Vec<u64>,
 }
 
 /// The instruction bytes at `pc` as the emitter records them (the first
@@ -117,8 +120,31 @@ pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 /// the program to the runtime.
 pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_>) -> Lifted {
     let fe = X64;
-    let module = program::module(img);
-    let analysis = discover(&fe, &module);
+    let mut module = program::module(img);
+    let mut analysis = discover(&fe, &module);
+    // A chained fragment is reached through its parent's code. One that no
+    // discovered function holds (reached only through a path discovery does
+    // not follow, or a fragment that starts with data) is rooted after all,
+    // and named, so it is never a silent hole.
+    let held: BTreeSet<u64> = analysis
+        .functions
+        .values()
+        .flat_map(|f| f.insts.keys().copied())
+        .collect();
+    let uncovered: Vec<u64> = program::chained_fragments(img)
+        .into_iter()
+        .filter(|a| !held.contains(a))
+        .collect();
+    if !uncovered.is_empty() {
+        module
+            .roots
+            .extend(uncovered.iter().map(|&addr| relift_guest::Root {
+                addr,
+                kind: relift_guest::RootKind::Unwind,
+                name: None,
+            }));
+        analysis = discover(&fe, &module);
+    }
     let mut escaping = program::escapes(img);
     escaping.extend(computed(&analysis));
     escaping.retain(|a| analysis.functions.contains_key(a));
@@ -177,11 +203,35 @@ pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_
         },
     );
     Lifted {
+        uncovered_fragments: uncovered,
         files,
         functions: funcs.len(),
         instructions,
         unlifted,
         escaping,
         module,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A chained fragment its parent reaches is lifted inside the parent;
+    /// one that nothing reaches is lifted on its own and named, never left
+    /// as a hole.
+    #[test]
+    fn a_chained_fragment_no_function_reaches_is_rooted_and_named() {
+        for (reach, named) in [(true, Vec::<u64>::new()), (false, vec![0x1_4000_1010])] {
+            let bytes = crate::program::tests::chained_pe_with(reach);
+            let img = Image::parse("chained.dll", bytes).expect("parses");
+            let l = lift_module(&img, 0, [0; 32], &|_, _| {});
+            assert_eq!(l.uncovered_fragments, named, "reach {reach}");
+            let held = l.module.roots.iter().any(|r| r.addr == 0x1_4000_1010);
+            assert_eq!(
+                held, !reach,
+                "reach {reach}: the fragment is a root only when nothing reaches it"
+            );
+        }
     }
 }
