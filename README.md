@@ -30,11 +30,11 @@ Work on these guests is on branches and not on `main` yet (see [GAPS.md](GAPS.md
 
 | Guest | CPU | State on its branch |
 |---|---|---|
-| PlayStation | R3000A | GPU software renderer matching the ps1-tests reference images; SPU voices, reverb, CD-DA and XA (no sound in the one recorded SPU comparison yet). Branch `mips-ps`. |
+| PlayStation | R3000A | GPU software renderer matching the ps1-tests reference images. The sound chip (voices, reverb, CD audio and XA) passes its tests, which check values worked from the psx-spx documentation; no comparison against a reference emulator has run yet. Branch `mips-ps`. |
 | Linux | PowerPC (32-bit) | Static and static-PIE corpus programs match qemu-ppc recordings; dynamic programs do not pass yet. Branch `ppc`. |
 | GameCube | PowerPC 750 | libogc's hello prints Dolphin's output on the IR interpreter; not yet as lifted C. Branch `gc-wii`. |
 | PS3 SPU | SPU | A lifter from relift's own Sail model; FP results captured from a real PS3, not compared yet. Branch `ps3`. |
-| macOS | ARM64 | An arm64 hello and dyld run on the Mac's 47-bit, data-TBI layout, through the libSystem initializers. Branch `mac-m1`. |
+| macOS | ARM64 | An arm64 hello program lifts with the system's loader and libraries and starts on the Mac's own address layout; it crashes in the Objective-C runtime's start-up before printing anything. Branch `mac-m1`. |
 
 ## Hosts
 
