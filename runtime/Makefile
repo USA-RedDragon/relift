@@ -134,6 +134,7 @@ X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
 ARM32_INC := $(CORE_INC) -Icpus/arm32/include -Icpus/arm32
 MIPS_INC := $(CORE_INC) -Icpus/mips/include -Icpus/mips
 R3000A_INC := $(CORE_INC) -Icpus/r3000a/include -Icpus/r3000a
+PPC_INC := $(CORE_INC) -Icpus/ppc/include -Icpus/ppc
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
 NDS_INC := $(ARM32_INC) -Iguests/nds
 ZSTD_DEFS := -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN=
@@ -157,6 +158,8 @@ ARM32_SRCS := $(wildcard cpus/arm32/*.c)
 ARM32_HDRS := $(CORE_HDRS) $(wildcard cpus/arm32/include/relift/arm32/*.h cpus/arm32/*.h)
 MIPS_SRCS := $(wildcard cpus/mips/*.c)
 MIPS_HDRS := $(CORE_HDRS) $(wildcard cpus/mips/include/relift/mips/*.h cpus/mips/*.h)
+PPC_SRCS := $(wildcard cpus/ppc/*.c)
+PPC_HDRS := $(CORE_HDRS) $(wildcard cpus/ppc/include/relift/ppc/*.h cpus/ppc/*.h)
 RSP_SRCS := $(wildcard cpus/rsp/*.c)
 RSP_HDRS := $(CORE_HDRS) $(wildcard cpus/rsp/include/relift/rsp/*.h cpus/rsp/*.h)
 SWITCH_SRCS := $(wildcard guests/switch/*.c)
@@ -222,6 +225,7 @@ X86_TEST_SRCS := $(wildcard cpus/x86/tests/*.c)
 X64_TEST_SRCS := $(wildcard cpus/x64/tests/*.c)
 ARM32_TEST_SRCS := $(wildcard cpus/arm32/tests/*.c)
 MIPS_TEST_SRCS := $(wildcard cpus/mips/tests/*.c)
+PPC_TEST_SRCS := $(wildcard cpus/ppc/tests/*.c)
 MIPS_TOOL_SRCS := cpus/mips/tools/fpu_cases.c
 RSP_TEST_SRCS := $(wildcard cpus/rsp/tests/*.c)
 SWITCH_TEST_SRCS := $(wildcard guests/switch/tests/*.c)
@@ -261,6 +265,7 @@ X86_OBJS := $(call obj,$(X86_SRCS))
 X64_OBJS := $(call obj,$(X64_SRCS))
 ARM32_OBJS := $(call obj,$(ARM32_SRCS))
 MIPS_OBJS := $(call obj,$(MIPS_SRCS))
+PPC_OBJS := $(call obj,$(PPC_SRCS))
 RSP_OBJS := $(call obj,$(RSP_SRCS))
 SWITCH_OBJS := $(call obj,$(SWITCH_SRCS))
 VK_OBJS := $(call obj,$(VK_SRCS)) $(if $(XLATE_LIB),,$(BUILD)/obj/third_party/zstd/zstddeclib.o)
@@ -308,6 +313,7 @@ X86_TEST_OBJS := $(call obj,$(X86_TEST_SRCS))
 X64_TEST_OBJS := $(call obj,$(X64_TEST_SRCS))
 ARM32_TEST_OBJS := $(call obj,$(ARM32_TEST_SRCS))
 MIPS_TEST_OBJS := $(call obj,$(MIPS_TEST_SRCS))
+PPC_TEST_OBJS := $(call obj,$(PPC_TEST_SRCS))
 MIPS_TOOL_OBJS := $(call obj,$(MIPS_TOOL_SRCS))
 RSP_TEST_OBJS := $(call obj,$(RSP_TEST_SRCS))
 SWITCH_TEST_OBJS := $(call obj,$(SWITCH_TEST_SRCS))
@@ -325,6 +331,7 @@ X86_LIB := $(BUILD)/librelift_x86.a
 X64_LIB := $(BUILD)/librelift_x64.a
 ARM32_LIB := $(BUILD)/librelift_arm32.a
 MIPS_LIB := $(BUILD)/librelift_mips.a
+PPC_LIB := $(BUILD)/librelift_ppc.a
 RSP_LIB := $(BUILD)/librelift_rsp.a
 SWITCH_LIB := $(BUILD)/librelift_switch.a
 VK_LIB := $(BUILD)/librelift_switch_vk.a
@@ -352,6 +359,7 @@ X86_TESTS := $(BUILD)/x86_tests
 X64_TESTS := $(BUILD)/x64_tests
 ARM32_TESTS := $(BUILD)/arm32_tests
 MIPS_TESTS := $(BUILD)/mips_tests
+PPC_TESTS := $(BUILD)/ppc_tests
 MIPS_FPU_CASES := $(BUILD)/mips_fpu_cases
 RSP_TESTS := $(BUILD)/rsp_tests
 SWITCH_TESTS := $(BUILD)/switch_tests
@@ -375,7 +383,7 @@ NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(MACOS_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(MACOS_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -406,8 +414,8 @@ GBCMP := $(BUILD)/gb_devcmp$(EXE)
 
 .PHONY: host-check
 .PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter print-ldlibs gdb-test sched-bench vk-present clean
-all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
-libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
+all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
+libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
 portable: $(PORTABLE)
 
 $(filter-out $(CORE_ASM_OBJS),$(CORE_OBJS)): $(BUILD)/obj/%.o: %.c $(CORE_HDRS)
@@ -463,6 +471,14 @@ $(ARM32_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ARM32_HDRS) $(RUNNER_HDRS)
 $(MIPS_OBJS): $(BUILD)/obj/%.o: %.c $(MIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MIPS_INC) $(CFLAGS) -c $< -o $@
+
+$(PPC_OBJS): $(BUILD)/obj/%.o: %.c $(PPC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PPC_INC) $(CFLAGS) -c $< -o $@
+
+$(PPC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PPC_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PPC_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(MIPS_TEST_OBJS) $(MIPS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(MIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
@@ -656,6 +672,7 @@ $(X86_LIB): $(X86_OBJS)
 $(X64_LIB): $(X64_OBJS)
 $(ARM32_LIB): $(ARM32_OBJS)
 $(MIPS_LIB): $(MIPS_OBJS)
+$(PPC_LIB): $(PPC_OBJS)
 $(RSP_LIB): $(RSP_OBJS)
 $(SWITCH_LIB): $(SWITCH_OBJS)
 $(VK_LIB): $(VK_OBJS)
@@ -674,7 +691,7 @@ $(N64R_LIB): $(N64R_OBJS)
 $(NDS_LIB): $(NDS_OBJS)
 $(NDSR_LIB): $(NDSR_OBJS)
 $(STATIC): $(RT_OBJS)
-$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC):
+$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC):
 	@rm -f $@
 	$(AR) rcs $@ $^
 
@@ -690,6 +707,7 @@ $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
 $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)
 $(MIPS_TESTS): $(MIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS)
+$(PPC_TESTS): $(PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS)
 $(RSP_TESTS): $(RSP_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(RSP_OBJS)
 $(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS)
 $(VK_TESTS): $(VK_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS)
@@ -789,7 +807,7 @@ test-portable: $(PORTABLE)
 	$(abspath $(CRASH_TEST))
 	$(abspath $(FIBER_TESTS))
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(MACOS_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(MACOS_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
 
 test: export RELIFT_VIDEO := headless
 test: export RELIFT_REPORT_DIR := $(abspath $(BUILD))/reports
