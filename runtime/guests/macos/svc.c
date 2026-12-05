@@ -249,9 +249,6 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
         return 0;
     }
     case 18:
-    case 19:
-    case 21:
-    case 25:
     case 33:
     case 34:
     case 36:
@@ -259,6 +256,9 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
     case 38:
     case 39:
         return sem_trap(nr, a);
+    case 19:
+    case 21:
+    case 25:
     case 35:
     case 41:
     case 42:
