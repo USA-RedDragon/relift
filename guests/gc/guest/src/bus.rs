@@ -31,6 +31,14 @@ struct Chan {
     data: u32,
 }
 
+/// The processor interface's interrupt cause (INTSR) and mask (INTMR)
+/// registers (YAGCD): bit n of INTSR is a raised source (1 RSW, 3 DI, 5 AI,
+/// 6 EXI, 7 MI, 8 DSP, 9 VI, ...), and the CPU's external interrupt line is
+/// raised while INTSR & INTMR is not zero.
+pub const PI_INTSR: u32 = 0xCC00_3000;
+/// See [`PI_INTSR`].
+pub const PI_INTMR: u32 = 0xCC00_3004;
+
 /// The locked cache's base address and size (HID2[LCE], DBAT3).
 const LC_BASE: u32 = 0xE000_0000;
 const LC_SIZE: u32 = 0x4000;
@@ -46,6 +54,24 @@ pub struct Bus {
     ipl_cmd: Option<u32>,
     /// Bytes the guest wrote to the UART.
     pub uart: Vec<u8>,
+    /// PI INTSR: the raised interrupt sources.
+    pub intsr: u32,
+    /// PI INTMR: the enabled ones.
+    pub intmr: u32,
+    /// Registers of devices relift does not model yet (VI 0xCC002000, MI
+    /// 0xCC004000, DSP 0xCC005000, DI 0xCC006000, SI 0xCC006400, AI
+    /// 0xCC006C00). DICFG (0xCC006024) reads 0: YAGCD 5.7 says its low byte
+    /// latches the DIDD bus at reset and only bit 0 is used; bit 0's value
+    /// on a retail console is not documented (inferred 0). libogc's UART
+    /// output skips only when the low byte is 0xFF: writes are stored and read back
+    /// (inferred: none of them is read back with a changed value by the
+    /// programs tested; a device that changes one is a missing model).
+    pub stored: std::collections::BTreeMap<u32, u8>,
+    /// The time base now, set by whoever runs the CPU (for the devices
+    /// whose answers depend on time).
+    pub now: u64,
+    /// The DSP's mail to the CPU and the time base it arrives at.
+    pub dsp_mail: Option<(u64, u32)>,
     /// The build-time trace's fixed answers ([`crate::trace`]): every
     /// hardware register outside the EXI channels (0xCC000000 to
     /// 0xCC00FFFF) reads 0 and takes writes without effect, instead of
@@ -65,6 +91,11 @@ impl Bus {
             exi: Default::default(),
             ipl_cmd: None,
             uart: Vec::new(),
+            intsr: 0,
+            intmr: 0,
+            stored: std::collections::BTreeMap::new(),
+            now: 0,
+            dsp_mail: None,
             neutral: false,
             touched: std::collections::BTreeMap::new(),
         }
@@ -102,6 +133,11 @@ impl Bus {
                 self.mem1[mem + i] = self.lc[k];
             }
         }
+    }
+
+    /// Whether the CPU's external interrupt line is raised.
+    pub fn external(&self) -> bool {
+        self.intsr & self.intmr != 0
     }
 
     fn exi_read(&self, addr: u32) -> u32 {
@@ -159,6 +195,43 @@ impl Bus {
     }
 }
 
+/// The low byte of the DSP control register (big-endian 16 bits at
+/// 0xCC00500A).
+const DSP_CSR_LO: u32 = 0xCC00_500B;
+/// The DSP's mailbox to the CPU: its high half (bit 15 set while a mail
+/// waits) and low half (reading it takes the mail).
+const DSP_MAIL_HI: u32 = 0xCC00_5004;
+const DSP_MAIL_LO: u32 = 0xCC00_5006;
+
+/// The mail the DSP's boot ROM sends after a reset. Source: the SDK's own
+/// check in `__DSP_boot_task` (`mail == 0x8071FEED`, "Failed to sync DSP on
+/// boot"), in the matching decompilation zeldaret/tww,
+/// libs/dolphin/src/dsp/dsp_task.c. The boot ROM is console firmware and
+/// is modelled only by this observable effect (high-level only, like the
+/// GBA BIOS).
+pub const DSP_BOOT_MAIL: u32 = 0x8071_FEED;
+
+/// Time base ticks (40.5 MHz) from a DSP reset to its boot mail: inferred,
+/// no public measurement of the boot ROM's start-up time exists; 100 us, so
+/// a program that polls sees the mailbox empty first, as on hardware.
+pub const DSP_BOOT_DELAY: u64 = 4050;
+
+/// Whether `n` bytes at `a` are in the register blocks [`Bus::stored`]
+/// keeps.
+fn stored_regs(a: u32, n: usize) -> bool {
+    let end = u64::from(a) + n as u64;
+    [
+        (0xCC00_2000u32, 0x100u32),
+        (0xCC00_4000, 0x80),
+        (0xCC00_5000, 0x200),
+        (0xCC00_6000, 0x40),
+        (0xCC00_6400, 0x100),
+        (0xCC00_6C00, 0x20),
+    ]
+    .iter()
+    .any(|&(lo, len)| a >= lo && end <= u64::from(lo) + u64::from(len))
+}
+
 fn lc_offset(a: u32, n: usize) -> Option<usize> {
     let off = a.checked_sub(LC_BASE)? as usize;
     (off + n <= LC_SIZE as usize).then_some(off)
@@ -187,8 +260,36 @@ impl GuestMemory for Bus {
             buf.copy_from_slice(&self.exi_read(a).to_be_bytes());
             return Ok(());
         }
+        if buf.len() == 4 && (a == PI_INTSR || a == PI_INTMR) {
+            let v = if a == PI_INTSR {
+                self.intsr
+            } else {
+                self.intmr
+            };
+            buf.copy_from_slice(&v.to_be_bytes());
+            return Ok(());
+        }
         if let Some(off) = lc_offset(a, buf.len()) {
             buf.copy_from_slice(&self.lc[off..off + buf.len()]);
+            return Ok(());
+        }
+        if !self.neutral && buf.len() == 2 && (a == DSP_MAIL_HI || a == DSP_MAIL_LO) {
+            let mail = self.dsp_mail.filter(|&(at, _)| self.now >= at).map(|m| m.1);
+            let v = match (a, mail) {
+                (DSP_MAIL_HI, Some(m)) => (m >> 16) as u16,
+                (_, Some(m)) => {
+                    self.dsp_mail = None;
+                    m as u16
+                }
+                _ => 0,
+            };
+            buf.copy_from_slice(&v.to_be_bytes());
+            return Ok(());
+        }
+        if !self.neutral && stored_regs(a, buf.len()) {
+            for (i, b) in buf.iter_mut().enumerate() {
+                *b = self.stored.get(&(a + i as u32)).copied().unwrap_or(0);
+            }
             return Ok(());
         }
         if self.neutral && a >> 16 == 0xCC00 {
@@ -210,8 +311,35 @@ impl GuestMemory for Bus {
             self.exi_write(a, v);
             return Ok(());
         }
+        if data.len() == 4 && (a == PI_INTSR || a == PI_INTMR) {
+            let v = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+            if a == PI_INTMR {
+                self.intmr = v;
+            } else {
+                // Writing a 1 acknowledges the edge-triggered sources (the
+                // reset switch, bit 1); the others clear at their device.
+                self.intsr &= !(v & 2);
+            }
+            return Ok(());
+        }
         if let Some(off) = lc_offset(a, data.len()) {
             self.lc[off..off + data.len()].copy_from_slice(data);
+            return Ok(());
+        }
+        if !self.neutral && stored_regs(a, data.len()) {
+            for (i, b) in data.iter().enumerate() {
+                self.stored.insert(a + i as u32, *b);
+            }
+            // The DSP control register (0xCC00500A, 16 bits): a write with
+            // its reset bit (bit 0) resets the DSP. The bit reads back clear
+            // (the reset itself is not timed), and the boot ROM's mail
+            // arrives DSP_BOOT_DELAY later.
+            if let Some(lo) = self.stored.get_mut(&DSP_CSR_LO)
+                && *lo & 1 != 0
+            {
+                *lo &= !1;
+                self.dsp_mail = Some((self.now + DSP_BOOT_DELAY, DSP_BOOT_MAIL));
+            }
             return Ok(());
         }
         if self.neutral && a >> 16 == 0xCC00 {
@@ -219,5 +347,39 @@ impl GuestMemory for Bus {
             return Ok(());
         }
         Err(fault(addr, data.len(), true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read16(b: &mut Bus, a: u32) -> u16 {
+        let mut v = [0u8; 2];
+        b.read(u64::from(a), &mut v).expect("a register");
+        u16::from_be_bytes(v)
+    }
+
+    #[test]
+    fn the_dsp_boot_mail_arrives_after_its_delay() {
+        let mut b = Bus::new(vec![0; 0x100]);
+        b.now = 1000;
+        b.write(0xCC00_500A, &[0x08, 0xAD]).expect("DSP control");
+        assert_eq!(
+            read16(&mut b, 0xCC00_500A) & 1,
+            0,
+            "the reset bit reads back clear"
+        );
+        assert_eq!(read16(&mut b, DSP_MAIL_HI), 0, "no mail yet");
+        b.now = 1000 + DSP_BOOT_DELAY - 1;
+        assert_eq!(read16(&mut b, DSP_MAIL_HI), 0, "no mail before the delay");
+        b.now = 1000 + DSP_BOOT_DELAY;
+        assert_eq!(read16(&mut b, DSP_MAIL_HI), 0x8071);
+        assert_eq!(read16(&mut b, DSP_MAIL_LO), 0xFEED);
+        assert_eq!(
+            read16(&mut b, DSP_MAIL_HI),
+            0,
+            "reading the low half took the mail"
+        );
     }
 }
