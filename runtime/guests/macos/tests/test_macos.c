@@ -8,6 +8,7 @@
 #include "relift/arm64/pac.h"
 #include "runner.h"
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -473,4 +474,42 @@ TEST(the_m2_volume_reply_has_the_layout_the_layer_writes)
     CHECK_EQ(w[3], 0x1au);
     CHECK_EQ(w[8], 0x07ffffffu);
     CHECK_EQ(w[9], 0x01ffffffu);
+}
+
+/** The M2's reply to rootless_check_trusted_internal's fgetattrlist on the program's directory (runtime/tools/macos/
+ * fga.txt): VOL_INFO | MOUNTFLAGS | CAPABILITIES, 40 bytes, the mount flags first. */
+TEST(fgetattrlist_mount_flags_and_capabilities_as_the_m2_packs_them)
+{
+    uint64_t m = fs_mem();
+    CHECK(m != 0);
+    const uint8_t al[24] = { 5, 0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0x02, 0x80 };
+    rl_vm_kernel_write(&mac.vm, m + 0x100, al, sizeof al);
+    int fd = -1;
+    for (int i = 3; i < MAC_FDS; i++)
+        if (!mac.fds[i].used) {
+            fd = i;
+            break;
+        }
+    CHECK(fd > 0);
+    mac.fds[fd] = (mac_fd){ .used = true, .host = open("/", O_RDONLY) };
+    snprintf(mac.fds[fd].path, sizeof mac.fds[fd].path, "%s", "/");
+    uint64_t a[8] = { (uint64_t)fd, m + 0x100, m + 0x200, 0x28, 0, 0, 0, 0 }, r[2];
+    CHECK_EQ(mac_fgetattrlist(a, r), 0);
+    uint32_t w[10];
+    rl_vm_kernel_read(&mac.vm, w, m + 0x200, sizeof w);
+    CHECK_EQ(w[0], 40u);
+    CHECK_EQ(w[1] & 0x5000u, 0x5000u);
+    CHECK_EQ(w[6], 0x07ffffffu);
+    CHECK_EQ(w[7], 0x01ffffffu);
+    static const uint8_t m2[40] = { 0x28, 0, 0, 0, 0x80, 0x90, 0x90, 0x04, 0xdf, 0x6e, 0x9b, 0x01, 0xc7, 0x6f, 0xaf, 0x01,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0x07, 0xff, 0xff, 0xff, 0x01 };
+    uint32_t mw[10];
+    memcpy(mw, m2, sizeof mw);
+    CHECK_EQ(mw[0], w[0]);
+    CHECK_EQ(mw[6], w[6]);
+    CHECK_EQ(mw[7], w[7]);
+    close(mac.fds[fd].host);
+    mac.fds[fd].used = false;
+    a[0] = (uint64_t)fd;
+    CHECK_EQ(mac_fgetattrlist(a, r), 9);
 }

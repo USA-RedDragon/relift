@@ -141,6 +141,9 @@ int mac_getfsstat(uint64_t buf, uint64_t size, uint64_t r[2]);
  * named. */
 int mac_getattrlist(const uint64_t a[8], uint64_t r[2]);
 
+/** @brief fgetattrlist (BSD 228): getattrlist for the object open at a descriptor (fs.c). */
+int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2]);
+
 /** @brief A Mach trap the layer answers: the xnu name of the trap and its handler. */
 typedef struct mac_trap {
     const char *name;

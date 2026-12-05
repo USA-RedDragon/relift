@@ -39,6 +39,7 @@ enum {
     ATTR_VOL_INFO = 0x80000000u,
     ATTR_VOL_CAPABILITIES = 0x20000,
     ATTR_VOL_UUID = 0x40000,
+    ATTR_VOL_MOUNTFLAGS = 0x4000,
     FSOPT_NOFOLLOW = 0x1,
     FSOPT_REPORT_FULLSIZE = 0x4,
     VREG = 1,
@@ -226,13 +227,39 @@ static void pack(uint8_t *b, size_t cap, size_t *at, const void *p, size_t n)
     *at += (n + 3) & ~(size_t)3;
 }
 
-int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
+/** @brief The mount flags of the volume holding host path host: the longest mount point that prefixes it. */
+static uint32_t volume_flags(const char *host, bool cache)
 {
-    char path[1024], hp[1024];
-    if (!mac_get_str(path, a[0], sizeof path))
-        return MAC_EFAULT;
+    if (cache)
+        return MNT_RDONLY | MNT_LOCAL | MNT_DONTBROWSE;
+    char real[PATH_MAX];
+    if (!realpath(host, real))
+        return 0;
+    enum { MAX_VOLUMES = 256 };
+    volume *v = calloc(MAX_VOLUMES, sizeof *v);
+    if (!v)
+        return 0;
+    size_t n = volumes(v, MAX_VOLUMES), best = 0;
+    uint32_t f = 0;
+    for (size_t i = 0; i < n; i++) {
+        size_t k = strlen(v[i].on);
+        bool under = !strncmp(real, v[i].on, k) && (real[k] == '/' || real[k] == 0 || !strcmp(v[i].on, "/"));
+        if (under && k >= best) {
+            best = k;
+            f = v[i].flags;
+        }
+    }
+    free(v);
+    return f;
+}
+
+/** @brief Answers an attribute list (the 24-byte struct attrlist at al_at) for the object at host path host, named path
+ * to the guest, into size bytes at buf. */
+static int attr_reply(const char *path, const char *host, uint64_t al_at, uint64_t buf, uint64_t size, uint64_t opts,
+                      uint64_t r[2])
+{
     uint8_t al[24];
-    rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
+    rl_vm_kernel_read(&mac.vm, al, al_at, sizeof al);
     uint16_t count;
     uint32_t cmn, vol, dir, file, fork;
     memcpy(&count, al, 2);
@@ -241,9 +268,8 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
     memcpy(&dir, al + 12, 4);
     memcpy(&file, al + 16, 4);
     memcpy(&fork, al + 20, 4);
-    uint64_t buf = a[2], size = a[3], opts = a[4];
     const uint32_t cmn_ok = ATTR_CMN_DEVID | ATTR_CMN_FSID | ATTR_CMN_OBJTYPE | ATTR_CMN_FULLPATH;
-    const uint32_t vol_ok = ATTR_VOL_INFO | ATTR_VOL_CAPABILITIES | ATTR_VOL_UUID;
+    const uint32_t vol_ok = ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS | ATTR_VOL_CAPABILITIES | ATTR_VOL_UUID;
     if (count != ATTR_BIT_MAP_COUNT)
         return MAC_EINVAL;
     if ((cmn & ~cmn_ok) || (vol & ~vol_ok) || dir || file || fork || (opts & ~(uint64_t)(FSOPT_NOFOLLOW | FSOPT_REPORT_FULLSIZE)) ||
@@ -253,12 +279,11 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
                           cmn, vol, dir, file, (unsigned long long)opts);
         return MAC_EINVAL;
     }
-    const char *host = mac_host_path(path, hp, sizeof hp);
     struct stat st;
     int rc = (opts & FSOPT_NOFOLLOW) ? lstat(host, &st) : stat(host, &st);
     if (rc != 0)
         return mac_errno(errno);
-    bool cache = host != path;
+    bool cache = strcmp(path, MAC_CACHE_GUEST_PATH) == 0;
     int32_t dev = cache ? (int32_t)MAC_CACHE_FSID : (int32_t)st.st_dev;
     struct statfs sf;
     if (statfs(host, &sf) != 0)
@@ -283,6 +308,10 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
             return mac_errno(errno);
         ref_at = at;
         at += 8;
+    }
+    if (vol & ATTR_VOL_MOUNTFLAGS) {
+        uint32_t f = volume_flags(host, cache);
+        pack(b, sizeof b, &at, &f, 4);
     }
     if (vol & ATTR_VOL_CAPABILITIES) {
         uint32_t c[8] = { VOL_CAP_FMT, VOL_CAP_INT, 0, 0, VOL_CAP_FMT_VALID, VOL_CAP_INT_VALID, 0, 0 };
@@ -317,4 +346,30 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
     rl_vm_kernel_write(&mac.vm, buf, b, k);
     r[0] = 0;
     return 0;
+}
+
+int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
+{
+    char path[1024], hp[1024];
+    if (!mac_get_str(path, a[0], sizeof path))
+        return MAC_EFAULT;
+    return attr_reply(path, mac_host_path(path, hp, sizeof hp), a[1], a[2], a[3], a[4], r);
+}
+
+int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2])
+{
+    uint64_t fd = a[0];
+    if (fd >= MAC_FDS || !mac.fds[fd].used)
+        return 9;
+    const mac_fd *f = &mac.fds[fd];
+    char hp[1024];
+    if (f->mem)
+        return attr_reply(f->path, mac.prog->exec_path, a[1], a[2], a[3], a[4], r);
+    char link[64];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", f->host);
+    ssize_t n = readlink(link, hp, sizeof hp - 1);
+    if (n < 0)
+        return mac_errno(errno);
+    hp[n] = 0;
+    return attr_reply(f->path, hp, a[1], a[2], a[3], a[4], r);
 }
