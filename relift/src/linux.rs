@@ -1026,6 +1026,7 @@ mod thunk_tests {
             soname: format!("lib{name}.so.1"),
             functions: Vec::new(),
             lifted: Vec::new(),
+            guest_calls: Vec::new(),
         }
     }
 

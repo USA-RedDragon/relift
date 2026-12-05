@@ -37,6 +37,11 @@ pub struct Wrapped {
     /// wrapped. A library with any is split: its real file stays in the
     /// program, a stub preloaded before it overrides the wrapped names.
     pub lifted: Vec<String>,
+    /// Functions of other guest libraries the hand-written thunks call
+    /// (soname, name), such as libX11's XGetWindowAttributes for an EGL
+    /// window surface's size: put in the program's symbol table when the
+    /// program has that library, so tg64_guest_symbol finds them.
+    pub guest_calls: Vec<(String, String)>,
 }
 
 impl Wrapped {
@@ -134,6 +139,7 @@ pub fn parse_manifest(name: &str, text: &str) -> Result<Wrapped, String> {
         soname: soname.into(),
         functions,
         lifted,
+        guest_calls: Vec::new(),
     })
 }
 
@@ -289,11 +295,17 @@ pub fn manifests64(runtime: &Path, arch: Lp64) -> Result<Vec<Wrapped>, String> {
             .and_then(|l| l.split_once('"'))
             .map(|(s, _)| s.to_string())
             .ok_or_else(|| format!("{}: no tg64_lib line", file.display()))?;
+        let guest_calls = if name == "egl" {
+            vec![("libX11.so.6".into(), "XGetWindowAttributes".into())]
+        } else {
+            Vec::new()
+        };
         out.push(Wrapped {
             name: name.into(),
             soname,
             functions,
             lifted: Vec::new(),
+            guest_calls,
         });
     }
     out.sort_by(|a, b| a.soname.cmp(&b.soname));
@@ -588,6 +600,7 @@ mod tests {
                 .map(String::from)
                 .into(),
             lifted: Vec::new(),
+            guest_calls: Vec::new(),
         }
     }
 
@@ -682,6 +695,7 @@ mod tests {
                 soname: "libGL.so.1".into(),
                 functions: Vec::new(),
                 lifted: Vec::new(),
+                guest_calls: Vec::new(),
             },
         ];
         let need = ["libz.so.1".to_string(), "libc.so.6".to_string()];
