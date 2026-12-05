@@ -98,6 +98,12 @@ fn has_memory(b: &Block) -> bool {
 /// sits at the middle of its range ([`frame_at`]).
 const FRAME: u64 = 1 << 62;
 
+/// Where [`slot_index`] puts a 64-bit frame register: a canonical address
+/// (bits 63 to 47 equal), so x86-64's canonical-address check on the bound
+/// check's memory operand passes; [`FRAME`] is not canonical, and that
+/// check stopped the run before its compare. Below 2^47, far from modules.
+const SLOT_FRAME: u64 = 0x7000_0000_0000;
+
 /// Where the run puts a frame register of `bits`, and the mask its addresses
 /// wrap at.
 fn frame_at(bits: u32) -> (u64, u64) {
@@ -356,6 +362,7 @@ pub(crate) fn resolve(
     entering: &dyn Fn(u64) -> Option<Arc<Block>>,
     known: &Known<'_>,
 ) -> Option<Vec<u64>> {
+    let all = known;
     let frame = known.frame;
     let bounds = known.bounds;
     let known = known.regs;
@@ -567,7 +574,123 @@ pub(crate) fn resolve(
             break;
         }
     }
+    if best.is_none()
+        && let Some(branch) = &branch
+    {
+        best = slot_index(module, &sliced, branch, start, granule, block_at, all);
+    }
     best
+}
+
+/// The targets of a jump table whose index lives in a frame slot, not a
+/// register: the bound check compares the slot in memory and the body loads
+/// it again (MSVC at /Od and in large functions: `cmp dword [rbp+off], n;
+/// ja; movsxd rax, dword [rbp+off]; ...; jmp rax`). The slot is the
+/// candidate: the frame register sits at [`frame_at`], the slot holds the
+/// index, and the check and the body run as for a register index, through
+/// the same [`Image::frame`] the spilled table addresses of [`frame_base`]
+/// use. `None` unless the body's first frame-slot load and a load of the
+/// check name the same register and offset, and every in-bound index gives
+/// a code address.
+fn slot_index(
+    module: &Module,
+    body: &[Arc<Block>],
+    branch: &Arc<Block>,
+    start: u64,
+    granule: u64,
+    block_at: &mut dyn FnMut(u64) -> Option<(u64, Arc<Block>)>,
+    all: &Known<'_>,
+) -> Option<Vec<u64>> {
+    let known = all.regs;
+    let frame = all.frame;
+    let mut written = BTreeSet::new();
+    let mut slot = None;
+    'find: for b in body {
+        for i in &b.insts {
+            if let Op::Load { addr, .. } = i.op
+                && let Some((r, off)) = consts::base_offset(b, addr)
+                && !written.contains(&r)
+            {
+                slot = Some((r, off));
+                break 'find;
+            }
+            if let Op::Set(r, _) = i.op {
+                written.insert(r);
+            }
+        }
+    }
+    let (r, off) = slot?;
+    let loads_slot = |b: &Block| {
+        b.insts.iter().any(|i| {
+            matches!(i.op, Op::Load { addr, .. } if consts::base_offset(b, addr) == Some((r, off)))
+        })
+    };
+    let mut check = vec![branch.clone()];
+    let mut back = branch.pc;
+    let mut skipped = 0;
+    while check.len() <= CMP_BACK && skipped <= SKIP_BACK {
+        let Some((prev, b)) = block_at(back) else {
+            break;
+        };
+        if !falls_into(&b, back) || writes(&b, r) || has_memory(&b) {
+            break;
+        }
+        let needed = reads(&check);
+        if b.insts
+            .iter()
+            .any(|i| matches!(i.op, Op::Set(x, _) if needed.contains(&x)))
+        {
+            check.insert(0, b);
+        } else {
+            skipped += 1;
+        }
+        back = prev;
+    }
+    if !check.iter().any(|b| loads_slot(b)) {
+        return None;
+    }
+    let width = branch.regs.width(r).bits();
+    let (at, mask) = if width >= 64 {
+        (SLOT_FRAME, u64::MAX)
+    } else {
+        frame_at(width)
+    };
+    let mut mem = Image {
+        base: module.base,
+        bytes: &module.image,
+        frame: frame(r, body[0].pc),
+        frame_at: at,
+        mask,
+    };
+    let run = |blocks: &[Arc<Block>], seeds: HashMap<Reg, u128>, idx: u64, mem: &mut Image<'_>| {
+        mem.frame.insert(off & mask, idx.to_le_bytes().to_vec());
+        let mut st = State::new(blocks[0].regs.len());
+        for (s, v) in seeds {
+            st.regs[s.index()] = v;
+        }
+        st.regs[r.index()] = u128::from(at);
+        run_seq(blocks, &mut st, mem)
+    };
+    let check_seeds = known(check[0].pc);
+    let mut bound = None;
+    for idx in 0..=MAX_ENTRIES {
+        let after = run(&check, check_seeds.clone(), idx, &mut mem)?;
+        if after != start {
+            bound = Some(idx);
+            break;
+        }
+    }
+    let bound = bound.filter(|&n| n > 0)?;
+    let body_seeds = known(body[0].pc);
+    let mut targets = Vec::new();
+    for idx in 0..bound {
+        let t = run(body, body_seeds.clone(), idx, &mut mem)?;
+        if !module.is_code(t) || t % granule != 0 {
+            return None;
+        }
+        targets.push(t);
+    }
+    Some(targets)
 }
 
 #[cfg(test)]
