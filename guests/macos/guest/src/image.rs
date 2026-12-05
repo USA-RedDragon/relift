@@ -1,7 +1,7 @@
 //! One Mach-O image as discovery reads it: its `__TEXT` segment (code and
 //! the constants beside it) and the entries the file names exactly, from
-//! the function starts table, the exports trie, the entry point and the
-//! initializers.
+//! the function starts table, the exports trie, the entry point, the
+//! initializers and the linker's resolver helpers.
 
 use relift_guest::{Module, Root, RootKind, Section, SectionKind};
 use relift_objfile::macho::MachO;
@@ -85,6 +85,17 @@ fn linked(name: &str, m: &MachO, exports: &[u64]) -> Result<Module, String> {
     for &a in exports {
         add(a, RootKind::Symbol);
     }
+    for sec in o
+        .sections
+        .iter()
+        .filter(|s| s.name == "__TEXT,__resolver_help")
+    {
+        let off = (sec.addr - base) as usize;
+        let bytes = seg.data.get(off..off + sec.size as usize).unwrap_or(&[]);
+        for a in resolver_helpers(sec.addr, bytes) {
+            add(a, RootKind::Pointer);
+        }
+    }
     for &a in &m.init_offsets {
         add(a, RootKind::Pointer);
     }
@@ -101,4 +112,28 @@ fn linked(name: &str, m: &MachO, exports: &[u64]) -> Result<Module, String> {
         roots,
         pads: Vec::new(),
     })
+}
+
+/// The helpers of a `__TEXT,__resolver_help` section of `bytes` at `addr`.
+///
+/// The linker writes one helper per symbol with a resolver function and
+/// points that symbol's pointer slot at it, so only data reaches them: a
+/// helper calls the resolver, stores the answer in the slot and branches to
+/// it through `x16`. The helpers lie back to back, so one starts at the
+/// section and after each `br x16` or `braaz x16`.
+#[must_use]
+pub fn resolver_helpers(addr: u64, bytes: &[u8]) -> Vec<u64> {
+    const BR_X16: u32 = 0xd61f_0200;
+    const BRAAZ_X16: u32 = 0xd61f_0a1f;
+    let mut out = Vec::new();
+    let mut start = true;
+    for (i, w) in bytes.chunks_exact(4).enumerate() {
+        let at = addr + 4 * i as u64;
+        if start {
+            out.push(at);
+        }
+        let w = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        start = w == BR_X16 || w == BRAAZ_X16;
+    }
+    out
 }
