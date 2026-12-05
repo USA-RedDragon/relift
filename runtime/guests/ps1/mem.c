@@ -51,6 +51,8 @@ rl_ps1 *rl_ps1_create(void)
     memcpy(m->mc1, mc1_reset, sizeof m->mc1);
     ps1_timers_reset(m);
     ps1_dma_reset(m);
+    ps1_gpu_reset(m);
+    ps1_gpu_attach(m);
     m->ram_size = 0x00000B88u;
     return m;
 }
@@ -211,6 +213,11 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = reg_read(w, paddr, size);
             return true;
         }
+        if (paddr >= RL_PS1_GP0 && paddr < RL_PS1_GP0 + 8u) {
+            uint32_t w = paddr < RL_PS1_GP1 ? rl_ps1_gpuread(m) : rl_ps1_gpustat(m);
+            *value = reg_read(w, paddr, size);
+            return true;
+        }
         if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
             *value = reg_read(m->i_stat, paddr, size);
             return true;
@@ -270,6 +277,14 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
             uint32_t w = 0;
             ps1_dma_read(m, paddr & ~3u, &w);
             return ps1_dma_write(m, paddr & ~3u, reg_write(w, paddr, size, value));
+        }
+        if (paddr == RL_PS1_GP0 && size == 4) {
+            rl_ps1_gp0(m, value);
+            return true;
+        }
+        if (paddr == RL_PS1_GP1 && size == 4) {
+            rl_ps1_gp1(m, value);
+            return true;
         }
         if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
             m->i_stat &= reg_write(0xFFFFFFFFu, paddr, size, value);
