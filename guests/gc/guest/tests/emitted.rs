@@ -13,6 +13,8 @@ const UART: &[u8] = include_bytes!("../../formats/tests/prog/uart.dol");
 const UART_DOLPHIN: &str = include_str!("../../formats/tests/prog/uart-dolphin.txt");
 const PS: &[u8] = include_bytes!("../../formats/tests/prog/ps.dol");
 const PS_EXPECTED: &str = include_str!("../../formats/tests/prog/ps-expected.txt");
+const SUP: &[u8] = include_bytes!("../../formats/tests/prog/sup.dol");
+const SUP_DOLPHIN: &str = include_str!("../../formats/tests/prog/sup-dolphin-interp.txt");
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -178,7 +180,11 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
     }
     let base = scratch("run");
     let rt = runtime(&base.join("rt"));
-    for (name, dol, want) in [("uart", UART, UART_DOLPHIN), ("ps", PS, PS_EXPECTED)] {
+    for (name, dol, want) in [
+        ("uart", UART, UART_DOLPHIN),
+        ("ps", PS, PS_EXPECTED),
+        ("sup", SUP, SUP_DOLPHIN),
+    ] {
         let dir = base.join(name);
         std::fs::create_dir_all(&dir).expect("the program folder is creatable");
         let got = build_and_run(&cc, dol, &dir, &rt);

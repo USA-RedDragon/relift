@@ -177,6 +177,20 @@ fn segment_registers_hold_what_mtsr_writes() {
         assert_eq!(c.reg(regs::gpr(4)), 0x8000_0000 | u64::from(sr));
         assert_eq!(c.reg(regs::sr(sr as u8)), 0x8000_0000 | u64::from(sr));
     }
+    // mtsrin and mfsrin take the register from the top four bits of rB.
+    for sr in 0..16u32 {
+        c.set(regs::gpr(3), 0x4000_0000 | u64::from(sr));
+        c.set(regs::gpr(5), u64::from(sr) << 28 | 0x0123_4567);
+        c.run(31 << 26 | 3 << 21 | 5 << 11 | 242 << 1)
+            .expect("mtsrin");
+    }
+    for sr in 0..16u32 {
+        assert_eq!(c.reg(regs::sr(sr as u8)), 0x4000_0000 | u64::from(sr));
+        c.set(regs::gpr(5), u64::from(sr) << 28);
+        c.run(31 << 26 | 4 << 21 | 5 << 11 | 659 << 1)
+            .expect("mfsrin");
+        assert_eq!(c.reg(regs::gpr(4)), 0x4000_0000 | u64::from(sr));
+    }
 }
 
 /// The SPRs whose write or read the hardware (by Dolphin) changes.

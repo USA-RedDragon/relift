@@ -505,6 +505,10 @@ pub enum Encoding {
     Mtsr,
     /// `mfsr`.
     Mfsr,
+    /// `mtsrin`.
+    Mtsrin,
+    /// `mfsrin`.
+    Mfsrin,
     /// `dcbi`.
     Dcbi,
     /// `tlbie`.
@@ -1249,6 +1253,8 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str, &str)] = &[
     (Encoding::Rfi, 0xfc0007fe, 0x4c000064, "system", "750"),
     (Encoding::Mtsr, 0xfc1007fe, 0x7c0001a4, "system", "750"),
     (Encoding::Mfsr, 0xfc1007fe, 0x7c0004a6, "system", "750"),
+    (Encoding::Mtsrin, 0xfc0007fe, 0x7c0001e4, "system", "750"),
+    (Encoding::Mfsrin, 0xfc0007fe, 0x7c000526, "system", "750"),
     (Encoding::Dcbi, 0xfc0007fe, 0x7c0003ac, "system", "750"),
     (Encoding::Tlbie, 0xfc0007fe, 0x7c000264, "system", "750"),
     (Encoding::Tlbsync, 0xfc0007fe, 0x7c00046c, "system", "750"),

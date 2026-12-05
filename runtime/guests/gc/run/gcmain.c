@@ -65,6 +65,7 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
         return 1;
     rl_thread_bind(t);
     rl_ctx *c = t->ctx;
+    rl_gc_boot_cpu(c);
     int r = rl_call_guest(c, vm.base, entry);
     int status = r == RL_PENDING && c->pend.kind == RL_PEND_EXIT_PROCESS ? (int)c->pend.code : 1;
     fflush(out);

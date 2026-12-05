@@ -117,6 +117,11 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
         unit_symbol: UNIT_SYMBOL.into(),
         module_base: m.base,
         io_map: io_map(),
+        // rfi returns to SRR0, any instruction (an interrupted one, or a
+        // label the program set), so every instruction is an entry, as on
+        // the N64: still lifted code, never interpreted.
+        enter_anywhere: Some(u64::MAX),
+        entry_ranges: true,
         ..Options::default()
     };
     let output = relift_emit::emit(&fe, &functions, &[], &opts);

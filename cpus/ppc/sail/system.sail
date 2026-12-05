@@ -190,6 +190,55 @@ union clause ast = Mfsr : (bits(5), bits(4))
 function clause decode (0b011111 @ RT : bits(5) @ 0b0 @ SR : bits(4) @ _ : bits(5) @ 0b1001010011 @ _ : bits(1)) = Some(Mfsr(RT, SR))
 function clause execute (Mfsr(RT, SR)) = { SupCheck(); wGPR(RT, EXTZ(rSR(SR))) }
 
+/* Segment register i (known only at run time) for mtsrin and mfsrin. */
+val wSRAny : (bits(4), bits(32)) -> unit
+function wSRAny(i, v) = {
+  if i == 0b0000 then wSR(0b0000, v)
+  else if i == 0b0001 then wSR(0b0001, v)
+  else if i == 0b0010 then wSR(0b0010, v)
+  else if i == 0b0011 then wSR(0b0011, v)
+  else if i == 0b0100 then wSR(0b0100, v)
+  else if i == 0b0101 then wSR(0b0101, v)
+  else if i == 0b0110 then wSR(0b0110, v)
+  else if i == 0b0111 then wSR(0b0111, v)
+  else if i == 0b1000 then wSR(0b1000, v)
+  else if i == 0b1001 then wSR(0b1001, v)
+  else if i == 0b1010 then wSR(0b1010, v)
+  else if i == 0b1011 then wSR(0b1011, v)
+  else if i == 0b1100 then wSR(0b1100, v)
+  else if i == 0b1101 then wSR(0b1101, v)
+  else if i == 0b1110 then wSR(0b1110, v)
+  else if i == 0b1111 then wSR(0b1111, v)
+}
+
+val rSRAny : bits(4) -> bits(32)
+function rSRAny(i) = {
+  if i == 0b0000 then rSR(0b0000)
+  else if i == 0b0001 then rSR(0b0001)
+  else if i == 0b0010 then rSR(0b0010)
+  else if i == 0b0011 then rSR(0b0011)
+  else if i == 0b0100 then rSR(0b0100)
+  else if i == 0b0101 then rSR(0b0101)
+  else if i == 0b0110 then rSR(0b0110)
+  else if i == 0b0111 then rSR(0b0111)
+  else if i == 0b1000 then rSR(0b1000)
+  else if i == 0b1001 then rSR(0b1001)
+  else if i == 0b1010 then rSR(0b1010)
+  else if i == 0b1011 then rSR(0b1011)
+  else if i == 0b1100 then rSR(0b1100)
+  else if i == 0b1101 then rSR(0b1101)
+  else if i == 0b1110 then rSR(0b1110)
+  else rSR(0b1111)
+}
+
+union clause ast = Mtsrin : (bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ _ : bits(5) @ RB : bits(5) @ 0b0011110010 @ _ : bits(1)) = Some(Mtsrin(RS, RB))
+function clause execute (Mtsrin(RS, RB)) = { SupCheck(); wSRAny(rGPR(RB)[31 .. 28], rGPR(RS)[31 .. 0]) }
+
+union clause ast = Mfsrin : (bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ _ : bits(5) @ RB : bits(5) @ 0b1010010011 @ _ : bits(1)) = Some(Mfsrin(RT, RB))
+function clause execute (Mfsrin(RT, RB)) = { SupCheck(); wGPR(RT, EXTZ(rSRAny(rGPR(RB)[31 .. 28]))) }
+
 union clause ast = Dcbi : (bits(5), bits(5))
 function clause decode (0b011111 @ _ : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0111010110 @ _ : bits(1)) = Some(Dcbi(RA, RB))
 function clause execute (Dcbi(RA, RB)) = SupCheck()

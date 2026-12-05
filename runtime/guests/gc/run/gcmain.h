@@ -45,6 +45,15 @@ void rl_gc_run_attach(rl_gc *m);
  */
 int rl_gc_code_init(const rl_unit *const *units, uint32_t count);
 
+/**
+ * @brief Gives c the CPU state the IPL leaves when it jumps to a DOL on a
+ * GameCube: MSR with RI, DR, IR and FP set (0x2032), HID0 0x0011c464, HID2
+ * 0xE0000000, and the BATs mapping 0x80000000 (IBAT0, DBAT0) and
+ * 0xC0000000 uncached (DBAT1). Values as Dolphin's boot gives them (facts,
+ * from its BS2 emulation), the state its interpreter compares against.
+ */
+void rl_gc_boot_cpu(rl_ctx *c);
+
 /** @brief Empties the dispatch slots of the lifted functions whose extent touches guest [lo, lo+n). */
 void rl_gc_code_invalidate(uint32_t lo, uint32_t n);
 

@@ -15,6 +15,25 @@ pub const BUS_CLOCK: u32 = 162_000_000;
 /// CPU clock of the GameCube (Hz), at 0x800000FC.
 pub const CPU_CLOCK: u32 = 486_000_000;
 
+/// The MSR the IPL leaves: RI, DR, IR and FP set.
+pub const BOOT_MSR: u32 = 0x2032;
+/// HID2 the IPL leaves: paired singles, the write gather pipe and the
+/// quantized loads and stores enabled.
+pub const BOOT_HID2: u32 = 0xE000_0000;
+/// The supervisor SPRs the IPL leaves, by SPR number: HID0, and the BATs
+/// mapping 0x80000000 (IBAT0, DBAT0) and 0xC0000000 uncached (DBAT1).
+/// Values as Dolphin's boot gives them (facts from its BS2 emulation); the
+/// runtime's `rl_gc_boot_cpu` sets the same.
+pub const BOOT_SPRS: &[(u32, u32)] = &[
+    (1008, 0x0011_C464),
+    (528, 0x8000_1FFF),
+    (529, 0x0000_0002),
+    (536, 0x8000_1FFF),
+    (537, 0x0000_0002),
+    (538, 0xC000_1FFF),
+    (539, 0x0000_002A),
+];
+
 /// A booted program: MEM1's contents and where to start.
 pub struct Image {
     /// MEM1, physical address 0 upward.

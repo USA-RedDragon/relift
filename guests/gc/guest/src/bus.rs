@@ -1,5 +1,5 @@
 //! The guest memory of a GameCube as the IR interpreter sees it: MEM1 at
-//! 0x80000000 and 0xC0000000, and the EXI channels with the IPL chip's
+//! 0x80000000 and 0xC0000000, the locked cache at 0xE0000000, and the EXI channels with the IPL chip's
 //! debug UART (channel 0, device 1, address 0x20010000), the path libogc's
 //! `SYS_Report` and Nintendo's `OSReport` take. Any other address faults.
 //!
@@ -31,10 +31,16 @@ struct Chan {
     data: u32,
 }
 
-/// A GameCube bus with MEM1 and the EXI UART.
+/// The locked cache's base address and size (HID2[LCE], DBAT3).
+const LC_BASE: u32 = 0xE000_0000;
+const LC_SIZE: u32 = 0x4000;
+
+/// A GameCube bus with MEM1, the locked cache and the EXI UART.
 pub struct Bus {
     /// MEM1, physical address 0 upward.
     pub mem1: Vec<u8>,
+    /// The locked cache, its own 16 KiB store at 0xE0000000.
+    pub lc: Vec<u8>,
     exi: [Chan; 3],
     /// The IPL chip's command word since the last select.
     ipl_cmd: Option<u32>,
@@ -47,6 +53,7 @@ impl Bus {
     pub fn new(mem1: Vec<u8>) -> Bus {
         Bus {
             mem1,
+            lc: vec![0; LC_SIZE as usize],
             exi: Default::default(),
             ipl_cmd: None,
             uart: Vec::new(),
@@ -61,6 +68,30 @@ impl Bus {
             .filter(|l| !l.is_empty())
             .map(str::to_owned)
             .collect()
+    }
+
+    /// The locked-cache DMA of a DMAL write (`runtime/guests/gc`'s
+    /// `rl_gc_lc_dma`): 32-byte lines between MEM1 and the locked cache.
+    pub fn lc_dma(&mut self, dmau: u32, dmal: u32) {
+        if dmal & 2 == 0 {
+            return;
+        }
+        let lines = match (dmau & 0x1F) << 2 | (dmal >> 2 & 3) {
+            0 => 128,
+            n => n,
+        };
+        let n = lines as usize * 32;
+        let mem = (dmau & !31) as usize & 0x0FFF_FFFF;
+        let lc = (dmal & !31) as usize & (LC_SIZE as usize - 1);
+        assert!(mem + n <= self.mem1.len(), "DMA outside MEM1");
+        for i in 0..n {
+            let k = (lc + i) & (LC_SIZE as usize - 1);
+            if dmal & 0x10 != 0 {
+                self.lc[k] = self.mem1[mem + i];
+            } else {
+                self.mem1[mem + i] = self.lc[k];
+            }
+        }
     }
 
     fn exi_read(&self, addr: u32) -> u32 {
@@ -118,6 +149,11 @@ impl Bus {
     }
 }
 
+fn lc_offset(a: u32, n: usize) -> Option<usize> {
+    let off = a.checked_sub(LC_BASE)? as usize;
+    (off + n <= LC_SIZE as usize).then_some(off)
+}
+
 fn exi_word(a: u32, n: usize) -> bool {
     (EXI_BASE..EXI_END).contains(&a) && n == 4 && a.is_multiple_of(4)
 }
@@ -141,6 +177,10 @@ impl GuestMemory for Bus {
             buf.copy_from_slice(&self.exi_read(a).to_be_bytes());
             return Ok(());
         }
+        if let Some(off) = lc_offset(a, buf.len()) {
+            buf.copy_from_slice(&self.lc[off..off + buf.len()]);
+            return Ok(());
+        }
         Err(fault(addr, buf.len(), false))
     }
 
@@ -153,6 +193,10 @@ impl GuestMemory for Bus {
         if exi_word(a, data.len()) {
             let v = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
             self.exi_write(a, v);
+            return Ok(());
+        }
+        if let Some(off) = lc_offset(a, data.len()) {
+            self.lc[off..off + data.len()].copy_from_slice(data);
             return Ok(());
         }
         Err(fault(addr, data.len(), true))
