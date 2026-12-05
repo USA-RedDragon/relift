@@ -1047,6 +1047,9 @@ function clause execute (Mfspr(RT, spr)) = {
   else if n == 0b0000001001 then wGPR(RT, CTR)
   else if Impl64 == 0b0 & n[9 .. 3] == 0b1110010 then wGPR(RT, EXTZ(rGQR(n[2 .. 0])))
   else if Impl64 == 0b0 & n == 0b1110011000 then wGPR(RT, EXTZ(HID2))
+  else if Impl64 == 0b0 & n == 0b0100001100 then wGPR(RT, EXTZ(TimeBase()[31 .. 0]))
+  else if Impl64 == 0b0 & n == 0b0100001101 then wGPR(RT, EXTZ(TimeBase()[63 .. 32]))
+  else if Impl64 == 0b0 then SupMfspr(RT, spr[4 .. 0] @ spr[9 .. 5])
   else throw(Error_Undefined())
 }
 
@@ -1058,7 +1061,9 @@ function clause execute (Mtspr(RS, spr)) = {
   else if n == 0b0000001000 then LR = rGPR(RS)
   else if n == 0b0000001001 then CTR = rGPR(RS)
   else if Impl64 == 0b0 & n[9 .. 3] == 0b1110010 then wGQR(n[2 .. 0], rGPR(RS)[31 .. 0])
-  else if Impl64 == 0b0 & n == 0b1110011000 then HID2 = rGPR(RS)[31 .. 0]
+  else if Impl64 == 0b0 & n == 0b1110011000 then
+    HID2 = or_vec(and_vec(rGPR(RS)[31 .. 0], 0xF0FF0000), and_vec(HID2, 0x0F000000))
+  else if Impl64 == 0b0 then SupMtspr(RS, spr[4 .. 0] @ spr[9 .. 5])
   else throw(Error_Undefined())
 }
 
@@ -1404,7 +1409,13 @@ function clause execute (Dcbtst(RA, RB)) = ()
 
 union clause ast = Icbi : (bits(5), bits(5))
 function clause decode (0b011111 @ _ : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1111010110 @ _ : bits(1)) = Some(Icbi(RA, RB))
-function clause execute (Icbi(RA, RB)) = ()
+/* icbi tells the guest layer the block's code may have changed; a user
+   program has no guest layer to tell (the cut's SupOp is then a no-op). */
+function clause execute (Icbi(RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let _ = SupOp(7, EA(add_bits(b, rGPR(RB))));
+  ()
+}
 
 /* Decode and execute one word (relift's driver, not part of the model). */
 

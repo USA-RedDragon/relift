@@ -92,6 +92,7 @@ fn run(elf: &[u8], profile: Profile) -> (String, u64, usize) {
     let opts = Options {
         profile,
         mode64: profile.is_64(),
+        supervisor: false,
     };
     let mut cache: HashMap<u64, Block> = HashMap::new();
     let mut out = Vec::new();

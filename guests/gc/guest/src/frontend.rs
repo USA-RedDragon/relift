@@ -55,7 +55,7 @@ pub struct Gekko {
 impl Default for Gekko {
     fn default() -> Gekko {
         Gekko {
-            cpu: Ppc::new(Profile::Gekko, false),
+            cpu: Ppc::new(Profile::Gekko, false).supervisor(),
         }
     }
 }

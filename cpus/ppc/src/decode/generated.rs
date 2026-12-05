@@ -495,6 +495,24 @@ pub enum Encoding {
     PsqStx,
     /// `psqstux`.
     PsqStux,
+    /// `mfmsr`.
+    Mfmsr,
+    /// `mtmsr`.
+    Mtmsr,
+    /// `rfi`.
+    Rfi,
+    /// `mtsr`.
+    Mtsr,
+    /// `mfsr`.
+    Mfsr,
+    /// `dcbi`.
+    Dcbi,
+    /// `tlbie`.
+    Tlbie,
+    /// `tlbsync`.
+    Tlbsync,
+    /// `dcbzl`.
+    Dcbzl,
     /// `vaddubm`.
     Vaddubm,
     /// `vadduhm`.
@@ -1226,6 +1244,15 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str, &str)] = &[
     (Encoding::PsqLux, 0xfc00007e, 0x1000004c, "psldst", "750"),
     (Encoding::PsqStx, 0xfc00007e, 0x1000000e, "psldst", "750"),
     (Encoding::PsqStux, 0xfc00007e, 0x1000004e, "psldst", "750"),
+    (Encoding::Mfmsr, 0xfc0007fe, 0x7c0000a6, "system", "750"),
+    (Encoding::Mtmsr, 0xfc0007fe, 0x7c000124, "system", "750"),
+    (Encoding::Rfi, 0xfc0007fe, 0x4c000064, "system", "750"),
+    (Encoding::Mtsr, 0xfc1007fe, 0x7c0001a4, "system", "750"),
+    (Encoding::Mfsr, 0xfc1007fe, 0x7c0004a6, "system", "750"),
+    (Encoding::Dcbi, 0xfc0007fe, 0x7c0003ac, "system", "750"),
+    (Encoding::Tlbie, 0xfc0007fe, 0x7c000264, "system", "750"),
+    (Encoding::Tlbsync, 0xfc0007fe, 0x7c00046c, "system", "750"),
+    (Encoding::Dcbzl, 0xfc0007fe, 0x100007ec, "system", "750"),
     (Encoding::Vaddubm, 0xfc0007ff, 0x10000000, "vmx", "xenon"),
     (Encoding::Vadduhm, 0xfc0007ff, 0x10000040, "vmx", "xenon"),
     (Encoding::Vadduwm, 0xfc0007ff, 0x10000080, "vmx", "xenon"),

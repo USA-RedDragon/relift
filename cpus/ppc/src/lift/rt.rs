@@ -26,6 +26,7 @@ pub struct St {
     pub(super) branch: Option<(Target, Option<Value>)>,
     pub(super) syscall: bool,
     pub(super) bad: Option<&'static str>,
+    pub(super) supervisor: bool,
 }
 
 impl St {
@@ -40,6 +41,7 @@ impl St {
             branch: None,
             syscall: false,
             bad: None,
+            supervisor: false,
         }
     }
 
@@ -51,6 +53,52 @@ impl St {
     /// 1 when the profile runs in 64-bit mode.
     pub fn mode64(&self) -> u128 {
         u128::from(self.mode64)
+    }
+
+    /// 1 when the program runs privileged (MSR[PR] = 0).
+    pub fn supervisor(&self) -> u128 {
+        u128::from(self.supervisor)
+    }
+
+    /// 1 on Broadway.
+    pub fn broadway(&self) -> u128 {
+        u128::from(self.profile == Profile::Broadway)
+    }
+
+    /// The guest layer's operation `op` on run-time state with operand
+    /// `a`, run when `g` holds (or always): the intrinsic [`super::SUP`].
+    /// A user program (not [`St::supervisor`]) has no guest layer for these:
+    /// the only one it reaches is `icbi`'s, which is then a no-op giving 0.
+    pub fn sup(&mut self, b: &mut Builder, op: i128, a: Value, g: Option<Value>) -> Value {
+        if !self.supervisor {
+            return b.konst(Width::W64, 0);
+        }
+        let k = b.konst(Width::W32, op as u128);
+        let c = match g {
+            Some(g) => b.zext(g, Width::W32),
+            None => b.konst(Width::W32, 1),
+        };
+        b.intrinsic(super::SUP, &[k, a, c], Some(Width::W64))
+    }
+
+    /// The program interrupt of an illegal instruction when `g` holds (or
+    /// always): a guard with [`super::ILLEGAL`].
+    pub fn illegal(&mut self, b: &mut Builder, g: Option<Value>) {
+        let c = match g {
+            Some(g) => g,
+            None => b.konst(Width::W1, 1),
+        };
+        b.guard(c, super::ILLEGAL);
+    }
+
+    /// The alignment interrupt when `g` holds (or always): a guard with
+    /// [`super::ALIGNMENT`].
+    pub fn alignment(&mut self, b: &mut Builder, g: Option<Value>) {
+        let c = match g {
+            Some(g) => g,
+            None => b.konst(Width::W1, 1),
+        };
+        b.guard(c, super::ALIGNMENT);
     }
 
     /// 1 when the CPU is a 64-bit implementation.

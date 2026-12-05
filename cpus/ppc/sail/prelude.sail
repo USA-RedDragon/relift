@@ -84,11 +84,18 @@ register GQR6 : bits(32)
 register GQR7 : bits(32)
 register HID2 : bits(32)
 
+/* The 750's machine state register (system.sail). */
+register MSR : bits(32)
+
 /* Lift-time values: the instruction's address and the profile's mode. */
 register CIA : bits(64)
 register Mode64 : bits(1)
 register Impl64 : bits(1)
 register DcbzAll : bits(1)
+/* 1 when the guest runs privileged (MSR[PR] = 0: the consoles), 0 for user
+   programs; 1 on Broadway, 0 on Gekko and Xenon. */
+register Supervisor : bits(1)
+register Broadway : bits(1)
 
 val rGPR : bits(5) -> bits(64)
 val wGPR : (bits(5), bits(64)) -> unit
@@ -114,6 +121,18 @@ val wPS1 : (bits(5), bits(64)) -> unit
 val FpCore : (bits(4), bits(64), bits(64), bits(64), bits(7)) -> bits(69)
 val FpUnknown : unit -> unit
 val SystemCall : unit -> unit
+/* Supervisor state (system.sail): plain SPR slot k (a constant), segment
+   register i, the guest layer's operations on run-time state, and the
+   illegal-instruction and alignment interrupts. */
+val rSPR : int -> bits(32)
+val wSPR : (int, bits(32)) -> unit
+val rSR : bits(4) -> bits(32)
+val wSR : (bits(4), bits(32)) -> unit
+val SupOp : (int, bits(64)) -> bits(64)
+val Illegal : unit -> unit
+val Alignment : unit -> unit
+val SupMfspr : (bits(5), bits(10)) -> unit
+val SupMtspr : (bits(5), bits(10)) -> unit
 val PPC_Div : forall 'n. (bits('n), bits('n), bool) -> bits('n)
 val UndefDiv : forall 'n. (bits('n), bits('n), bool) -> bits('n)
 val UndefHigh : (bits(32), int) -> bits(32)

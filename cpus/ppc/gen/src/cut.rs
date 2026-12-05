@@ -22,6 +22,11 @@
 //! - DIV: `PPC_Div`, a division whose divisor the model has checked.
 //! - UNDEF: `UndefDiv` and `UndefHigh`, the profile's values where the ISA
 //!   leaves a result undefined.
+//! - SUP: the supervisor state of `system.sail`: `rSPR` and `wSPR`, plain
+//!   SPR slot k (a constant); `rSR` and `wSR`, the segment registers;
+//!   `SupOp`, the guest layer's operation on run-time state
+//!   (`rl_ppc_sup`); `Illegal` and `Alignment`, the program interrupt of an
+//!   illegal instruction and the alignment interrupt.
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -51,6 +56,7 @@ const SYS: &[(&str, u32, &str)] = &[
     ("GQR7", 32, "gqr(7)"),
     ("HID2", 32, "HID2"),
     ("VSCR", 32, "VSCR"),
+    ("MSR", 32, "MSR"),
 ];
 
 /// Fails when a register of [`SYS`] has no slot of its name in the
@@ -101,6 +107,13 @@ const CUT: &[&str] = &[
     "wVR",
     "FpCore",
     "FpUnknown",
+    "rSPR",
+    "wSPR",
+    "rSR",
+    "wSR",
+    "SupOp",
+    "Illegal",
+    "Alignment",
 ];
 
 impl Cpu for Ppc {
@@ -114,6 +127,8 @@ impl Cpu for Ppc {
             "Impl64" => Some(Ok(V::S(K::Bits(1), "st.impl64()".into(), 0))),
             "DcbzAll" => Some(Ok(V::S(K::Bits(1), "st.dcbz128()".into(), 0))),
             "Mode64" => Some(Ok(V::S(K::Bits(1), "st.mode64()".into(), 0))),
+            "Supervisor" => Some(Ok(V::S(K::Bits(1), "st.supervisor()".into(), 0))),
+            "Broadway" => Some(Ok(V::S(K::Bits(1), "st.broadway()".into(), 0))),
             _ => None,
         }
     }
@@ -138,6 +153,10 @@ impl Cpu for Ppc {
 }
 
 impl Stage for Ppc {
+    /// mtspr and mfspr decode their SPR number, 10 bits, at lift time.
+    const MAX_SPLIT: u32 = 10;
+    /// The SPR arms that are undefined, or read one plain slot, share their code.
+    const MERGE_ARMS: bool = true;
     const PURE_READS: &'static [&'static str] = &[
         "st.gpr(",
         "st.cr(",
@@ -324,6 +343,44 @@ fn cut(g: &mut Gen<'_, Ppc>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = value(g, &a[0])?;
             let k = g.cint(&a[1])?;
             g.dy(K::Bits(32), format!("st.undef_high(b, {x}, {k})"))
+        }
+        "rSPR" => {
+            let k = g.cint(&a[0])?;
+            g.dy(K::Bits(32), format!("st.get(b, regs::spr({k}))"))
+        }
+        "wSPR" => {
+            let k = g.cint(&a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set(b, regs::spr({k}), {x}, {gd});"));
+            V::Unit
+        }
+        "rSR" => {
+            let i = number(g, &a[0])?;
+            g.dy(K::Bits(32), format!("st.get(b, regs::sr({i}))"))
+        }
+        "wSR" => {
+            let i = number(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set(b, regs::sr({i}), {x}, {gd});"));
+            V::Unit
+        }
+        "SupOp" => {
+            let op = g.cint(&a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.dy(K::Bits(64), format!("st.sup(b, {op}, {x}, {gd})"))
+        }
+        "Illegal" | "Alignment" => {
+            let gd = g.gd();
+            let f = if name == "Illegal" {
+                "illegal"
+            } else {
+                "alignment"
+            };
+            g.effect(format!("st.{f}(b, {gd});"));
+            V::Unit
         }
         _ => return fail(format!("{name} is in the cut list but has no cut")),
     };

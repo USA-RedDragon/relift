@@ -12,7 +12,9 @@
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
-use crate::lift::{FP_UNKNOWN, LOAD_IF, Options, STORE_IF, TIME_BASE, TRAP, lift};
+use crate::lift::{
+    ALIGNMENT, FP_UNKNOWN, ILLEGAL, LOAD_IF, Options, STORE_IF, SUP, TIME_BASE, TRAP, lift,
+};
 use crate::{Profile, fpcore, regs};
 
 /// The intrinsics the lifted blocks call.
@@ -37,6 +39,11 @@ const INTRINSICS: &[IntrinsicSig] = &[
         args: 4,
         result: false,
     },
+    IntrinsicSig {
+        name: SUP,
+        args: 3,
+        result: true,
+    },
 ];
 
 /// The PowerPC frontend for a profile and mode.
@@ -51,8 +58,20 @@ impl Ppc {
     /// implementation) or the profile's own.
     pub fn new(profile: Profile, mode64: bool) -> Ppc {
         Ppc {
-            opts: Options { profile, mode64 },
+            opts: Options {
+                profile,
+                mode64,
+                supervisor: false,
+            },
         }
+    }
+
+    /// The same frontend for privileged code (MSR[PR] = 0, a console's):
+    /// the supervisor instructions lift.
+    #[must_use]
+    pub fn supervisor(mut self) -> Ppc {
+        self.opts.supervisor = true;
+        self
     }
 }
 
@@ -113,6 +132,10 @@ impl Frontend for Ppc {
             _ if (regs::vr(0).index()..regs::VSCR.index()).contains(&i) => {
                 format!("c->v[{}]", at(regs::vr(0)))
             }
+            _ if (regs::sr(0).index()..regs::spr(0).index()).contains(&i) => {
+                format!("c->sr[{}]", at(regs::sr(0)))
+            }
+            _ if i >= regs::spr(0).index() => format!("c->spr[{}]", at(regs::spr(0))),
             _ => format!("c->{}", regs::DECLS[i].name),
         })
     }
@@ -125,6 +148,9 @@ impl Frontend for Ppc {
             (TIME_BASE, []) => "rl_ppc_timebase(c)".into(),
             (LOAD_IF, [g, a, n]) => {
                 format!("rl_ppc_load_if(mem, (unsigned)({g}), (uint64_t)({a}), (unsigned)({n}))")
+            }
+            (SUP, [op, a, g]) => {
+                format!("rl_ppc_sup(c, mem, (unsigned)({op}), (uint64_t)({a}), (unsigned)({g}))")
             }
             (STORE_IF, [g, a, v, n]) => format!(
                 "rl_ppc_store_if(mem, (unsigned)({g}), (uint64_t)({a}), (rl_u128)({v}), (unsigned)({n}))"
@@ -184,7 +210,7 @@ impl Frontend for Ppc {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
-        matches!(code, TRAP | FP_UNKNOWN).then(|| {
+        matches!(code, TRAP | FP_UNKNOWN | ILLEGAL | ALIGNMENT).then(|| {
             format!("rl_ppc_guard_trap(c, mem, {code:#x}u, UINT64_C({pc:#x}), UINT64_C({insn:#x}))")
         })
     }
