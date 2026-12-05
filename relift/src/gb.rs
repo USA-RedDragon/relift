@@ -433,7 +433,7 @@ pub fn build(
             u.at.bank, u.at.addr, u.failure.insn, u.failure.message
         ));
     }
-    for u in &lifted.units {
+    for u in lifted.units.iter().filter(|u| !u.output.files.is_empty()) {
         let dir = cdir.join(&u.dir);
         std::fs::create_dir_all(&dir)?;
         for f in &u.output.files {

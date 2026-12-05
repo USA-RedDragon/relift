@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use relift_cpu_sm83::{HALF, decode};
-use relift_emit::{Function, Insn, Options, Output};
+use relift_emit::{File, Function, Insn, Options, Output};
 use relift_gb_analyze::{Loc, Report};
 use relift_guest::{Frontend, LiftFailure};
 use relift_ir::{Block, Flow, Next};
@@ -1105,6 +1105,68 @@ fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
             output,
             functions: fns.len(),
         });
+    }
+    let first = lifted.units.len() - units.len();
+    pack_ram_units(&mut lifted.units[first..]);
+}
+
+/// Moves the C of the RAM units `units` into fewer files: each run of units
+/// with up to [`RAM_UNIT_FUNCTIONS`] functions in all becomes one file in
+/// the first unit's directory, next to its prelude header; the others keep
+/// their unit tables (each still has its own symbol) but no files. A slot the analysis completes
+/// ([`complete_ram_slots`]) gives 512 units of one function at one address,
+/// which unit by unit meant 512 compiler runs. The C of every unit is
+/// unchanged: its headers come first, once, and the two names a unit's
+/// files define as `static` (`fns`, `maps`) are made its own by a macro
+/// around its text.
+fn pack_ram_units(units: &mut [Unit]) {
+    let mut start = 0;
+    while start < units.len() {
+        let mut end = start;
+        let mut n = 0;
+        while end < units.len() && (end == start || n + units[end].functions <= RAM_UNIT_FUNCTIONS)
+        {
+            n += units[end].functions;
+            end += 1;
+        }
+        if end - start > 1 {
+            let mut text = String::new();
+            let mut fns = Vec::new();
+            for u in &units[start..end] {
+                for f in u.output.files.iter().filter(|f| f.name.ends_with(".c")) {
+                    for line in f.text.lines().filter(|l| l.starts_with("#include")) {
+                        if !text.contains(line) {
+                            text.push_str(line);
+                            text.push('\n');
+                        }
+                    }
+                }
+            }
+            for (i, u) in units[start..end].iter_mut().enumerate() {
+                let (c, rest): (Vec<File>, Vec<File>) = std::mem::take(&mut u.output.files)
+                    .into_iter()
+                    .partition(|f| f.name.ends_with(".c"));
+                if i == 0 {
+                    u.output.files = rest;
+                }
+                for f in c {
+                    let tag = format!("{}_{}", u.dir, f.name.trim_end_matches(".c"));
+                    let _ = writeln!(
+                        text,
+                        "#define fns rl_gb_{tag}_fns\n#define maps rl_gb_{tag}_maps"
+                    );
+                    text.push_str(&f.text);
+                    text.push_str("\n#undef fns\n#undef maps\n");
+                    fns.extend(f.fns);
+                }
+            }
+            units[start].output.files.push(File {
+                name: "ram.c".into(),
+                text,
+                fns,
+            });
+        }
+        start = end;
     }
 }
 
