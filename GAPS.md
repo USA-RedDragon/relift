@@ -725,7 +725,8 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
   - the CD-ROM DMA rate's DEV5 mapping (`inferred:` in `ps1_dma_cycles`);
   - GPU drawing time (GPUSTAT never reads busy) and the interlace field bit;
   - the timers' dot clock and hblank sources and the timer 0 and 1 sync modes (need GPU video timing);
-  - CD-ROM: seek time by distance (one time for every seek), the varying response times (averages used, `inferred:` in `cdrom.c`), CD-DA and XA-ADPCM audio (need the SPU), Play's report interrupts, the sector buffer beyond its oldest and newest slots, Setmode bit 4, the region check on unlicensed discs (reads always work, as with a modchip), the drive head settling a few sectors before the target, shell open and disc swap, and the region letter from the license text (`inferred:` in `rl_ps1_disc_region`).
+  - CD-ROM: seek time by distance (one time for every seek), the varying response times (averages used, `inferred:` in `cdrom.c`), CD-DA and XA-ADPCM audio (need the SPU), Play's report interrupts, the sector buffer beyond its oldest and newest slots, Setmode bit 4, the region check on unlicensed discs (reads always work, as with a modchip), the drive head settling a few sectors before the target, shell open and disc swap, and the region letter from the license text (`inferred:` in `rl_ps1_disc_region`);
+  - SPU: voices (ADPCM, pitch, Gaussian interpolation, ADSR, sweep, noise), reverb, capture buffers, mixing and audio output; the DMA rate (psx-spx's 4 cycles per word disagrees with the ps1-tests spu/memory-transfer log, which bounds a 1 KiB write between 1638 and 18022 cycles); which bytes of a transfer match the IRQ address (`inferred:` in `spu.c`); the unstable DMA read with DEV4 bits 24 to 27 zero; RAM_CTRL values other than 0004h.
 - Read first: nocash PSX specs (psx-spx), `cpus/mips/README.md` (it notes what an R3000A layer adds).
 - Verify: public CPU and GTE test ROMs, an emulator oracle in `check/`.
 
