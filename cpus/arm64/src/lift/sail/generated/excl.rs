@@ -13,6 +13,7 @@ use relift_ir::{
 use crate::decode::{Encoding, Feature};
 use crate::lift::LiftError;
 use crate::lift::sail::rt::{self, Kind, St, Target};
+use crate::lift::sail::tab::{self, Op};
 use crate::lift::sail::{GenFn, align, half};
 use crate::regs;
 
@@ -20,6 +21,7 @@ use crate::regs;
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_read, SP_read, X_read, X_set.
 pub(super) fn LDARB_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDARB_LR32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -28,13 +30,13 @@ pub(super) fn LDARB_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 1, false);
-    let v11 = b.load(v10, Width::new(8), Endian::Little, Order::Acquire);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 1, false);
+    v[11] = b.load(v[10], Width::new(8), Endian::Little, Order::Acquire);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -42,6 +44,7 @@ pub(super) fn LDARB_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_read, SP_read, X_read, X_set.
 pub(super) fn LDARH_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDARH_LR32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -50,13 +53,13 @@ pub(super) fn LDARH_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 2, false);
-    let v11 = b.load(v10, Width::new(16), Endian::Little, Order::Acquire);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 2, false);
+    v[11] = b.load(v[10], Width::new(16), Endian::Little, Order::Acquire);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -64,6 +67,7 @@ pub(super) fn LDARH_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_read, SP_read, X_read, X_set.
 pub(super) fn LDAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDAR_LR32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -72,12 +76,12 @@ pub(super) fn LDAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 4, false);
-    let v11 = b.load(v10, Width::new(32), Endian::Little, Order::Acquire);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 4, false);
+    v[11] = b.load(v[10], Width::new(32), Endian::Little, Order::Acquire);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -85,6 +89,7 @@ pub(super) fn LDAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_read, SP_read, X_read, X_set.
 pub(super) fn LDAR_LR64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDAR_LR64_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -93,12 +98,12 @@ pub(super) fn LDAR_LR64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 8, false);
-    let v11 = b.load(v10, Width::new(64), Endian::Little, Order::Acquire);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 8, false);
+    v[11] = b.load(v[10], Width::new(64), Endian::Little, Order::Acquire);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -110,6 +115,7 @@ pub(super) fn LDAXRB_LR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDAXRB_LR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -118,13 +124,13 @@ pub(super) fn LDAXRB_LR32_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 1, true);
-    let v11 = b.load_exclusive(v10, Width::new(8), Endian::Little, Order::Acquire);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 1, true);
+    v[11] = b.load_exclusive(v[10], Width::new(8), Endian::Little, Order::Acquire);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -136,6 +142,7 @@ pub(super) fn LDAXRH_LR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDAXRH_LR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -144,13 +151,13 @@ pub(super) fn LDAXRH_LR32_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 2, true);
-    let v11 = b.load_exclusive(v10, Width::new(16), Endian::Little, Order::Acquire);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 2, true);
+    v[11] = b.load_exclusive(v[10], Width::new(16), Endian::Little, Order::Acquire);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -162,6 +169,7 @@ pub(super) fn LDAXR_LR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDAXR_LR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -170,12 +178,12 @@ pub(super) fn LDAXR_LR32_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 4, true);
-    let v11 = b.load_exclusive(v10, Width::new(32), Endian::Little, Order::Acquire);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 4, true);
+    v[11] = b.load_exclusive(v[10], Width::new(32), Endian::Little, Order::Acquire);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -187,6 +195,7 @@ pub(super) fn LDAXR_LR64_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDAXR_LR64_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -195,12 +204,12 @@ pub(super) fn LDAXR_LR64_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 8, true);
-    let v11 = b.load_exclusive(v10, Width::new(64), Endian::Little, Order::Acquire);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 8, true);
+    v[11] = b.load_exclusive(v[10], Width::new(64), Endian::Little, Order::Acquire);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -212,6 +221,7 @@ pub(super) fn LDLARB_LR32_ldstord(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDLARB_LR32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -220,13 +230,13 @@ pub(super) fn LDLARB_LR32_ldstord(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 1, false);
-    let v11 = b.load(v10, Width::new(8), Endian::Little, Order::Acquire);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 1, false);
+    v[11] = b.load(v[10], Width::new(8), Endian::Little, Order::Acquire);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -238,6 +248,7 @@ pub(super) fn LDLARH_LR32_ldstord(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDLARH_LR32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -246,13 +257,13 @@ pub(super) fn LDLARH_LR32_ldstord(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 2, false);
-    let v11 = b.load(v10, Width::new(16), Endian::Little, Order::Acquire);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 2, false);
+    v[11] = b.load(v[10], Width::new(16), Endian::Little, Order::Acquire);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -260,6 +271,7 @@ pub(super) fn LDLARH_LR32_ldstord(
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_read, SP_read, X_read, X_set.
 pub(super) fn LDLAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDLAR_LR32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -268,12 +280,12 @@ pub(super) fn LDLAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 4, false);
-    let v11 = b.load(v10, Width::new(32), Endian::Little, Order::Acquire);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 4, false);
+    v[11] = b.load(v[10], Width::new(32), Endian::Little, Order::Acquire);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -281,6 +293,7 @@ pub(super) fn LDLAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_read, SP_read, X_read, X_set.
 pub(super) fn LDLAR_LR64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDLAR_LR64_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -289,12 +302,12 @@ pub(super) fn LDLAR_LR64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 8, false);
-    let v11 = b.load(v10, Width::new(64), Endian::Little, Order::Acquire);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 8, false);
+    v[11] = b.load(v[10], Width::new(64), Endian::Little, Order::Acquire);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -306,6 +319,7 @@ pub(super) fn LDXRB_LR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDXRB_LR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -314,13 +328,13 @@ pub(super) fn LDXRB_LR32_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 1, true);
-    let v11 = b.load_exclusive(v10, Width::new(8), Endian::Little, Order::Plain);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 1, true);
+    v[11] = b.load_exclusive(v[10], Width::new(8), Endian::Little, Order::Plain);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -332,6 +346,7 @@ pub(super) fn LDXRH_LR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::LDXRH_LR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -340,13 +355,13 @@ pub(super) fn LDXRH_LR32_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 2, true);
-    let v11 = b.load_exclusive(v10, Width::new(16), Endian::Little, Order::Plain);
-    let v12 = b.zext(v11, Width::new(32));
-    st.x_set(b, s4 as u32, v12, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 2, true);
+    v[11] = b.load_exclusive(v[10], Width::new(16), Endian::Little, Order::Plain);
+    v[12] = b.zext(v[11], Width::new(32));
+    st.x_set(b, s4 as u32, v[12], None);
     Ok(())
 }
 
@@ -358,6 +373,7 @@ pub(super) fn LDXR_LR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDXR_LR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -366,12 +382,12 @@ pub(super) fn LDXR_LR32_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 4, true);
-    let v11 = b.load_exclusive(v10, Width::new(32), Endian::Little, Order::Plain);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 4, true);
+    v[11] = b.load_exclusive(v[10], Width::new(32), Endian::Little, Order::Plain);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -383,6 +399,7 @@ pub(super) fn LDXR_LR64_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::LDXR_LR64_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -391,12 +408,12 @@ pub(super) fn LDXR_LR64_ldstexclr(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    align::check(b, st, v10, 8, true);
-    let v11 = b.load_exclusive(v10, Width::new(64), Endian::Little, Order::Plain);
-    st.x_set(b, s4 as u32, v11, None);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    align::check(b, st, v[10], 8, true);
+    v[11] = b.load_exclusive(v[10], Width::new(64), Endian::Little, Order::Plain);
+    st.x_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -408,6 +425,7 @@ pub(super) fn STLLRB_SL32_ldstord(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLLRB_SL32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -416,14 +434,13 @@ pub(super) fn STLLRB_SL32_ldstord(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 8);
-    align::check(b, st, v12, 1, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 8);
+    align::check(b, st, v[12], 1, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -435,6 +452,7 @@ pub(super) fn STLLRH_SL32_ldstord(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLLRH_SL32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -443,14 +461,13 @@ pub(super) fn STLLRH_SL32_ldstord(
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 16);
-    align::check(b, st, v12, 2, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 16);
+    align::check(b, st, v[12], 2, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -458,6 +475,7 @@ pub(super) fn STLLRH_SL32_ldstord(
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, X_read.
 pub(super) fn STLLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLLR_SL32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -466,14 +484,13 @@ pub(super) fn STLLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 32);
-    align::check(b, st, v12, 4, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 32);
+    align::check(b, st, v[12], 4, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -481,6 +498,7 @@ pub(super) fn STLLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, X_read.
 pub(super) fn STLLR_SL64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLLR_SL64_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -489,14 +507,13 @@ pub(super) fn STLLR_SL64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 64);
-    align::check(b, st, v12, 8, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 64);
+    align::check(b, st, v[12], 8, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -504,6 +521,7 @@ pub(super) fn STLLR_SL64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, X_read.
 pub(super) fn STLRB_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLRB_SL32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -512,14 +530,13 @@ pub(super) fn STLRB_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 8);
-    align::check(b, st, v12, 1, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 8);
+    align::check(b, st, v[12], 1, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -527,6 +544,7 @@ pub(super) fn STLRB_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, X_read.
 pub(super) fn STLRH_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLRH_SL32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -535,14 +553,13 @@ pub(super) fn STLRH_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 16);
-    align::check(b, st, v12, 2, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 16);
+    align::check(b, st, v[12], 2, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -550,6 +567,7 @@ pub(super) fn STLRH_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, X_read.
 pub(super) fn STLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLR_SL32_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -558,14 +576,13 @@ pub(super) fn STLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 32);
-    align::check(b, st, v12, 4, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 32);
+    align::check(b, st, v[12], 4, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -573,6 +590,7 @@ pub(super) fn STLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, X_read.
 pub(super) fn STLR_SL64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::STLR_SL64_ldstord;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -581,14 +599,13 @@ pub(super) fn STLR_SL64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
     let s6: bool = s3 == (31i128);
-    let v7 = st.sp_read(b);
-    let v9 = st.x_read(b, s3 as u32, 64);
-    let v10 = if s6 { v7 } else { v9 };
-    let v11 = b.konst(Width::new(64), 0x0);
-    let v12 = b.bin(BinOp::Add, v10, v11);
-    let v13 = st.x_read(b, s4 as u32, 64);
-    align::check(b, st, v12, 8, false);
-    b.store(v12, v13, Endian::Little, Order::Release);
+    v[7] = st.sp_read(b);
+    v[9] = st.x_read(b, s3 as u32, 64);
+    v[10] = if s6 { v[7] } else { v[9] };
+    tab::run(b, &mut v, &T0);
+    v[13] = st.x_read(b, s4 as u32, 64);
+    align::check(b, st, v[12], 8, false);
+    b.store(v[12], v[13], Endian::Little, Order::Release);
     Ok(())
 }
 
@@ -600,6 +617,7 @@ pub(super) fn STLXRB_SR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STLXRB_SR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -624,24 +642,23 @@ pub(super) fn STLXRB_SR32_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 8);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 8);
     if s15 {
-        align::check(b, st, v22, 1, true);
+        align::check(b, st, v[22], 1, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Release)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Release)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -654,6 +671,7 @@ pub(super) fn STLXRH_SR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STLXRH_SR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -678,24 +696,23 @@ pub(super) fn STLXRH_SR32_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 16);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 16);
     if s15 {
-        align::check(b, st, v22, 2, true);
+        align::check(b, st, v[22], 2, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Release)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Release)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -708,6 +725,7 @@ pub(super) fn STLXR_SR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STLXR_SR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -732,24 +750,23 @@ pub(super) fn STLXR_SR32_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 32);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 32);
     if s15 {
-        align::check(b, st, v22, 4, true);
+        align::check(b, st, v[22], 4, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Release)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Release)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -762,6 +779,7 @@ pub(super) fn STLXR_SR64_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STLXR_SR64_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -786,24 +804,23 @@ pub(super) fn STLXR_SR64_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 64);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 64);
     if s15 {
-        align::check(b, st, v22, 8, true);
+        align::check(b, st, v[22], 8, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Release)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Release)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -816,6 +833,7 @@ pub(super) fn STXRB_SR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STXRB_SR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -840,24 +858,23 @@ pub(super) fn STXRB_SR32_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 8);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 8);
     if s15 {
-        align::check(b, st, v22, 1, true);
+        align::check(b, st, v[22], 1, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Plain)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Plain)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -870,6 +887,7 @@ pub(super) fn STXRH_SR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STXRH_SR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -894,24 +912,23 @@ pub(super) fn STXRH_SR32_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 16);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 16);
     if s15 {
-        align::check(b, st, v22, 2, true);
+        align::check(b, st, v[22], 2, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Plain)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Plain)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -924,6 +941,7 @@ pub(super) fn STXR_SR32_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STXR_SR32_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -948,24 +966,23 @@ pub(super) fn STXR_SR32_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 32);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 32);
     if s15 {
-        align::check(b, st, v22, 4, true);
+        align::check(b, st, v[22], 4, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Plain)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Plain)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -978,6 +995,7 @@ pub(super) fn STXR_SR64_ldstexclr(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 30];
     const ENC: Encoding = Encoding::STXR_SR64_ldstexclr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1002,24 +1020,23 @@ pub(super) fn STXR_SR64_ldstexclr(
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
     let s16: bool = s4 == (31i128);
-    let v18 = st.sp_read(b);
-    let v21 = st.x_read(b, s4 as u32, 64);
-    let v22 = if s16 { v18 } else { v21 };
-    let v23 = st.x_read(b, s5 as u32, 64);
+    v[18] = st.sp_read(b);
+    v[21] = st.x_read(b, s4 as u32, 64);
+    v[22] = if s16 { v[18] } else { v[21] };
+    v[23] = st.x_read(b, s5 as u32, 64);
     if s15 {
-        align::check(b, st, v22, 8, true);
+        align::check(b, st, v[22], 8, true);
     }
     let xp24 = if s15 {
-        b.store_exclusive(v22, v23, Endian::Little, Order::Plain)
+        b.store_exclusive(v[22], v[23], Endian::Little, Order::Plain)
     } else {
         b.konst(Width::W1, 0)
     };
-    let v26 = b.konst(Width::new(1), 0x0);
-    let v27 = b.konst(Width::new(1), 0x1);
-    let v28 = b.select(xp24, v26, v27);
-    let v29 = b.zext(v28, Width::new(32));
+    tab::run(b, &mut v, &T1);
+    v[28] = b.select(xp24, v[26], v[27]);
+    v[29] = b.zext(v[28], Width::new(32));
     if s15 {
-        st.x_set(b, s6 as u32, v29, None);
+        st.x_set(b, s6 as u32, v[29], None);
     }
     Ok(())
 }
@@ -1062,3 +1079,15 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         _ => return None,
     })
 }
+
+/// Table 0.
+static T0: [Op; 2] = [
+    Op::Konst(11, Width::new(64), 0x0u128),
+    Op::Bin(12, BinOp::Add, 10, 11),
+];
+
+/// Table 1.
+static T1: [Op; 2] = [
+    Op::Konst(26, Width::new(1), 0x0u128),
+    Op::Konst(27, Width::new(1), 0x1u128),
+];

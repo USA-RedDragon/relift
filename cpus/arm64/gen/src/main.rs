@@ -9,7 +9,11 @@
 //! relift-cpu-arm64-gen gen SAIL_LIB MODEL_SRC ENCODING_LIST CLASS > OUT
 //! relift-cpu-arm64-gen oracle SAIL_LIB MODEL_SRC
 //! relift-cpu-arm64-gen oracle-word SAIL_LIB MODEL_SRC HEX
+//! relift-cpu-arm64-gen tables FILE...
 //! ```
+//!
+//! `tables` rewrites formatted class files in place in the data form the
+//! lifter runs (`tables.rs`).
 //!
 //! `SAIL_LIB` is the `lib` directory of the Sail compiler sources and
 //! `MODEL_SRC` the `arm-v9.4-a/src` directory of sail-arm. `gen` prints the
@@ -21,6 +25,7 @@
 
 mod cut;
 mod oracle;
+mod tables;
 mod template;
 
 use relift_sail::model;
@@ -153,6 +158,24 @@ fn real_main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() == 1 && args[0] == "classes" {
         return print_classes();
+    }
+    if args.first().map(String::as_str) == Some("tables") {
+        for path in &args[1..] {
+            let done = std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|t| {
+                    relift_cache::write_if_changed(
+                        std::path::Path::new(path),
+                        tables::tables(&t).as_bytes(),
+                    )
+                    .map_err(|e| e.to_string())
+                });
+            if let Err(e) = done {
+                eprintln!("{path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        return ExitCode::SUCCESS;
     }
     if args.len() < 3 {
         eprintln!("usage: see the crate documentation");

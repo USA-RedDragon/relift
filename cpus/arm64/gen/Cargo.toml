@@ -11,6 +11,7 @@ publish.workspace = true
 band = "3"
 
 [dependencies]
+relift-cache = { workspace = true }
 relift-cpu-arm64 = { workspace = true }
 relift-ir = { workspace = true }
 relift-sail = { workspace = true }

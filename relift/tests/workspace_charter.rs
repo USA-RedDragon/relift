@@ -789,8 +789,13 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-arm64-gen",
-        why: "the Arm64 template generator over the decoder, the IR and the Sail frontend, run by hand; nothing links it",
-        normal: &["relift-cpu-arm64", "relift-ir", "relift-sail"],
+        why: "the Arm64 template generator over the decoder, the IR and the Sail frontend, run by hand, writing the templates' tables through relift-cache; nothing links it",
+        normal: &[
+            "relift-cache",
+            "relift-cpu-arm64",
+            "relift-ir",
+            "relift-sail",
+        ],
         dev: NONE,
         build: NONE,
     },
