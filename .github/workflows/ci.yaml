@@ -994,6 +994,8 @@ jobs:
 
       - name: the slowest end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-slow
+        env:
+          RELIFT_CI: "1"
 
   macos-relift-e2e-gb:
     name: the Game Boy end-to-end tests of relift (macOS)
@@ -1026,6 +1028,8 @@ jobs:
 
       - name: the Game Boy end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-gb
+        env:
+          RELIFT_CI: "1"
 
   macos-relift-e2e-rest:
     name: the other end-to-end tests of relift (macOS)
@@ -1058,6 +1062,8 @@ jobs:
 
       - name: the other end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-rest
+        env:
+          RELIFT_CI: "1"
 
   macos-relift-e2e-linux:
     name: the Linux corpus, mods and tools end-to-end tests of relift (macOS)
@@ -1088,8 +1094,19 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-aarch64-macos-*.tar.xz
+          key: zig-macos-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig for the static corpus programs
+        run: scripts/ci/install-zig.sh
+
       - name: the Linux corpus, mods and tools end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-linux
+        env:
+          RELIFT_CI: "1"
 
   cross:
     name: cross ${{ matrix.target }}

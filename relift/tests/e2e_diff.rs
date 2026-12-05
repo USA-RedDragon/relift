@@ -3,7 +3,7 @@
 //! registers and memory, and compares. A build with the emitter's test fault
 //! (the first add emitted as a subtract) must be reported with the first
 //! differing register and page. Skipped with a note when clang or gdb is not
-//! on `PATH`.
+//! on `PATH`; not run on arm64 macOS, where gdb does not run.
 
 mod tiny;
 
@@ -16,6 +16,10 @@ struct Run {
 }
 
 fn tools() -> bool {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        eprintln!("not run: relift diff drives gdb, which has no arm64 macOS port");
+        return false;
+    }
     for t in ["clang", "gdb"] {
         if relift_build::find_tool(t).is_none() {
             relift_build::skip_test(&format!("no {t} on PATH"));
