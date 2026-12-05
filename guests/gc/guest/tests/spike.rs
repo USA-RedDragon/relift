@@ -338,3 +338,15 @@ fn the_libogc_hello_prints_what_dolphin_logs() {
     let want: Vec<&str> = HELLO_DOLPHIN.lines().collect();
     assert_eq!(bus.uart_lines(), want, "after {steps} instructions");
 }
+
+const PINGPONG: &[u8] = include_bytes!("../../formats/tests/prog/pingpong.dol");
+const PINGPONG_DOLPHIN: &str = include_str!("../../formats/tests/prog/pingpong-dolphin.txt");
+
+/// Two libogc threads taking turns through semaphores (400 thread
+/// switches), against Dolphin.
+#[test]
+fn the_libogc_ping_pong_prints_what_dolphin_logs() {
+    let (bus, steps) = run(PINGPONG);
+    let want: Vec<&str> = PINGPONG_DOLPHIN.lines().collect();
+    assert_eq!(bus.uart_lines(), want, "after {steps} instructions");
+}
