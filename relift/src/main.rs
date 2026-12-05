@@ -123,6 +123,7 @@ fn main() -> ExitCode {
             threads,
             chunk,
             timeout,
+            recorded,
             ..
         } => match relift::switch::shaders::check_compile(
             &settings,
@@ -134,6 +135,7 @@ fn main() -> ExitCode {
                 threads: *threads,
                 chunk: *chunk,
                 timeout: *timeout,
+                recorded: recorded.as_deref(),
             },
         ) {
             Ok(code) => return ExitCode::from(code),

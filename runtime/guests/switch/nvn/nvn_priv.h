@@ -818,6 +818,12 @@ void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control);
  */
 bool nvn_warm_check(const char *key, char *why, size_t why_n);
 /**
+ * @brief Makes what the launch warm-up makes of record i of the previous launches' records (nvn_pipe_recorded_at;
+ * nvn_pipe_recorded_take sets them), by the same path, and tells whether it was made. On false, why holds the reason
+ * the warm-up would report for it.
+ */
+bool nvn_warm_check_recorded(uint32_t i, char *why, size_t why_n);
+/**
  * @brief How many more compile-check children may start (relift_compile_check): with avail bytes of memory available
  * (already less what the running children will still grow by), at least reserve bytes kept free, and a child's
  * measured footprint (0 before one is measured, when only a first child may run), up to wanted children in all.

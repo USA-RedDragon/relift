@@ -2258,6 +2258,42 @@ static bool keys_path(char *out, size_t n)
     return snprintf(out, n, "%s/pipeline-keys.bin", cache) < (int)n;
 }
 
+/**
+ * @brief The records of the keys file at path, *count of them, NULL when it is not a keys file of this layout of a
+ * record; *same (when not NULL) says whether it was made for this device and driver (identity_matches).
+ */
+static nvn_pipe_rec *keys_read(const char *path, uint32_t *count, bool *same)
+{
+    *count = 0;
+    if (same)
+        *same = false;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    uint8_t head[KEYS_HEAD];
+    uint32_t n = 0, size = 0;
+    bool ok = fread(head, 1, sizeof head, f) == sizeof head && !memcmp(head, KEYS_MAGIC, 8);
+    if (ok) {
+        size = (uint32_t)head[8 + CACHE_IDENTITY] | (uint32_t)head[9 + CACHE_IDENTITY] << 8 |
+               (uint32_t)head[10 + CACHE_IDENTITY] << 16 | (uint32_t)head[11 + CACHE_IDENTITY] << 24;
+        n = (uint32_t)head[12 + CACHE_IDENTITY] | (uint32_t)head[13 + CACHE_IDENTITY] << 8 |
+            (uint32_t)head[14 + CACHE_IDENTITY] << 16 | (uint32_t)head[15 + CACHE_IDENTITY] << 24;
+        ok = size == sizeof(nvn_pipe_rec) && n < (1u << 20);
+    }
+    nvn_pipe_rec *r = ok ? malloc((size_t)(n ? n : 1) * sizeof *r) : NULL;
+    if (r && n && fread(r, sizeof *r, n, f) != n) {
+        free(r);
+        r = NULL;
+    }
+    if (r) {
+        *count = n;
+        if (same)
+            *same = identity_matches(head + 8);
+    }
+    fclose(f);
+    return r;
+}
+
 /** @brief Reads the pipelines the earlier launches recorded into P.old, and into this launch's records, when the file was made for this device, driver, shader table and layout of a record. */
 static void keys_load(void)
 {
@@ -2267,31 +2303,30 @@ static void keys_load(void)
     char path[1100];
     if (!keys_path(path, sizeof path))
         return;
-    FILE *f = fopen(path, "rb");
-    if (!f)
-        return;
-    uint8_t head[KEYS_HEAD];
-    uint32_t count = 0, size = 0;
-    bool ok = fread(head, 1, sizeof head, f) == sizeof head && !memcmp(head, KEYS_MAGIC, 8) &&
-              identity_matches(head + 8);
-    if (ok) {
-        size = (uint32_t)head[8 + CACHE_IDENTITY] | (uint32_t)head[9 + CACHE_IDENTITY] << 8 |
-               (uint32_t)head[10 + CACHE_IDENTITY] << 16 | (uint32_t)head[11 + CACHE_IDENTITY] << 24;
-        count = (uint32_t)head[12 + CACHE_IDENTITY] | (uint32_t)head[13 + CACHE_IDENTITY] << 8 |
-                (uint32_t)head[14 + CACHE_IDENTITY] << 16 | (uint32_t)head[15 + CACHE_IDENTITY] << 24;
-        ok = size == sizeof(nvn_pipe_rec) && count < (1u << 20);
-    }
-    nvn_pipe_rec *r = ok && count ? malloc((size_t)count * sizeof *r) : NULL;
-    if (r && fread(r, sizeof *r, count, f) == count) {
+    uint32_t count;
+    bool same;
+    nvn_pipe_rec *r = keys_read(path, &count, &same);
+    if (r && same) {
         P.old = r;
         P.nold = count;
         r = NULL;
     }
     free(r);
-    fclose(f);
     for (uint32_t i = 0; i < P.nold; i++)
         record(&P.old[i]);
     P.dirty = false;
+}
+
+nvn_pipe_rec *nvn_pipe_keys_read(const char *path, uint32_t *count, bool *same)
+{
+    return keys_read(path, count, same);
+}
+
+void nvn_pipe_recorded_take(nvn_pipe_rec *r, uint32_t count)
+{
+    free(P.old);
+    P.old = r;
+    P.nold = r ? count : 0;
 }
 
 /** @brief Writes this launch's records (those read and those new) to the keys file. */

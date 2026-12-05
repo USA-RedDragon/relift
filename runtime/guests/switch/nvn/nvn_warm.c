@@ -563,6 +563,28 @@ bool nvn_warm_check(const char *key, char *why, size_t why_n)
     return false;
 }
 
+static bool make_recorded(const nvn_pipe_rec *rec);
+
+bool nvn_warm_check_recorded(uint32_t i, char *why, size_t why_n)
+{
+    if (why_n)
+        why[0] = 0;
+    if (!nvn_vk_ready()) {
+        snprintf(why, why_n, "no host Vulkan device");
+        return false;
+    }
+    const nvn_pipe_rec *rec = nvn_pipe_recorded_at(i);
+    if (!rec) {
+        snprintf(why, why_n, "no record %u", i);
+        return false;
+    }
+    t_fail[0] = 0;
+    if (make_recorded(rec))
+        return true;
+    snprintf(why, why_n, "%s", t_fail[0] ? t_fail : "no reason was noted");
+    return false;
+}
+
 nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader)
 {
     nvn_warm_plan p = { 0 };

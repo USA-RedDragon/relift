@@ -224,6 +224,12 @@ pub enum Command {
         /// counts as hung and is killed.
         #[arg(long, value_name = "S", requires = "check_compile")]
         timeout: Option<u32>,
+        /// With `--check-compile`: make the pipelines a game's launches
+        /// recorded in this keys file (a `pipeline-keys.bin` of the pipeline
+        /// cache folder) instead of the table's programs, each by the
+        /// warm-up's own path for records.
+        #[arg(long, value_name = "FILE", requires = "check_compile")]
+        recorded: Option<PathBuf>,
         /// A debugging table in trace mode instead: `<key prefix>[,...]:<condition>`, where the condition is
         /// `nan`, `inf`, `denorm` or `any`, comma-separated, then `@<pc>` and `/R<n>` to narrow it. The selected
         /// programs record the first register write meeting it per instruction (runtime README,

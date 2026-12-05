@@ -18,8 +18,15 @@
  * while MemAvailable, less what the running children will still grow by, keeps --reserve-mb (4096 on Android, 2048
  * elsewhere) free (nvn_check_children_fit). With less than that free and nothing running it refuses to start.
  *
- * Usage: relift_compile_check TABLE_DIR [--device DEVICE_JSON] [--chunk N] [--jobs N] [--threads N] [--timeout S]
- * [--reserve-mb M] [--work DIR], or --self-test [--work DIR]. TABLE_DIR holds table.rlspv, table.rlspi and table.stamp, or a build directory whose shaders/ folder
+ * With --recorded KEYS_FILE it makes the pipelines a game's launches recorded (a pipeline-keys.bin of the pipeline
+ * cache folder) instead of the table's programs: each record by the warm-up's own path for records (make_recorded),
+ * with the state, specialization constants and stages the game used, and the stage each was recorded in. A table check
+ * cannot see a record the driver refuses, as it looks every program up by its translation's own entry point; Ocarina's
+ * 45 task and mesh programs recorded as vertex programs were refused at every launch and passed it. The records may
+ * come from another device or driver; the report says which.
+ *
+ * Usage: relift_compile_check TABLE_DIR [--device DEVICE_JSON] [--recorded KEYS_FILE] [--chunk N] [--jobs N]
+ * [--threads N] [--timeout S] [--reserve-mb M] [--work DIR], or --self-test [--work DIR]. TABLE_DIR holds table.rlspv, table.rlspi and table.stamp, or a build directory whose shaders/ folder
  * does. Exit status: 0 when every program was made, 1 when some were not, 2 on a usage or setup error.
  */
 #include "nvn_priv.h"
@@ -60,6 +67,8 @@ typedef struct state {
 /** @brief The options of a run. */
 typedef struct opts {
     const char *dir, *device, *work;
+    /** @brief A keys file (--recorded): its records are made in place of the table's programs. */
+    const char *recorded;
     uint32_t chunk, jobs, threads, timeout;
     /** @brief Memory kept free while children run, in MiB (--reserve-mb). */
     uint32_t reserve_mb;
@@ -76,6 +85,36 @@ typedef struct bad {
 } bad;
 
 static const char *g_self;
+
+/** @brief The records of opts.recorded as the tool read them, for their count and to name them in the report. */
+static nvn_pipe_rec *g_recs;
+static uint32_t g_nrecs;
+
+/** @brief The key that names record r: its program (compute and program records), else its first stage's. */
+static void record_key(const nvn_pipe_rec *r, char key[65])
+{
+    key[0] = 0;
+    if (r->keys[5][0]) {
+        memcpy(key, r->keys[5], 65);
+        return;
+    }
+    for (uint32_t s = 0; s < 5; s++)
+        if (r->keys[s][0]) {
+            memcpy(key, r->keys[s], 65);
+            return;
+        }
+}
+
+/** @brief The key of work item idx: a table program, or a record with --recorded; false past the end. */
+static bool item_key(uint32_t idx, char key[65])
+{
+    if (!g_recs)
+        return nvn_shader_key_at(idx, key);
+    if (idx >= g_nrecs)
+        return false;
+    record_key(&g_recs[idx], key);
+    return true;
+}
 
 /** @brief Seconds on the monotonic clock. */
 static double now_s(void)
@@ -143,6 +182,10 @@ static void set_env(const opts *o)
     setenv("RELIFT_PIPELINE_CACHE", path, 1);
     setenv("RELIFT_NVN_TABLE_STAMP", "allow", 1);
     setenv("RELIFT_VIDEO", "headless", 1);
+    if (o->recorded)
+        setenv("RELIFT_COMPILE_CHECK_RECORDED", o->recorded, 1);
+    else
+        unsetenv("RELIFT_COMPILE_CHECK_RECORDED");
 }
 
 /** @brief The work a child thread does: the programs from first to first + count, taken in order. */
@@ -187,12 +230,12 @@ static void *child_thread(void *p)
             return NULL;
         uint32_t idx = w->first + i;
         char key[65], why[300];
-        if (!nvn_shader_key_at(idx, key))
+        if (!item_key(idx, key))
             return NULL;
         atomic_store(&w->st->prog[i], 1);
         atomic_store(&w->st->slot[a->id], idx + 1);
         inject_fault(idx);
-        bool ok = nvn_warm_check(key, why, sizeof why);
+        bool ok = g_recs ? nvn_warm_check_recorded(idx, why, sizeof why) : nvn_warm_check(key, why, sizeof why);
         if (!ok) {
             pthread_mutex_lock(&w->lock);
             fprintf(w->fail, "%u\t%s\t%s\n", idx, key, why);
@@ -209,6 +252,30 @@ static void *child_thread(void *p)
 static int run_child(const char *statefile, uint32_t first, uint32_t count, uint32_t nthreads)
 {
     nvn_texset_layout_only();
+    const char *recorded = getenv("RELIFT_COMPILE_CHECK_RECORDED");
+    if (recorded && *recorded) {
+        /* The device's own keys file is read when the device comes up; the records to check replace it after. */
+        bool up = nvn_vk_ready(), same = false;
+        g_recs = nvn_pipe_keys_read(recorded, &g_nrecs, &same);
+        if (!g_recs)
+            return 2;
+        nvn_pipe_rec *copy = malloc((size_t)(g_nrecs ? g_nrecs : 1) * sizeof *copy);
+        if (!copy)
+            return 2;
+        memcpy(copy, g_recs, (size_t)g_nrecs * sizeof *copy);
+        nvn_pipe_recorded_take(copy, g_nrecs);
+        char path[1300];
+        snprintf(path, sizeof path, "%s", statefile);
+        char *slash = strrchr(path, '/');
+        if (up && slash) {
+            snprintf(slash + 1, sizeof path - (size_t)(slash + 1 - path), "recorded-device");
+            FILE *d = fopen(path, "w");
+            if (d) {
+                fputs(same ? "this" : "another", d);
+                fclose(d);
+            }
+        }
+    }
     int fd = open(statefile, O_RDWR);
     if (fd < 0)
         return 2;
@@ -293,8 +360,9 @@ static void dump_spv(const opts *o, bad *b)
     if (!w)
         return;
     int stage;
-    static const char *const names[] = { "vertex", "fragment", "geometry", "tess-ctrl", "tess-eval", "compute" };
-    if (nvn_spirv_stage(w, n, &stage) && stage >= 0 && stage < 6)
+    static const char *const names[] = { "vertex", "fragment", "geometry", "tess-ctrl", "tess-eval", "compute", "task",
+                                          "mesh" };
+    if (nvn_spirv_stage(w, n, &stage) && stage >= 0 && stage < 8)
         snprintf(b->stage, sizeof b->stage, "%s", names[stage]);
     char dir[1200];
     snprintf(dir, sizeof dir, "%s/spv", o->work);
@@ -325,12 +393,24 @@ static void note_bad(const opts *o, report *r, uint32_t idx, const char *what, c
     bad *b = &r->list[r->n++];
     memset(b, 0, sizeof *b);
     b->index = idx;
-    nvn_shader_key_at(idx, b->key);
+    item_key(idx, b->key);
     snprintf(b->what, sizeof b->what, "%s", what);
     snprintf(b->why, sizeof b->why, "%s", why);
     dump_spv(o, b);
-    printf("%s: program %s (table index %u, %s) %s; spirv %s\n", what, b->key, idx, b->stage, why,
-           b->spv[0] ? b->spv : "unavailable");
+    if (g_recs && idx < g_nrecs) {
+        static const char *const kinds[] = { "?", "graphics pipeline", "compute pipeline", "program" };
+        const nvn_pipe_rec *rec = &g_recs[idx];
+        char what_rec[64];
+        if (rec->kind == NVN_REC_PROGRAM)
+            snprintf(what_rec, sizeof what_rec, "program recorded as stage %u", rec->k.topology);
+        else
+            snprintf(what_rec, sizeof what_rec, "%s", rec->kind < 4 ? kinds[rec->kind] : "?");
+        printf("%s: record %u (%s; program %s, translated as %s) %s; spirv %s\n", what, idx, what_rec, b->key,
+               b->stage, why, b->spv[0] ? b->spv : "unavailable");
+    } else {
+        printf("%s: program %s (table index %u, %s) %s; spirv %s\n", what, b->key, idx, b->stage, why,
+               b->spv[0] ? b->spv : "unavailable");
+    }
     fflush(stdout);
 }
 
@@ -356,6 +436,9 @@ static bool start_job(const opts *o, job *j, uint32_t first, uint32_t count, boo
     if (j->threads > count)
         j->threads = count;
     snprintf(j->statefile, sizeof j->statefile, "%s/state-%u", o->work, serial);
+    char failpath[1320];
+    snprintf(failpath, sizeof failpath, "%s.fail", j->statefile);
+    remove(failpath);
     int fd = open(j->statefile, O_RDWR | O_CREAT | O_TRUNC, 0666);
     size_t len = sizeof(state) + count;
     if (fd < 0 || ftruncate(fd, (off_t)len) != 0)
@@ -492,13 +575,20 @@ static int run_check(const opts *o, report *r)
     mkdir(path, 0777);
     snprintf(path, sizeof path, "%s/cache", o->work);
     mkdir(path, 0777);
-    uint32_t n = nvn_shader_count();
-    if (!n) {
+    if (!nvn_shader_count()) {
         fprintf(stderr, "no shader table in %s (table.rlspv)\n", o->dir);
         return 2;
     }
-    printf("compile-check: %u programs from %s, chunks of %u, %u children, %u threads each, work %s\n", n, o->dir,
-           o->chunk, o->jobs, o->threads, o->work);
+    uint32_t n = g_recs ? g_nrecs : nvn_shader_count();
+    snprintf(path, sizeof path, "%s/recorded-device", o->work);
+    remove(path);
+    if (g_recs)
+        printf("compile-check: %u records of %s with the programs of %s, chunks of %u, %u children, %u threads each, "
+               "work %s\n",
+               n, o->recorded, o->dir, o->chunk, o->jobs, o->threads, o->work);
+    else
+        printf("compile-check: %u programs from %s, chunks of %u, %u children, %u threads each, work %s\n", n, o->dir,
+               o->chunk, o->jobs, o->threads, o->work);
     queue q = { 0 };
     for (uint32_t at = 0; at < n; at += o->chunk)
         push_range(&q, at, n - at < o->chunk ? n - at : o->chunk, false);
@@ -591,7 +681,21 @@ static int run_check(const opts *o, report *r)
         }
         nap(100);
     }
-    printf("compile-check done: %u programs, %u not taken, %.0f s\n", n, r->n, now_s() - t0);
+    printf("compile-check done: %u %s, %u not taken, %.0f s\n", n, g_recs ? "records" : "programs", r->n,
+           now_s() - t0);
+    if (g_recs) {
+        snprintf(path, sizeof path, "%s/recorded-device", o->work);
+        char who[16] = "";
+        FILE *d = fopen(path, "r");
+        if (d) {
+            if (!fgets(who, sizeof who, d))
+                who[0] = 0;
+            fclose(d);
+        }
+        printf("records: made on %s\n", !strcmp(who, "this")      ? "this device and driver"
+                                         : !strcmp(who, "another") ? "another device or driver (a launch here ignores them)"
+                                                                   : "an unknown device (no child read them)");
+    }
     compare_device(o);
     snprintf(path, sizeof path, "%s/report.txt", o->work);
     FILE *f = fopen(path, "w");
@@ -637,6 +741,22 @@ static const uint32_t good_spv[] = {
     0x00000018, 0x00000019, 0x0003003e, 0x00000015, 0x0000001a, 0x000100fd, 0x00010038,
 };
 
+/**
+ * @brief A mesh program that writes nothing (spirv-as of a MeshEXT entry point calling OpSetMeshOutputsEXT 0, 0): the
+ * kind of program Ocarina's records named as a vertex program.
+ */
+static const uint32_t mesh_spv[] = {
+    0x07230203, 0x00010600, 0x00070000, 0x00000007, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
+    0x000014a3, 0x0006000a, 0x5f565053, 0x5f545845, 0x6873656d, 0x6168735f, 0x00726564, 0x0003000e,
+    0x00000000, 0x00000001, 0x0005000f, 0x000014f5, 0x00000001, 0x6e69616d, 0x00000000, 0x00060010,
+    0x00000001, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040010, 0x00000001, 0x0000001a,
+    0x00000001, 0x00040010, 0x00000001, 0x00001496, 0x00000001, 0x00030010, 0x00000001, 0x000014b2,
+    0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000004, 0x00000020,
+    0x00000000, 0x0004002b, 0x00000004, 0x00000005, 0x00000000, 0x00050036, 0x00000002, 0x00000001,
+    0x00000000, 0x00000003, 0x000200f8, 0x00000006, 0x000314af, 0x00000005, 0x00000005, 0x000100fd,
+    0x00010038,
+};
+
 /** @brief Writes a 40-byte table entry (key of 32 bytes made of byte, offset, words) at e. */
 static void put_entry(uint8_t *e, uint8_t byte, uint32_t off, uint32_t words)
 {
@@ -645,16 +765,98 @@ static void put_entry(uint8_t *e, uint8_t byte, uint32_t off, uint32_t words)
     memcpy(e + 36, &words, 4);
 }
 
+/** @brief The key, as hex, of the self-test table's program whose 32 key bytes are all byte. */
+static void table_key(uint8_t byte, char key[65])
+{
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", byte);
+}
+
 /**
- * @brief The self-test: plants a table of four programs in the work folder (a valid one, a module that is not
- * SPIR-V, one the child crashes on and one it hangs on, by RELIFT_COMPILE_CHECK_FAULT) and checks that the run names
- * the last three by the right kind and takes the first. Exit 77 when this machine has no Vulkan device.
+ * @brief The recorded half of the self-test: a keys file of three records over the self-test table (a vertex program
+ * as recorded by the warm-up, a graphics pipeline with the mesh program in the vertex stage, which the driver refuses as
+ * it refused Ocarina's 45 task and mesh records, and the same pipeline with the vertex program, which it takes) and a
+ * check that --recorded names the second and only it, and that the children read the records as another device's
+ * (the planted file names no device). 77 when this machine has no Vulkan device.
+ */
+static int self_test_recorded(opts *o)
+{
+    nvn_pipe_rec rec[3];
+    memset(rec, 0, sizeof rec);
+    rec[0].kind = NVN_REC_PROGRAM;
+    table_key(0x10, rec[0].keys[5]);
+    rec[1].kind = NVN_REC_GRAPHICS;
+    table_key(0x50, rec[1].keys[0]);
+    rec[2].kind = NVN_REC_GRAPHICS;
+    table_key(0x10, rec[2].keys[0]);
+    /* As the draw path records it: every attribute the vertex program reads is declared (Metal refuses a pipeline whose
+     * vertex program reads a location the vertex input leaves out; a recording never lacks one). */
+    rec[2].k.nattr = 1;
+    rec[2].k.attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0 };
+    rec[2].k.nbind = 1;
+    rec[2].k.bind[0] = (VkVertexInputBindingDescription){ 0, 16, VK_VERTEX_INPUT_RATE_VERTEX };
+    char path[1400];
+    snprintf(path, sizeof path, "%s/selftest-keys.bin", o->work);
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return 2;
+    uint8_t head[8 + 112 + 8] = { 'R', 'L', 'P', 'L', 'K', '0', '0', '1' };
+    uint32_t size = (uint32_t)sizeof(nvn_pipe_rec), count = 3;
+    memcpy(head + 8 + 112, &size, 4);
+    memcpy(head + 8 + 112 + 4, &count, 4);
+    fwrite(head, 1, sizeof head, f);
+    fwrite(rec, sizeof rec[0], 3, f);
+    fclose(f);
+    g_recs = nvn_pipe_keys_read(path, &g_nrecs, NULL);
+    if (!g_recs || g_nrecs != 3) {
+        printf("self-test: the planted keys file was not read back\n");
+        return 1;
+    }
+    o->recorded = path;
+    o->chunk = 3;
+    o->jobs = 1;
+    o->timeout = 30;
+    report r = { 0 };
+    int rc = run_check(o, &r);
+    o->recorded = NULL;
+    free(g_recs);
+    g_recs = NULL;
+    g_nrecs = 0;
+    for (uint32_t i = 0; i < r.n; i++)
+        if (strstr(r.list[i].why, "no host Vulkan"))
+            return 77;
+    char who[16] = "";
+    snprintf(path, sizeof path, "%s/recorded-device", o->work);
+    FILE *d = fopen(path, "r");
+    if (d) {
+        if (!fgets(who, sizeof who, d))
+            who[0] = 0;
+        fclose(d);
+    }
+    bool read = !strcmp(who, "another"), mesh_named = false, others_taken = true;
+    for (uint32_t i = 0; i < r.n; i++) {
+        mesh_named |= r.list[i].index == 1 && !strcmp(r.list[i].what, "refused") && strstr(r.list[i].key, "5050");
+        others_taken &= r.list[i].index == 1;
+    }
+    printf("self-test: records %s by the children, recorded mesh program as a vertex stage %s, recorded vertex program "
+           "and pipeline %s (exit %d)\n",
+           read ? "read" : "NOT READ", mesh_named ? "named" : "MISSED", others_taken ? "taken" : "REFUSED", rc);
+    return read && mesh_named && others_taken && rc == 1 ? 0 : 1;
+}
+
+/**
+ * @brief The self-test: plants a table of five programs in the work folder (a valid one, a module that is not
+ * SPIR-V, one the child crashes on and one it hangs on, by RELIFT_COMPILE_CHECK_FAULT, and a mesh program) and checks
+ * that the run names the second to fourth by the right kind and takes the first and last; then the recorded half
+ * (self_test_recorded). Exit 77 when this machine has no Vulkan device.
  */
 static int self_test(opts *o)
 {
     static const uint32_t bad_spv[] = { 0x07230203, 0x00010000, 0xdeadbeef, 0x12345678, 0xffffffff };
-    const uint32_t *mods[4] = { good_spv, bad_spv, good_spv, good_spv };
-    const uint32_t words[4] = { sizeof good_spv / 4, sizeof bad_spv / 4, sizeof good_spv / 4, sizeof good_spv / 4 };
+    enum { N = 5 };
+    const uint32_t *mods[N] = { good_spv, bad_spv, good_spv, good_spv, mesh_spv };
+    const uint32_t words[N] = { sizeof good_spv / 4, sizeof bad_spv / 4, sizeof good_spv / 4, sizeof good_spv / 4,
+                                sizeof mesh_spv / 4 };
     char dir[1300], path[1400];
     snprintf(dir, sizeof dir, "%s/selftest-table", o->work);
     mkdir(o->work, 0777);
@@ -663,18 +865,18 @@ static int self_test(opts *o)
     FILE *f = fopen(path, "wb");
     if (!f)
         return 2;
-    uint8_t head[12 + 4 * 40] = { 'R', 'L', 'S', 'P', 'V', '0', '0', '1', 4 };
+    uint8_t head[12 + N * 40] = { 'R', 'L', 'S', 'P', 'V', '0', '0', '1', N };
     uint32_t off = sizeof head;
-    for (uint32_t i = 0; i < 4; i++) {
+    for (uint32_t i = 0; i < N; i++) {
         put_entry(head + 12 + 40 * i, (uint8_t)(0x10 * (i + 1)), off, words[i]);
         off += 4 * words[i];
     }
     fwrite(head, 1, sizeof head, f);
-    for (uint32_t i = 0; i < 4; i++)
+    for (uint32_t i = 0; i < N; i++)
         fwrite(mods[i], 4, words[i], f);
     fclose(f);
     o->dir = dir;
-    o->chunk = 4;
+    o->chunk = N;
     o->jobs = 2;
     o->threads = 1;
     o->timeout = 5;
@@ -697,14 +899,17 @@ static int self_test(opts *o)
     for (uint32_t i = 0; i < r.n; i++) {
         bad_named |= r.list[i].index == 1 && !strcmp(r.list[i].what, "refused");
         crash_named |= r.list[i].index == 2 && !strcmp(r.list[i].what, "crash");
-        good_clean &= r.list[i].index != 0;
+        good_clean &= r.list[i].index != 0 && r.list[i].index != 4;
     }
     for (uint32_t i = 0; i < h.n; i++)
         hang_named |= h.list[i].index == 3 && !strcmp(h.list[i].what, "hang");
-    printf("self-test: bad module %s, crash %s, hang %s, valid module %s (exit %d, %d)\n",
+    printf("self-test: bad module %s, crash %s, hang %s, valid and mesh modules %s (exit %d, %d)\n",
            bad_named ? "named" : "MISSED", crash_named ? "named" : "MISSED", hang_named ? "named" : "MISSED",
            good_clean ? "taken" : "REFUSED", rc, rc2);
-    return bad_named && crash_named && hang_named && good_clean && rc == 1 && rc2 == 1 ? 0 : 1;
+    int rec = self_test_recorded(o);
+    if (rec == 77)
+        return 77;
+    return bad_named && crash_named && hang_named && good_clean && rc == 1 && rc2 == 1 && rec == 0 ? 0 : 1;
 }
 
 /** @brief Reads a field of this process's /proc/self/status in KiB (VmHWM: peak resident memory), 0 when it has none. */
@@ -796,7 +1001,7 @@ int main(int argc, char **argv)
         g_self = argv[0];
     }
     if (argc == 7 && !strcmp(argv[1], "--child")) {
-        opts o = { .dir = argv[2], .work = NULL };
+        opts o = { .dir = argv[2], .work = NULL, .recorded = getenv("RELIFT_COMPILE_CHECK_RECORDED") };
         char work[1300];
         snprintf(work, sizeof work, "%s", argv[3]);
         char *slash = strrchr(work, '/');
@@ -837,11 +1042,14 @@ int main(int argc, char **argv)
             selftest = true;
         else if (!strcmp(a, "--one") && has)
             one = argv[++i];
+        else if (!strcmp(a, "--recorded") && has)
+            o.recorded = argv[++i];
         else if (a[0] != '-' && !o.dir)
             o.dir = a;
         else {
             fprintf(stderr,
-                    "usage: %s TABLE_DIR [--device DEVICE_JSON] [--chunk N] [--jobs N] [--threads N] [--timeout S] "
+                    "usage: %s TABLE_DIR [--device DEVICE_JSON] [--recorded KEYS_FILE] [--chunk N] [--jobs N] [--threads N] "
+                    "[--timeout S] "
                     "[--reserve-mb M] [--work DIR]\n",
                     argv[0]);
             return 2;
@@ -852,8 +1060,8 @@ int main(int argc, char **argv)
     if (one)
         return run_one(&o, one);
     if (!o.dir) {
-        fprintf(stderr, "usage: %s TABLE_DIR [--device DEVICE_JSON] [--chunk N] [--jobs N] [--threads N] [--timeout S] "
-                        "[--reserve-mb M] [--work DIR]\n", argv[0]);
+        fprintf(stderr, "usage: %s TABLE_DIR [--device DEVICE_JSON] [--recorded KEYS_FILE] [--chunk N] [--jobs N] "
+                        "[--threads N] [--timeout S] [--reserve-mb M] [--work DIR]\n", argv[0]);
         return 2;
     }
     char tp[1300];
@@ -871,6 +1079,14 @@ int main(int argc, char **argv)
         o.work = wk;
     if (realpath(o.dir, dk))
         o.dir = dk;
+    char rk[PATH_MAX];
+    if (o.recorded) {
+        if (!realpath(o.recorded, rk) || !(g_recs = nvn_pipe_keys_read(rk, &g_nrecs, NULL))) {
+            fprintf(stderr, "%s is not a pipeline keys file of this runtime (pipeline-keys.bin)\n", o.recorded);
+            return 2;
+        }
+        o.recorded = rk;
+    }
     report r = { 0 };
     return run_check(&o, &r);
 }
