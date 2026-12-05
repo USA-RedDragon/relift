@@ -1,0 +1,169 @@
+/**
+ * @file spu_voice.c
+ * @brief The SPU's 24 voices and its mixer (ps1.h), one 44100 Hz step at a
+ * time: SPU-ADPCM block decoding with the loop flags and ENDX, the pitch
+ * counter with pitch modulation, 4-point Gaussian interpolation, the ADSR
+ * envelope, volume sweeps, the noise generator, key on and key off, voice
+ * IRQ9, and the stereo mix into the output stream.
+ *
+ * Facts: psx-spx "SPU ADPCM Samples", "SPU ADPCM Pitch", "SPU Volume and
+ * ADSR Generator", "SPU Voice Flags", "SPU Noise Generator" and "SPU
+ * Interrupt"; the ADPCM filter table is psx-spx "CDROM Format" (XA-ADPCM),
+ * which the SPU chapter refers to with filter 4 added.
+ */
+#include "ps1_int.h"
+
+#include <string.h>
+
+/** @brief psx-spx "4-Point Gaussian Interpolation", entries 000h to 1FFh. */
+static const int16_t GAUSS[512] = {
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    0, 0, 0, 0, 0, 0, 0, 1,
+    1, 1, 1, 2, 2, 2, 3, 3,
+    3, 4, 4, 5, 5, 6, 7, 7,
+    8, 9, 9, 10, 11, 12, 13, 14,
+    15, 16, 17, 18, 19, 21, 22, 24,
+    25, 27, 28, 30, 32, 33, 35, 37,
+    39, 41, 44, 46, 48, 51, 53, 56,
+    58, 61, 64, 67, 70, 73, 77, 80,
+    84, 87, 91, 95, 99, 103, 107, 111,
+    116, 120, 125, 130, 135, 140, 145, 150,
+    156, 161, 167, 173, 179, 186, 192, 199,
+    205, 212, 219, 227, 234, 242, 250, 257,
+    266, 274, 283, 291, 300, 309, 319, 328,
+    338, 348, 358, 369, 379, 390, 401, 412,
+    424, 436, 448, 460, 473, 485, 498, 512,
+    525, 539, 553, 567, 582, 597, 612, 627,
+    643, 659, 675, 692, 708, 726, 743, 761,
+    779, 797, 816, 835, 854, 874, 894, 914,
+    935, 956, 977, 999, 1020, 1043, 1066, 1089,
+    1112, 1136, 1160, 1184, 1209, 1234, 1260, 1286,
+    1312, 1339, 1366, 1394, 1422, 1450, 1479, 1508,
+    1537, 1567, 1598, 1628, 1660, 1691, 1723, 1756,
+    1789, 1822, 1856, 1890, 1924, 1959, 1995, 2031,
+    2067, 2104, 2141, 2179, 2217, 2256, 2295, 2334,
+    2374, 2415, 2456, 2497, 2539, 2582, 2624, 2668,
+    2712, 2756, 2801, 2846, 2892, 2938, 2985, 3032,
+    3079, 3128, 3176, 3225, 3275, 3325, 3376, 3427,
+    3479, 3531, 3584, 3637, 3691, 3745, 3799, 3855,
+    3910, 3967, 4023, 4081, 4138, 4197, 4255, 4315,
+    4374, 4435, 4495, 4557, 4619, 4681, 4744, 4807,
+    4871, 4935, 5000, 5065, 5131, 5197, 5264, 5332,
+    5399, 5468, 5536, 5606, 5676, 5746, 5817, 5888,
+    5959, 6032, 6104, 6177, 6251, 6325, 6400, 6475,
+    6550, 6626, 6702, 6779, 6856, 6934, 7012, 7091,
+    7170, 7249, 7329, 7409, 7490, 7571, 7653, 7735,
+    7817, 7900, 7983, 8066, 8150, 8234, 8319, 8404,
+    8489, 8575, 8661, 8748, 8834, 8922, 9009, 9097,
+    9185, 9273, 9362, 9451, 9541, 9630, 9720, 9811,
+    9901, 9992, 10083, 10174, 10266, 10358, 10450, 10542,
+    10635, 10727, 10820, 10913, 11007, 11100, 11194, 11288,
+    11382, 11476, 11571, 11665, 11760, 11855, 11950, 12045,
+    12140, 12236, 12331, 12427, 12522, 12618, 12714, 12809,
+    12905, 13001, 13097, 13193, 13289, 13385, 13481, 13577,
+    13673, 13769, 13865, 13961, 14056, 14152, 14248, 14343,
+    14439, 14534, 14630, 14725, 14820, 14915, 15010, 15104,
+    15199, 15293, 15387, 15481, 15575, 15669, 15762, 15855,
+    15948, 16041, 16133, 16226, 16317, 16409, 16500, 16592,
+    16682, 16773, 16863, 16953, 17042, 17131, 17220, 17308,
+    17396, 17484, 17571, 17658, 17744, 17830, 17916, 18001,
+    18086, 18170, 18254, 18337, 18420, 18502, 18584, 18665,
+    18746, 18826, 18905, 18985, 19063, 19141, 19219, 19295,
+    19372, 19447, 19522, 19597, 19671, 19744, 19816, 19888,
+    19959, 20030, 20100, 20169, 20238, 20306, 20373, 20439,
+    20505, 20570, 20634, 20698, 20760, 20822, 20884, 20944,
+    21004, 21063, 21121, 21178, 21235, 21290, 21345, 21399,
+    21452, 21505, 21556, 21607, 21657, 21706, 21754, 21801,
+    21848, 21893, 21938, 21982, 22025, 22066, 22107, 22148,
+    22187, 22225, 22262, 22299, 22334, 22369, 22402, 22435,
+    22467, 22498, 22527, 22556, 22584, 22611, 22637, 22662,
+    22686, 22709, 22731, 22752, 22772, 22791, 22809, 22826,
+    22842, 22857, 22872, 22885, 22897, 22908, 22918, 22927,
+    22935, 22942, 22948, 22953, 22957, 22960, 22962, 22963,
+};
+
+/** @brief psx-spx pos_xa_adpcm_table and neg_xa_adpcm_table, filters 0 to 4. */
+static const int32_t POS[5] = {0, 60, 115, 98, 122};
+static const int32_t NEG[5] = {0, 0, -52, -55, -60};
+
+enum { ADSR_ATTACK, ADSR_DECAY, ADSR_SUSTAIN, ADSR_RELEASE, ADSR_OFF };
+
+static int32_t clamp16(int32_t v) { return v < -0x8000 ? -0x8000 : v > 0x7FFF ? 0x7FFF : v; }
+
+
+/**
+ * @brief One envelope step for the given rate settings (psx-spx "Envelope
+ * Operation depending on Shift/Step/Mode/Direction"), shared by ADSR and
+ * the volume sweeps. step is the 2-bit step field (0 for the fixed "-8"
+ * steps), shift the 5-bit shift field.
+ *
+ * inferred: psx-spx's pseudocode adds to the counter and steps when bit 15
+ * is set, without saying what happens to the counter then; it is cleared
+ * here (otherwise bit 15 would stay set and every later cycle would step).
+ * Every increment divides 8000h, so clearing and keeping the remainder
+ * agree.
+ */
+
+/** @brief The ADSR step for voice v (psx-spx ADSR1 and ADSR2 fields). */
+
+/** @brief A volume register's step: direct mode sets the level to twice the 15-bit value, sweep mode moves it (psx-spx "Sweep Volume Mode"). */
+
+/** @brief A voice read the 16-byte block at a: IRQ9 when the IRQ address falls in it. inferred: psx-spx does not say which of the block's bytes match; any of them does here. */
+
+/**
+ * @brief Decodes the block at the voice's current address into its 28
+ * samples (psx-spx decode_28_nibbles, the SPU's 3-bit filter field).
+ *
+ * inferred: psx-spx gives shifts 13 to 15 acting as 9 for XA-ADPCM and
+ * calls the SPU's header "reportedly same as for CD-XA"; filters 5 to 7
+ * are not described, and act as 4 here. psx-spx writes the filter's
+ * rounding as "(old*f0 + older*f1 + 32)/64"; an arithmetic shift by 6 is
+ * used here, which differs from a truncating division by one for negative
+ * sums that are not multiples of 64.
+ */
+
+
+
+/** @brief The noise generator's step (psx-spx "SPU Noise Generator"). */
+
+/** @brief Voice v's output for this step, before volume: interpolated ADPCM or noise, times its envelope. Moves the pitch counter on. */
+
+/**
+ * @brief Key off then key on for the voices written since the last step,
+ * the noise step, each voice's output (in order, as pitch modulation reads
+ * the voice before), its envelope and volumes, then the mix.
+ *
+ * inferred: psx-spx gives no clamping points for the mix; the voice sum is
+ * clamped to 16 bits before the main volume and again after. A voice's
+ * output is (sample * ENVX) >> 15, then times each volume >> 15 (psx-spx
+ * gives the products but not their order or rounding). Pitch modulation's
+ * "VxOUTX(x-1)" is taken as the previous voice's output after its envelope
+ * and before its volume. Voices run while the SPU is disabled or muted;
+ * only the output is zero.
+ */
+void ps1_spu_voices_step(rl_ps1 *m)
+{
+    ps1_spu *s = &m->spu;
+        s->regs[(v * 0x10u + 0xC) >> 1] = (uint16_t)x->env;
+        s->regs[(0x200u + v * 4u) >> 1] = (uint16_t)x->vol[0];
+        s->regs[(0x202u + v * 4u) >> 1] = (uint16_t)x->vol[1];
+    }
+    s->regs[0x1B8 >> 1] = (uint16_t)s->main_vol[0];
+    s->regs[0x1BA >> 1] = (uint16_t)s->main_vol[1];
+    s->regs[0x19C >> 1] = (uint16_t)s->endx;
+    s->regs[0x19E >> 1] = (uint16_t)(s->endx >> 16);
+    uint16_t attr = s->regs[0x1AA >> 1];
+}
+
+void ps1_spu_key(ps1_spu *s, uint32_t off, uint16_t v)
+{
+    if (off == 0x188)
+        s->kon_pending |= v;
+    else if (off == 0x18A)
+        s->kon_pending |= (uint32_t)(v & 0xFFu) << 16;
+    else if (off == 0x18C)
+        s->koff_pending |= v;
+    else if (off == 0x18E)
+        s->koff_pending |= (uint32_t)(v & 0xFFu) << 16;
+}

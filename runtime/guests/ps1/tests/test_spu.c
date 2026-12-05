@@ -152,7 +152,7 @@ TEST(spu_transfer_at_the_irq_address_raises_irq9)
     rl_ps1_destroy(m);
 }
 
-/*
+/**
  * ps1-tests spu/memory-transfer testDMAWriteTiming (passes on a console): a
  * 1 KiB SyncMode 1 write in blocks of 16 words lets the CPU run between
  * blocks and ends between 1638 and 18022 cycles after the start.
@@ -195,7 +195,7 @@ TEST(spu_dma_write_slices_and_the_cpu_runs_between_blocks)
     rl_sched_destroy(s);
 }
 
-/*
+/**
  * Without a scheduler, a single jump of the clock over a whole sliced
  * transfer still moves each block at the cycle its request went up. Four
  * one-word blocks: the DMA hands its last block to the FIFO when the third
@@ -240,7 +240,7 @@ TEST(spu_sliced_write_ends_on_its_cycle_after_one_clock_jump)
     rl_ps1_destroy(m);
 }
 
-/* With a scheduler, the step that writes the FIFO raises IRQ9 at its cycle with no SPU access after it. */
+/** With a scheduler, the step that writes the FIFO raises IRQ9 at its cycle with no SPU access after it. */
 TEST(spu_irq9_comes_at_its_step_without_an_access)
 {
     rl_ps1 *m = rl_ps1_create();
