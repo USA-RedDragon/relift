@@ -26,6 +26,7 @@ struct rl_gc {
     /** @brief Whether the machine allocated mem1 (rl_gc_create) and frees it. */
     bool owns_mem1;
     rl_gc_exi exi;
+    uint8_t lc[RL_GC_LC_SIZE];
     uint64_t unmapped;
     rl_gc_uart_fn *uart_fn;
     void *uart_user;

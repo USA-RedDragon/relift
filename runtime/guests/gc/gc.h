@@ -34,6 +34,11 @@
 /** @brief The IPL chip's address of the debug UART, as its command word holds it. */
 #define RL_GC_UART_ADDR 0x20010000u
 
+/** @brief Bytes of the locked cache: half the L1 data cache, a scratchpad when HID2[LCE] is set. */
+#define RL_GC_LC_SIZE 0x4000u
+/** @brief Where the SDKs map the locked cache (DBAT3): its own store, not MEM1. */
+#define RL_GC_LC_BASE 0xE0000000u
+
 /** @brief The machine; opaque. */
 typedef struct rl_gc rl_gc;
 
@@ -89,6 +94,18 @@ rl_gc_boot_err rl_gc_boot_dol(rl_gc *m, const uint8_t *dol, size_t len, uint32_t
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n);
 /** @brief A CPU write of n (1, 2 or 4) bytes of v at virtual address a outside plain MEM1. */
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v);
+
+/** @brief The locked cache's 16 KiB (guest byte order). */
+uint8_t *rl_gc_lc(rl_gc *m);
+
+/**
+ * @brief The locked-cache DMA of a DMAL write with DMA_T set: dmau and dmal
+ * as the CPU holds them (750CL manual: MEM_ADDR and DMA_LEN_U in DMAU,
+ * LC_ADDR, DMA_LD, DMA_LEN_L and DMA_T in DMAL; a length of 0 lines is 128).
+ * Copies 32-byte lines between MEM1 and the locked cache, done at once.
+ * Returns 0, or -1 when the memory address is outside MEM1 (nothing copied).
+ */
+int rl_gc_lc_dma(rl_gc *m, uint32_t dmau, uint32_t dmal);
 
 /** @brief Accesses to addresses no device answers, since creation. */
 uint64_t rl_gc_unmapped(const rl_gc *m);
