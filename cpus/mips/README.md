@@ -75,7 +75,7 @@ The VR4300 modules stay at the crate root (`relift_cpu_mips::lift`,
 ## Load delay slots (R3000A)
 
 On the R3000A the value of a load (LB, LBU, LH, LHU, LW, LWL, LWR, and
-MFC0, MFC2, CFC2 and LWC2) reaches its register one instruction late: the
+MFC0, MFC2 and CFC2) reaches its register one instruction late: the
 instruction after the load still reads the old value. When that instruction
 writes the same register itself, its write wins and the loaded value is
 dropped. LWL and LWR after a load of the same register merge with the
