@@ -9,6 +9,10 @@
 //! - MEM: `MEMr` and `MEMw`, big-endian accesses.
 //! - BRANCH: `BranchTo`, a write of NIA.
 //! - SC: `SystemCall`.
+//! - RESERVE: `MEMr_reserve` and `MEMw_conditional`, the reservation.
+//! - FENCE: `H_Sync`, `LW_Sync`, `EIEIO_Sync` and `I_Sync`.
+//! - TRAP: `Trap`, the program interrupt of a trap instruction.
+//! - TB: `TimeBase`, the time base the runtime keeps.
 //! - DIV: `PPC_Div`, a division whose divisor the model has checked.
 //! - UNDEF: `UndefDiv` and `UndefHigh`, the profile's values where the ISA
 //!   leaves a result undefined.
@@ -64,6 +68,14 @@ const CUT: &[&str] = &[
     "PPC_Div",
     "UndefDiv",
     "UndefHigh",
+    "MEMr_reserve",
+    "MEMw_conditional",
+    "H_Sync",
+    "LW_Sync",
+    "EIEIO_Sync",
+    "I_Sync",
+    "Trap",
+    "TimeBase",
 ];
 
 impl Cpu for Ppc {
@@ -74,6 +86,7 @@ impl Cpu for Ppc {
     fn init_reg(_g: &mut Gen<'_, Ppc>, name: &str) -> Option<R<V>> {
         match name {
             "CIA" => Some(Ok(V::S(K::Bits(64), "st.pc()".into(), 0))),
+            "Impl64" => Some(Ok(V::S(K::Bits(1), "st.impl64()".into(), 0))),
             "Mode64" => Some(Ok(V::S(K::Bits(1), "st.mode64()".into(), 0))),
             _ => None,
         }
@@ -190,6 +203,41 @@ fn cut(g: &mut Gen<'_, Ppc>, name: &str, a: &[V]) -> R<Option<V>> {
             };
             g.dy(K::Bits(w), format!("st.{f}(b, {x}, {y}, {signed})"))
         }
+        "MEMr_reserve" => {
+            let n = g.cint(&a[1])?;
+            let x = value(g, &a[0])?;
+            let gd = g.gd();
+            g.dy(
+                K::Bits(8 * n as u32),
+                format!("st.load_reserve(b, {x}, {n}, {gd})"),
+            )
+        }
+        "MEMw_conditional" => {
+            let n = g.cint(&a[1])?;
+            let x = value(g, &a[0])?;
+            let d = value(g, &a[2])?;
+            let gd = g.gd();
+            g.dy(
+                K::Bits(1),
+                format!("st.store_conditional(b, {x}, {n}, {d}, {gd})"),
+            )
+        }
+        "H_Sync" | "LW_Sync" | "EIEIO_Sync" | "I_Sync" => {
+            let order = match name {
+                "H_Sync" => "SeqCst",
+                "I_Sync" => "Acquire",
+                _ => "AcqRel",
+            };
+            let gd = g.gd();
+            g.effect(format!("st.fence(b, Order::{order}, {gd});"));
+            V::Unit
+        }
+        "Trap" => {
+            let gd = g.gd();
+            g.effect(format!("st.trap(b, {gd});"));
+            V::Unit
+        }
+        "TimeBase" => g.dy(K::Bits(64), "st.time_base(b)".into()),
         "UndefHigh" => {
             let x = value(g, &a[0])?;
             let k = g.cint(&a[1])?;

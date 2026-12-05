@@ -1,8 +1,9 @@
-//! A whole program, lifted one instruction at a time and run on the IR
-//! interpreter: `tests/prog/kat.c` built for 32-bit and 64-bit big-endian
-//! PowerPC Linux by `tests/prog/build.sh`, whose output under QEMU
-//! (`qemu-ppc`, `qemu-ppc -cpu 750cl` and `qemu-ppc64`) is in
-//! `tests/prog/expected.txt`.
+//! Whole programs, lifted one instruction at a time and run on the IR
+//! interpreter: `tests/prog/kat.c` (compiled C) and `tests/prog/gpr.c`
+//! (inline assembly for the instructions compilers rarely emit), built for
+//! 32-bit and 64-bit big-endian PowerPC Linux by `tests/prog/build.sh`,
+//! whose output under QEMU (`qemu-ppc`, `qemu-ppc -cpu 750cl` and
+//! `qemu-ppc64`) is in `tests/prog/expected.txt`.
 
 use std::collections::HashMap;
 
@@ -57,7 +58,8 @@ fn load(elf: &[u8], mem: &mut FlatMemory) -> u64 {
     entry
 }
 
-/// Runs the program until it exits; gives its output and exit status.
+/// Runs the program until it exits, in the mode Linux runs it (64-bit
+/// mode on Xenon); gives its output and exit status.
 fn run(elf: &[u8], profile: Profile) -> (String, u64, usize) {
     let mut mem = FlatMemory {
         base: BASE,
@@ -66,7 +68,10 @@ fn run(elf: &[u8], profile: Profile) -> (String, u64, usize) {
     let mut st = State::new(regs::regs().len());
     let mut pc = load(elf, &mut mem);
     st.regs[regs::gpr(1).index()] = u128::from(BASE + SIZE as u64 - 0x1000);
-    let opts = Options { profile };
+    let opts = Options {
+        profile,
+        mode64: profile.is_64(),
+    };
     let mut cache: HashMap<u64, Block> = HashMap::new();
     let mut out = Vec::new();
     for steps in 0..20_000_000usize {
@@ -122,4 +127,18 @@ fn the_64_bit_program_matches_qemu_on_xenon() {
     let (out, status, _) = run(include_bytes!("prog/kat-ppc64"), Profile::Xenon);
     assert_eq!(out, expected("kat-ppc64"));
     assert_eq!(status & 0xFF, 117);
+}
+
+#[test]
+fn the_32_bit_register_program_matches_qemu_on_gekko() {
+    let (out, status, _) = run(include_bytes!("prog/gpr-ppc32"), Profile::Gekko);
+    assert_eq!(out, expected("gpr-ppc32"));
+    assert_eq!(status & 0xFF, 0);
+}
+
+#[test]
+fn the_64_bit_register_program_matches_qemu_on_xenon() {
+    let (out, status, _) = run(include_bytes!("prog/gpr-ppc64"), Profile::Xenon);
+    assert_eq!(out, expected("gpr-ppc64"));
+    assert_eq!(status & 0xFF, 0);
 }

@@ -36,7 +36,8 @@
 The integer, branch, condition register and load and store clauses of the
 Sail IBM POWER model (rems-project/sail `power/power.sail` at commit
 71db59830383b7db5316b5c99ccebe776fc837dc, BSD-2-Clause, the notice above),
-ported by relift from legacy Sail 1 to the Sail that `core/sail` reads:
+ported by relift from legacy Sail 1 to the Sail that `core/sail` reads
+(the clauses the model lacks are relift's own, in `ext.sail`):
 `dec` bit order (see `prelude.sail` for the index rule), `rGPR`/`wGPR`,
 `rCR`/`wCR` and the other cut functions for the register vectors, `BranchTo`
 for writes of NIA, and the changes `prelude.sail` lists. Each clause keeps
@@ -1059,21 +1060,347 @@ function clause execute (Mtspr(RS, spr)) = {
 
 union clause ast = Mfcr : bits(5)
 function clause decode (0b011111 @ RT : bits(5) @ 0b0 @ _ : bits(9) @ 0b0000010011 @ _ : bits(1)) = Some(Mfcr(RT))
-function clause execute (Mfcr(RT)) = wGPR(RT, EXTZ(rCRAll()))
+function clause execute (Mfcr(RT)) = MfcrAll(RT)
 
 union clause ast = Mtcrf : (bits(5), bits(8))
 function clause decode (0b011111 @ RS : bits(5) @ 0b0 @ FXM : bits(8) @ _ : bits(1) @ 0b0010010000 @ _ : bits(1)) = Some(Mtcrf(RS, FXM))
-function clause execute (Mtcrf(RS, FXM)) = {
-  let v : bits(32) = rGPR(RS)[31 .. 0];
-  if FXM[7] == bitone then wCRField(0b000, v[31 .. 28]);
-  if FXM[6] == bitone then wCRField(0b001, v[27 .. 24]);
-  if FXM[5] == bitone then wCRField(0b010, v[23 .. 20]);
-  if FXM[4] == bitone then wCRField(0b011, v[19 .. 16]);
-  if FXM[3] == bitone then wCRField(0b100, v[15 .. 12]);
-  if FXM[2] == bitone then wCRField(0b101, v[11 .. 8]);
-  if FXM[1] == bitone then wCRField(0b110, v[7 .. 4]);
-  if FXM[0] == bitone then wCRField(0b111, v[3 .. 0])
+function clause execute (Mtcrf(RS, FXM)) = MtcrfAll(RS, FXM)
+
+/* Extended add and subtract */
+
+union clause ast = Addme : (bits(5), bits(5), bits(1), bits(1))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ _ : bits(5) @ OE : bits(1) @ 0b011101010 @ Rc : bits(1)) = Some(Addme(RT, RA, OE, Rc))
+function clause execute (Addme(RT, RA, OE, Rc)) = {
+  let (temp, overflow, carry) = AddFlags(rGPR(RA), sail_ones(64), CA);
+  wGPR(RT, temp);
+  if Rc == 0b1 then {
+    var xer_so : bits(1) = SO;
+    if OE == 0b1 & overflow == 0b1 then xer_so = overflow;
+    set_overflow_cr0(temp, xer_so)
+  };
+  CA = carry;
+  if OE == 0b1 then set_SO_OV(overflow)
 }
+
+union clause ast = Subfme : (bits(5), bits(5), bits(1), bits(1))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ _ : bits(5) @ OE : bits(1) @ 0b011101000 @ Rc : bits(1)) = Some(Subfme(RT, RA, OE, Rc))
+function clause execute (Subfme(RT, RA, OE, Rc)) = {
+  let (temp, overflow, carry) = AddFlags(not_vec(rGPR(RA)), sail_ones(64), CA);
+  wGPR(RT, temp);
+  if Rc == 0b1 then {
+    var xer_so : bits(1) = SO;
+    if OE == 0b1 & overflow == 0b1 then xer_so = overflow;
+    set_overflow_cr0(temp, xer_so)
+  };
+  CA = carry;
+  if OE == 0b1 then set_SO_OV(overflow)
+}
+
+union clause ast = Addze : (bits(5), bits(5), bits(1), bits(1))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ _ : bits(5) @ OE : bits(1) @ 0b011001010 @ Rc : bits(1)) = Some(Addze(RT, RA, OE, Rc))
+function clause execute (Addze(RT, RA, OE, Rc)) = {
+  let (temp, overflow, carry) = AddFlags(rGPR(RA), zeros(64), CA);
+  wGPR(RT, temp);
+  if Rc == 0b1 then {
+    var xer_so : bits(1) = SO;
+    if OE == 0b1 & overflow == 0b1 then xer_so = overflow;
+    set_overflow_cr0(temp, xer_so)
+  };
+  CA = carry;
+  if OE == 0b1 then set_SO_OV(overflow)
+}
+
+union clause ast = Subfze : (bits(5), bits(5), bits(1), bits(1))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ _ : bits(5) @ OE : bits(1) @ 0b011001000 @ Rc : bits(1)) = Some(Subfze(RT, RA, OE, Rc))
+function clause execute (Subfze(RT, RA, OE, Rc)) = {
+  let (temp, overflow, carry) = AddFlags(not_vec(rGPR(RA)), zeros(64), CA);
+  wGPR(RT, temp);
+  if Rc == 0b1 then {
+    var xer_so : bits(1) = SO;
+    if OE == 0b1 & overflow == 0b1 then xer_so = overflow;
+    set_overflow_cr0(temp, xer_so)
+  };
+  CA = carry;
+  if OE == 0b1 then set_SO_OV(overflow)
+}
+
+/* Update-indexed loads and stores */
+
+union clause ast = Lhzux : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0100110111 @ _ : bits(1)) = Some(Lhzux(RT, RA, RB))
+function clause execute (Lhzux(RT, RA, RB)) = {
+  let ea = EA(add_bits(rGPR(RA), rGPR(RB)));
+  let v = MEMr(ea, 2);
+  wGPR(RA, ea);
+  wGPR(RT, EXTZ(v))
+}
+
+union clause ast = Lhaux : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0101110111 @ _ : bits(1)) = Some(Lhaux(RT, RA, RB))
+function clause execute (Lhaux(RT, RA, RB)) = {
+  let ea = EA(add_bits(rGPR(RA), rGPR(RB)));
+  let v = MEMr(ea, 2);
+  wGPR(RA, ea);
+  wGPR(RT, EXTS(v))
+}
+
+union clause ast = Lwaux : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0101110101 @ _ : bits(1)) = Some(Lwaux(RT, RA, RB))
+function clause execute (Lwaux(RT, RA, RB)) = {
+  let ea = EA(add_bits(rGPR(RA), rGPR(RB)));
+  let v = MEMr(ea, 4);
+  wGPR(RA, ea);
+  wGPR(RT, EXTS(v))
+}
+
+union clause ast = Ldux : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0000110101 @ _ : bits(1)) = Some(Ldux(RT, RA, RB))
+function clause execute (Ldux(RT, RA, RB)) = {
+  let ea = EA(add_bits(rGPR(RA), rGPR(RB)));
+  let v = MEMr(ea, 8);
+  wGPR(RA, ea);
+  wGPR(RT, v)
+}
+
+union clause ast = Sthux : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0110110111 @ _ : bits(1)) = Some(Sthux(RS, RA, RB))
+function clause execute (Sthux(RS, RA, RB)) = {
+  let ea = EA(add_bits(rGPR(RA), rGPR(RB)));
+  MEMw(ea, 2, rGPR(RS)[15 .. 0]);
+  wGPR(RA, ea)
+}
+
+/* Byte-reversed loads and stores */
+
+union clause ast = Lhbrx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1100010110 @ _ : bits(1)) = Some(Lhbrx(RT, RA, RB))
+function clause execute (Lhbrx(RT, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let d : bits(16) = MEMr(ea, 2);
+  wGPR(RT, EXTZ(d[7 .. 0] @ d[15 .. 8]))
+}
+
+union clause ast = Lwbrx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1000010110 @ _ : bits(1)) = Some(Lwbrx(RT, RA, RB))
+function clause execute (Lwbrx(RT, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let d : bits(32) = MEMr(ea, 4);
+  wGPR(RT, EXTZ(d[7 .. 0] @ d[15 .. 8] @ d[23 .. 16] @ d[31 .. 24]))
+}
+
+union clause ast = Ldbrx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1000010100 @ _ : bits(1)) = Some(Ldbrx(RT, RA, RB))
+function clause execute (Ldbrx(RT, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let d : bits(64) = MEMr(ea, 8);
+  wGPR(RT, d[7 .. 0] @ d[15 .. 8] @ d[23 .. 16] @ d[31 .. 24] @ d[39 .. 32] @ d[47 .. 40] @ d[55 .. 48] @ d[63 .. 56])
+}
+
+union clause ast = Sthbrx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1110010110 @ _ : bits(1)) = Some(Sthbrx(RS, RA, RB))
+function clause execute (Sthbrx(RS, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let s : bits(64) = rGPR(RS);
+  MEMw(ea, 2, s[7 .. 0] @ s[15 .. 8])
+}
+
+union clause ast = Stwbrx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1010010110 @ _ : bits(1)) = Some(Stwbrx(RS, RA, RB))
+function clause execute (Stwbrx(RS, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let s : bits(64) = rGPR(RS);
+  MEMw(ea, 4, s[7 .. 0] @ s[15 .. 8] @ s[23 .. 16] @ s[31 .. 24])
+}
+
+union clause ast = Stdbrx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1010010100 @ _ : bits(1)) = Some(Stdbrx(RS, RA, RB))
+function clause execute (Stdbrx(RS, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let s : bits(64) = rGPR(RS);
+  MEMw(ea, 8, s[7 .. 0] @ s[15 .. 8] @ s[23 .. 16] @ s[31 .. 24] @ s[39 .. 32] @ s[47 .. 40] @ s[55 .. 48] @ s[63 .. 56])
+}
+
+/* Load and store multiple, string immediate */
+
+union clause ast = Lmw : (bits(5), bits(5), bits(16))
+function clause decode (0b101110 @ RT : bits(5) @ RA : bits(5) @ D : bits(16)) = Some(Lmw(RT, RA, D))
+function clause execute (Lmw(RT, RA, D)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = add_bits(b, EXTS(D));
+  foreach (r from unsigned(RT) to 31) {
+    let v = MEMr(EA(add_bits(ea, get_slice_int(64, 4 * (r - unsigned(RT)), 0))), 4);
+    wGPR(get_slice_int(5, r, 0), EXTZ(v))
+  }
+}
+
+union clause ast = Stmw : (bits(5), bits(5), bits(16))
+function clause decode (0b101111 @ RS : bits(5) @ RA : bits(5) @ D : bits(16)) = Some(Stmw(RS, RA, D))
+function clause execute (Stmw(RS, RA, D)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = add_bits(b, EXTS(D));
+  foreach (r from unsigned(RS) to 31) {
+    MEMw(EA(add_bits(ea, get_slice_int(64, 4 * (r - unsigned(RS)), 0))), 4, rGPR(get_slice_int(5, r, 0))[31 .. 0])
+  }
+}
+
+union clause ast = Lswi : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ NB : bits(5) @ 0b1001010101 @ _ : bits(1)) = Some(Lswi(RT, RA, NB))
+function clause execute (Lswi(RT, RA, NB)) = {
+  let ea : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let n : int = if NB == 0b00000 then 32 else unsigned(NB);
+  foreach (k from 0 to (n - 1) by 4) {
+    let b0 : bits(8) = MEMr(EA(add_bits(ea, get_slice_int(64, k, 0))), 1);
+    let b1 : bits(8) = if k + 1 < n then MEMr(EA(add_bits(ea, get_slice_int(64, k + 1, 0))), 1) else 0x00;
+    let b2 : bits(8) = if k + 2 < n then MEMr(EA(add_bits(ea, get_slice_int(64, k + 2, 0))), 1) else 0x00;
+    let b3 : bits(8) = if k + 3 < n then MEMr(EA(add_bits(ea, get_slice_int(64, k + 3, 0))), 1) else 0x00;
+    wGPR(get_slice_int(5, unsigned(RT) + tdiv_int(k, 4), 0), EXTZ(b0 @ b1 @ b2 @ b3))
+  }
+}
+
+union clause ast = Stswi : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ NB : bits(5) @ 0b1011010101 @ _ : bits(1)) = Some(Stswi(RS, RA, NB))
+function clause execute (Stswi(RS, RA, NB)) = {
+  let ea : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let n : int = if NB == 0b00000 then 32 else unsigned(NB);
+  foreach (k from 0 to (n - 1)) {
+    let w : bits(64) = rGPR(get_slice_int(5, unsigned(RS) + tdiv_int(k, 4), 0));
+    let sh : int = 24 - 8 * tmod_int(k, 4);
+    MEMw(EA(add_bits(ea, get_slice_int(64, k, 0))), 1, slice(w, sh, 8))
+  }
+}
+
+/* Load and reserve, store conditional */
+
+union clause ast = Lwarx : (bits(5), bits(5), bits(5), bits(1))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0000010100 @ EH : bits(1)) = Some(Lwarx(RT, RA, RB, EH))
+function clause execute (Lwarx(RT, RA, RB, EH)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  wGPR(RT, EXTZ(MEMr_reserve(ea, 4)))
+}
+
+union clause ast = Stwcx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0010010110 @ 0b1) = Some(Stwcx(RS, RA, RB))
+function clause execute (Stwcx(RS, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let status : bits(1) = MEMw_conditional(ea, 4, rGPR(RS)[31 .. 0]);
+  wCRField(0b000, 0b00 @ status @ SO)
+}
+
+union clause ast = Ldarx : (bits(5), bits(5), bits(5), bits(1))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0001010100 @ EH : bits(1)) = Some(Ldarx(RT, RA, RB, EH))
+function clause execute (Ldarx(RT, RA, RB, EH)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  wGPR(RT, MEMr_reserve(ea, 8))
+}
+
+union clause ast = Stdcx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0011010110 @ 0b1) = Some(Stdcx(RS, RA, RB))
+function clause execute (Stdcx(RS, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  let status : bits(1) = MEMw_conditional(ea, 8, rGPR(RS));
+  wCRField(0b000, 0b00 @ status @ SO)
+}
+
+/* Condition register and XER moves */
+
+union clause ast = Mcrxr : bits(3)
+function clause decode (0b011111 @ BF : bits(3) @ _ : bits(2) @ _ : bits(5) @ _ : bits(5) @ 0b1000000000 @ _ : bits(1)) = Some(Mcrxr(BF))
+function clause execute (Mcrxr(BF)) = {
+  wCRField(BF, SO @ OV @ CA @ 0b0);
+  SO = 0b0;
+  OV = 0b0;
+  CA = 0b0
+}
+
+union clause ast = Mtocrf : (bits(5), bits(8))
+function clause decode (0b011111 @ RS : bits(5) @ 0b1 @ FXM : bits(8) @ _ : bits(1) @ 0b0010010000 @ _ : bits(1)) = Some(Mtocrf(RS, FXM))
+function clause execute (Mtocrf(RS, FXM)) = {
+  let v : bits(32) = rGPR(RS)[31 .. 0];
+  if Impl64 == 0b0 then MtcrfAll(RS, FXM)
+  else if FXM == 0x80 then wCRField(0b000, v[31 .. 28])
+  else if FXM == 0x40 then wCRField(0b001, v[27 .. 24])
+  else if FXM == 0x20 then wCRField(0b010, v[23 .. 20])
+  else if FXM == 0x10 then wCRField(0b011, v[19 .. 16])
+  else if FXM == 0x08 then wCRField(0b100, v[15 .. 12])
+  else if FXM == 0x04 then wCRField(0b101, v[11 .. 8])
+  else if FXM == 0x02 then wCRField(0b110, v[7 .. 4])
+  else if FXM == 0x01 then wCRField(0b111, v[3 .. 0])
+  else throw(Error_Undefined())
+}
+
+union clause ast = Mfocrf : (bits(5), bits(8))
+function clause decode (0b011111 @ RT : bits(5) @ 0b1 @ FXM : bits(8) @ _ : bits(1) @ 0b0000010011 @ _ : bits(1)) = Some(Mfocrf(RT, FXM))
+function clause execute (Mfocrf(RT, FXM)) = {
+  let c : bits(32) = rCRAll();
+  if Impl64 == 0b0 then MfcrAll(RT)
+  else if FXM == 0x80 then wGPR(RT, EXTZ(c[31 .. 28] @ zeros(28)))
+  else if FXM == 0x40 then wGPR(RT, EXTZ(c[27 .. 24] @ zeros(24)))
+  else if FXM == 0x20 then wGPR(RT, EXTZ(c[23 .. 20] @ zeros(20)))
+  else if FXM == 0x10 then wGPR(RT, EXTZ(c[19 .. 16] @ zeros(16)))
+  else if FXM == 0x08 then wGPR(RT, EXTZ(c[15 .. 12] @ zeros(12)))
+  else if FXM == 0x04 then wGPR(RT, EXTZ(c[11 .. 8] @ zeros(8)))
+  else if FXM == 0x02 then wGPR(RT, EXTZ(c[7 .. 4] @ zeros(4)))
+  else if FXM == 0x01 then wGPR(RT, EXTZ(c[3 .. 0]))
+  else throw(Error_Undefined())
+}
+
+/* Rotate doubleword by register */
+
+union clause ast = Rldcl : (bits(5), bits(5), bits(5), bits(6), bits(1))
+function clause decode (0b011110 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ mb : bits(6) @ 0b1000 @ Rc : bits(1)) = Some(Rldcl(RS, RA, RB, mb, Rc))
+function clause execute (Rldcl(RS, RA, RB, mb, Rc)) = {
+  let r : bits(64) = ROTLR(rGPR(RS), rGPR(RB)[5 .. 0]);
+  let b : bits(6) = mb[0 .. 0] @ mb[5 .. 1];
+  let temp : bits(64) = and_vec(r, MASK(unsigned(b), 63));
+  wGPR(RA, temp);
+  if Rc == 0b1 then set_overflow_cr0(temp, SO)
+}
+
+union clause ast = Rldcr : (bits(5), bits(5), bits(5), bits(6), bits(1))
+function clause decode (0b011110 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ me : bits(6) @ 0b1001 @ Rc : bits(1)) = Some(Rldcr(RS, RA, RB, me, Rc))
+function clause execute (Rldcr(RS, RA, RB, me, Rc)) = {
+  let r : bits(64) = ROTLR(rGPR(RS), rGPR(RB)[5 .. 0]);
+  let e : bits(6) = me[0 .. 0] @ me[5 .. 1];
+  let temp : bits(64) = and_vec(r, MASK(0, unsigned(e)));
+  wGPR(RA, temp);
+  if Rc == 0b1 then set_overflow_cr0(temp, SO)
+}
+
+/* Storage control */
+
+union clause ast = Sync : bits(2)
+function clause decode (0b011111 @ _ : bits(3) @ L : bits(2) @ _ : bits(5) @ _ : bits(5) @ 0b1001010110 @ _ : bits(1)) = Some(Sync(L))
+function clause execute (Sync(L)) = if L == 0b01 then LW_Sync() else H_Sync()
+
+union clause ast = Dcbf : (bits(5), bits(5))
+function clause decode (0b011111 @ _ : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0001010110 @ _ : bits(1)) = Some(Dcbf(RA, RB))
+function clause execute (Dcbf(RA, RB)) = ()
+
+union clause ast = Dcbst : (bits(5), bits(5))
+function clause decode (0b011111 @ _ : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0000110110 @ _ : bits(1)) = Some(Dcbst(RA, RB))
+function clause execute (Dcbst(RA, RB)) = ()
+
+union clause ast = Dcbt : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ TH : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0100010110 @ _ : bits(1)) = Some(Dcbt(TH, RA, RB))
+function clause execute (Dcbt(TH, RA, RB)) = ()
+
+union clause ast = Dcbtst : (bits(5), bits(5))
+function clause decode (0b011111 @ _ : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0011110110 @ _ : bits(1)) = Some(Dcbtst(RA, RB))
+function clause execute (Dcbtst(RA, RB)) = ()
+
+union clause ast = Icbi : (bits(5), bits(5))
+function clause decode (0b011111 @ _ : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1111010110 @ _ : bits(1)) = Some(Icbi(RA, RB))
+function clause execute (Icbi(RA, RB)) = ()
 
 /* Decode and execute one word (relift's driver, not part of the model). */
 
