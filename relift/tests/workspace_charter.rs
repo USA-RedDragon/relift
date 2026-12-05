@@ -137,6 +137,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-rtables",
+        why: "the data form of the Sail lifting templates and its interpreter, run while relift lifts; lift time only, over the IR",
+        normal: &["relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-sail",
         why: "the shared Sail frontend (parser, model tables, staged evaluator) for template generators; a leaf that knows no CPU and no guest",
         normal: NONE,
@@ -229,7 +236,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-cpu-arm64",
         why: "the ARM64 frontend, over the IR and the guest contract only",
-        normal: &["relift-guest", "relift-ir"],
+        normal: &["relift-guest", "relift-ir", "relift-rtables"],
         dev: NONE,
         build: NONE,
     },
@@ -369,7 +376,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-cpu-x86-rt",
         why: "what the x86 frontend shares with its generated template crates: the decoder, the register files and the template runtime",
-        normal: &["relift-ir"],
+        normal: &["relift-ir", "relift-rtables"],
         dev: NONE,
         build: NONE,
     },
@@ -1388,6 +1395,46 @@ fn no_member_reaches_a_generator() {
     report("generators", broken);
 }
 
+/// `core/rtables` is lift time only: the crates that write or run emitted
+/// code (the C and WebAssembly emitters, the run-time code interpreter, the
+/// host target list) reach it by no route, and it reaches only `core/ir`.
+#[test]
+fn template_tables_stay_out_of_emitted_code() {
+    let ws = workspace();
+    let tables = ws.id_of("relift-rtables");
+    let users: Vec<_> = ws
+        .in_folder(|f| *f == Folder::Cpus)
+        .into_iter()
+        .filter(|(id, _)| ws.closure(id).contains_key(tables))
+        .collect();
+    assert!(
+        !users.is_empty(),
+        "control: no cpus/ member reaches relift-rtables, so this rule checks nothing"
+    );
+    let reached: Vec<_> = ws
+        .members_reached(tables)
+        .into_iter()
+        .map(|(r, _)| r.rel.clone())
+        .collect();
+    assert_eq!(reached, ["core/ir"], "relift-rtables reaches only core/ir");
+    let mut broken = Vec::new();
+    for name in [
+        "relift-emit",
+        "relift-emit-wasm",
+        "relift-rtcode",
+        "relift-host",
+    ] {
+        let id = ws.id_of(name);
+        if let Some(route) = ws.closure(id).get(tables) {
+            broken.push(format!(
+                "{name} reaches relift-rtables: {}",
+                render(ws, id, route)
+            ));
+        }
+    }
+    report("relift-rtables stays out of emitted code", broken);
+}
+
 /// Nothing under `core/` reaches anything under `cpus/`, `guests/` or
 /// `testguest/` by any route: the core knows no CPU and no guest.
 #[test]
@@ -1435,7 +1482,8 @@ fn core_reaches_no_cpu_and_no_guest() {
     report("core/ reaches no CPU and no guest", broken);
 }
 
-/// `cpus/` crates reach only `core/ir` and `core/guest` among the members,
+/// `cpus/` crates reach only `core/ir` and `core/guest` among the members
+/// (and `core/rtables`, the lift-time template tables, where they use it),
 /// and the crates of their own CPU: a crate in a folder under `cpus/<cpu>/`
 /// (the generator aside) its frontend `cpus/<cpu>`, the frontend its parts
 /// (the x86 frontend dispatches to its generated template crates), and no
@@ -1444,6 +1492,7 @@ fn core_reaches_no_cpu_and_no_guest() {
 fn cpus_reach_only_ir_and_guest() {
     let ws = workspace();
     let allowed = ["core/ir", "core/guest"];
+    let optional = ["core/rtables"];
     let cpus = ws.in_folder(|f| *f == Folder::Cpus);
     assert!(!cpus.is_empty(), "control: no member under cpus/");
     let frontend = |rel: &str| rel.split('/').take(2).collect::<Vec<_>>().join("/");
@@ -1485,7 +1534,7 @@ fn cpus_reach_only_ir_and_guest() {
         }
         for (r, route) in reached {
             let mine = r.rel == own || r.rel.starts_with(&format!("{own}/"));
-            if !allowed.contains(&r.rel.as_str()) && !mine {
+            if !allowed.contains(&r.rel.as_str()) && !optional.contains(&r.rel.as_str()) && !mine {
                 broken.push(format!(
                     "{} reaches {}: {}",
                     m.name,
