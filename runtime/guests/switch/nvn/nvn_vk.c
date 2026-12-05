@@ -3742,6 +3742,23 @@ static uint32_t g_fail_submits;
 
 void nvn_vk_test_fail_submit(uint32_t n) { g_fail_submits = n; }
 
+uint64_t nvn_vk_test_submit_batch(void)
+{
+    pthread_once(&g.once, bring_up);
+    if (!g.ok || !g.timeline_ok)
+        return 0;
+    nvn_lock();
+    replay r = { 0 };
+    uint64_t seq = 0;
+    if (nvn_vk_settle() && nvn_vk_begin(&r)) {
+        nvn_vk_barrier(g.cb);
+        if (nvn_vk_submit(&r))
+            seq = nvn_vk_submitted();
+    }
+    nvn_unlock();
+    return seq;
+}
+
 static void spec_clear(void);
 
 void nvn_vk_test_clear_lost(void)

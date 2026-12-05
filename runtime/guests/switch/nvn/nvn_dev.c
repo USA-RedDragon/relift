@@ -2779,6 +2779,25 @@ void nvn_sync_wait_report(double frames)
 
 static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem);
 
+bool nvn_sync_wait_direct(bool queued, uint64_t seq, uint64_t submitted)
+{
+    return !queued && seq && seq <= submitted;
+}
+
+/**
+ * @brief RELIFT_NVN_SYNC_DIRECT (on, 0 off): nvnSyncWait on a sync whose signal is in place and names batches already
+ * handed to the device (nvn_sync_wait_direct) waits for the device through them, not for the render thread to run
+ * every job posted before the wait. Those jobs (a later frame's submits) cannot change what the sync waits for, and
+ * the console's wait does not wait for them: FE's render thread waited ~35 ms per present for the replay of the frame
+ * it had just submitted.
+ */
+static bool sync_direct_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_SYNC_DIRECT", &on, &is_ab) == 1;
+}
+
 uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
 {
     bool poll = c->x[1] == 0;
@@ -2815,6 +2834,12 @@ static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
                         : timeout == UINT64_MAX ? (later ? "nvnSyncWait no timeout, later batches queued"
                                                          : "nvnSyncWait no timeout")
                                                 : (later ? "nvnSyncWait timed, later batches queued" : "nvnSyncWait timed");
+        if (nvn_render_thread_on() && sync_direct_on() &&
+            nvn_sync_wait_direct(nvn_sync_has_queued(c->x[0]), s->seq, nvn_vk_submitted()) &&
+            nvn_vk_sync_retire(s->seq)) {
+            c->x[0] = SYNC_CONDITION_SATISFIED;
+            return nvn_ret(c);
+        }
         if (nvn_render_thread_on() && nvn_async_post_at("nvnSyncWait", settle_run, (void *)(uintptr_t)s->seq)) {
             c->x[0] = SYNC_CONDITION_SATISFIED;
             return nvn_ret(c);
