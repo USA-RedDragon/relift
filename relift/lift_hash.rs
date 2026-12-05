@@ -28,6 +28,7 @@ pub const CRATES: &[&str] = &[
     "core/names",
     "core/objfile",
     "core/proc",
+    "core/rtables",
     "cpus/arm32",
     "cpus/arm32/analyze",
     "cpus/arm64",
