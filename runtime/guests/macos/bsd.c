@@ -39,7 +39,18 @@ enum {
     D_ENOTTY = 25,
     D_ENOSYS = 78,
     D_ENOTSUP = 45,
+    D_ENOSPC = 28,
 };
+
+const char *mac_host_path(const char *guest, char *buf, size_t n)
+{
+    size_t k = strlen(MAC_CACHE_GUEST_PATH);
+    if (strncmp(guest, MAC_CACHE_GUEST_PATH, k) == 0) {
+        snprintf(buf, n, "%s%s", mac.prog->cache_path, guest + k);
+        return buf;
+    }
+    return guest;
+}
 
 static mac_fd *fd_of(uint64_t fd) { return fd < MAC_FDS && mac.fds[fd].used ? &mac.fds[fd] : NULL; }
 
@@ -102,7 +113,8 @@ static int do_open(int64_t dirfd, uint64_t path_at, uint64_t flags, uint64_t mod
             f->used = false;
             return D_EBADF;
         }
-        f->host = openat(d, path, host_flags(flags), (mode_t)mode);
+        char hp[1024];
+        f->host = openat(d, mac_host_path(path, hp, sizeof hp), host_flags(flags), (mode_t)mode);
         if (f->host < 0) {
             f->used = false;
             return mac_errno(errno);
@@ -154,6 +166,9 @@ static int do_fstat(uint64_t fd, uint64_t at)
         st.st_blocks = (blkcnt_t)((f->size + 511) / 512);
     } else if (fstat(f->host, &st) != 0) {
         return mac_errno(errno);
+    } else if (strcmp(f->path, MAC_CACHE_GUEST_PATH) == 0) {
+        st.st_dev = (dev_t)MAC_CACHE_FSID;
+        st.st_ino = (ino_t)MAC_CACHE_INODE;
     }
     put_stat(at, &st);
     return 0;
@@ -165,8 +180,14 @@ static int do_stat(int64_t dirfd, uint64_t path_at, uint64_t at, bool nofollow)
     if (!mac_get_str(path, path_at, sizeof path))
         return D_EFAULT;
     struct stat st;
-    if (fstatat(host_dir(dirfd), path, &st, nofollow ? AT_SYMLINK_NOFOLLOW : 0) != 0)
+    char hp[1024];
+    const char *host = mac_host_path(path, hp, sizeof hp);
+    if (fstatat(host_dir(dirfd), host, &st, nofollow ? AT_SYMLINK_NOFOLLOW : 0) != 0)
         return mac_errno(errno);
+    if (host != path && strcmp(path, MAC_CACHE_GUEST_PATH) == 0) {
+        st.st_dev = (dev_t)MAC_CACHE_FSID;
+        st.st_ino = (ino_t)MAC_CACHE_INODE;
+    }
     put_stat(at, &st);
     return 0;
 }
@@ -571,6 +592,21 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     }
     case 381:
         return do_mac_syscall(a[0], a[1], a[2]);
+    case 427: {
+        uint32_t fsid[2] = { 0, 0 };
+        rl_vm_kernel_read(&mac.vm, fsid, a[2], 8);
+        if (fsid[0] != MAC_CACHE_FSID || a[3] != MAC_CACHE_INODE) {
+            rl_report_unknown(0x4653475041544800ull, "macos", "fsgetpath of fsid 0x%x inode 0x%llx is not answered (ENOENT)", fsid[0],
+                              (unsigned long long)a[3]);
+            return D_ENOENT;
+        }
+        uint64_t need = sizeof MAC_CACHE_GUEST_PATH;
+        if (a[1] < need)
+            return D_ENOSPC;
+        rl_vm_kernel_write(&mac.vm, a[0], MAC_CACHE_GUEST_PATH, need);
+        r[0] = need;
+        return 0;
+    }
     case 202:
         return do_sysctl(a[0], a[1], a[2], a[3], a[4], a[5]);
     case 274:

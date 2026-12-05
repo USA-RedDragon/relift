@@ -53,6 +53,18 @@ typedef struct mac_state {
 
 extern mac_state mac;
 
+/**
+ * @brief Where the Mac keeps the shared cache, and the file system id and inode its dynamic region names
+ * (runtime/tools/macos/dynregion.c on Mac14,3, macOS 26.4.1): the guest path that opens and stats the host's copy, and
+ * what fsgetpath answers.
+ */
+#define MAC_CACHE_GUEST_PATH "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e"
+#define MAC_CACHE_FSID 0x01000012ull
+#define MAC_CACHE_INODE 0x14188ull
+
+/** @brief The host path a guest path opens: the cache's guest path and its subcaches go to the host's copy. */
+const char *mac_host_path(const char *guest, char *buf, size_t n);
+
 /** @brief Darwin errno of a host errno. */
 int mac_errno(int host);
 

@@ -193,9 +193,22 @@ static int map_cache_file(const char *path)
 }
 
 /**
+ * @brief The dynamic data region's header as the Mac's kernel holds it for the system cache (DynamicRegion v3 of
+ * dyld's DyldSharedCache.h): magic, the cache file's fsid and inode, the cryptex and cache path offsets (0 and 80),
+ * padding, the system-wide and the processor function-variant flags. Read on Mac14,3, macOS 26.4.1 with
+ * runtime/tools/macos/dynregion.c; the cache path follows at offset 80.
+ */
+static const uint8_t g_dyld_data[80] = {
+    'd', 'y', 'l', 'd', '_', 'd', 'a', 't', 'a', ' ', ' ', ' ', ' ', 'v', '3', 0,
+    0x12, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x88, 0x41, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xff, 0xdf, 0xff, 0xa7, 0x3f, 0x00, 0xc0, 0x07, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+/**
  * @brief Maps the cache: the main file, then each subcache named in its header, then the cache's dynamic data region
- * after it (the header's dynamicDataOffset and dynamicDataMaxSize), which the process that maps the cache first fills
- * with a "dyld_data" header; left zero here, dyld finds no valid magic and reads none of it.
+ * after it (the header's dynamicDataOffset and dynamicDataMaxSize), filled as the Mac's kernel fills it (g_dyld_data).
  */
 static int map_cache(const rl_macos_program *p)
 {
@@ -240,8 +253,11 @@ static int map_cache(const rl_macos_program *p)
     uint64_t dyn = rd64(h, 0x1F0), dyn_size = rd64(h, 0x1F8);
     if (dyn && dyn_size) {
         uint64_t at = mac.cache_base + dyn, size = (dyn_size + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-        if (rl_vm_set(&mac.vm, at, size, RL_VM_R, 1, RL_VM_FRESH) != 0)
+        if (rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH) != 0)
             return fail("%s", "cannot map the cache's dynamic data region");
+        rl_vm_kernel_write(&mac.vm, at, g_dyld_data, sizeof g_dyld_data);
+        rl_vm_kernel_write(&mac.vm, at + sizeof g_dyld_data, MAC_CACHE_GUEST_PATH, sizeof MAC_CACHE_GUEST_PATH);
+        rl_vm_set(&mac.vm, at, size, RL_VM_R, 1, RL_VM_KEEP);
     }
     return 0;
 }
