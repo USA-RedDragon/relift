@@ -415,6 +415,21 @@ static struct rl_present *off_presenter(rl_window *w)
 
 static void off_screen(rl_window *w, uint32_t *width, uint32_t *height) { off_size(w, width, height); }
 
+/**
+ * @brief An RGB frame (a guest that draws on the CPU, or reads its GL frame back) goes through the presenter as on a
+ * desktop window, so the frame is paced, captured and counted the same way; with no Vulkan presenter it is dropped.
+ */
+static void off_present_rgb(rl_window *w, const uint8_t *rgb, uint32_t width, uint32_t height, uint32_t shown_w,
+                            uint32_t shown_h)
+{
+    rl_present *p = off_presenter(w);
+    if (!p)
+        return;
+    uint32_t ww = 0, wh = 0;
+    off_size(w, &ww, &wh);
+    rl_present_frame(p, rgb, width, height, shown_w, shown_h, true, ww, wh, NULL);
+}
+
 static uint32_t off_refresh_mhz(rl_window *w)
 {
     (void)w;
@@ -434,6 +449,7 @@ static const rl_window_backend g_offscreen = {
     .vulkan_extensions = off_exts,
     .vulkan_surface = off_surface,
     .presenter = off_presenter,
+    .present_rgb = off_present_rgb,
     .screen = off_screen,
     .refresh_mhz = off_refresh_mhz,
 };
