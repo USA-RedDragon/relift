@@ -23,8 +23,18 @@ relift ships no game code, keys or data, and never will.
 | Nintendo DS | ARM946E-S and ARM7TDMI | relift imports and builds decrypted `.nds` dumps. A retail game runs through its boot and into its intro in test runs, compared frame by frame with the melonDS oracle. `--target android-arm64` builds one APK with the on-screen controller, the touch screen, sound, battery saves and both screens (stacked, side by side, large and small, or one on each display of a dual-screen device). |
 | Linux | ARM64 | Statically and dynamically linked programs (musl or glibc, C or C++) run end to end: threads, signals, `setjmp` and `longjmp`, C++ exceptions, shared libraries, and `dlopen` of a library in the import, glibc's `iconv` and name service plugins, and Go programs. A dynamic program imports with `--sysroot`, and its program interpreter, libraries, plugins and `/etc` files are imported and lifted with it. The test programs built from the repository's own sources match the output of a real arm64 Linux device. |
 | Linux | x86 (IA-32) and x86-64 | Statically linked i386 programs (musl, C) run end to end and match the output of a real i386 CPU: threads, signals, TLS, `int 0x80` and `sysenter`, `fork` and the socket calls, x87 and SSE through SSE4.1. x86-64 programs run through the same layer as arm64 programs; most of the repository's test programs match their recorded output, and a C++ program that throws stops in the default build mode. No game has been run yet. |
-| Windows | x86-64 | relift imports an x86-64 PE program and the DLLs it ships, lifts them, and writes each back as a host PE that the system loader links against the real system DLLs. It runs natively on Windows or under Wine. The test programs (files, threads, callbacks, C++ and SEH exceptions, a window, a Direct3D 11 triangle and a Vulkan triangle) match native output under Wine and on Windows 11. No game runs yet, and no CI job runs these programs. |
+| Windows | x86-64 | relift imports an x86-64 PE program and the DLLs it ships, lifts them, and writes each back as a host PE that the system loader links against the real system DLLs. It runs natively on Windows or under Wine. The test programs (files, threads, callbacks, C++ and SEH exceptions, a window, a Direct3D 11 triangle and a Vulkan triangle) match native output under Wine and on Windows 11, and CI runs them under Wine. No game runs yet. |
 | Master System, Game Gear and SG-1000 | Z80 | relift imports, builds and runs cartridges and BIOS images, compared with the ares oracle. Code discovery is not written yet: a build takes its code from an ares trace. |
+
+Work on these guests is on branches and not on `main` yet (see [GAPS.md](GAPS.md)):
+
+| Guest | CPU | State on its branch |
+|---|---|---|
+| PlayStation | R3000A | GPU software renderer matching the ps1-tests reference images; SPU voices, reverb, CD-DA and XA (no sound in the one recorded SPU comparison yet). Branch `mips-ps`. |
+| Linux | PowerPC (32-bit) | Static and static-PIE corpus programs match qemu-ppc recordings; dynamic programs do not pass yet. Branch `ppc`. |
+| GameCube | PowerPC 750 | libogc's hello prints Dolphin's output on the IR interpreter; not yet as lifted C. Branch `gc-wii`. |
+| PS3 SPU | SPU | A lifter from relift's own Sail model; FP results captured from a real PS3, not compared yet. Branch `ps3`. |
+| macOS | ARM64 | An arm64 hello and dyld run on the Mac's 47-bit, data-TBI layout, through the libSystem initializers. Branch `mac-m1`. |
 
 ## Hosts
 
