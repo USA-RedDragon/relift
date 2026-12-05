@@ -497,3 +497,31 @@ TEST(pselect6_takes_8_byte_fd_set_words_and_a_16_byte_timespec)
     CHECK_EQ(sys(c, X64_pselect6, fd + 1, 0x401100, 0, 0, 0x401200, 0), 1);
     CHECK_EQ(rd64(0x401100), 1ull << fd);
 }
+
+TEST(the_socket_ids_and_inotify_calls_reach_the_layer_from_x86_64)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    /* socketpair, sendto, recvfrom: bytes cross a unix stream pair. */
+    CHECK_EQ(sys(c, X64_socketpair, 1, 1, 0, 0x401000, 0, 0), 0);
+    uint64_t s0 = rd32(0x401000), s1 = rd32(0x401004);
+    put_str(0x401100, "ping");
+    CHECK_EQ(sys(c, X64_sendto, s0, 0x401100, 4, 0, 0, 0), 4);
+    CHECK_EQ(sys(c, X64_recvfrom, s1, 0x401200, 16, 0, 0, 0), 4);
+    CHECK(memcmp(at(0x401200), "ping", 4) == 0);
+    CHECK_EQ(sys(c, X64_shutdown, s0, 2, 0, 0, 0, 0), 0);
+    int64_t s = sys(c, X64_socket, 1, 1, 0, 0, 0, 0);
+    CHECK(s >= 0);
+    CHECK_EQ(sys(c, X64_close, (uint64_t)s, 0, 0, 0, 0, 0), 0);
+    /* getresuid writes three ids; sched_getscheduler names a policy. */
+    memset(at(0x401300), 0xee, 12);
+    CHECK_EQ(sys(c, X64_getresuid, 0x401300, 0x401304, 0x401308, 0, 0, 0), 0);
+    CHECK(rd32(0x401300) != 0xeeeeeeeeu && rd32(0x401308) != 0xeeeeeeeeu);
+    CHECK(sys(c, X64_sched_getscheduler, 0, 0, 0, 0, 0, 0) >= 0);
+    /* inotify: init1 rejects unknown flags, a watch gets a descriptor. */
+    CHECK_EQ(sys(c, X64_inotify_init1, 0x1234, 0, 0, 0, 0, 0), -L_EINVAL);
+    int64_t fd = sys(c, X64_inotify_init1, 04000, 0, 0, 0, 0, 0);
+    CHECK(fd >= 0);
+    put_str(0x401400, "/");
+    CHECK(sys(c, X64_inotify_add_watch, (uint64_t)fd, 0x401400, 0x100, 0, 0, 0) >= 1);
+}
