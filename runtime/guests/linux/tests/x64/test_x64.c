@@ -260,7 +260,8 @@ TEST(epoll_events_are_packed_and_readv_takes_16_byte_iovecs)
     wr64(0x401118, 5);
     CHECK_EQ(sys(c, X64_readv, (uint64_t)fd, 0x401100, 2, 0, 0, 0), 10);
     CHECK(memcmp(at(0x401200), "alias", 5) == 0);
-    int64_t ev = sys(c, X64_eventfd2, 0, 0, 0, 0, 0, 0);
+    CHECK_EQ(sys(c, X64_pipe, 0x401010, 0, 0, 0, 0, 0), 0);
+    int64_t ev = rd32(0x401010), evw = rd32(0x401014);
     int64_t ep = sys(c, X64_epoll_create1, 0, 0, 0, 0, 0, 0);
     CHECK(ev >= 3 && ep >= 3);
     uint8_t e[12] = { 0 };
@@ -271,7 +272,7 @@ TEST(epoll_events_are_packed_and_readv_takes_16_byte_iovecs)
     memcpy(at(0x401400), e, 12);
     CHECK_EQ(sys(c, X64_epoll_ctl, (uint64_t)ep, 1, (uint64_t)ev, 0x401400, 0, 0), 0);
     wr64(0x401500, 1);
-    CHECK_EQ(sys(c, X64_write, (uint64_t)ev, 0x401500, 8, 0, 0, 0), 8);
+    CHECK_EQ(sys(c, X64_write, (uint64_t)evw, 0x401500, 8, 0, 0, 0), 8);
     memset(at(0x401600), 0, 32);
     CHECK_EQ(sys(c, X64_epoll_wait, (uint64_t)ep, 0x401600, 4, 100, 0, 0), 1);
     CHECK_EQ(rd32(0x401600), 1);
