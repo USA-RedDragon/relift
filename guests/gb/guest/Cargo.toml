@@ -18,5 +18,10 @@ relift-gb-formats = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
 
+[dev-dependencies]
+relift-build = { workspace = true }
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
 [lints]
 workspace = true

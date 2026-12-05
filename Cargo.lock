@@ -1658,12 +1658,15 @@ dependencies = [
 name = "relift-gb"
 version = "0.1.0"
 dependencies = [
+ "relift-build",
+ "relift-cache",
  "relift-cpu-sm83",
  "relift-emit",
  "relift-gb-analyze",
  "relift-gb-formats",
  "relift-guest",
  "relift-ir",
+ "relift-proc",
 ]
 
 [[package]]
