@@ -38,6 +38,8 @@ static uint64_t timebase(rl_ctx *c)
 typedef struct code_fn {
     const rl_fn_entry *e;
     uint64_t hash;
+    /* Lifted from a traced region's bytes: checked at every entry. */
+    bool traced;
 } code_fn;
 
 static code_fn *g_fns;
@@ -51,9 +53,11 @@ static uint64_t fnv(const uint8_t *p, uint32_t n)
     return h;
 }
 
+static uint32_t extent(const rl_fn_entry *e) { return e->guest_size ? e->guest_size : 4u; }
+
 static bool hash_of(const rl_fn_entry *e, uint64_t *h)
 {
-    uint32_t n = e->guest_size ? e->guest_size : 4u;
+    uint32_t n = extent(e);
     int64_t off = rl_gc_mem1_offset((uint32_t)e->guest_addr, n);
     if (off < 0)
         return false;
@@ -61,7 +65,16 @@ static bool hash_of(const rl_fn_entry *e, uint64_t *h)
     return true;
 }
 
-int rl_gc_code_init(const rl_unit *const *units, uint32_t count)
+/* The region that holds all of e's extent, if any. */
+static const rl_gc_code_region *region_of(const rl_fn_entry *e, const rl_gc_code_region *r, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (e->guest_addr >= r[i].addr && e->guest_addr + extent(e) <= (uint64_t)r[i].addr + r[i].len)
+            return &r[i];
+    return NULL;
+}
+
+int rl_gc_code_init(const rl_unit *const *units, uint32_t count, const rl_gc_code_region *traced, uint32_t traced_count)
 {
     uint32_t n = 0;
     for (uint32_t u = 0; u < count; u++)
@@ -75,7 +88,13 @@ int rl_gc_code_init(const rl_unit *const *units, uint32_t count)
         for (uint32_t i = 0; i < units[u]->fn_count; i++) {
             code_fn *f = &g_fns[g_fn_count];
             f->e = &units[u]->fns[i];
-            if (hash_of(f->e, &f->hash))
+            const rl_gc_code_region *r = region_of(f->e, traced, traced_count);
+            f->traced = r != NULL;
+            if (r) {
+                f->hash = fnv(r->bytes + (f->e->guest_addr - r->addr), extent(f->e));
+                rl_dispatch_set(f->e->guest_addr, NULL);
+                g_fn_count++;
+            } else if (hash_of(f->e, &f->hash))
                 g_fn_count++;
         }
     return 0;
@@ -98,7 +117,8 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
         const code_fn *f = &g_fns[i];
         uint64_t h;
         if (f->e->guest_addr == target && hash_of(f->e, &h) && h == f->hash) {
-            rl_dispatch_set(target, f->e->fn);
+            if (!f->traced)
+                rl_dispatch_set(target, f->e->fn);
             return f->e->fn;
         }
     }

@@ -1,6 +1,6 @@
 [package]
 name = "relift-gc"
-description = "The GameCube guest: the Gekko frontend for the runtime's GameCube layer (plain memory in MEM1's cached window, every other access through the machine), HLE boot of a DOL into MEM1 as the IPL leaves it, and a bus for the IR interpreter with MEM1 and the IPL chip's debug UART on EXI channel 0"
+description = "The GameCube guest: the Gekko frontend for the runtime's GameCube layer (plain memory in MEM1's cached window, every other access through the machine), HLE boot of a DOL into MEM1 as the IPL leaves it, a bus for the IR interpreter with MEM1 and the IPL chip's debug UART on EXI channel 0, and the build-time boot trace that lifts the code a DOL's start-up writes to the exception vectors at its destination"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,6 +1,8 @@
 //! A DOL lifted into one C unit for the runtime's GameCube program
 //! (`runtime/guests/gc/run`): the DOL's sections as a module, discovery from
-//! its entry with the Gekko frontend, and the C emitter with the GameCube
+//! its entry with the Gekko frontend, the code its start-up writes to the
+//! exception vectors (found by the boot trace, [`crate::trace`]) as a second
+//! module lifted at its destination, and the C emitter with the GameCube
 //! address map.
 
 use std::collections::BTreeMap;
@@ -17,8 +19,17 @@ pub const UNIT_SYMBOL: &str = "rl_gc_unit";
 
 /// A lifted DOL.
 pub struct Lifted {
-    /// The emitter's files: the prelude, the shards and the unit table.
+    /// The emitter's files: the prelude, the shards and the unit table,
+    /// plus `traced.c`, the traced regions for `rl_gc_program`
+    /// (`rl_gc_traced`, `rl_gc_traced_count`).
     pub output: Output,
+    /// The code the boot trace found, by physical address, lifted at its
+    /// destination.
+    pub traced: BTreeMap<u32, Vec<u8>>,
+    /// Why the boot trace failed, when it did: then nothing written at run
+    /// time is lifted ahead, and such code stops as missed code (or is
+    /// captured by a dev run, `docs/abi.md` section 6.1).
+    pub trace_failure: Option<String>,
     /// The functions discovery found.
     pub functions: usize,
     /// The instructions that did not lift (each runs `rl_undefined`), by
@@ -70,7 +81,80 @@ pub fn module(file: &[u8]) -> Result<Module, dol::Error> {
     })
 }
 
-/// Lifts the DOL in `file` into one C unit named `rl_gc_unit`.
+/// The traced code as a module: each run of bytes a section at its
+/// physical address, the gaps zero, and every exception vector whose first
+/// word was written a root.
+pub fn traced_module(code: &BTreeMap<u32, Vec<u8>>) -> Option<Module> {
+    let base = *code.keys().next()?;
+    let (&last, bytes) = code.iter().next_back()?;
+    let end = last + bytes.len() as u32;
+    let mut image = vec![0u8; (end - base) as usize];
+    let mut sections = Vec::new();
+    let mut roots = Vec::new();
+    for (&a, b) in code {
+        image[(a - base) as usize..][..b.len()].copy_from_slice(b);
+        sections.push(Section {
+            addr: u64::from(a),
+            size: b.len() as u64,
+            kind: SectionKind::Code,
+        });
+        let first = a.next_multiple_of(0x100);
+        for v in (first..a + b.len() as u32).step_by(0x100) {
+            if (0x100..0x1800).contains(&v) && v + 4 <= a + b.len() as u32 {
+                roots.push(Root {
+                    addr: u64::from(v),
+                    kind: RootKind::Entry,
+                    name: Some(format!("vector_{v:04x}")),
+                });
+            }
+        }
+    }
+    Some(Module {
+        name: "vectors".into(),
+        base: u64::from(base),
+        image,
+        sections,
+        roots,
+        pads: Vec::new(),
+    })
+}
+
+fn word(m: &Module, pc: u64) -> u64 {
+    m.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
+        u64::from(u32::from_be_bytes([w[0], w[1], w[2], w[3]]))
+    })
+}
+
+/// The C file of the traced regions.
+fn traced_c(code: &BTreeMap<u32, Vec<u8>>) -> String {
+    let mut s = String::from("#include \"gcmain.h\"\n");
+    for (i, (_, b)) in code.iter().enumerate() {
+        s.push_str(&format!("static const uint8_t traced_{i}[] = {{"));
+        for x in b {
+            s.push_str(&format!("{x},"));
+        }
+        s.push_str("};\n");
+    }
+    s.push_str(&format!(
+        "const rl_gc_code_region rl_gc_traced[{}] = {{",
+        code.len().max(1)
+    ));
+    for (i, (a, b)) in code.iter().enumerate() {
+        s.push_str(&format!("{{{a:#x}u, {}u, traced_{i}}},", b.len()));
+    }
+    if code.is_empty() {
+        s.push_str("{0u, 0u, 0}");
+    }
+    s.push_str(&format!(
+        "}};\nconst uint32_t rl_gc_traced_count = {}u;\n",
+        code.len()
+    ));
+    s
+}
+
+/// Lifts the DOL in `file` into one C unit named `rl_gc_unit`, with the
+/// code its start-up writes to the vectors (when the boot trace reaches its
+/// stop) lifted at its destination in the same unit.
 ///
 /// # Errors
 ///
@@ -78,16 +162,19 @@ pub fn module(file: &[u8]) -> Result<Module, dol::Error> {
 pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
     let m = module(file)?;
     let fe = Gekko::default();
-    let analysis = relift_analyze::discover(&fe, &m);
-    let raw = |pc: u64| {
-        m.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
-            u64::from(u32::from_be_bytes([w[0], w[1], w[2], w[3]]))
-        })
+    let (traced, trace_failure) = match crate::trace::trace(file) {
+        Ok(b) => (b.code, None),
+        Err(e) => (BTreeMap::new(), Some(e.to_string())),
     };
-    let functions: Vec<relift_emit::Function<'_>> = analysis
-        .functions
-        .values()
-        .map(|f| relift_emit::Function {
+    let vm = traced_module(&traced);
+    let mut analyses = vec![(&m, relift_analyze::discover(&fe, &m))];
+    if let Some(v) = &vm {
+        analyses.push((v, relift_analyze::discover(&fe, v)));
+    }
+    let functions: Vec<relift_emit::Function<'_>> = analyses
+        .iter()
+        .flat_map(|(m, a)| a.functions.values().map(move |f| (*m, f)))
+        .map(|(m, f)| relift_emit::Function {
             entry: f.entry,
             name: format!("gc_{:08x}", f.entry),
             guest_name: f.name.clone(),
@@ -99,7 +186,7 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
                     let e = match i {
                         Insn::Lifted(b) => relift_emit::Insn::Lifted {
                             block: b,
-                            raw: raw(pc),
+                            raw: word(m, pc),
                         },
                         Insn::Failed(e) => relift_emit::Insn::Failed(e),
                     };
@@ -124,13 +211,20 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
         entry_ranges: true,
         ..Options::default()
     };
-    let output = relift_emit::emit(&fe, &functions, &[], &opts);
+    let mut output = relift_emit::emit(&fe, &functions, &[], &opts);
+    output.files.push(relift_emit::File {
+        name: "traced.c".into(),
+        text: traced_c(&traced),
+        fns: Vec::new(),
+    });
     Ok(Lifted {
         output,
-        functions: analysis.functions.len(),
-        failures: analysis
-            .functions
-            .values()
+        traced,
+        trace_failure,
+        functions: functions.len(),
+        failures: analyses
+            .iter()
+            .flat_map(|(_, a)| a.functions.values())
             .flat_map(|f| f.insts.iter())
             .filter_map(|(&pc, i)| match i {
                 Insn::Failed(e) => Some((pc, format!("{:#010x}: {}", e.insn, e.message))),

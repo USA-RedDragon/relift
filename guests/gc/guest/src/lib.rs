@@ -7,3 +7,4 @@ pub mod boot;
 pub mod bus;
 pub mod frontend;
 pub mod program;
+pub mod trace;

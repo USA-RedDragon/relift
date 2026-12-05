@@ -46,6 +46,14 @@ pub struct Bus {
     ipl_cmd: Option<u32>,
     /// Bytes the guest wrote to the UART.
     pub uart: Vec<u8>,
+    /// The build-time trace's fixed answers ([`crate::trace`]): every
+    /// hardware register outside the EXI channels (0xCC000000 to
+    /// 0xCC00FFFF) reads 0 and takes writes without effect, instead of
+    /// faulting.
+    pub neutral: bool,
+    /// The hardware registers the guest touched under `neutral`, by
+    /// address, with whether it wrote.
+    pub touched: std::collections::BTreeMap<u32, bool>,
 }
 
 impl Bus {
@@ -57,6 +65,8 @@ impl Bus {
             exi: Default::default(),
             ipl_cmd: None,
             uart: Vec::new(),
+            neutral: false,
+            touched: std::collections::BTreeMap::new(),
         }
     }
 
@@ -181,6 +191,11 @@ impl GuestMemory for Bus {
             buf.copy_from_slice(&self.lc[off..off + buf.len()]);
             return Ok(());
         }
+        if self.neutral && a >> 16 == 0xCC00 {
+            self.touched.entry(a).or_insert(false);
+            buf.fill(0);
+            return Ok(());
+        }
         Err(fault(addr, buf.len(), false))
     }
 
@@ -197,6 +212,10 @@ impl GuestMemory for Bus {
         }
         if let Some(off) = lc_offset(a, data.len()) {
             self.lc[off..off + data.len()].copy_from_slice(data);
+            return Ok(());
+        }
+        if self.neutral && a >> 16 == 0xCC00 {
+            self.touched.insert(a, true);
             return Ok(());
         }
         Err(fault(addr, data.len(), true))

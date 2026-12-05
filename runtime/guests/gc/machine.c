@@ -46,6 +46,12 @@ int64_t rl_gc_mem1_offset(uint32_t a, uint32_t n)
 {
     uint32_t phys;
     switch (a >> 28) {
+    case 0x0:
+        /* The physical window: code running with translation off (the
+         * exception vectors) reaches MEM1 here. relift does not model
+         * translation, so it is memory in every mode. */
+        phys = a;
+        break;
     case 0x8:
         phys = a - RL_GC_MEM1_CACHED;
         break;

@@ -70,10 +70,12 @@ const MAIN_C: &str = r#"
 extern const rl_unit rl_gc_unit;
 extern const unsigned char rl_gc_dol[];
 extern const unsigned long rl_gc_dol_len;
+extern const rl_gc_code_region rl_gc_traced[];
+extern const uint32_t rl_gc_traced_count;
 int main(int argc, char **argv)
 {
     const rl_unit *units[] = {&rl_gc_unit};
-    rl_gc_program p = {units, 1, rl_gc_dol, rl_gc_dol_len};
+    rl_gc_program p = {units, 1, rl_gc_dol, rl_gc_dol_len, rl_gc_traced, rl_gc_traced_count};
     return rl_gc_main(&p, argc, argv);
 }
 "#;

@@ -38,14 +38,16 @@ static void dol(uint8_t f[0x140])
         f[0x100 + i] = (uint8_t)(i + 1);
 }
 
-TEST(gc_mem1_has_a_cached_and_an_uncached_window)
+TEST(gc_mem1_has_a_cached_an_uncached_and_a_physical_window)
 {
     CHECK_EQ(rl_gc_mem1_offset(0x80000000u, 4), 0);
     CHECK_EQ(rl_gc_mem1_offset(0xC0001234u, 2), 0x1234);
     CHECK_EQ(rl_gc_mem1_offset(0x817FFFFCu, 4), 0x17FFFFC);
     CHECK_EQ(rl_gc_mem1_offset(0x817FFFFEu, 4), -1);
     CHECK_EQ(rl_gc_mem1_offset(0xCC006800u, 4), -1);
-    CHECK_EQ(rl_gc_mem1_offset(0x00001000u, 4), -1);
+    CHECK_EQ(rl_gc_mem1_offset(0x00001000u, 4), 0x1000); /* the physical window */
+    CHECK_EQ(rl_gc_mem1_offset(0x017FFFFEu, 4), -1);
+    CHECK_EQ(rl_gc_mem1_offset(0x40000000u, 4), -1);
     CHECK(rl_gc_is_mem1(0x80003100u, 4));
 }
 
