@@ -93,8 +93,21 @@ QEMU does. Checked by Xenia's vector corpus (`tests/xenia_vec_kat.rs`:
 every test whose instructions the model has gives its answers; the rest
 is the `VEC_OUTSIDE` ratchet) and by `tests/prog/vmx.c`, which runs each
 instruction over edge vectors and matches `qemu-ppc64 -cpu 970` and
-QEMU's default POWER CPU. Not yet: the VMX floating-point instructions
-and the VMX128 encodings. The plan is in
+QEMU's default POWER CPU.
+
+VMX floating point (`sail/vmxfp.sail`, from the Power ISA 3.1 Vector
+Facility): add, subtract, multiply-add, negative multiply-subtract,
+maximum, minimum, the four roundings to integer, conversions both ways
+with SAT, the four compares with CR6, and the estimates, under VSCR NJ.
+Two choices rest on weaker evidence and are said so in the model:
+`vmaddfp` and `vnmsubfp` round the product to single before adding,
+because Xenia's corpus expects that and Xenia keeps its fused path off so
+its tests pass, while the ISA and the Cell PPE fuse; and the estimates
+use the Cell PPE's tables (RPCS3). Neither is checked on a Xenon.
+`tests/prog/vmxfp.c` covers the rest, with NJ off and on, against
+`qemu-ppc64 -cpu 970` and the default CPU. Every Xenia vector test the
+model decodes passes; the 45 left are VMX128 (`VEC_OUTSIDE`). Not yet:
+the VMX128 encodings. The plan is in
 `.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
 runtime CPU layer.
 

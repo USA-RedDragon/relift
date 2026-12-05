@@ -181,3 +181,9 @@ fn the_vmx_program_matches_qemu_on_xenon() {
     let (out, _, _) = run(include_bytes!("prog/vmx-ppc64"), Profile::Xenon);
     assert_eq!(out, expected("vmx-ppc64"));
 }
+
+#[test]
+fn the_vmx_floating_point_program_matches_qemu_on_xenon() {
+    let (out, _, _) = run(include_bytes!("prog/vmxfp-ppc64"), Profile::Xenon);
+    assert_eq!(out, expected("vmxfp-ppc64"));
+}

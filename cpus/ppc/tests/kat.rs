@@ -171,9 +171,8 @@ fn xenia_corpus_integer_tests_pass_on_xenon() {
 }
 
 /// The vector tests whose instructions Xenon's model does not decode yet
-/// (the VMX floating-point instructions and VMX128); a ratchet that only
-/// falls.
-const VEC_OUTSIDE: usize = 84;
+/// (VMX128); a ratchet that only falls.
+const VEC_OUTSIDE: usize = 45;
 
 /// The vector tests the corpus encodes only as VMX128 (left out until the
 /// generator encodes VMX128); a ratchet that only falls.
@@ -258,6 +257,59 @@ fn xenia_corpus_vector_tests_pass_on_xenon() {
     );
     assert_eq!(xenia_vec_kat::VEC_LEFT_OUT.len(), VEC_LEFT_OUT);
     assert_eq!(passed, xenia_vec_kat::VEC_KATS.len() - VEC_OUTSIDE);
+}
+
+/// The VMX estimates: the special values the ISA gives for each, and spot
+/// values of the Cell PPE's tables (Xenon's core design, not checked on a
+/// Xenon).
+#[test]
+fn vmx_estimates() {
+    let est = |word: u32, x: u32, nj: bool| {
+        let mut c = Cpu::new(Profile::Xenon);
+        c.st.regs[regs::vr(2).index()] = u128::from(x) * 0x0000_0001_0000_0001_0000_0001_0000_0001;
+        c.st.regs[regs::VSCR.index()] = if nj { 0x1_0000 } else { 0 };
+        c.run(&[word]).expect("lifts");
+        c.st.regs[regs::vr(3).index()] as u32
+    };
+    let (vrefp, vrsqrtefp, vlogefp, vexptefp) =
+        (0x1060_110a, 0x1060_114a, 0x1060_11ca, 0x1060_118a);
+    for (w, x, want) in [
+        (vrefp, 0x0000_0000, 0x7f80_0000),
+        (vrefp, 0x8000_0000, 0xff80_0000),
+        (vrefp, 0x7f80_0000, 0x0000_0000),
+        (vrefp, 0xff80_0000, 0x8000_0000),
+        (vrefp, 0x7fa0_0000, 0x7fe0_0000),
+        (vrsqrtefp, 0x0000_0000, 0x7f80_0000),
+        (vrsqrtefp, 0x7f80_0000, 0x0000_0000),
+        (vrsqrtefp, 0xbf80_0000, 0x7fc0_0000),
+        (vlogefp, 0x0000_0000, 0xff80_0000),
+        (vlogefp, 0x7f80_0000, 0x7f80_0000),
+        (vlogefp, 0xbf80_0000, 0x7fc0_0000),
+        (vlogefp, 0x3f80_0000, 0x0000_0000),
+        (vlogefp, 0x4100_0000, 0x4040_0000),
+        (vexptefp, 0xff80_0000, 0x0000_0000),
+        (vexptefp, 0x0000_0000, 0x3f80_0000),
+        (vexptefp, 0x8000_0000, 0x3f80_0000),
+        (vexptefp, 0x7f80_0000, 0x7f80_0000),
+        (vexptefp, 0x4040_0000, 0x4100_0000),
+    ] {
+        assert_eq!(est(w, x, false), want, "{w:#x} of {x:#x}");
+    }
+    assert_eq!(
+        est(vrefp, 0x4000_0000, false),
+        0x3eff_f800,
+        "1/2 from the table"
+    );
+    assert_eq!(
+        est(vrefp, 0x0040_0000, true),
+        0x7f80_0000,
+        "NJ: a denormal is 0"
+    );
+    assert_eq!(
+        est(vrefp, 0x0040_0000, false),
+        0x7eff_f800,
+        "IEEE: the reciprocal of 2^-127 is finite, just under 2^127"
+    );
 }
 
 /// Every Xenia floating-point test gives its answers on Xenon.
