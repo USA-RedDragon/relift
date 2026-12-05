@@ -514,3 +514,14 @@ static uint64_t tg64_gl_proc(rl_ctx *c, uint8_t *mem, const char *fn)
 
 uint64_t tgh_glXGetProcAddress(rl_ctx *c, uint8_t *mem) { return tg64_gl_proc(c, mem, "glXGetProcAddressARB"); }
 uint64_t tgh_glXGetProcAddressARB(rl_ctx *c, uint8_t *mem) { return tg64_gl_proc(c, mem, "glXGetProcAddressARB"); }
+
+/**
+ * @brief glCreateSyncFromCLeventARB takes an OpenCL context and event; relift forwards no OpenCL, so what the guest
+ * holds is not a host CL object and the call stops the program by name rather than hand GL a guest pointer.
+ */
+uint64_t tgh_glCreateSyncFromCLeventARB(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    tg64_fail("glCreateSyncFromCLeventARB", "an OpenCL context and event (relift forwards no OpenCL)");
+}
