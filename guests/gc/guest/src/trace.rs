@@ -199,6 +199,9 @@ impl Intrinsics for Rt {
                     op => Err(Error::Invalid(format!("supervisor operation {op}"))),
                 }
             }
+            // Ends the budget in the runtime; here interrupts are checked
+            // after every instruction anyway.
+            crate::frontend::MSR_WRITTEN => Ok(0),
             relift_cpu_ppc::fpcore::FCORE => Ok(relift_cpu_ppc::fpcore::eval(
                 a[0] as u8,
                 a[1] as u64,

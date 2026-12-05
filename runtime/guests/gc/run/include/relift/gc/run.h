@@ -27,4 +27,13 @@ RL_RUNTIME_API void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint
  */
 RL_RUNTIME_API int rl_gc_halt(rl_ctx *c, uint8_t *mem);
 
+/**
+ * @brief After an MSR write: budget, or 0 when the write lets an interrupt
+ * already pending in (MSR[EE] set with the external line raised or the
+ * decrementer's request waiting), so the sync point after the instruction
+ * takes it there, at the next instruction (the Gekko frontend's
+ * gc.msr_written).
+ */
+RL_RUNTIME_API int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget);
+
 #endif

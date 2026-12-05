@@ -230,6 +230,103 @@ TEST(gc_run_a_physical_address_runs_the_lifted_code_of_its_cached_alias)
     rl_gc_destroy(m);
 }
 
+/* SRR0 and the interrupt count seen by the decrementer vector below. */
+static uint64_t g_seen_srr0;
+static int g_seen;
+
+static uint64_t srr0_of(const rl_ctx *c)
+{
+#define X(k, name, num) if ((num) == 26) return c->spr[(k)];
+    RL_PPC_SPR_SLOTS(X)
+#undef X
+    return 0;
+}
+
+/* 0x00000900: the decrementer vector: records SRR0 and rfi's back to it. */
+static uint64_t dec_vec(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_seen_srr0 = srr0_of(c);
+    g_seen++;
+    return g_seen_srr0;
+}
+
+/* 0x80003300, shaped as the emitter writes it: 200 cycles with MSR[EE]
+ * clear, a sync point (the decrementer fires there but is not taken), then
+ * `mtmsr` setting EE with the intrinsic after it and its sync point, then
+ * one more instruction (r3 += 1) and a return to LR. */
+static uint64_t ee_prog(rl_ctx *c, uint8_t *mem)
+{
+    int64_t budget = c->time.budget;
+    budget -= 200;
+    if (budget <= 0) {
+        c->time.budget = budget;
+        if (rl_sync(c, mem, 0x80003300u) != RL_OK)
+            return RL_PENDING;
+        budget = c->time.budget;
+    }
+    c->msr |= 0x8000u;
+    budget = rl_gc_msr_written(c, budget);
+    budget -= 1;
+    if (budget <= 0) {
+        c->time.budget = budget;
+        if (rl_sync(c, mem, 0x80003304u) != RL_OK)
+            return RL_PENDING;
+        budget = c->time.budget;
+    }
+    c->r[3] += 1;
+    budget -= 1;
+    c->time.budget = budget;
+    return c->lr;
+}
+
+static const rl_fn_entry ee_fns[] = {{0x00000900u, 4, 0, dec_vec}, {0x80003300u, 12, 0, ee_prog}};
+
+TEST(gc_run_an_interrupt_pending_when_mtmsr_sets_ee_is_taken_at_the_next_instruction)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_units_reset();
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = 2;
+    u.fns = ee_fns;
+    u.name = "gc-test-ee";
+    const rl_unit *list[] = {&u};
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_thread_bind(t);
+    rl_gc *m = rl_gc_create();
+    rl_gc_run_attach(m);
+    CHECK_EQ(rl_gc_code_init(list, 1, NULL, 0), 0);
+    rl_sched_config cfg = {.slice = 1000000u};
+    rl_sched *s = rl_sched_create(&cfg);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k != NULL);
+    CHECK_EQ(rl_sched_attach(k, t), 0);
+    rl_gc_run_clock(k);
+    rl_sched_run(k);
+    rl_ctx *c = t->ctx;
+    c->msr = 0x2032u;
+    /* DEC = 5: it passes 0 six time base ticks (72 cycles) from now. */
+    rl_ppc_sup(c, g_space, RL_PPC_SUP_DEC_WRITE, 5, 1);
+    /* End the budget at 100 cycles so the first sync point runs the event. */
+    c->time.budget = 100;
+    g_seen = 0;
+    c->lr = 0x9000;
+    c->r[3] = 0;
+    CHECK_EQ(rl_call_guest(c, g_space, 0x80003300u), RL_OK);
+    CHECK_EQ(g_seen, 1);
+    CHECK_EQ(g_seen_srr0, 0x80003304u);
+    CHECK_EQ(c->r[3], 1);
+    CHECK_EQ(rl_gc_run_get_stats()->irqs, 1);
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_run_the_decrementer_and_time_base_count_at_the_bus_clock_over_four)
 {
     rl_gc *m = rl_gc_create();

@@ -1,0 +1,11 @@
+relift gc ping-pong
+ping 0
+pong 0
+ping 50
+pong 50
+ping 100
+pong 100
+ping 150
+pong 150
+sum 600
+the end
