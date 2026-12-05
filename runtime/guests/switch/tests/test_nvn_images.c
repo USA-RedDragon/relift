@@ -1,7 +1,8 @@
 /**
  * @file test_nvn_images.c
- * @brief The lifetime of the layer's host images: an image whose memory pool the game removed leaves the images a
- * texture can find or have written back over it (no host device needed: the images are only listed).
+ * @brief The lifetime of the layer's host images: an image whose memory pool the game removed, or whose storage a newer
+ * image of the same pool took over (a texture heap reusing its memory), leaves the images a texture can find or have
+ * written back over it (no host device needed: the images are only listed).
  */
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
@@ -36,6 +37,8 @@ static void add_image(vimg *v, uint64_t pool, uint64_t storage)
     }
     g.images[g.nimages++] = v;
 }
+
+static uint32_t listed_count(void) { return g.nimages; }
 
 static bool listed(const vimg *v)
 {
@@ -159,4 +162,74 @@ TEST(nvn_a_buffer_read_finds_the_images_over_it_the_gpu_wrote_since_their_write_
     nvn_vk_wb_note(&older);
     CHECK_EQ(nvn_vk_unsaved_over(0x100800, 0xc00, out, 4), 1u);
     CHECK(out[0] == &newer);
+}
+
+/** @brief Frees the test's own images, listed or retired (they have no host objects), and empties both lists. */
+static void forget_images(void)
+{
+    for (uint32_t i = 0; i < g.nimages; i++)
+        free(g.images[i]);
+    for (uint32_t i = 0; i < g.nretired; i++)
+        free(g.retired[i]);
+    g.nimages = 0;
+    g.nretired = 0;
+}
+
+/** @brief A heap image made at present made, last used at present used, over size bytes at storage. */
+static vimg *heap_image(uint64_t pool, uint64_t storage, uint64_t size, uint64_t made, uint64_t used)
+{
+    vimg *v = calloc(1, sizeof *v);
+    if (!v)
+        return NULL;
+    add_image(v, pool, storage);
+    v->d.size = size;
+    v->made_present = made;
+    v->used_present = used;
+    return v;
+}
+
+TEST(nvn_a_heap_that_reuses_one_address_for_many_textures_keeps_only_the_newest_image)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, at = heap + 0x40000;
+    CHECK(nvn_pool_make(pool, heap + 0x10000, 0x100000, 0));
+    g.nimages = 0;
+    g.nretired = 0;
+    g.presents = 1000;
+    enum { N = 12 };
+    vimg *v[N];
+    for (uint32_t i = 0; i < N; i++)
+        v[i] = heap_image(pool, at + (i % 3) * 0x800, 0x2000, 100 + i, 100 + i);
+    vimg *apart = heap_image(pool, at + 0x10000, 0x2000, 50, 50);
+    CHECK_EQ(listed_count(), (uint32_t)N + 1);
+    uint32_t gone = nvn_vk_retire_superseded(120);
+    printf("    %u textures over one reused range: %u retired, %u listed\n", N, gone, listed_count());
+    CHECK_EQ(gone, (uint32_t)N - 1);
+    CHECK(listed(v[N - 1]));
+    CHECK(listed(apart));
+    CHECK_EQ(listed_count(), 2u);
+    CHECK_EQ(nvn_vk_retired_count(), (uint32_t)N - 1);
+    forget_images();
+}
+
+TEST(nvn_a_superseded_image_used_lately_or_holding_gpu_bytes_stays)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, at = heap + 0x40000;
+    CHECK(nvn_pool_make(pool, heap + 0x10000, 0x100000, 0));
+    g.nimages = 0;
+    g.nretired = 0;
+    g.presents = 1000;
+    vimg *recent = heap_image(pool, at, 0x2000, 100, 990);
+    vimg *drawn = heap_image(pool, at + 0x4000, 0x2000, 100, 100);
+    nvn_vk_written(drawn);
+    vimg *newer[2] = { heap_image(pool, at, 0x2000, 200, 200), heap_image(pool, at + 0x4000, 0x2000, 200, 200) };
+    CHECK_EQ(nvn_vk_retire_superseded(120), 0u);
+    CHECK(listed(recent) && listed(drawn) && listed(newer[0]) && listed(newer[1]));
+    nvn_vk_wb_note(drawn);
+    g.presents = 1200;
+    CHECK_EQ(nvn_vk_retire_superseded(120), 2u);
+    CHECK(!listed(recent) && !listed(drawn));
+    CHECK(listed(newer[0]) && listed(newer[1]));
+    forget_images();
 }

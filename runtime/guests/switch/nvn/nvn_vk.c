@@ -6338,6 +6338,8 @@ VkImageView nvn_vk_rate_view(vimg *v)
 static uint64_t image_bytes_live;
 /** @brief Of image_bytes_live, the bytes in system memory (vimg.sysmem). */
 static uint64_t image_bytes_sysmem;
+/** @brief Host images retired because a newer image took over their storage (nvn_vk_retire_superseded), and their memory. */
+static uint64_t superseded_images, superseded_bytes;
 
 
 static void image_free(vimg *v)
@@ -7942,6 +7944,116 @@ void nvn_vk_retire_images(void)
 }
 
 uint32_t nvn_vk_retired_count(void) { return g.nretired; }
+
+/** @brief Presents between sweeps for superseded host images, and the presents one must have gone unused. */
+#define SUPERSEDE_EVERY 30u
+#define SUPERSEDE_IDLE 120u
+
+/** @brief One host image in a superseded sweep: its pool, the guest range it covers, when it was made, its index. */
+typedef struct span_row {
+    uint64_t pool, lo, hi, made, written;
+    uint32_t i;
+} span_row;
+
+static int span_order(const void *a, const void *b)
+{
+    const span_row *x = a, *y = b;
+    if (x->pool != y->pool)
+        return x->pool < y->pool ? -1 : 1;
+    return x->lo < y->lo ? -1 : x->lo > y->lo ? 1 : 0;
+}
+
+/** @brief Whether v holds no bytes its guest storage lacks: the GPU never wrote it, or its last write went back. */
+static bool image_bytes_in_guest(const vimg *v) { return !v->written || nvn_vk_wb_current(v); }
+
+uint32_t nvn_vk_retire_superseded(uint64_t idle)
+{
+    uint32_t n = g.nimages;
+    if (!n)
+        return 0;
+    span_row *rows = malloc((size_t)n * sizeof *rows);
+    bool *gone = calloc(n, sizeof *gone);
+    if (!rows || !gone) {
+        free(rows);
+        free(gone);
+        return 0;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        const vimg *v = g.images[i];
+        rows[i] = (span_row){ v->d.pool, v->storage, v->storage + (v->d.size ? v->d.size : 1), v->made_present,
+                              v->written, i };
+    }
+    qsort(rows, n, sizeof *rows, span_order);
+    /* Each pair of images of one pool whose storage overlaps: the one made first is superseded by the other. An image the
+     * GPU wrote is superseded only when a single image of the pool written after it covers all its storage: the alias
+     * syncs (sync_from) take the newer image's bytes over every one of the older's, so nothing reads them again. */
+    bool *covered = calloc(n, sizeof *covered);
+    if (!covered) {
+        free(rows);
+        free(gone);
+        return 0;
+    }
+    for (uint32_t a = 0; a < n; a++)
+        for (uint32_t b = a + 1; b < n && rows[b].pool == rows[a].pool && rows[b].lo < rows[a].hi; b++) {
+            if (rows[b].made > rows[a].made)
+                gone[rows[a].i] = true;
+            else if (rows[a].made > rows[b].made)
+                gone[rows[b].i] = true;
+            const span_row *x = &rows[a], *y = &rows[b];
+            if (x->written && y->written > x->written && y->lo <= x->lo && y->hi >= x->hi)
+                covered[x->i] = true;
+            if (y->written && x->written > y->written && x->lo <= y->lo && x->hi >= y->hi)
+                covered[y->i] = true;
+        }
+    /* An image starting before a covered one is visited from it only in the loop above when the covering one starts no
+     * later; an image that starts earlier and covers it is found here. */
+    for (uint32_t b = 0; b < n; b++)
+        for (uint32_t a = b; a-- > 0 && rows[a].pool == rows[b].pool;) {
+            if (rows[a].hi >= rows[b].hi && rows[b].written && rows[a].written > rows[b].written)
+                covered[rows[b].i] = true;
+            if (rows[a].lo + (1ull << 31) < rows[b].lo)
+                break;
+        }
+    free(rows);
+    uint64_t next = nvn_vk_submitted() + 1;
+    uint32_t kept = 0, retired = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        vimg *v = g.images[i];
+        bool go = gone[i] && g.presents - v->used_present >= idle && (image_bytes_in_guest(v) || covered[i]) &&
+                  !image_named(v);
+        if (go && g.nretired == g.capretired) {
+            uint32_t cap = g.capretired ? 2 * g.capretired : 64;
+            vimg **grown = realloc(g.retired, cap * sizeof *grown);
+            if (grown) {
+                g.retired = grown;
+                g.capretired = cap;
+            } else {
+                go = false;
+            }
+        }
+        if (!go) {
+            g.images[kept++] = v;
+            continue;
+        }
+        v->retire_after = next;
+        unlist_written(v);
+        g.retired[g.nretired++] = v;
+        superseded_bytes += v->memory_size;
+        retired++;
+    }
+    free(gone);
+    free(covered);
+    if (retired) {
+        g.nimages = kept;
+        g.image_epoch++;
+        g.alias_epoch++;
+        superseded_images += retired;
+        /* Slots and memoized handle sets naming a retired image look their textures up again before the next draw. */
+        nvn_texset_touch();
+        nvn_texset_touch_rare();
+    }
+    return retired;
+}
 
 bool nvn_vk_can_image(const nvn_tex_desc *d)
 {
@@ -10885,9 +10997,11 @@ static void images_report(void)
                                  (double)top[t].idle / 1048576.0);
     rl_log(RL_LOG_INFO, "nvn",
            "host images: %u holding %.1f MiB of device memory, %.1f MiB of it in system memory (%llu moved to the device, "
-           "%.1f MiB; %u retired, waiting to be freed); %s",
+           "%.1f MiB; %u retired, waiting to be freed; %llu superseded by a newer image over their storage so far, "
+           "%.1f MiB); %s",
            k, (double)live / 1048576.0, (double)sys / 1048576.0, (unsigned long long)moved_images,
-           (double)moved_bytes / 1048576.0, retired, by_pool);
+           (double)moved_bytes / 1048576.0, retired, (unsigned long long)superseded_images,
+           (double)superseded_bytes / 1048576.0, by_pool);
 }
 
 static void lock_waited(int64_t ns);
@@ -13021,6 +13135,9 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     uint64_t n = g.presents++;
     bound_tick();
     nvn_vk_arm_idle();
+    /* Every SUPERSEDE_EVERY presents: host images whose storage a newer image took over, idle a while, go. */
+    if (n % SUPERSEDE_EVERY == 0)
+        (void)nvn_vk_retire_superseded(SUPERSEDE_IDLE);
     if (tline_on()) {
         tline.cal = nvn_vk_calibrate(&tline.cal_gpu, &tline.cal_ns);
         tline_put("P %llu %lld %ld\n", (unsigned long long)n, (long long)pres_t0, tline_tid());

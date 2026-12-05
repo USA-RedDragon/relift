@@ -1522,6 +1522,72 @@ TEST(nvn_an_image_of_a_removed_pool_is_freed_after_its_last_batch)
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_a_superseded_image_still_bound_by_an_unfinished_batch_is_freed_after_it)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    const uint64_t pool = 0x1d0, old_tex = 0x2d0, new_tex = 0x3d0;
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .pool = pool, .offset = 0x6000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(old_tex, &d, NULL));
+    c.x[1] = 25;
+    c.x[2] = old_tex;
+    c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    g.presents += 10;
+    /* later, the heap's memory holds a new texture of another shape at the same address */
+    nvn_tex_desc e = d;
+    e.width = 8;
+    e.height = 2;
+    e.stride = 64;
+    CHECK(nvn_tex_layout(&e));
+    CHECK(nvn_texture_record(new_tex, &e, NULL));
+    c.x[1] = 26;
+    c.x[2] = new_tex;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    uint32_t kind = 9, dim = 9, slot = UINT32_MAX;
+    g.presents += 10;
+    CHECK_EQ(nvn_texset_bind(&r, 25u, &kind, &dim, &slot), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK(nvn_vk_flush(&r));
+    g.presents += 10;
+    CHECK_EQ(nvn_texset_bind(&r, 26u, &kind, &dim, &slot), RL_OK);
+    CHECK(nvn_vk_begin(&r));
+    CHECK_EQ(nvn_texset_bind(&r, 25u, &kind, &dim, &slot), RL_OK);
+    nvn_texset_uses_recorded();
+    uint32_t before = nvn_vk_retired_count();
+    /* the old image is bound by the batch being recorded: retired, not freed until that batch has finished */
+    g.presents += 1000;
+    CHECK(nvn_vk_retire_superseded(120) >= 1u);
+    CHECK(nvn_vk_retired_count() > before);
+    nvn_vk_retire_images();
+    CHECK(nvn_vk_retired_count() > before);
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_retire_images();
+    CHECK_EQ(nvn_vk_retired_count(), before);
+    CHECK_EQ(nvn_texset_bind(&r, 26u, &kind, &dim, &slot), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_texset_a_synced_texture_whose_pool_goes_reads_zeros_through_a_handle_read_out_of_memory)
 {
     nvn_probes probes;
