@@ -493,3 +493,62 @@ TEST(nvn_a_relift_host_thread_write_supersedes_an_armed_image_on_a_cpu_device)
     CHECK(glyphs_seen(&p));
     CHECK_EQ(t_mem()[at], 0x5a);
 }
+
+/**
+ * @brief One run of the superseded case: a texture over the span drawn by the GPU, then a render target over the same
+ * span drawn after it; with retire, the texture's host image is retired (and freed after its batch) before the
+ * texture is read again. Writes what the read gives into out (SPAN bytes) and how many images were retired.
+ */
+static bool superseded_read(rl_ctx *c, bool retire, uint8_t *out, uint32_t *retired)
+{
+    static pair p;
+    *retired = 0;
+    if (!pair_make(&p, c, t_heap(c, 0x200000)))
+        return false;
+    memset(t_mem() + p.at, 0, SPAN);
+    if (!cpu_fill(p.at, SPAN, 0x11) || !nvn_texture_record(p.glyphs, &p.dglyphs, NULL))
+        return false;
+    vimg *old = nvn_vk_image(&p.r, p.glyphs);
+    if (!old)
+        return false;
+    nvn_vk_written(old);
+    if (!nvn_vk_flush(&p.r))
+        return false;
+    g.presents++;
+    if (!cpu_fill(p.at, SPAN, 0x5a))
+        return false;
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    if (!rt)
+        return false;
+    nvn_vk_written(rt);
+    if (!nvn_vk_flush(&p.r))
+        return false;
+    g.presents += 200;
+    if (retire) {
+        *retired = nvn_vk_retire_superseded(100);
+        if (!nvn_vk_flush(&p.r))
+            return false;
+        nvn_vk_retire_images();
+    }
+    if (!glyphs_seen(&p))
+        return false;
+    memcpy(out, t_mem() + p.at, SPAN);
+    return true;
+}
+
+TEST(nvn_a_texture_read_after_its_superseded_image_went_gets_what_the_alias_model_gave_before)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static uint8_t kept[SPAN], freed[SPAN];
+    uint32_t none = 0, gone = 0;
+    CHECK(superseded_read(c, false, kept, &none));
+    CHECK(superseded_read(c, true, freed, &gone));
+    printf("    superseded texture: %u image(s) retired, bytes read %s\n", gone,
+           memcmp(kept, freed, SPAN) ? "DIFFER" : "the same as with the image kept");
+    CHECK(gone >= 1u);
+    CHECK(!memcmp(kept, freed, SPAN));
+}

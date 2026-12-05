@@ -2175,6 +2175,13 @@ int nvn_vk_clear_check(replay *r, vimg *v);
 
 /** @brief Images of removed pools not freed yet: a batch that may use them has not finished, or state still names them. */
 uint32_t nvn_vk_retired_count(void);
+/**
+ * @brief Retires the host images a newer image over the same storage of the same pool superseded (a texture heap that
+ * reuses its memory), when they went unused for idle presents, hold no bytes the guest storage lacks (or, written by
+ * the GPU, have all their storage covered by one image of the pool written after them) and no draw state names them; like an image of a removed pool, each is freed once the batch after the one being recorded has
+ * finished. The game's next use of the old texture makes its image again from the guest bytes. Returns how many.
+ */
+uint32_t nvn_vk_retire_superseded(uint64_t idle);
 
 /**
  * @brief Drops every slot that holds image v before v is freed: its views made for the slots are destroyed and the
