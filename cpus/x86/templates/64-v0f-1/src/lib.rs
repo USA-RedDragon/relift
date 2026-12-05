@@ -21,10 +21,10 @@ use relift_cpu_x86_t64_shared as xh;
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f6D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 312];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f6D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -228,10 +228,10 @@ pub fn OpV0f6D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f6E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 330];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 326];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 299];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 295];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f6E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -414,10 +414,10 @@ pub fn OpV0f6E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f6F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 334];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 336];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 296];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 295];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f6F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -729,10 +729,10 @@ pub fn OpV0f6F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f70(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 562];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 564];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 555];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 553];
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 1024];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 1024];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 1024];
     const ENC: Encoding = Encoding::OpV0f70;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1086,10 +1086,10 @@ pub fn OpV0f70(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
 pub fn OpV0f71(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 706];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 708];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 611];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 299];
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 1024];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 1024];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f71;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1667,10 +1667,10 @@ pub fn OpV0f71(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
 pub fn OpV0f72(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 502];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 504];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 459];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 299];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f72;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2116,10 +2116,10 @@ pub fn OpV0f72(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
 pub fn OpV0f73(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 380];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 382];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 376];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 301];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f73;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2479,10 +2479,10 @@ pub fn OpV0f73(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f74(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 658];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f74;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2822,10 +2822,10 @@ pub fn OpV0f74(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f75(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 474];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f75;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3131,10 +3131,10 @@ pub fn OpV0f75(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f76(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 382];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f76;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3414,10 +3414,10 @@ pub fn OpV0f76(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
 pub fn OpV0f77(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 388];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 340];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 258];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 259];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f77;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3761,10 +3761,10 @@ pub fn OpV0f7B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f7C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 97];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 50];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 44];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 43];
+    let mut v = vec![relift_ir::Value(0); 128];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 64];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 64];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 64];
     const ENC: Encoding = Encoding::OpV0f7C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4168,10 +4168,10 @@ pub fn OpV0f7C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f7D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 97];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 50];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 44];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 43];
+    let mut v = vec![relift_ir::Value(0); 128];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 64];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 64];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 64];
     const ENC: Encoding = Encoding::OpV0f7D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4575,10 +4575,10 @@ pub fn OpV0f7D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f7E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 329];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 331];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 313];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 312];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f7E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4893,10 +4893,10 @@ pub fn OpV0f7E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0f7F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 326];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 323];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 296];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 295];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f7F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5310,9 +5310,9 @@ pub fn OpV0f8F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT.
 pub fn OpV0f90(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut s_bool: Vec<bool> = vec![Default::default(); 278];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 269];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 270];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f90;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5359,9 +5359,9 @@ pub fn OpV0f90(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT.
 pub fn OpV0f91(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut s_bool: Vec<bool> = vec![Default::default(); 278];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 269];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 270];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f91;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5408,9 +5408,9 @@ pub fn OpV0f91(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT.
 pub fn OpV0f92(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut s_bool: Vec<bool> = vec![Default::default(); 282];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 273];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 274];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f92;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5454,9 +5454,9 @@ pub fn OpV0f92(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT.
 pub fn OpV0f93(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut s_bool: Vec<bool> = vec![Default::default(); 277];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 273];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 274];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f93;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5543,9 +5543,9 @@ pub fn OpV0f97(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT.
 pub fn OpV0f98(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut s_bool: Vec<bool> = vec![Default::default(); 278];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 269];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 270];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f98;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5575,9 +5575,9 @@ pub fn OpV0f98(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT.
 pub fn OpV0f99(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut s_bool: Vec<bool> = vec![Default::default(); 278];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 269];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 270];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0f99;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5849,10 +5849,10 @@ pub fn OpV0fAD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fAE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 330];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 337];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 297];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 295];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fAE;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6227,10 +6227,10 @@ pub fn OpV0fC1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fC2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 2514];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 2472];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 302];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 2377];
+    let mut v = vec![relift_ir::Value(0); 4096];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 4096];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 4096];
     const ENC: Encoding = Encoding::OpV0fC2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7150,10 +7150,10 @@ pub fn OpV0fC3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 320];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 305];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 316];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 312];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fC4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7287,10 +7287,10 @@ pub fn OpV0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
 pub fn OpV0fC5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 308];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 285];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 304];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 302];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fC5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7396,10 +7396,10 @@ pub fn OpV0fC5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 474];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 476];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 392];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 470];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fC6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7846,10 +7846,10 @@ pub fn OpV0fCF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 85];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 50];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 44];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 43];
+    let mut v = vec![relift_ir::Value(0); 128];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 64];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 64];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 64];
     const ENC: Encoding = Encoding::OpV0fD0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8225,10 +8225,10 @@ pub fn OpV0fD0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 386];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 296];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8509,10 +8509,10 @@ pub fn OpV0fD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 342];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 296];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8755,10 +8755,10 @@ pub fn OpV0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 320];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 296];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9000,10 +9000,10 @@ pub fn OpV0fD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 320];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9246,10 +9246,10 @@ pub fn OpV0fD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 458];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9535,10 +9535,10 @@ pub fn OpV0fD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 305];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 307];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 300];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 299];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9656,10 +9656,10 @@ pub fn OpV0fD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
 pub fn OpV0fD7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 452];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 281];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 294];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 293];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9882,10 +9882,10 @@ pub fn OpV0fD7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 754];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD8;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10277,10 +10277,10 @@ pub fn OpV0fD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 522];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fD9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10610,10 +10610,10 @@ pub fn OpV0fD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 658];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 1024];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fDA;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10953,10 +10953,10 @@ pub fn OpV0fDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftEr
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub fn OpV0fDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 350];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 298];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 292];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 291];
+    let mut v = vec![relift_ir::Value(0); 512];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 512];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 512];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 512];
     const ENC: Encoding = Encoding::OpV0fDB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());

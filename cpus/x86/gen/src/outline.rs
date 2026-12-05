@@ -14,6 +14,14 @@
 //! link-time optimization compiled again at each of the 15,000 calls. A
 //! helper makes the same builder calls in the same order as the statements
 //! it replaces, and writes the same slots, so the lifted IR is the same.
+//!
+//! A helper reads slot `k` as `a[usize::from(i_a[k]) & m_a]`, with
+//! `m_a = a.len() - 1` once per array. Template arrays have power-of-two
+//! lengths, so for every slot a template passes (always under its array's
+//! length) the mask leaves the index as it is; it only lets the compiler see
+//! the index is in range, which drops a bounds check per access (about a
+//! third of the helpers' machine code, which the release link compiled
+//! again at each of the 33,000 accesses).
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -344,7 +352,11 @@ fn helper_of(text: &[&str]) -> Helper {
                     local.len() - 1
                 }
             };
-            let _ = write!(s, "{name}[usize::from(i_{name}[{}])]", local[k].1);
+            let _ = write!(
+                s,
+                "{name}[usize::from(i_{name}[{}]) & m_{name}]",
+                local[k].1
+            );
             at = e;
         }
         s.push_str(&t[at..]);
@@ -380,6 +392,9 @@ fn helper_text(id: usize, h: &Helper) -> String {
         let _ = write!(s, ", {a}: &mut [{}], i_{a}: &[u16; {k}]", array_type(a));
     }
     s.push_str(") {\n");
+    for (a, _) in &h.arrays {
+        let _ = writeln!(s, "let m_{a} = {a}.len().wrapping_sub(1);");
+    }
     for l in &h.body {
         s.push_str(l);
         s.push('\n');
@@ -433,9 +448,13 @@ mod tests {
         assert!(o.codes[0].contains("17, 117]);\nx(v[17]);"));
         assert!(o.codes[1].contains("xh::h0(b, st, &mut v, &[40, 7, 140, 41, 141,"));
         assert!(o.helpers.contains(
-            "v[usize::from(i_v[0])] = b.bin(BinOp::Add, v[usize::from(i_v[1])], v[usize::from(i_v[2])]);"
+            "v[usize::from(i_v[0]) & m_v] = b.bin(BinOp::Add, v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]);"
         ));
-        assert!(o.helpers.contains("v: &mut [Value], i_v: &[u16; 17]) {"));
+        assert!(
+            o.helpers.contains(
+                "v: &mut [Value], i_v: &[u16; 17]) {\nlet m_v = v.len().wrapping_sub(1);\n"
+            )
+        );
     }
 
     #[test]
