@@ -1,0 +1,4 @@
+relift gc spike: hello from a DOL
+sum of squares 1..100 = 338350
+fib(20) = 6765
+the end

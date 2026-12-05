@@ -1788,6 +1788,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-gc"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-ppc",
+ "relift-gc-formats",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-gc-formats"
+version = "0.1.0"
+
+[[package]]
 name = "relift-gpu-apigen"
 version = "0.1.0"
 dependencies = [

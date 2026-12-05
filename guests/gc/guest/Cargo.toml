@@ -1,0 +1,21 @@
+[package]
+name = "relift-gc"
+description = "The GameCube guest (spike): HLE boot of a DOL into MEM1 as the IPL leaves it, and a bus for the IR interpreter with MEM1 at its cached and uncached addresses and the IPL chip's debug UART on EXI channel 0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-gc-formats = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-cpu-ppc = { workspace = true }
+
+[lints]
+workspace = true
