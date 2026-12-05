@@ -527,12 +527,14 @@ const CHARTERS: &[Charter] = &[
         member: "relift-gc",
         why: "the GameCube guest: the Gekko frontend for the runtime's GameCube layer, HLE boot of a DOL into MEM1 and a bus with the EXI debug UART for the IR interpreter; not wired into relift yet",
         normal: &[
+            "relift-analyze",
             "relift-cpu-ppc",
+            "relift-emit",
             "relift-gc-formats",
             "relift-guest",
             "relift-ir",
         ],
-        dev: NONE,
+        dev: &["relift-build", "relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
