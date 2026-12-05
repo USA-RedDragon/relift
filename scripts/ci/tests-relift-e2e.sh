@@ -7,8 +7,11 @@
 # to rest; mods builds a Switch program with bundled mods several times, about
 # four minutes on a hosted runner; gb builds seven Game Boy cartridges, about
 # eight minutes of a hosted runner's CPU; tools are the targets that need
-# clang, ld.lld, LLVM's tools and gdb (the CI job installs them for it alone).
-# Usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|rest]
+# clang, ld.lld, LLVM's tools and gdb (the CI job installs them for it alone);
+# tiny are the hand-assembled Switch programs (the tiny program, eh, ret,
+# spin), three of which run a second time in trampoline mode: with the rest
+# they passed 15 minutes on a hosted macOS runner.
+# Usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|tiny|rest]
 # The targets that build Switch programs run a second time with emit.trampoline.
 . "$(dirname "$0")/lib.sh"
 
@@ -18,6 +21,7 @@ n64=(e2e_n64)
 linux=(e2e_linux)
 mods=(e2e_mods)
 tools=(e2e_diff e2e_nds_timing)
+tiny=(e2e e2e_eh e2e_ret e2e_spin)
 
 all=()
 while read -r name; do
@@ -25,7 +29,7 @@ while read -r name; do
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
 
-for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}"; do
+for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}"; do
   case " ${all[*]} " in
     *" $name "*) ;;
     *) echo "tests-relift-e2e.sh lists $name in a part, but relift has no such e2e target" >&2; exit 1 ;;
@@ -47,6 +51,9 @@ for name in "${all[@]}"; do
   for s in "${tools[@]}"; do
     [ "$s" != "$name" ] || part=tools
   done
+  for s in "${tiny[@]}"; do
+    [ "$s" != "$name" ] || part=tiny
+  done
   for s in "${linux[@]}"; do
     [ "$s" != "$name" ] || part=linux
   done
@@ -55,8 +62,8 @@ for name in "${all[@]}"; do
   done
   case ${1:-all} in
     all) args+=(--test "$name") ;;
-    slow | gb | n64 | linux | mods | tools | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|rest]" >&2; exit 2 ;;
+    slow | gb | n64 | linux | mods | tools | tiny | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|tiny|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }

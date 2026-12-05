@@ -86,7 +86,7 @@ main() {
   mkdir -p "$logs"
   rm -f "$logs"/*.status "$logs"/*.pgid
 
-  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb tests-relift-e2e-n64 tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 i386-corpus-cold mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
+  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb tests-relift-e2e-n64 tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 i386-corpus-cold mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
   if [ "$(uname -s)" = Linux ]; then
     jobs+=(appimage cross-windows-x64 cross-windows-arm64 cross-android-arm64)
@@ -97,7 +97,7 @@ main() {
     for t in "${image_targets[@]}"; do jobs+=("image-$t"); done
   fi
   jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-tests-workspace-x86 mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift)
-  jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-gb mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
+  jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-gb mac-tests-relift-e2e-tiny mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
   jobs+=(mac-cross-n64-ios-arm64 mac-cross-sms-ios-arm64 mac-cross-macos-x64 mac-cross-gba-macos-x64)
   jobs+=(mac-cross-n64-macos-x64 mac-cross-sms-macos-x64 mac-runtime-tests)
 
@@ -279,6 +279,7 @@ main() {
           mac-tests-relift) on_mac "$1" debug "scripts/ci/tests.sh relift" ;;
           mac-tests-relift-e2e-slow) on_mac "$1" debug "scripts/ci/tests.sh e2e-slow" ;;
           mac-tests-relift-e2e-gb) on_mac "$1" debug "scripts/ci/tests.sh e2e-gb" ;;
+          mac-tests-relift-e2e-tiny) on_mac "$1" debug "scripts/ci/tests.sh e2e-tiny" ;;
           mac-tests-relift-e2e-rest) on_mac "$1" debug "scripts/ci/tests.sh e2e-rest" ;;
           mac-tests-relift-e2e-linux) on_mac "$1" debug "scripts/ci/tests.sh e2e-linux" ;;
           mac-cross-gba-*) on_mac "$1" debug "scripts/ci/gbcross.sh ${1#mac-cross-gba-} --guest gba --jobs 4" ;;
