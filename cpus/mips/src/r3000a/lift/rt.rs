@@ -34,6 +34,10 @@ pub use crate::common::rt::{Access, EXC_GUARD, Exc, IN_DELAY, Target, sext, sint
 use crate::r3000a::regs;
 
 /// The cycles of a load from RAM, the instruction included.
+///
+/// inferred: the ps1-tests cpu/access-time hardware log measures 5.14 to
+/// 5.3 cycles for RAM loads; 5 is that rounded, the fraction taken to be
+/// DRAM refresh, which is not modeled.
 pub const LOAD_CYCLES: u32 = 5;
 
 /// The lift-time state of one block.

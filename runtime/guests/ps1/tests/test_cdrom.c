@@ -1,0 +1,419 @@
+/**
+ * @file test_cdrom.c
+ * @brief Disc images (cue sheet layout, sector reads, the region) and the
+ * CD-ROM controller: the banked registers, acknowledge and second response
+ * timing, the response queue, the error responses, Setloc, ReadN with INT1
+ * and the data FIFO, GetlocL, GetTN, GetTD, a seek past the lead-out and
+ * DMA channel 3. Disc images are written under $TMPDIR (or the current
+ * directory) and removed.
+ */
+#include "runner.h"
+
+#include "ps1.h"
+
+#include <relift/sched.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+enum { ACK = 0xC4E1, FIRST_1X = 784104, SECTOR_1X = 451584, PAUSE_1X = 0x21181C };
+
+static char g_dir[512];
+static char g_cue[600];
+static char g_bin[600];
+
+static uint8_t bcd(uint32_t v) { return (uint8_t)(((v / 10u) << 4) | (v % 10u)); }
+
+/** @brief A Mode 2 Form 1 sector at position pos: its header, and data bytes (pos + i) & 0xFF, or text for the license sector. */
+static void sector(uint8_t *s, uint32_t pos, const char *text)
+{
+    memset(s, 0, RL_PS1_SECTOR_SIZE);
+    memset(s + 1, 0xFF, 10);
+    s[12] = bcd(pos / 4500u);
+    s[13] = bcd(pos / 75u % 60u);
+    s[14] = bcd(pos % 75u);
+    s[15] = 2;
+    s[18] = s[22] = 0x08;
+    for (uint32_t i = 0; i < 0x800; i++)
+        s[24 + i] = (uint8_t)(pos + i);
+    if (text)
+        memcpy(s + 24, text, strlen(text));
+}
+
+/** @brief Writes a disc of frames sectors and a cue sheet naming it; extra is more cue text after track 1. */
+static bool make_disc(uint32_t frames, const char *extra)
+{
+    const char *tmp = getenv("TMPDIR");
+    snprintf(g_dir, sizeof g_dir, "%s/rl_cd_XXXXXX", tmp && *tmp ? tmp : ".");
+    if (!mkdtemp(g_dir))
+        return false;
+    snprintf(g_bin, sizeof g_bin, "%s/d.bin", g_dir);
+    snprintf(g_cue, sizeof g_cue, "%s/d.cue", g_dir);
+    FILE *f = fopen(g_bin, "wb");
+    if (!f)
+        return false;
+    uint8_t s[RL_PS1_SECTOR_SIZE];
+    for (uint32_t i = 0; i < frames; i++) {
+        sector(s, 150 + i, i == 4 ? "          Licensed  by          Sony Computer Entertainment Amer  ica " : NULL);
+        fwrite(s, 1, sizeof s, f);
+    }
+    fclose(f);
+    f = fopen(g_cue, "wb");
+    if (!f)
+        return false;
+    fprintf(f, "FILE \"d.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n%s", extra ? extra : "");
+    fclose(f);
+    return true;
+}
+
+static void remove_disc(void)
+{
+    remove(g_bin);
+    remove(g_cue);
+    rmdir(g_dir);
+}
+
+TEST(cue_sheet_lays_out_tracks_and_gaps)
+{
+    CHECK(make_disc(30, "  TRACK 02 AUDIO\r\n    INDEX 00 00:00:20\r\n    INDEX 01 00:00:22\r\n"));
+    char err[200];
+    rl_ps1_disc *d = rl_ps1_disc_open_cue(g_cue, err, sizeof err);
+    CHECK(d);
+    CHECK_EQ(rl_ps1_disc_tracks(d), 2u);
+    rl_ps1_track t;
+    CHECK(rl_ps1_disc_track(d, 1, &t));
+    CHECK_EQ(t.type, RL_PS1_TRACK_MODE2);
+    CHECK_EQ(t.index1, 150u);
+    CHECK_EQ(t.end, 170u);
+    CHECK(rl_ps1_disc_track(d, 2, &t));
+    CHECK_EQ(t.type, RL_PS1_TRACK_AUDIO);
+    CHECK_EQ(t.index0, 170u);
+    CHECK_EQ(t.index1, 172u);
+    CHECK_EQ(t.end, 180u);
+    CHECK_EQ(rl_ps1_disc_leadout(d), 180u);
+    CHECK_EQ(rl_ps1_disc_track_at(d, 171), 2u);
+    CHECK_EQ(rl_ps1_disc_track_at(d, 180), 0u);
+    uint8_t s[RL_PS1_SECTOR_SIZE];
+    CHECK(rl_ps1_disc_read(d, 160, s));
+    CHECK_EQ(s[14], 0x10u);
+    CHECK_EQ(s[24], (uint8_t)160u);
+    CHECK(rl_ps1_disc_read(d, 10, s));
+    CHECK_EQ(s[15], 0u);
+    CHECK(!rl_ps1_disc_read(d, 180, s));
+    CHECK_EQ(rl_ps1_disc_region(d), 'A');
+    rl_ps1_disc_close(d);
+    remove_disc();
+}
+
+TEST(cue_sheet_pregap_and_a_second_file)
+{
+    CHECK(make_disc(20, "FILE \"d.bin\" BINARY\r\n  TRACK 02 MODE2/2352\r\n    PREGAP 00:02:00\r\n    INDEX 01 00:00:00\r\n"));
+    char err[200];
+    rl_ps1_disc *d = rl_ps1_disc_open_cue(g_cue, err, sizeof err);
+    CHECK(d);
+    rl_ps1_track t;
+    CHECK(rl_ps1_disc_track(d, 2, &t));
+    CHECK_EQ(t.index0, 170u);
+    CHECK_EQ(t.index1, 320u);
+    CHECK_EQ(t.end, 340u);
+    uint8_t s[RL_PS1_SECTOR_SIZE];
+    CHECK(rl_ps1_disc_read(d, 200, s));
+    CHECK_EQ(s[15], 0u);
+    CHECK(rl_ps1_disc_read(d, 321, s));
+    CHECK_EQ(s[24], (uint8_t)151u);
+    rl_ps1_disc_close(d);
+    remove_disc();
+}
+
+TEST(cue_sheet_errors_name_the_problem)
+{
+    char err[200] = {0};
+    CHECK(!rl_ps1_disc_open_cue("no-such-dir/x.cue", err, sizeof err));
+    CHECK(strstr(err, "cannot open") != NULL);
+}
+
+typedef struct cd {
+    rl_ps1 *m;
+    rl_sched *s;
+    rl_sched_cpu *k;
+    rl_ps1_disc *d;
+} cd;
+
+static bool cd_open(cd *c, uint32_t frames)
+{
+    memset(c, 0, sizeof *c);
+    if (!make_disc(frames, NULL))
+        return false;
+    c->m = rl_ps1_create();
+    c->s = rl_sched_create(NULL);
+    c->k = c->s ? rl_sched_add_cpu(c->s, 1) : NULL;
+    char err[200];
+    c->d = rl_ps1_disc_open_cue(g_cue, err, sizeof err);
+    if (!c->m || !c->k || !c->d)
+        return false;
+    rl_ps1_attach(c->m, c->s, c->k);
+    rl_ps1_set_disc(c->m, c->d);
+    rl_ps1_write(c->m, RL_PS1_I_MASK, 4, RL_PS1_IRQ_CDROM);
+    rl_ps1_write(c->m, RL_PS1_CDROM, 1, 1);
+    rl_ps1_write(c->m, RL_PS1_CDROM + 2, 1, 0x1F);
+    return true;
+}
+
+static void cd_close(cd *c)
+{
+    rl_ps1_destroy(c->m);
+    rl_sched_destroy(c->s);
+    rl_ps1_disc_close(c->d);
+    remove_disc();
+}
+
+static void advance(cd *c, uint64_t cycles)
+{
+    rl_sched_stall(c->k, cycles);
+    rl_sched_run(c->k);
+}
+
+static uint8_t rd8(cd *c, uint32_t a)
+{
+    uint32_t v = 0;
+    rl_ps1_read(c->m, a, 1, &v);
+    return (uint8_t)v;
+}
+
+static void wr8(cd *c, uint32_t a, uint8_t v) { rl_ps1_write(c->m, a, 1, v); }
+
+static void command(cd *c, uint8_t cmd, const uint8_t *p, uint32_t n)
+{
+    wr8(c, RL_PS1_CDROM, 0);
+    for (uint32_t i = 0; i < n; i++)
+        wr8(c, RL_PS1_CDROM + 2, p[i]);
+    wr8(c, RL_PS1_CDROM + 1, cmd);
+}
+
+static uint8_t int_type(cd *c)
+{
+    wr8(c, RL_PS1_CDROM, 1);
+    return rd8(c, RL_PS1_CDROM + 3) & 7u;
+}
+
+static void ack(cd *c)
+{
+    wr8(c, RL_PS1_CDROM, 1);
+    wr8(c, RL_PS1_CDROM + 3, 0x1F);
+    rl_ps1_write(c->m, RL_PS1_I_STAT, 4, 0);
+}
+
+static uint32_t results(cd *c, uint8_t *out)
+{
+    uint32_t n = 0;
+    while (n < 16 && (rd8(c, RL_PS1_CDROM) & 0x20u))
+        out[n++] = rd8(c, RL_PS1_CDROM + 1);
+    return n;
+}
+
+TEST(cdrom_nop_acknowledges_after_the_response_time)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    command(&c, 0x01, NULL, 0);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM) & 0x80u, 0x80u);
+    advance(&c, ACK - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    CHECK_EQ(rl_ps1_irq_stat(c.m) & RL_PS1_IRQ_CDROM, 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(rl_ps1_irq_stat(c.m) & RL_PS1_IRQ_CDROM, RL_PS1_IRQ_CDROM);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM) & 0x80u, 0u);
+    uint8_t r[16];
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0], 0x02u);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM + 1), 0u);
+    wr8(&c, RL_PS1_CDROM, 1);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM + 3), 0xE3u);
+    ack(&c);
+    CHECK_EQ(int_type(&c), 0u);
+    cd_close(&c);
+}
+
+TEST(cdrom_errors_answer_int5_with_the_error_byte)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    uint8_t r[16];
+    uint8_t bad[3] = {0x00, 0x02, 0x7A};
+    command(&c, 0x02, bad, 3);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 5u);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[0], 0x03u);
+    CHECK_EQ(r[1], 0x10u);
+    ack(&c);
+    command(&c, 0x02, bad, 2);
+    advance(&c, ACK);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[1], 0x20u);
+    ack(&c);
+    command(&c, 0x60, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[1], 0x40u);
+    ack(&c);
+    command(&c, 0x10, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 5u);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[1], 0x80u);
+    ack(&c);
+    cd_close(&c);
+}
+
+TEST(cdrom_readn_delivers_sectors_into_the_data_fifo)
+{
+    cd c;
+    CHECK(cd_open(&c, 30));
+    uint8_t r[16];
+    uint8_t loc[3] = {0x00, 0x02, 0x05};
+    command(&c, 0x02, loc, 3);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    command(&c, 0x06, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 1u);
+    ack(&c);
+    command(&c, 0x01, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0], 0x42u);
+    ack(&c);
+    advance(&c, FIRST_1X - ACK - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 1u);
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0], 0x22u);
+    wr8(&c, RL_PS1_CDROM, 0);
+    wr8(&c, RL_PS1_CDROM + 3, 0x80);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM) & 0x40u, 0x40u);
+    ack(&c);
+    uint32_t w = 0;
+    rl_ps1_read(c.m, RL_PS1_CDROM + 2, 4, &w);
+    CHECK_EQ(w, 155u | 156u << 8 | 157u << 16 | 158u << 24);
+    for (uint32_t i = 4; i < 0x800; i++)
+        CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), (uint8_t)(155u + i));
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM) & 0x40u, 0u);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), (uint8_t)(155u + 0x7F8u));
+    advance(&c, SECTOR_1X);
+    CHECK_EQ(int_type(&c), 1u);
+    ack(&c);
+    command(&c, 0x10, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 8u);
+    CHECK_EQ(r[0], 0x00u);
+    CHECK_EQ(r[1], 0x02u);
+    CHECK_EQ(r[2], 0x06u);
+    CHECK_EQ(r[3], 0x02u);
+    CHECK_EQ(r[6], 0x08u);
+    ack(&c);
+    cd_close(&c);
+}
+
+TEST(cdrom_pause_answers_twice_and_queues_the_second)
+{
+    cd c;
+    CHECK(cd_open(&c, 30));
+    command(&c, 0x06, NULL, 0);
+    advance(&c, ACK);
+    ack(&c);
+    advance(&c, SECTOR_1X * 3);
+    ack(&c);
+    command(&c, 0x09, NULL, 0);
+    advance(&c, ACK);
+    while (int_type(&c) == 1) {
+        ack(&c);
+        advance(&c, 1);
+    }
+    CHECK_EQ(int_type(&c), 3u);
+    uint8_t r[16];
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0] & 0x20u, 0x20u);
+    advance(&c, PAUSE_1X + 10);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    CHECK_EQ(int_type(&c), 2u);
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0], 0x02u);
+    ack(&c);
+    cd_close(&c);
+}
+
+TEST(cdrom_toc_test_and_a_seek_past_the_end)
+{
+    cd c;
+    CHECK(cd_open(&c, 30));
+    uint8_t r[16];
+    command(&c, 0x13, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(results(&c, r), 3u);
+    CHECK_EQ(r[1], 0x01u);
+    CHECK_EQ(r[2], 0x01u);
+    ack(&c);
+    uint8_t t0 = 0;
+    command(&c, 0x14, &t0, 1);
+    advance(&c, ACK);
+    CHECK_EQ(results(&c, r), 3u);
+    CHECK_EQ(r[1], 0x00u);
+    CHECK_EQ(r[2], 0x02u);
+    ack(&c);
+    uint8_t sub = 0x20;
+    command(&c, 0x19, &sub, 1);
+    advance(&c, ACK);
+    CHECK_EQ(results(&c, r), 4u);
+    CHECK_EQ(r[3], 0xC2u);
+    ack(&c);
+    uint8_t loc[3] = {0x74, 0x30, 0x00};
+    command(&c, 0x02, loc, 3);
+    advance(&c, ACK);
+    ack(&c);
+    command(&c, 0x15, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    advance(&c, FIRST_1X);
+    CHECK_EQ(int_type(&c), 5u);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[0], 0x04u);
+    CHECK_EQ(r[1], 0x04u);
+    ack(&c);
+    cd_close(&c);
+}
+
+TEST(cdrom_dma_channel_3_reads_the_sector)
+{
+    cd c;
+    CHECK(cd_open(&c, 30));
+    uint8_t loc[3] = {0x00, 0x02, 0x03};
+    command(&c, 0x02, loc, 3);
+    advance(&c, ACK);
+    ack(&c);
+    command(&c, 0x06, NULL, 0);
+    advance(&c, ACK);
+    ack(&c);
+    advance(&c, FIRST_1X);
+    CHECK_EQ(int_type(&c), 1u);
+    wr8(&c, RL_PS1_CDROM, 0);
+    wr8(&c, RL_PS1_CDROM + 3, 0x80);
+    ack(&c);
+    rl_ps1_write(c.m, 0x1F8010F0u, 4, 0x0765C321u);
+    rl_ps1_write(c.m, 0x1F8010B0u, 4, 0x10000);
+    rl_ps1_write(c.m, 0x1F8010B4u, 4, 0x00010200u);
+    rl_ps1_write(c.m, 0x1F8010B8u, 4, 0x11000000u);
+    uint32_t w = 0;
+    rl_ps1_read(c.m, 0x00010000u + 0x7FC, 4, &w);
+    CHECK_EQ(w, (uint32_t)(uint8_t)(153u + 0x7FC) | (uint32_t)(uint8_t)(153u + 0x7FD) << 8 | (uint32_t)(uint8_t)(153u + 0x7FE) << 16 | (uint32_t)(uint8_t)(153u + 0x7FF) << 24);
+    cd_close(&c);
+}

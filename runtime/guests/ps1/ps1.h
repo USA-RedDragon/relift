@@ -13,7 +13,8 @@
  * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
  * into the I/O window through rl_ps1_set_io. Memory is little-endian.
  *
- * The GPU's command side (gpu.c: GP0 gathering, GP1, GPUSTAT; drawing
+ * The CD-ROM controller (cdrom.c, with disc images from disc.c), the
+ * GPU's command side (gpu.c: GP0 gathering, GP1, GPUSTAT; drawing
  * is a renderer's), the DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock sources only: the dot clock
  * and hblank sources and the timer 0 and 1 sync modes need the GPU) and
  * the interrupt controller (I_STAT and I_MASK) are the machine's too: its
@@ -21,7 +22,8 @@
  *
  * Facts: psx-spx "Memory Map", "Memory Control", "Cache Control" and
  * "Interrupts", "Timers",
- * "DMA Channels" and "GPU".
+ * "DMA Channels", "GPU" and
+ * "CDROM Drive".
  */
 #ifndef RELIFT_PS1_H
 #define RELIFT_PS1_H
@@ -66,6 +68,8 @@ enum {
     RL_PS1_I_MASK = 0x1F801074u,
     /** @brief Channel n's MADR, BCR and CHCR are at this plus 0x10 * n; DPCR at plus 0x70, DICR at plus 0x74. */
     RL_PS1_DMA_BASE = 0x1F801080u,
+    /** @brief The CD-ROM controller's four banked byte registers. */
+    RL_PS1_CDROM = 0x1F801800u,
     /** @brief GP0 (write) and GPUREAD (read). */
     RL_PS1_GP0 = 0x1F801810u,
     /** @brief GP1 (write) and GPUSTAT (read). */
@@ -164,13 +168,15 @@ RL_RUNTIME_API bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint3
 /**
  * @brief The cycles a CPU load of size bytes at paddr takes, the
  * instruction included, with the memory control registers as the BIOS sets
- * them: the nearest whole numbers of the ps1-tests cpu/access-time hardware
- * log (RAM 5, scratchpad 1, BIOS 7/13/25 for 8/16/32 bits, the I/O
+ * them (RAM 5, scratchpad 1, BIOS 7/13/25 for 8/16/32 bits, the I/O
  * registers 3, the CD-ROM 8/14/26, the SPU 18/18/39, the cache control
- * register 1/2/2, expansion 1 7/13/25, expansion 2 11/26/56). The log's
- * fractions come from DRAM refresh, which is not modeled; neither are
- * other delay register values, the write queue (stores cost nothing
- * extra) or instruction fetches.
+ * register 1/2/2, expansion 1 7/13/25, expansion 2 11/26/56).
+ *
+ * inferred: each value is the ps1-tests cpu/access-time hardware log's
+ * measured average rounded to the nearest whole cycle; the log's fractions
+ * are taken to come from DRAM refresh, which is not modeled. Neither are
+ * other delay register values, the write queue (stores cost nothing extra)
+ * or instruction fetches.
  */
 RL_RUNTIME_API uint32_t rl_ps1_access_cycles(uint32_t paddr, uint32_t size);
 
@@ -207,6 +213,55 @@ typedef struct rl_ps1_dma_port {
 } rl_ps1_dma_port;
 /** @brief Installs the device side of DMA channel ch (0 MDEC in, 1 MDEC out, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO); NULL removes it. Channel 6 (OTC) needs none. */
 RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma_port *port);
+
+/** @brief Bytes of a raw CD sector. */
+#define RL_PS1_SECTOR_SIZE 2352u
+/** @brief The most tracks a disc has. */
+#define RL_PS1_DISC_MAX_TRACKS 99u
+
+/** @brief A disc image the user supplies; opaque. */
+typedef struct rl_ps1_disc rl_ps1_disc;
+/** @brief The kinds of track. */
+enum { RL_PS1_TRACK_AUDIO, RL_PS1_TRACK_MODE1, RL_PS1_TRACK_MODE2 };
+/** @brief One track: its type and positions (sectors from 00:00:00): its pregap start (INDEX 00), INDEX 01, and its end. */
+typedef struct rl_ps1_track {
+    uint8_t type;
+    uint32_t index0;
+    uint32_t index1;
+    uint32_t end;
+} rl_ps1_track;
+/** @brief Opens a .cue sheet and the 2352-byte-sector .bin files it names (relative to the sheet). NULL with a reason in err on failure. */
+RL_RUNTIME_API rl_ps1_disc *rl_ps1_disc_open_cue(const char *cue_path, char *err, size_t errlen);
+/** @brief Closes the image. */
+RL_RUNTIME_API void rl_ps1_disc_close(rl_ps1_disc *d);
+/** @brief The number of tracks. */
+RL_RUNTIME_API uint32_t rl_ps1_disc_tracks(const rl_ps1_disc *d);
+/** @brief The lead-out's position: the end of the last track. */
+RL_RUNTIME_API uint32_t rl_ps1_disc_leadout(const rl_ps1_disc *d);
+/** @brief Track n (1-based). */
+RL_RUNTIME_API bool rl_ps1_disc_track(const rl_ps1_disc *d, uint32_t n, rl_ps1_track *out);
+/** @brief The track holding position pos, 0 for the lead-out. */
+RL_RUNTIME_API uint32_t rl_ps1_disc_track_at(const rl_ps1_disc *d, uint32_t pos);
+/** @brief Reads the raw sector at pos (zeros where no file holds data). False past the lead-out. */
+RL_RUNTIME_API bool rl_ps1_disc_read(rl_ps1_disc *d, uint32_t pos, uint8_t out[RL_PS1_SECTOR_SIZE]);
+/**
+ * @brief The region letter of the disc's SCEx string ('I', 'A' or 'E'), or 0
+ * for an unlicensed disc.
+ *
+ * inferred: the SCEx string lives in the disc's wobble groove, which an
+ * image does not keep; the letter is taken from the license text in sector
+ * 4 (00:02:04), which ends in "Inc." (Japan), "America" or "Europe" (spaces
+ * inside the words ignored).
+ */
+RL_RUNTIME_API char rl_ps1_disc_region(rl_ps1_disc *d);
+/**
+ * @brief Inserts disc (NULL: none) and resets the CD-ROM controller. The
+ * caller keeps the disc open while it is inserted. A read or write of 2 or
+ * 4 bytes at the controller's registers is that many byte accesses of the
+ * same register, as the bus does with the BIOS's delay setting (psx-spx:
+ * auto-increment is off for the CD-ROM, which DMA relies on).
+ */
+RL_RUNTIME_API void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc);
 
 /** @brief The most words of one GP0 command the GPU gathers (a polyline is cut there). */
 #define RL_PS1_GPU_CMD_MAX 256u
