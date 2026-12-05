@@ -202,6 +202,7 @@ static entry *claim(table *t, const void *key, size_t len, bool *mine)
     pthread_mutex_lock(&P.lock);
     entry *e = find_locked(t, key, len, h);
     *mine = false;
+    uint32_t held = 0;
     if (!e) {
         e = calloc(1, sizeof *e);
         uint8_t *k = malloc(len);
@@ -219,6 +220,9 @@ static entry *claim(table *t, const void *key, size_t len, bool *mine)
         }
         *mine = true;
     } else {
+        /* A warm-up worker holds a place at the compile gate; the thread making e may need one to finish it. */
+        if (e->state == 0)
+            held = nvn_gate_pause();
         while (e->state == 0)
             pthread_cond_wait(&P.cv, &P.lock);
         if (e->state == 3) {
@@ -233,8 +237,10 @@ static entry *claim(table *t, const void *key, size_t len, bool *mine)
             snprintf(t_why, sizeof t_why, "an earlier make of the same pipeline or library failed");
     }
     pthread_mutex_unlock(&P.lock);
+    nvn_gate_resume(held);
     return e;
 }
+
 
 /** @brief Counts every change a draw's pipeline can depend on: an entry finished, or the warm-up ended. */
 static _Atomic uint64_t g_gen;
@@ -247,6 +253,59 @@ static void finish(entry *e, VkPipeline p)
     e->state = p ? 1 : 2;
     pthread_cond_broadcast(&P.cv);
     pthread_mutex_unlock(&P.lock);
+}
+
+/** @brief nvn_pipe_claim_check's two threads: the one making the entry, and the warm-up worker that wants it. */
+static struct {
+    table t;
+    entry *made;
+    _Atomic int step;
+} cc;
+
+static void *cc_worker(void *arg)
+{
+    (void)arg;
+    nvn_gate_enter();
+    atomic_store(&cc.step, 2);
+    bool mine;
+    entry *e = claim(&cc.t, "k", 1, &mine);
+    atomic_store(&cc.step, e && !mine && e->state == 1 ? 4 : 5);
+    nvn_gate_leave();
+    return NULL;
+}
+
+static void *cc_maker(void *arg)
+{
+    (void)arg;
+    while (atomic_load(&cc.step) < 2)
+        rl_sleep_ns(1000000);
+    rl_sleep_ns(50000000);
+    nvn_gate_enter();
+    finish(cc.made, (VkPipeline)(uintptr_t)1);
+    atomic_store(&cc.step, 3);
+    nvn_gate_leave();
+    return NULL;
+}
+
+int nvn_pipe_claim_check(uint32_t limit_ms)
+{
+    memset(&cc, 0, sizeof cc);
+    bool mine;
+    cc.made = claim(&cc.t, "k", 1, &mine);
+    if (!cc.made || !mine)
+        return 1;
+    atomic_store(&cc.step, 1);
+    pthread_t a, b;
+    if (pthread_create(&a, NULL, cc_worker, NULL) || pthread_create(&b, NULL, cc_maker, NULL))
+        return 2;
+    for (uint32_t ms = 0; ms < limit_ms && atomic_load(&cc.step) < 4; ms++)
+        rl_sleep_ns(1000000);
+    int step = atomic_load(&cc.step);
+    if (step < 4)
+        return 10 + step;
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    return step == 4 ? 0 : 3;
 }
 
 /** @brief The calling thread makes the warm-up's own items, which the compile screen counts itself. */
