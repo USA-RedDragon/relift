@@ -328,7 +328,8 @@ impl Cache {
     ///
     /// # Errors
     ///
-    /// The slide info is not version 5 or lies outside its file.
+    /// The slide info is not version 2 (x86_64) or 5 (arm64e), or lies
+    /// outside its file.
     pub fn rebases(&self, lo: u64, hi: u64) -> Result<Vec<Rebase>, String> {
         let mut out = Vec::new();
         for m in &self.mappings {
@@ -336,51 +337,11 @@ impl Cache {
                 continue;
             }
             let h = &self.handles[m.file];
-            let head = read_at(h, m.slide.0, 24).ok_or("the slide info is cut short")?;
-            let version = u32_at(&head, 0);
-            if version != 5 {
-                return Err(format!("slide info version {version} is not read yet"));
-            }
-            let page = u64::from(u32_at(&head, 4));
-            let count = u32_at(&head, 8) as usize;
-            let add = u64_at(&head, 16);
-            let starts = read_at(h, m.slide.0 + 24, count * 2).ok_or("page starts cut short")?;
-            for p in 0..count {
-                let start = u16::from_le_bytes([starts[2 * p], starts[2 * p + 1]]);
-                let page_addr = m.addr + p as u64 * page;
-                if start == 0xffff || page_addr >= hi || page_addr + page <= lo {
-                    continue;
-                }
-                let bytes = read_at(h, m.file_offset + p as u64 * page, page as usize)
-                    .ok_or("a data page is cut short")?;
-                let mut off = u64::from(start);
-                loop {
-                    let w = u64_at(&bytes, off as usize);
-                    let at = page_addr + off;
-                    let target = add + (w & ((1 << 34) - 1));
-                    let auth = w >> 63 == 1;
-                    out.push(Rebase {
-                        at,
-                        target: if auth {
-                            target
-                        } else {
-                            target | (((w >> 34) & 0xff) << 56)
-                        },
-                        auth: auth.then_some((
-                            if (w >> 51) & 1 == 1 { 2 } else { 0 },
-                            (w >> 50) & 1 == 1,
-                            ((w >> 34) & 0xffff) as u16,
-                        )),
-                    });
-                    let next = (w >> 52) & 0x7ff;
-                    if next == 0 {
-                        break;
-                    }
-                    off += next * 8;
-                    if off + 8 > page {
-                        return Err(format!("a slide chain leaves its page at {page_addr:#x}"));
-                    }
-                }
+            let head = read_at(h, m.slide.0, 4).ok_or("the slide info is cut short")?;
+            match u32_at(&head, 0) {
+                2 => slide_v2(h, m, lo, hi, &mut out)?,
+                5 => slide_v5(h, m, lo, hi, &mut out)?,
+                v => return Err(format!("slide info version {v} is not read yet")),
             }
         }
         out.retain(|r| r.at >= lo && r.at < hi);
@@ -458,4 +419,151 @@ impl Source for ImageSource<'_> {
         }
         self.cache.read(seg.vmaddr, size).map(Cow::Owned)
     }
+}
+
+/// The pages of mapping `m` its slide info lists, between `lo` and `hi`:
+/// each page's address and bytes, and the page's start word.
+fn slide_pages(
+    h: &Mutex<File>,
+    m: &Mapping,
+    page: u64,
+    starts: &[u8],
+    lo: u64,
+    hi: u64,
+) -> Result<Vec<(u64, Vec<u8>, u16)>, String> {
+    let mut v = Vec::new();
+    for p in 0..starts.len() / 2 {
+        let start = u16::from_le_bytes([starts[2 * p], starts[2 * p + 1]]);
+        let page_addr = m.addr + p as u64 * page;
+        if page_addr >= hi || page_addr + page <= lo {
+            continue;
+        }
+        let bytes = read_at(h, m.file_offset + p as u64 * page, page as usize)
+            .ok_or("a data page is cut short")?;
+        v.push((page_addr, bytes, start));
+    }
+    Ok(v)
+}
+
+/// Slide info version 5 (arm64e): chains of 8-byte steps, plain pointers
+/// with a top byte and authenticated ones with their signing.
+fn slide_v5(
+    h: &Mutex<File>,
+    m: &Mapping,
+    lo: u64,
+    hi: u64,
+    out: &mut Vec<Rebase>,
+) -> Result<(), String> {
+    let head = read_at(h, m.slide.0, 24).ok_or("the slide info is cut short")?;
+    let page = u64::from(u32_at(&head, 4));
+    let count = u32_at(&head, 8) as usize;
+    let add = u64_at(&head, 16);
+    let starts = read_at(h, m.slide.0 + 24, count * 2).ok_or("page starts cut short")?;
+    for (page_addr, bytes, start) in slide_pages(h, m, page, &starts, lo, hi)? {
+        if start == 0xffff {
+            continue;
+        }
+        let mut off = u64::from(start);
+        loop {
+            let w = u64_at(&bytes, off as usize);
+            let target = add + (w & ((1 << 34) - 1));
+            let auth = w >> 63 == 1;
+            out.push(Rebase {
+                at: page_addr + off,
+                target: if auth {
+                    target
+                } else {
+                    target | (((w >> 34) & 0xff) << 56)
+                },
+                auth: auth.then_some((
+                    if (w >> 51) & 1 == 1 { 2 } else { 0 },
+                    (w >> 50) & 1 == 1,
+                    ((w >> 34) & 0xffff) as u16,
+                )),
+            });
+            let next = (w >> 52) & 0x7ff;
+            if next == 0 {
+                break;
+            }
+            off += next * 8;
+            if off + 8 > page {
+                return Err(format!("a slide chain leaves its page at {page_addr:#x}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Slide info version 2 (x86_64, `dyld_cache_slide_info2`): a page start
+/// in 4-byte units, or an index into the extras when a page holds several
+/// chains; each pointer's delta to the next sits under `delta_mask`, and a
+/// nonzero value plus `value_add` is the target.
+fn slide_v2(
+    h: &Mutex<File>,
+    m: &Mapping,
+    lo: u64,
+    hi: u64,
+    out: &mut Vec<Rebase>,
+) -> Result<(), String> {
+    const NO_REBASE: u16 = 0x4000;
+    const EXTRA: u16 = 0x8000;
+    const END: u16 = 0x8000;
+    const VALUE: u16 = 0x3fff;
+    let head = read_at(h, m.slide.0, 40).ok_or("the slide info is cut short")?;
+    let page = u64::from(u32_at(&head, 4));
+    let (starts_at, count) = (u64::from(u32_at(&head, 8)), u32_at(&head, 12) as usize);
+    let (extras_at, extras_count) = (u64::from(u32_at(&head, 16)), u32_at(&head, 20) as usize);
+    let (delta_mask, add) = (u64_at(&head, 24), u64_at(&head, 32));
+    if delta_mask == 0 {
+        return Err("slide info version 2 with no delta mask".into());
+    }
+    let shift = delta_mask.trailing_zeros() - 2;
+    let starts = read_at(h, m.slide.0 + starts_at, count * 2).ok_or("page starts cut short")?;
+    let extras =
+        read_at(h, m.slide.0 + extras_at, extras_count * 2).ok_or("page extras cut short")?;
+    let extra = |i: usize| u16::from_le_bytes([extras[2 * i], extras[2 * i + 1]]);
+    for (page_addr, bytes, start) in slide_pages(h, m, page, &starts, lo, hi)? {
+        if start == NO_REBASE {
+            continue;
+        }
+        let mut chains = Vec::new();
+        if start & EXTRA != 0 {
+            let mut i = usize::from(start & VALUE);
+            loop {
+                if i >= extras_count {
+                    return Err(format!("page extras end early at {page_addr:#x}"));
+                }
+                let e = extra(i);
+                chains.push(u64::from(e & VALUE) * 4);
+                if e & END != 0 {
+                    break;
+                }
+                i += 1;
+            }
+        } else {
+            chains.push(u64::from(start) * 4);
+        }
+        for mut off in chains {
+            loop {
+                if off + 8 > page {
+                    return Err(format!("a slide chain leaves its page at {page_addr:#x}"));
+                }
+                let w = u64_at(&bytes, off as usize);
+                let value = w & !delta_mask;
+                if value != 0 {
+                    out.push(Rebase {
+                        at: page_addr + off,
+                        target: value + add,
+                        auth: None,
+                    });
+                }
+                let delta = (w & delta_mask) >> shift;
+                if delta == 0 {
+                    break;
+                }
+                off += delta;
+            }
+        }
+    }
+    Ok(())
 }

@@ -80,3 +80,55 @@ fn slide_info_decodes_plain_and_signed_pointers() {
                 || r.target & ((1 << 56) - 1) == 0)
     );
 }
+
+/// The x86_64 shared cache of the same Mac, from a copy named by
+/// `RELIFT_MAC_DSC_X86`; never committed, so the test passes without it.
+fn cache_x86() -> Option<Cache> {
+    let p = std::env::var_os("RELIFT_MAC_DSC_X86")?;
+    Some(Cache::open(std::path::Path::new(&p)).expect("opens"))
+}
+
+#[test]
+fn the_x86_64_cache_lists_its_files_and_images() {
+    let Some(c) = cache_x86() else { return };
+    assert_eq!(c.arch, "x86_64");
+    assert_eq!(c.files.len(), 7);
+    assert_eq!(c.images.len(), 3603);
+    assert_eq!(c.base, 0x7ff8_0000_0000);
+    let ls = c.find("/usr/lib/libSystem.B.dylib").expect("libSystem");
+    let m = c.image(ls.addr).expect("parses");
+    assert_eq!(m.object.machine, relift_objfile::Machine::X86_64);
+    assert!(
+        m.dylibs
+            .iter()
+            .any(|d| d.name == "/usr/lib/system/libsystem_c.dylib")
+    );
+}
+
+/// Version 2 slide info decodes libsystem_c's `__DATA_CONST` into exactly
+/// the pointers an x86_64 process on the Mac holds there, slide taken off
+/// (`runtime/tools/macos/x86ptrs.c` under Rosetta, `tests/data/dsc-x86-ptrs.txt`).
+#[test]
+fn slide_info_v2_decodes_the_pointers_the_mac_holds() {
+    let Some(c) = cache_x86() else { return };
+    let (lo, hi) = (0x7ff8_4008_4540, 0x7ff8_4008_6730);
+    let want: Vec<(u64, u64)> = include_str!("data/dsc-x86-ptrs.txt")
+        .lines()
+        .filter_map(|l| l.strip_prefix("ptr "))
+        .map(|l| {
+            let mut w = l
+                .split(' ')
+                .map(|x| u64::from_str_radix(x.trim_start_matches("0x"), 16).expect("hex"));
+            (w.next().expect("at"), w.next().expect("target"))
+        })
+        .collect();
+    assert_eq!(want.len(), 537);
+    let got: Vec<(u64, u64)> = c
+        .rebases(lo, hi)
+        .expect("decodes")
+        .iter()
+        .inspect(|r| assert!(r.auth.is_none()))
+        .map(|r| (r.at, r.target))
+        .collect();
+    assert_eq!(got, want);
+}
