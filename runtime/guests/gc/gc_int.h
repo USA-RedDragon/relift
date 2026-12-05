@@ -23,6 +23,8 @@ typedef struct rl_gc_exi {
 
 struct rl_gc {
     uint8_t *mem1;
+    /** @brief Whether the machine allocated mem1 (rl_gc_create) and frees it. */
+    bool owns_mem1;
     rl_gc_exi exi;
     uint64_t unmapped;
     rl_gc_uart_fn *uart_fn;

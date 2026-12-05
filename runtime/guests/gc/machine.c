@@ -18,6 +18,15 @@ rl_gc *rl_gc_create(void)
         free(m);
         return NULL;
     }
+    m->owns_mem1 = true;
+    return m;
+}
+
+rl_gc *rl_gc_create_on(uint8_t *mem1)
+{
+    rl_gc *m = calloc(1, sizeof *m);
+    if (m)
+        m->mem1 = mem1;
     return m;
 }
 
@@ -26,7 +35,8 @@ void rl_gc_destroy(rl_gc *m)
     if (!m)
         return;
     free(m->uart);
-    free(m->mem1);
+    if (m->owns_mem1)
+        free(m->mem1);
     free(m);
 }
 

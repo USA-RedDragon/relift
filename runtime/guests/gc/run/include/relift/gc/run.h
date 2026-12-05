@@ -1,0 +1,30 @@
+/**
+ * @file run.h
+ * @brief What lifted GameCube code calls besides the PowerPC layer
+ * (relift/ppc/abi.h): the CPU's accesses outside MEM1's cached window,
+ * which go to the machine, and the halt of a branch to itself.
+ */
+#ifndef RELIFT_GC_RUN_H
+#define RELIFT_GC_RUN_H
+
+#include <relift/ppc/abi.h>
+
+/**
+ * @brief A CPU read of size (1, 2 or 4) bytes at addr that the address map
+ * gives to the machine (MEM1's uncached window, the device registers). The
+ * bytes come back in memory order, the first in the low byte (docs/abi.md
+ * section 13).
+ */
+RL_RUNTIME_API uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size);
+
+/** @brief A CPU write of size bytes of value (memory order, the first in the low byte) at addr, as rl_gc_cpu_read. */
+RL_RUNTIME_API void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value);
+
+/**
+ * @brief The trap of a branch to itself (`b .`) with interrupts off: the
+ * CPU can never leave it, so the run ends there (RL_PENDING with an exit
+ * of the process, status 0).
+ */
+RL_RUNTIME_API int rl_gc_halt(rl_ctx *c, uint8_t *mem);
+
+#endif
