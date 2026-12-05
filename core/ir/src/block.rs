@@ -385,4 +385,69 @@ impl Block {
     pub fn width_of(&self, v: Value) -> Option<Width> {
         self.insts.get(v.index()).and_then(|i| i.width)
     }
+
+    /// The conditional form of a computed exit: when the exit's target is
+    /// `select(cond, a, b)` with exactly one constant arm, the condition,
+    /// whether the constant is the arm taken when it holds, the constant
+    /// (the fall-through) and the other arm. A conditional return or
+    /// computed jump (PowerPC `beqlr`, `bnectr`; ARM `bxeq lr`) has this
+    /// shape: when the condition picks the constant, the exit continues at
+    /// it inside the function, otherwise it is the return or jump.
+    pub fn fall_through(&self) -> Option<FallThrough> {
+        let Next::Dynamic(v) = self.exit.next else {
+            return None;
+        };
+        let konst = |x: Value| match self.insts.get(x.index()).map(|i| &i.op) {
+            Some(Op::Const(k)) => u64::try_from(k.get()).ok(),
+            _ => None,
+        };
+        let Some(Op::Select(c, t, f)) = self.insts.get(v.index()).map(|i| &i.op) else {
+            return None;
+        };
+        match (konst(*t), konst(*f)) {
+            (None, Some(addr)) => Some(FallThrough {
+                cond: *c,
+                when: false,
+                addr,
+                other: *t,
+            }),
+            (Some(addr), None) => Some(FallThrough {
+                cond: *c,
+                when: true,
+                addr,
+                other: *f,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The constant addresses a computed exit of the block can go to by its
+    /// own block: both arms of a `select` of constants, or the fall-through
+    /// of [`Block::fall_through`].
+    pub fn select_targets(&self) -> Vec<u64> {
+        let Next::Dynamic(v) = self.exit.next else {
+            return Vec::new();
+        };
+        let konst = |x: Value| match self.insts.get(x.index()).map(|i| &i.op) {
+            Some(Op::Const(k)) => u64::try_from(k.get()).ok(),
+            _ => None,
+        };
+        match self.insts.get(v.index()).map(|i| &i.op) {
+            Some(Op::Select(_, t, f)) => [*t, *f].into_iter().filter_map(konst).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// A computed exit with a constant arm ([`Block::fall_through`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FallThrough {
+    /// The select's condition.
+    pub cond: Value,
+    /// The value of the condition that picks [`FallThrough::addr`].
+    pub when: bool,
+    /// The constant arm.
+    pub addr: u64,
+    /// The computed arm: the return address or jump target.
+    pub other: Value,
 }

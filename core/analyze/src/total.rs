@@ -61,10 +61,13 @@ pub fn spare(fe: &dyn Frontend, module: &Module, pc: u64) -> Spare {
     match module.bytes_at(pc).map(|b| fe.lift(b, pc)) {
         Some(Ok(b)) => Spare::Code {
             len: u64::from(b.len),
-            falls: !matches!(
-                (b.exit.flow, b.exit.next),
-                (Flow::Return, _) | (Flow::Jump, Next::Dynamic(_))
-            ) && !matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(t)) if t != pc + u64::from(b.len)),
+            falls: b
+                .fall_through()
+                .is_some_and(|f| f.addr == pc + u64::from(b.len))
+                || !matches!(
+                    (b.exit.flow, b.exit.next),
+                    (Flow::Return, _) | (Flow::Jump, Next::Dynamic(_))
+                ) && !matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(t)) if t != pc + u64::from(b.len)),
         },
         _ => Spare::Undecodable,
     }

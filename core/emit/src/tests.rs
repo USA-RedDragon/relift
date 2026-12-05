@@ -382,6 +382,48 @@ fn a_counted_loop_without_calls_has_no_preemption_point() {
     assert!(s.contains("RL_LOOP_FENCE();"), "{s}");
 }
 
+/// A conditional return: the exit is `select(cond, r1, 0x104)`, a return
+/// when the condition holds and the next instruction when it does not.
+#[test]
+fn a_conditional_return_falls_through_inside_the_function() {
+    use relift_ir::{Builder, CmpOp, Exit, Flow, Next};
+    let mut b = Builder::new(Toy.regs(), Width::W64, 0x100);
+    let x = b.get(Reg(0));
+    let zero = b.konst(Width::W64, 0);
+    let cond = b.cmp(CmpOp::Eq, x, zero);
+    let ret = b.get(Reg(1));
+    let next = b.konst(Width::W64, 0x104);
+    let t = b.select(cond, ret, next);
+    let blk = b.finish(
+        4,
+        Exit {
+            next: Next::Dynamic(t),
+            flow: Flow::Return,
+        },
+    );
+    assert_eq!(
+        blk.fall_through().map(|f| (f.addr, f.when)),
+        Some((0x104, false))
+    );
+    let mut blocks = vec![(0x100, blk)];
+    blocks.extend(lift_all(&[word(0x05, 2, 3), word(0x03, 0, 0)], 0x104));
+    for trampoline in [false, true] {
+        let opts = Options {
+            trampoline,
+            ..Options::default()
+        };
+        let out = emit(&Toy, &[function(0x100, &blocks)], &[], &opts);
+        let s = shard(&out);
+        assert!(s.contains("goto L_104; }"), "{s}");
+        assert!(s.contains("if (!("), "{s}");
+        assert!(s.contains("L_104: {"), "{s}");
+        assert!(
+            s.contains("uint64_t r2 = rl_e_ld64(&c->x[2]);"),
+            "the fall-through reads r2, so it is loaded at entry: {s}"
+        );
+    }
+}
+
 #[test]
 fn a_jump_to_an_entry_inside_the_function_stays_a_goto() {
     // 0x104 is another function's entry (an address-taken label) and also

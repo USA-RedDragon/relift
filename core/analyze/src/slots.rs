@@ -250,7 +250,11 @@ fn step(
         out.escaped.insert(s);
     }
     match (b.exit.flow, b.exit.next) {
-        (Flow::Return, _) | (_, Next::Dynamic(_)) => Vec::new(),
+        (Flow::Return, _) | (_, Next::Dynamic(_)) => b
+            .select_targets()
+            .into_iter()
+            .map(|t| (t, post.clone()))
+            .collect(),
         // The callee or the runtime may change any register: forget them
         // (a slot value held across was counted as escaping above).
         (Flow::Call { ret }, _) => vec![(ret, HashMap::new())],

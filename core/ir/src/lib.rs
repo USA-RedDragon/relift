@@ -40,7 +40,7 @@ mod regs;
 pub mod text;
 
 pub use bin::{BinError, FORMAT as BIN_FORMAT, Reader, put_str, put_uvar, read_block, write_block};
-pub use block::{Block, Exit, Flow, Inst, Next, VerifyError};
+pub use block::{Block, Exit, FallThrough, Flow, Inst, Next, VerifyError};
 pub use builder::Builder;
 pub use io::{AddrClass, IoMap, IoRange};
 pub use lane::{LaneKind, LaneOp, LaneWidth, Permute};

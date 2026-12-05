@@ -328,7 +328,9 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
     p
 }
 
-/// The constant targets the exit of `b` jumps to without a call between.
+/// The constant targets the exit of `b` jumps to without a call between,
+/// the fall-through of a conditional return or computed jump
+/// ([`Block::fall_through`]) included.
 fn targets(env: &Env<'_>, b: &Block) -> Vec<u64> {
     match (b.exit.flow, b.exit.next) {
         (Flow::Jump, Next::Const(t)) => vec![t],
@@ -346,7 +348,9 @@ fn targets(env: &Env<'_>, b: &Block) -> Vec<u64> {
             .into_iter()
             .flatten()
             .copied()
+            .chain(b.fall_through().map(|f| f.addr))
             .collect(),
+        (Flow::Return, Next::Dynamic(_)) => b.fall_through().map(|f| f.addr).into_iter().collect(),
         _ => Vec::new(),
     }
 }
@@ -359,7 +363,13 @@ fn exit_live(env: &Env<'_>, p: &Plan, k: usize, b: &Block, out: &Regs) -> Regs {
         None => out.clone(),
     };
     match (b.exit.flow, b.exit.next) {
-        (Flow::Return, _) => out.clone(),
+        (Flow::Return, _) => {
+            let mut s = out.clone();
+            for t in targets(env, b) {
+                s.union(&side(t));
+            }
+            s
+        }
         (Flow::Call { .. }, Next::Const(t)) if env.trampoline => side(t),
         (Flow::Call { .. } | Flow::Trap(_), _) => {
             let mut s = out.clone();

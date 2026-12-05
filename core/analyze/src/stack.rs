@@ -185,7 +185,8 @@ fn function(fe: &dyn Frontend, f: &Function) -> (usize, Vec<u64>) {
                 }
                 next.push(ret);
             }
-            (Flow::Return | Flow::Trap(_), _) => {}
+            (Flow::Return, _) => next.extend(b.select_targets()),
+            (Flow::Trap(_), _) => {}
             (Flow::Jump, Next::Const(t)) => next.push(t),
             (
                 Flow::Jump,

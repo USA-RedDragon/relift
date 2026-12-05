@@ -220,7 +220,12 @@ fn summarize(
                 }
                 next.push(ret);
             }
-            (Flow::Return | Flow::Trap(_), _) => {}
+            (Flow::Return, _) => next.extend(
+                b.select_targets()
+                    .into_iter()
+                    .filter(|t| f.insts.contains_key(t)),
+            ),
+            (Flow::Trap(_), _) => {}
             (Flow::Jump, Next::Const(t)) => {
                 if f.insts.contains_key(&t) {
                     next.push(t);

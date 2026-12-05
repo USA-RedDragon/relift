@@ -202,6 +202,11 @@ pub(crate) fn program(
             p.succs.push(jump(pc + u64::from(b.len)));
         }
         let mut call = if sync { Call::Any } else { Call::No };
+        if matches!(b.exit.flow, Flow::Return | Flow::Jump)
+            && let Some(&k) = b.fall_through().and_then(|ft| index.get(&ft.addr))
+        {
+            p.succs.push(Succ::Edge(k));
+        }
         match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => p.succs.push(Succ::Return),
             (Flow::Call { ret }, Next::Const(t)) => {

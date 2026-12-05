@@ -256,6 +256,14 @@ pub fn lift_all(
     })
 }
 
+/// The constant addresses a computed transfer of `b` can go to by its own
+/// block ([`relift_ir::Block::select_targets`]): a conditional return or
+/// computed jump (PowerPC `beqlr`, `bnectr`) leaves to `select(cond, LR,
+/// next)`, whose constant arm is the fall-through.
+pub fn select_targets(b: &relift_ir::Block) -> Vec<u64> {
+    b.select_targets()
+}
+
 /// The successors of `insn` inside the function whose entry is
 /// `entry`: fall-through, branch targets and return points, but not call
 /// targets, other entries (tail calls) or addresses outside code.
@@ -266,7 +274,7 @@ pub fn successors(module: &Module, entries: &BTreeSet<u64>, entry: u64, insn: &I
     let inside = |t: u64| module.is_code(t) && (t == entry || !entries.contains(&t));
     let mut out = Vec::new();
     match b.exit.flow {
-        Flow::Return => {}
+        Flow::Return => out.extend(select_targets(b)),
         Flow::Call { ret } => {
             if module.is_code(ret) {
                 out.push(ret);
@@ -280,7 +288,7 @@ pub fn successors(module: &Module, entries: &BTreeSet<u64>, entry: u64, insn: &I
                 out.push(taken);
                 out.push(not_taken);
             }
-            Next::Dynamic(_) => {}
+            Next::Dynamic(_) => out.extend(select_targets(b)),
         },
     }
     out.retain(|t| inside(*t));

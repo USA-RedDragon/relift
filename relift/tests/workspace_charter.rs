@@ -913,7 +913,11 @@ const CHARTERS: &[Charter] = &[
             "uds_windows",
             "zstd",
         ],
-        dev: &["relift-cpu-x86", "relift-cpu-z80"],
+        dev: &[
+            "relift-cpu-arm32-analyze",
+            "relift-cpu-x86",
+            "relift-cpu-z80",
+        ],
         build: &["sha2"],
     },
     Charter {
