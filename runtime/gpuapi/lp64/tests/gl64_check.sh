@@ -59,12 +59,23 @@ done
 # the guest callback.
 sed -n 's/^    {"\(gl[A-Za-z0-9_]*\)", tgt*h*_.*/\1/p' "$root/runtime/gpuapi/gl/gen/x86_64/gl.c" | grep -v '^glX' > "$out/names.txt"
 run "$out/gl64_native" --offered "$out/names.txt" "$out/offered.txt"
+sed -n 's/^    {"\(egl[A-Za-z0-9_]*\)", tgt*h*_.*/\1/p' "$root/runtime/gpuapi/egl/gen/x86_64/egl.c" | sort -u > "$out/egl-names.txt"
+run "$out/gl64_native" --egl-offered "$out/egl-names.txt" "$out/egl-offered.txt"
 for arch in x86_64 aarch64; do
     if run "$out/gl64_harness_$arch" --names "$out/offered.txt" > "$out/names-$arch.txt"; then
         echo "gl64: $arch $(tail -1 "$out/names-$arch.txt")"
     else
         grep '^NULL' "$out/names-$arch.txt" | head -20
         echo "gl64: $arch resolves fewer GL names than native" >&2
+        status=1
+    fi
+    if run "$out/gl64_harness_$arch" --egl-names "$out/egl-offered.txt" > "$out/eglnames-$arch.txt" &&
+        run "$out/gl64_harness_$arch" --egl-extensions > "$out/eglext-$arch.txt"; then
+        echo "gl64: $arch $(tail -n 1 "$out/eglnames-$arch.txt"); $(tail -n 1 "$out/eglext-$arch.txt")"
+    else
+        grep '^NULL' "$out/eglnames-$arch.txt" | head -20
+        tail -n 3 "$out/eglext-$arch.txt" 2>/dev/null
+        echo "gl64: $arch the EGL extensions do not reach the guest" >&2
         status=1
     fi
     if run "$out/gl64_harness_$arch" --window-size > "$out/wsize-$arch.txt"; then

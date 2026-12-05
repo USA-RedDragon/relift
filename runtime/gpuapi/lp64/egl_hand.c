@@ -54,7 +54,7 @@ static pthread_mutex_t tg64_wlock = PTHREAD_MUTEX_INITIALIZER;
 
 static void *tg64_egl_fn(const char *name)
 {
-    void *f = tg64_dlsym(TG64_EGL, name, NULL);
+    void *f = tg64_dlsym(TG64_EGL, name, "eglGetProcAddress");
     if (!f)
         tg64_fail(name, "missing in the host library " TG64_EGL);
     return f;
@@ -281,5 +281,164 @@ uint64_t tgh_eglGetProcAddress(rl_ctx *c, uint8_t *mem)
             fprintf(stderr, "relift: eglGetProcAddress: %s has no thunk; the guest gets NULL\n", n);
     }
     tg64_set_ret(c, g);
+    return tg64_end(k);
+}
+
+/* The EGL extensions' entry points that touch relift's display, window surfaces, presentation or descriptors take
+ * the same paths as their core forms; the rest are generated. */
+
+uint64_t tgh_eglGetPlatformDisplayEXT(rl_ctx *c, uint8_t *mem) { return tgh_eglGetPlatformDisplay(c, mem); }
+
+uint64_t tgh_eglCreatePlatformWindowSurfaceEXT(rl_ctx *c, uint8_t *mem) { return tgh_eglCreatePlatformWindowSurface(c, mem); }
+
+/** @brief The damage rectangles only say what changed; the whole frame is read back and shown, which is exact. */
+uint64_t tgh_eglSwapBuffersWithDamageEXT(rl_ctx *c, uint8_t *mem) { return tgh_eglSwapBuffers(c, mem); }
+uint64_t tgh_eglSwapBuffersWithDamageKHR(rl_ctx *c, uint8_t *mem) { return tgh_eglSwapBuffers(c, mem); }
+
+/** @brief A locked surface's bitmap is host memory outside the guest window; a copy could not stay in step with it. */
+uint64_t tgh_eglLockSurfaceKHR(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    tg64_fail("eglLockSurfaceKHR", "a locked surface's bitmap is host memory the guest cannot address");
+}
+
+/** @brief The w-byte (4 or 8) attribute word at p, sign-extended. */
+static int64_t tg64_egl_word(const uint8_t *p, unsigned w)
+{
+    return w == 4 ? (int64_t)(int32_t)tg_ld(p, 4) : (int64_t)tg_ld(p, 8);
+}
+
+/** @brief The attribute names whose values are file descriptors (EGL_EXT_image_dma_buf_import, its plane 3). */
+static bool tg64_egl_fd_attr(int64_t a)
+{
+    return a == 0x3272 || a == 0x3275 || a == 0x3278 || a == 0x3440;
+}
+
+/**
+ * @brief The attribute list at guest address g (count-word pairs of width w, ended by EGL_NONE) copied for the host,
+ * with every descriptor value turned from the guest's into the host's; NULL for NULL.
+ */
+static void *tg64_egl_attrs_fd(tg64_call *k, uint64_t g, unsigned w, const char *fn)
+{
+    if (!g)
+        return NULL;
+    size_t n = 0;
+    while (n < 4096 && tg64_egl_word(k->mem + g + w * n, w) != TG64_EGL_NONE)
+        n += 2;
+    if (n >= 4096)
+        tg64_fail(fn, "an attribute list without EGL_NONE");
+    uint8_t *h = tg64_alloc(k, (n + 1) * w);
+    memcpy(h, k->mem + g, (n + 1) * w);
+    for (size_t i = 0; i < n; i += 2) {
+        int64_t a = tg64_egl_word(h + w * i, w);
+        if (tg64_egl_fd_attr(a)) {
+            int fd = tg64_host_fd((int)tg64_egl_word(h + w * (i + 1), w));
+            if (fd < 0)
+                tg64_fail(fn, "a dma-buf attribute names no open descriptor");
+            tg_st(h + w * (i + 1), w, (uint64_t)(int64_t)fd);
+        }
+    }
+    return h;
+}
+
+/** @brief eglCreateImage (EGLAttrib list) and eglCreateImageKHR (EGLint list): dpy, ctx, target, buffer, attribs. */
+static uint64_t tg64_egl_image(rl_ctx *c, uint8_t *mem, const char *fn, unsigned w)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *attrs = tg64_egl_attrs_fd(k, tg64_ai(k, 4), w, fn);
+    void *r = ((void *(*)(void *, void *, uint32_t, void *, const void *))tg64_egl_fn(fn))(
+        (void *)(uintptr_t)tg64_ai(k, 0), (void *)(uintptr_t)tg64_ai(k, 1), (uint32_t)tg64_ai(k, 2),
+        (void *)(uintptr_t)tg64_ai(k, 3), attrs);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+uint64_t tgh_eglCreateImage(rl_ctx *c, uint8_t *mem) { return tg64_egl_image(c, mem, "eglCreateImage", 8); }
+uint64_t tgh_eglCreateImageKHR(rl_ctx *c, uint8_t *mem) { return tg64_egl_image(c, mem, "eglCreateImageKHR", 4); }
+
+uint64_t tgh_eglCreateStreamFromFileDescriptorKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int fd = tg64_host_fd((int)tg64_ai(k, 1));
+    void *r = fd < 0 ? NULL
+                     : ((void *(*)(void *, int))tg64_egl_fn("eglCreateStreamFromFileDescriptorKHR"))(
+                           (void *)(uintptr_t)tg64_ai(k, 0), fd);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+/** @brief The descriptor the driver makes is the guest's: it gets a guest descriptor for it. */
+uint64_t tgh_eglGetStreamFileDescriptorKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int h = ((int (*)(void *, void *))tg64_egl_fn("eglGetStreamFileDescriptorKHR"))((void *)(uintptr_t)tg64_ai(k, 0),
+                                                                                    (void *)(uintptr_t)tg64_ai(k, 1));
+    int g = h < 0 ? -1 : tg64_guest_fd(h);
+    tg64_set_ret(c, (uint64_t)(uint32_t)g);
+    return tg64_end(k);
+}
+
+/*
+ * EGL_KHR_debug: the driver calls the callback on the thread of the EGL call that failed, so a message reaches the
+ * guest callback at once, on that guest thread. Object and thread labels are the guest's own values, passed through.
+ */
+static uint64_t tg64_egl_dbg_fn;
+
+static void tg64_egl_dbg_tramp(uint32_t error, const char *command, int32_t type, void *thread_label, void *object_label,
+                               const char *message)
+{
+    uint64_t fn = __atomic_load_n(&tg64_egl_dbg_fn, __ATOMIC_ACQUIRE);
+    tg64_call *k = tg64_current();
+    if (!fn)
+        return;
+    if (!k)
+        tg64_fail("eglDebugMessageControlKHR", "a debug message on a thread with no guest EGL call");
+    size_t nc = command ? strlen(command) + 1 : 0, nm = message ? strlen(message) + 1 : 0;
+    uint64_t gc = nc ? tg64_guest_alloc(nc) : 0, gm = nm ? tg64_guest_alloc(nm) : 0;
+    if (gc)
+        memcpy(k->mem + gc, command, nc);
+    if (gm)
+        memcpy(k->mem + gm, message, nm);
+    const uint64_t args[6] = {error, gc, (uint64_t)(uint32_t)type, (uint64_t)(uintptr_t)thread_label,
+                              (uint64_t)(uintptr_t)object_label, gm};
+    tg64_guest_call(k, fn, args, 6);
+    if (gc)
+        tg64_guest_free(gc, nc);
+    if (gm)
+        tg64_guest_free(gm, nm);
+}
+
+uint64_t tgh_eglDebugMessageControlKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    uint64_t gfn = tg64_ai(k, 0);
+    const void *attrs = tg64_ptr(k, tg64_ai(k, 1));
+    int32_t r = ((int32_t (*)(void *, const void *))tg64_egl_fn("eglDebugMessageControlKHR"))(
+        gfn ? (void *)tg64_egl_dbg_tramp : NULL, attrs);
+    if (r == 0x3000) /* EGL_SUCCESS */
+        __atomic_store_n(&tg64_egl_dbg_fn, gfn, __ATOMIC_RELEASE);
+    tg64_set_ret(c, (uint64_t)(uint32_t)r);
+    return tg64_end(k);
+}
+
+/** @brief eglQueryDebugKHR: the callback the guest set, not relift's trampoline. */
+uint64_t tgh_eglQueryDebugKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t attr = (int32_t)tg64_ai(k, 0);
+    uint64_t out = tg64_ai(k, 1);
+    int64_t v = 0;
+    uint32_t r = ((uint32_t (*)(int32_t, int64_t *))tg64_egl_fn("eglQueryDebugKHR"))(attr, &v);
+    if (r && attr == 0x33B8 /* EGL_DEBUG_CALLBACK_KHR */)
+        v = (int64_t)(v ? __atomic_load_n(&tg64_egl_dbg_fn, __ATOMIC_ACQUIRE) : 0);
+    if (r && out)
+        tg_st(mem + out, 8, (uint64_t)v);
+    tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }

@@ -467,11 +467,11 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 
 ---
 
-### Linux 64-bit GL/EGL forwarding: EGL extensions (small)
+### Linux 64-bit EGL forwarding: descriptor-taking extensions untested (small)
 
-- Missing: the x86-64 and AArch64 EGL thunks forward EGL 1.5 core only. An extension entry point a guest asks eglGetProcAddress for (`eglQueryDevicesEXT`, `eglGetPlatformDisplayEXT`, the `KHR_fence_sync` and `ANDROID_native_fence_sync` calls) has no thunk and gives the guest NULL, so a guest that enumerates EGL devices (SDL2's offscreen driver) fails to create a window.
-- Where: `gpus/apigen/egl-x86_64.toml`, `gpus/apigen/egl-aarch64.toml` (`[api] features` lists only `EGL_VERSION_*`), `runtime/gpuapi/lp64/egl_hand.c` (`tgh_eglGetProcAddress`).
-- Verify: a 64-bit scenario in `runtime/gpuapi/lp64/tests` that gets `eglQueryDevicesEXT` and `eglGetPlatformDisplayEXT` through eglGetProcAddress and opens an EGL device display, matching the native run.
+- Missing: the x86-64 and AArch64 EGL thunks forward every EGL_KHR and EGL_EXT command, and `gl64_check` exercises device enumeration, the EXT platform display and KHR_debug on Mesa llvmpipe. The hand-written descriptor conversions are not run by any test: `eglCreateImage(KHR)` with an `EGL_EXT_image_dma_buf_import` attribute list (each `EGL_DMA_BUF_PLANE*_FD_EXT` turned from a guest to a host descriptor), `eglCreateStreamFromFileDescriptorKHR` and `eglGetStreamFileDescriptorKHR`. `eglLockSurfaceKHR` stops by name (its bitmap is host memory).
+- Where: `runtime/gpuapi/lp64/egl_hand.c` (`tg64_egl_attrs_fd`, the stream thunks).
+- Verify: a `gl64_check` mode that exports a texture as a dma-buf (`EGL_MESA_image_dma_buf_export`), hands its descriptor to the guest through `tg64_guest_fd` and imports it back through `eglCreateImageKHR`, matching the pixels; on a driver with dma-buf import.
 
 ## 3. Runtime and hosts
 

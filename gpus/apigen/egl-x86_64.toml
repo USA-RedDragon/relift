@@ -6,6 +6,9 @@
 abi = "x86_64"
 api = "egl"
 soname = "libEGL.so.1"
+# Extension commands are not exported: the host driver gives them through
+# eglGetProcAddress.
+proc_address = "eglGetProcAddress"
 
 [registry]
 file = "egl.xml"
@@ -16,6 +19,9 @@ sha256 = "1cd33bcfd8fdfb5352a4b8088d322bdc3d1ecbba5cdbddb2ecce82987eaad31b"
 [api]
 name = "egl"
 features = ["EGL_VERSION_1_0", "EGL_VERSION_1_1", "EGL_VERSION_1_2", "EGL_VERSION_1_3", "EGL_VERSION_1_4", "EGL_VERSION_1_5"]
+# Every KHR and EXT extension the registry lists: eglGetProcAddress gives the
+# guest a thunk for each one the host driver offers.
+extensions = ["EGL_KHR_*", "EGL_EXT_*"]
 
 # The types eglplatform.h defines for X11. The guest's own X11 is lifted, so
 # native windows and pixmaps are XIDs, integers; displays are converted by
@@ -29,7 +35,7 @@ EGLNativePixmapType = "unsigned long"
 [thunks]
 # egl_hand.c (runtime/gpuapi/lp64): the display and window surfaces are relift's own, not the
 # guest's lifted X11 connection, and eglGetProcAddress gives guest thunk addresses.
-hand_commands = ["eglChooseConfig", "eglCreatePlatformWindowSurface", "eglCreateWindowSurface", "eglDestroySurface", "eglGetConfigAttrib", "eglGetDisplay", "eglGetPlatformDisplay", "eglGetProcAddress", "eglSwapBuffers"]
+hand_commands = ["eglChooseConfig", "eglCreateImage", "eglCreateImageKHR", "eglCreatePlatformWindowSurface", "eglCreatePlatformWindowSurfaceEXT", "eglCreateStreamFromFileDescriptorKHR", "eglCreateWindowSurface", "eglDebugMessageControlKHR", "eglDestroySurface", "eglGetConfigAttrib", "eglGetDisplay", "eglGetPlatformDisplay", "eglGetPlatformDisplayEXT", "eglGetProcAddress", "eglGetStreamFileDescriptorKHR", "eglLockSurfaceKHR", "eglQueryDebugKHR", "eglSwapBuffers", "eglSwapBuffersWithDamageEXT", "eglSwapBuffersWithDamageKHR"]
 # A client buffer is an integer name for the client API, not an EGL object.
 as_integer = ["EGLClientBuffer"]
 # The X11 platform passes a pointer to a Window or Pixmap XID.
