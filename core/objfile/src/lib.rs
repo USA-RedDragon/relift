@@ -53,6 +53,10 @@ pub enum Machine {
     X86,
     /// 64-bit x86 (x86-64, AMD64).
     X86_64,
+    /// 32-bit PowerPC, big-endian.
+    Ppc,
+    /// 64-bit PowerPC, big-endian.
+    Ppc64,
     /// Another machine, by its format's code.
     Other(u32),
 }
@@ -367,6 +371,9 @@ pub struct Object {
     pub machine: Machine,
     /// The pointer size of the file's address space.
     pub word_size: WordSize,
+    /// Whether the file's data is big-endian (its words, and the code of a
+    /// big-endian machine).
+    pub big_endian: bool,
     /// Fixed or position independent.
     pub kind: Kind,
     /// The entry point.
@@ -448,20 +455,31 @@ impl Object {
         s.data.get(off..off.checked_add(n)?)
     }
 
-    /// The little-endian pointer-sized word of the file's data at `addr`,
-    /// widened to 64 bits.
+    /// The pointer-sized word of the file's data at `addr`, in the file's
+    /// byte order, widened to 64 bits.
     pub fn read_word(&self, addr: u64) -> Option<u64> {
         match self.word_size {
             WordSize::Bits64 => self.read_u64(addr),
-            WordSize::Bits32 => Some(u64::from(u32::from_le_bytes(
-                self.read(addr, 4)?.try_into().ok()?,
-            ))),
+            WordSize::Bits32 => {
+                let b: [u8; 4] = self.read(addr, 4)?.try_into().ok()?;
+                Some(u64::from(if self.big_endian {
+                    u32::from_be_bytes(b)
+                } else {
+                    u32::from_le_bytes(b)
+                }))
+            }
         }
     }
 
-    /// The little-endian 64-bit word of the file's data at `addr`.
+    /// The 64-bit word of the file's data at `addr`, in the file's byte
+    /// order.
     pub fn read_u64(&self, addr: u64) -> Option<u64> {
-        Some(u64::from_le_bytes(self.read(addr, 8)?.try_into().ok()?))
+        let b: [u8; 8] = self.read(addr, 8)?.try_into().ok()?;
+        Some(if self.big_endian {
+            u64::from_be_bytes(b)
+        } else {
+            u64::from_le_bytes(b)
+        })
     }
 
     /// Whether `addr` lies in code: a section that holds code, or without
