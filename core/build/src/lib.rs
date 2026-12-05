@@ -178,6 +178,27 @@ impl From<io::Error> for Error {
     }
 }
 
+/// The text of a compiler driver response file listing `paths`, one per
+/// line, each in double quotes. Windows paths are written with forward
+/// slashes, so no backslash reaches the driver, whose tokenizer differs by
+/// host (GNU rules take a backslash as an escape, Windows rules do not);
+/// elsewhere a backslash or quote in a name is escaped for the GNU rules.
+pub fn response_file<'a>(paths: impl Iterator<Item = &'a Path>) -> String {
+    let mut out = String::new();
+    for p in paths {
+        let s = p.display().to_string();
+        let s = if cfg!(windows) {
+            s.replace('\\', "/")
+        } else {
+            s.replace('\\', "\\\\").replace('"', "\\\"")
+        };
+        out.push('"');
+        out.push_str(&s);
+        out.push_str("\"\n");
+    }
+    out
+}
+
 /// Quotes `s` for a Ninja command line (POSIX shell rules).
 fn sh(s: &str) -> String {
     if !s.is_empty()
@@ -733,9 +754,19 @@ pub fn build_with(
         on,
     )?;
     if relink {
+        // The objects go in a response file, as Ninja's link rule has them:
+        // a command line of thousands of objects is over the host's limit
+        // (Windows: 32767 characters; Linux: a fraction of the stack).
+        let rsp = dir.join("link.rsp");
+        relift_cache::write_if_changed(
+            &rsp,
+            response_file(plan.compiles.iter().map(|c| c.obj.as_path())).as_bytes(),
+        )?;
+        let mut at = std::ffi::OsString::from("@");
+        at.push(&rsp);
         let mut cmd = relift_proc::command(prog);
         cmd.args(pre)
-            .args(plan.compiles.iter().map(|c| &c.obj))
+            .arg(at)
             .arg("-o")
             .arg(&plan.output)
             .args(&plan.link_flags)
@@ -870,6 +901,17 @@ mod tests {
         assert!(t.contains("build obj/a.o: cc c/a$ b.c"), "{t}");
         p.asm = None;
         assert!(!ninja_file(&p, Path::new(".")).contains("rule asm"));
+    }
+
+    #[test]
+    fn a_response_file_quotes_each_path_on_its_own_line() {
+        let ps = [Path::new("obj/a b.o"), Path::new("obj/q\"x.o")];
+        let t = response_file(ps.into_iter());
+        if cfg!(windows) {
+            assert_eq!(t, "\"obj/a b.o\"\n\"obj/q\"x.o\"\n");
+        } else {
+            assert_eq!(t, "\"obj/a b.o\"\n\"obj/q\\\"x.o\"\n");
+        }
     }
 
     #[test]
