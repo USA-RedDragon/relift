@@ -625,17 +625,17 @@ fn every_register_instruction_matches_the_isa() {
         checked += 1;
     }
     // The memory, constant, branch, halt, hint, control and channel forms
-    // have their own tests.
+    // have their own tests here, the floating-point ones in `tests/fp.rs`.
     for (enc, class) in &skipped {
         assert!(
             matches!(
                 *class,
-                "ldst" | "const" | "branch" | "halt" | "hint" | "control" | "channel"
+                "ldst" | "const" | "branch" | "halt" | "hint" | "control" | "channel" | "fp"
             ),
             "{enc:?} ({class}) has no reference"
         );
     }
-    assert_eq!(checked + skipped.len(), 166);
+    assert_eq!(checked + skipped.len(), 185);
     assert_eq!(checked, 116);
 }
 // Branches, halts, stops and channels (ISA chapters 7, 8, 10 and 11).

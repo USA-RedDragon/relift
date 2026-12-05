@@ -12,7 +12,10 @@
 //!   interface the runtime gives.
 //! - INT: `SetInterrupts`, an indirect branch's E or D bit.
 //! - SYNC: `Sync`.
-//! - SYS: `SRR0`, the interrupt return address.
+//! - SYS: `SRR0`, the interrupt return address, and `FPSCR`.
+//! - FP: `FpExt`, one slot of extended-range arithmetic
+//!   (`cpus/spu/src/fpcore.rs`), and `FpUnknown`, an exit where no source
+//!   gives the Cell's result.
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -24,7 +27,7 @@ pub struct Spu;
 
 /// The model registers that are guest state, their widths and the slot
 /// constants in `cpus/spu/src/regs.rs`.
-const SYS: &[(&str, u32, &str)] = &[("SRR0", 32, "SRR0")];
+const SYS: &[(&str, u32, &str)] = &[("SRR0", 32, "SRR0"), ("FPSCR", 128, "FPSCR")];
 
 /// Fails when a register of [`SYS`] has no slot of its name in the
 /// lifter's register file.
@@ -60,6 +63,8 @@ const CUT: &[&str] = &[
     "ExtCond",
     "SetInterrupts",
     "Sync",
+    "FpExt",
+    "FpUnknown",
 ];
 
 impl Cpu for Spu {
@@ -94,7 +99,7 @@ impl Cpu for Spu {
 }
 
 impl Stage for Spu {
-    const PURE_READS: &'static [&'static str] = &["st.gpr("];
+    const PURE_READS: &'static [&'static str] = &["st.gpr(", "st.fp_ext("];
 }
 
 /// A value argument as an IR value.
@@ -197,6 +202,22 @@ fn cut(g: &mut Gen<'_, Spu>, name: &str, a: &[V]) -> R<Option<V>> {
         "Sync" => {
             let gd = g.gd();
             g.effect(format!("st.sync(b, {gd});"));
+            V::Unit
+        }
+        "FpExt" => {
+            let op = g.sx(&a[0])?;
+            let x = value(g, &a[1])?;
+            let y = value(g, &a[2])?;
+            let z = value(g, &a[3])?;
+            let k = value(g, &a[4])?;
+            g.dy(
+                K::Bits(35),
+                format!("st.fp_ext(b, ({op}) as u8, {x}, {y}, {z}, {k})"),
+            )
+        }
+        "FpUnknown" => {
+            let gd = g.gd();
+            g.effect(format!("st.fp_unknown(b, {gd});"));
             V::Unit
         }
         _ => return fail(format!("{name} is in the cut list but has no cut")),

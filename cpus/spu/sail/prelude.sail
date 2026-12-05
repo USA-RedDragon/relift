@@ -25,6 +25,9 @@ The cut (`cpus/spu/gen/src/cut.rs`):
 - `RdCh`, `WrCh`, `RchCnt`, `ExtCond`, `SetInterrupts`, `Sync`: the
   channel interface and the SPU's other links to the runtime.
 - `SRR0`: the interrupt return address, a guest state slot.
+- `FPSCR`: the floating-point status and control register, a guest state
+  slot; `FpExt` and `FpUnknown`, the floating-point core and its exit
+  (see `fp.sail`).
 */
 
 default Order dec
@@ -54,6 +57,12 @@ val Sync : unit -> unit
 
 /* The interrupt return address (SRR0), set when an interrupt is taken. */
 register SRR0 : bits(32)
+
+/* The floating-point status and control register (page 200). */
+register FPSCR : bits(128)
+
+val FpExt : (bits(4), bits(32), bits(32), bits(32), bits(8)) -> bits(35)
+val FpUnknown : unit -> unit
 
 val EXTS : forall 'n 'm, 'm >= 'n. (implicit('m), bits('n)) -> bits('m)
 function EXTS(m, x) = sail_sign_extend(x, m)
