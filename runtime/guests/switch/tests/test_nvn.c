@@ -797,13 +797,12 @@ TEST(nvn_a_sync_wait_waits_for_a_posted_event_pump)
     nvn_render_thread_force(-1);
 }
 
-TEST(nvn_sync_wait_direct_needs_an_unqueued_signal_on_submitted_batches)
+TEST(nvn_sync_wait_direct_needs_a_signal_on_submitted_batches)
 {
-    CHECK(nvn_sync_wait_direct(false, 5, 5));
-    CHECK(nvn_sync_wait_direct(false, 4, 9));
-    CHECK(!nvn_sync_wait_direct(true, 4, 9));
-    CHECK(!nvn_sync_wait_direct(false, 6, 5));
-    CHECK(!nvn_sync_wait_direct(false, 0, 5));
+    CHECK(nvn_sync_wait_direct(5, 5));
+    CHECK(nvn_sync_wait_direct(4, 9));
+    CHECK(!nvn_sync_wait_direct(6, 5));
+    CHECK(!nvn_sync_wait_direct(0, 5));
 }
 
 static struct {
@@ -856,6 +855,56 @@ TEST(nvn_sync_wait_on_submitted_batches_does_not_wait_for_later_render_thread_jo
     atomic_store(&tex_gate, 1);
     pthread_join(th, NULL);
     CHECK(returned);
+    CHECK(sd.rc == 0 || sd.rc == 1);
+    nvn_async_drain();
+    CHECK_EQ(call(sd.c, nvnh_nvnSyncFinalize, sd.sync, 0, 0, 0), RET);
+    nvn_render_thread_force(-1);
+}
+
+/** @brief A fence job queued behind the held one: it signals sd.sync at sd_fence_seq when the render thread runs it. */
+static uint64_t sd_fence_seq;
+
+static void sd_fence_job(void *arg)
+{
+    (void)arg;
+    nvn_sync_signal_at(sd.sync, sd_fence_seq);
+    nvn_sync_queue_mark(sd.sync, -1);
+}
+
+/**
+ * The same sync fenced again by a job still queued behind earlier ones (a reused per-frame fence): the wait must not
+ * take its old signal, which names batches long on the device, but wait for the queued fence to run. Fails when
+ * nvnSyncWait does not drain the queue for a sync a queued job signals.
+ */
+TEST(nvn_sync_wait_on_a_sync_a_queued_job_signals_waits_for_the_queue)
+{
+    uint64_t old = nvn_vk_test_submit_batch();
+    if (!old) {
+        fprintf(stderr, "nvn_sync_wait_on_a_sync_a_queued_job_signals_waits_for_the_queue: no host Vulkan device, skipped\n");
+        return;
+    }
+    nvn_async_drain();
+    nvn_render_thread_force(1);
+    sd.c = t_boot(NULL);
+    uint64_t heap = t_heap(sd.c, 0x200000);
+    sd.sync = heap + 0x500;
+    CHECK_EQ(call(sd.c, nvnh_nvnSyncInitialize, sd.sync, heap, 0, 0), RET);
+    old = nvn_vk_test_submit_batch();
+    nvn_sync_signal_at(sd.sync, old);
+    sd_fence_seq = nvn_vk_test_submit_batch();
+    atomic_store(&tex_gate, 0);
+    atomic_store(&sd.done, 0);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", tex_hold, NULL));
+    nvn_sync_queue_mark(sd.sync, 1);
+    CHECK(nvn_async_post_at("nvnQueueFenceSync", sd_fence_job, NULL));
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, sync_direct_waiter, NULL), 0);
+    struct timespec hold = { 0, 300 * 1000 * 1000 };
+    nanosleep(&hold, NULL);
+    bool early = atomic_load(&sd.done) != 0;
+    atomic_store(&tex_gate, 1);
+    pthread_join(th, NULL);
+    CHECK(!early);
     CHECK(sd.rc == 0 || sd.rc == 1);
     nvn_async_drain();
     CHECK_EQ(call(sd.c, nvnh_nvnSyncFinalize, sd.sync, 0, 0, 0), RET);
