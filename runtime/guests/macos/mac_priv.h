@@ -40,6 +40,14 @@ typedef struct mac_fd {
     char path[512];
 } mac_fd;
 
+/** @brief Semaphores made by semaphore_create: port name and count (one guest thread so far, so a wait on a zero count
+ * would block forever and is reported). */
+#define MAC_SEMS 256
+typedef struct mac_sem {
+    uint32_t port;
+    int32_t count;
+} mac_sem;
+
 /** @brief The layer's state. */
 typedef struct mac_state {
     rl_vm vm;
@@ -49,6 +57,7 @@ typedef struct mac_state {
     uint64_t heap_next;
     mac_fd fds[MAC_FDS];
     uint32_t next_port;
+    mac_sem sems[MAC_SEMS];
 } mac_state;
 
 extern mac_state mac;
@@ -85,6 +94,16 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
 
 /** @brief A Mach trap: number nr (positive), arguments a; the kern_return_t or the trap's own result. */
 uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
+
+/** @brief A fresh port name, the kernel's way (index << 8 | generation 3). */
+uint32_t mac_new_port(void);
+
+
+/** @brief A new semaphore with value; its port, or 0 when the table is full. */
+uint32_t mac_sem_new(int32_t value);
+
+/** @brief The semaphore of port, or NULL. */
+mac_sem *mac_sem_of(uint32_t port);
 
 /** @brief mach_msg2_trap with the arguments a (mig.c): the mach_msg_return_t. */
 uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8]);
