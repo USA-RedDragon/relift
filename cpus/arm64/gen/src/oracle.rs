@@ -29,9 +29,9 @@ use relift_sail::value::V;
 use crate::cut::Arm64;
 
 /// Where the word runs, as `check/src/emu.rs` maps it.
-const CODE: u64 = 0x100_1000_0000;
+const CODE: u64 = 0x74_1000_0000;
 /// The data window.
-const DATA: u64 = 0x100_2000_0000;
+const DATA: u64 = 0x74_2000_0000;
 /// Its size.
 const DATA_SIZE: usize = 0x4000;
 

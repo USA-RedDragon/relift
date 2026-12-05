@@ -5,8 +5,9 @@
 //! PAC instruction in the interpreter on the state.
 //!
 //! The guest's address space is 39 bits with top-byte ignore off (see the
-//! generator's `reg_config`), so a canonical pointer has bits 63 to 39 all
-//! equal and the PAC field is bits 63 to 56 and 54 to 39.
+//! generator's `reg_config`), or with `--layout 47d` the macOS one (47 bits,
+//! top-byte ignore for data), so a canonical pointer has the bits above the
+//! address bits all equal (data pointers below the top byte).
 
 use std::sync::atomic::AtomicBool;
 
@@ -18,8 +19,13 @@ use crate::states::Rng;
 /// Whether states for the authenticating forms carry signed pointers.
 pub static PAC_STATES: AtomicBool = AtomicBool::new(false);
 
-const VA_BITS: u32 = 39;
-const LOW: u64 = (1 << VA_BITS) - 1;
+fn va_bits() -> u32 {
+    u32::from(crate::emu::layout().bits)
+}
+
+fn low() -> u64 {
+    (1 << va_bits()) - 1
+}
 
 /// What an authenticating form reads, and how to sign it.
 struct Auth {
@@ -117,7 +123,7 @@ pub fn place(insn: &Insn, g: &mut Guest, r: &mut Rng) {
     if a.reg == 31 {
         return;
     }
-    let mut p = r.next() & LOW;
+    let mut p = r.next() & low();
     if matches!(a.to, To::Pc) {
         p &= !3;
     }
@@ -125,7 +131,7 @@ pub fn place(insn: &Insn, g: &mut Guest, r: &mut Rng) {
         p &= !7;
     }
     if r.chance(0.25) {
-        p |= !LOW;
+        p |= !low();
     }
     g.x[a.reg as usize] = p;
     let Ok(b) = lift(a.sign, CODE) else {
@@ -141,14 +147,20 @@ pub fn place(insn: &Insn, g: &mut Guest, r: &mut Rng) {
             let bit = r.pick(&[39, 42, 47, 50, 54, 56, 60, 63]);
             signed ^= 1 << bit;
         }
-        _ => signed ^= 1 << r.below(u64::from(VA_BITS)),
+        _ => signed ^= 1 << r.below(u64::from(va_bits())),
     }
     g.x[a.reg as usize] = signed;
 }
 
 fn canonical(p: u64) -> bool {
-    let top = p >> VA_BITS;
-    top == 0 || top == u64::MAX >> VA_BITS
+    let va = crate::emu::layout();
+    let p = if va.tbid {
+        p << 8 >> 8 | (p >> 55 & 1) * (0xff << 56)
+    } else {
+        p
+    };
+    let top = p >> va_bits();
+    top == 0 || top == u64::MAX >> va_bits()
 }
 
 /// The fault address in an outcome's message: the interpreter's

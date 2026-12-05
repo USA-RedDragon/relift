@@ -14,7 +14,7 @@
 //! relift-check --oracle nba rom ...             (GBA, see gba/cli.rs)
 //! relift-check --oracle ares lift ...           (VR4300, see mips/cli.rs)
 //! relift-check --oracle sst-z80|zex|ares-z80 ... (Z80, see z80/cli.rs)
-//! options: [-n N] [--seed S] [--mutate] [--mutate-reg dit] [--hand] [--dce] [--fpcr HEX] [--fpsr]
+//! options: [-n N] [--seed S] [--mutate] [--mutate-reg dit|pac] [--layout 39|47d] [--hand] [--dce] [--fpcr HEX] [--fpsr]
 //!          [--oracle unicorn|qemu|qemu-max|m2|cmd:<argv>] [--features SPEC]
 //!          [--slow cmd:<argv>] [--all-slow] [--fp-flags] [--undef]
 //!          [--pac-states]
@@ -77,6 +77,10 @@ struct Opts {
     /// `--mutate-reg dit`: the control for `PSTATE.DIT`, whose reads and
     /// writes move to N, so only the DIT comparison can catch it.
     mutate_dit: bool,
+    /// `--mutate-reg pac`: the control for pointer authentication, whose
+    /// key reads move to the other key of the pair (IA and IB, DA and DB),
+    /// so only a wrong code can catch it.
+    mutate_pac: bool,
     fpcr: u64,
 }
 
@@ -106,7 +110,22 @@ fn prepare(words: Vec<u32>, g: Guest, opts: &Opts, rep: &mut Report) -> Prepared
         && let Ok(bs) = &mut blocks
         && let Some(last) = bs.last_mut()
     {
-        let m = if opts.mutate_dit {
+        let m = if opts.mutate_pac {
+            use relift_cpu_arm64::regs::PacKey;
+            [
+                (PacKey::IA, PacKey::IB),
+                (PacKey::IB, PacKey::IA),
+                (PacKey::DA, PacKey::DB),
+                (PacKey::DB, PacKey::DA),
+            ]
+            .into_iter()
+            .find_map(|(a, b)| {
+                let hi = mutate::swap_reg(last, a.reg(true), b.reg(true))?;
+                mutate::swap_reg(last, a.reg(false), b.reg(false));
+                Some(format!("key {a:?} -> {b:?} ({hi})"))
+            })
+            .unwrap_or_else(|| "no key access to move".to_string())
+        } else if opts.mutate_dit {
             mutate::swap_reg(last, relift_cpu_arm64::regs::DIT, relift_cpu_arm64::regs::N)
                 .unwrap_or_else(|| "no DIT access to move".to_string())
         } else {
@@ -363,7 +382,7 @@ fn print(name: &str, rep: &Report, opts: &Opts) -> bool {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: relift-check insn <hex>[,<hex>...] [options]\n       relift-check forms <name>[,<name>...]|all [options]\noptions: [-n N] [--seed S] [--mutate] [--mutate-reg dit] [--hand] [--dce] [--fpcr HEX] [--fpsr]\n         [--oracle unicorn|qemu|qemu-max|m2|cmd:<argv>] [--features SPEC]\n         [--slow cmd:<argv>] [--all-slow] [--fp-flags] [--undef]\n         [--pac-states]\n       relift-check --oracle rustyboi step|lift|rom ...  (Game Boy)\n       relift-check --oracle nba rom ...  (GBA)\n       relift-check --oracle ares lift ...  (VR4300)\n       relift-check --oracle sst-z80|zex|ares-z80 ...  (Z80)"
+        "usage: relift-check insn <hex>[,<hex>...] [options]\n       relift-check forms <name>[,<name>...]|all [options]\noptions: [-n N] [--seed S] [--mutate] [--mutate-reg dit|pac] [--layout 39|47d] [--hand] [--dce] [--fpcr HEX] [--fpsr]\n         [--oracle unicorn|qemu|qemu-max|m2|cmd:<argv>] [--features SPEC]\n         [--slow cmd:<argv>] [--all-slow] [--fp-flags] [--undef]\n         [--pac-states]\n       relift-check --oracle rustyboi step|lift|rom ...  (Game Boy)\n       relift-check --oracle nba rom ...  (GBA)\n       relift-check --oracle ares lift ...  (VR4300)\n       relift-check --oracle sst-z80|zex|ares-z80 ...  (Z80)"
     );
     ExitCode::from(2)
 }
@@ -393,6 +412,7 @@ fn main() -> ExitCode {
         seed: 1,
         mutate: false,
         mutate_dit: false,
+        mutate_pac: false,
         fpcr: 0,
     };
     let mut oracle_spec = "unicorn".to_string();
@@ -423,6 +443,15 @@ fn main() -> ExitCode {
                 }
                 i += 1;
             }
+            "--layout" => {
+                let va = match args.get(i + 1).map(String::as_str) {
+                    Some("39") => relift_cpu_arm64::cpu::Va::BITS39,
+                    Some("47d") => relift_cpu_arm64::cpu::Va::BITS47_TBID,
+                    _ => return usage(),
+                };
+                let _ = emu::LAYOUT.set(va);
+                i += 1;
+            }
             "--oracle" | "--features" | "--slow" => {
                 let Some(v) = args.get(i + 1) else {
                     return usage();
@@ -438,6 +467,11 @@ fn main() -> ExitCode {
             "--fp-flags" => emu::FP_FLAGS.store(true, std::sync::atomic::Ordering::Relaxed),
             "--fpsr" => emu::FPSR.store(true, std::sync::atomic::Ordering::Relaxed),
             "--mutate" => opts.mutate = true,
+            "--mutate-reg" if args.get(i + 1).map(String::as_str) == Some("pac") => {
+                opts.mutate = true;
+                opts.mutate_pac = true;
+                i += 1;
+            }
             "--mutate-reg" if args.get(i + 1).map(String::as_str) == Some("dit") => {
                 opts.mutate = true;
                 opts.mutate_dit = true;
