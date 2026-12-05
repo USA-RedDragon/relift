@@ -80,6 +80,19 @@ const char *mac_bsd_name(uint32_t nr);
 /** @brief The name of Mach trap nr (positive), or NULL. */
 const char *mac_mach_name(uint32_t nr);
 
+/** @brief One sysctl value read on a real Mac (sysctl_table.c). */
+typedef struct mac_sysctl {
+    const char *name;
+    int32_t mib[8];
+    uint32_t mib_len;
+    uint32_t kind;
+    const uint8_t *value;
+    uint32_t size;
+} mac_sysctl;
+
+extern const mac_sysctl mac_sysctls[];
+extern const uint32_t mac_sysctl_count;
+
 /** @brief Fills the commpage. */
 void mac_commpage(void);
 

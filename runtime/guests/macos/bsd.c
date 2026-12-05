@@ -285,47 +285,136 @@ static int do_fcntl(uint64_t fd, uint64_t cmd, uint64_t arg, uint64_t r[2])
     }
 }
 
-static int do_sysctlbyname(uint64_t name_at, uint64_t name_len, uint64_t old, uint64_t oldlenp, uint64_t r[2])
+/**
+ * @brief Copies a sysctl's value out as the kernel does: the size to *oldlenp, the value to old when it is given and
+ * large enough (ENOMEM otherwise, with the needed size reported).
+ */
+static int sysctl_out(const void *v, uint64_t size, uint64_t old, uint64_t oldlenp)
+{
+    uint64_t have = 0;
+    if (oldlenp)
+        rl_vm_kernel_read(&mac.vm, &have, oldlenp, 8);
+    if (old) {
+        if (have < size)
+            return D_ENOMEM;
+        rl_vm_kernel_write(&mac.vm, old, v, size);
+    }
+    if (oldlenp)
+        rl_vm_kernel_write(&mac.vm, oldlenp, &size, 8);
+    return 0;
+}
+
+static const mac_sysctl *sysctl_by_name(const char *name)
+{
+    for (uint32_t i = 0; i < mac_sysctl_count; i++)
+        if (strcmp(mac_sysctls[i].name, name) == 0)
+            return &mac_sysctls[i];
+    return NULL;
+}
+
+static const mac_sysctl *sysctl_by_mib(const int32_t *mib, uint32_t n)
+{
+    for (uint32_t i = 0; i < mac_sysctl_count; i++)
+        if (mac_sysctls[i].mib_len == n && memcmp(mac_sysctls[i].mib, mib, n * 4) == 0)
+            return &mac_sysctls[i];
+    return NULL;
+}
+
+/** @brief A sysctl the table lacks: refused with ENOENT, its name or MIB logged so the next stop names itself. */
+static int sysctl_unknown(const char *name, const int32_t *mib, uint32_t n)
+{
+    char text[160];
+    if (name) {
+        snprintf(text, sizeof text, "%s", name);
+    } else {
+        size_t k = 0;
+        for (uint32_t i = 0; i < n && k + 12 < sizeof text; i++)
+            k += (size_t)snprintf(text + k, sizeof text - k, "%s%d", i ? "." : "", mib[i]);
+        text[k] = 0;
+    }
+    uint64_t key = 0x5359534354000000ull;
+    for (const char *p = text; *p; p++)
+        key = (key ^ (uint8_t)*p) * 0x100000001b3ull;
+    rl_report_unknown(key, "macos", "sysctl %s is not in the captured table (returns ENOENT)", text);
+    return D_ENOENT;
+}
+
+static int do_sysctlbyname(uint64_t name_at, uint64_t name_len, uint64_t old, uint64_t oldlenp)
 {
     char name[128];
     if (name_len >= sizeof name)
         return D_ENOENT;
     rl_vm_kernel_read(&mac.vm, name, name_at, name_len);
     name[name_len] = 0;
-    uint64_t v64 = 0;
-    const char *str = NULL;
-    int size = 4;
-    if (strcmp(name, "hw.pagesize") == 0 || strcmp(name, "vm.pagesize") == 0)
-        v64 = MAC_PAGE, size = 8;
-    else if (strcmp(name, "hw.ncpu") == 0 || strcmp(name, "hw.activecpu") == 0 || strcmp(name, "hw.logicalcpu") == 0 ||
-             strcmp(name, "hw.physicalcpu") == 0)
-        v64 = 8;
-    else if (strcmp(name, "kern.osrelease") == 0)
-        str = "25.4.0";
-    else if (strcmp(name, "kern.osversion") == 0)
-        str = "25E253";
-    else if (strcmp(name, "kern.ostype") == 0)
-        str = "Darwin";
-    else if (strcmp(name, "hw.cachelinesize") == 0)
-        v64 = 128, size = 8;
-    else {
-        rl_report_unknown(0x5359534354000000ull ^ (uint64_t)name_len, "macos", "sysctl %s is not answered (ENOENT)", name);
-        return D_ENOENT;
+    const mac_sysctl *s = sysctl_by_name(name);
+    if (!s)
+        return sysctl_unknown(name, NULL, 0);
+    return sysctl_out(s->value, s->size, old, oldlenp);
+}
+
+/**
+ * @brief sysctl(2) by numeric MIB. The meta MIBs {0, 3} (name to MIB, the name as the new value) and {0, 1, ...}
+ * (MIB to name) are answered from the same table, as the kernel's sysctl tree answers them.
+ */
+static int do_sysctl(uint64_t mib_at, uint64_t n, uint64_t old, uint64_t oldlenp, uint64_t newp, uint64_t newlen)
+{
+    int32_t mib[16];
+    if (n == 0 || n > 16)
+        return D_EINVAL;
+    rl_vm_kernel_read(&mac.vm, mib, mib_at, n * 4);
+    if (mib[0] == 0 && n == 2 && mib[1] == 3) {
+        char name[128];
+        if (newlen == 0 || newlen >= sizeof name)
+            return D_ENOENT;
+        rl_vm_kernel_read(&mac.vm, name, newp, newlen);
+        name[newlen] = 0;
+        const mac_sysctl *s = sysctl_by_name(name);
+        if (!s)
+            return sysctl_unknown(name, NULL, 0);
+        return sysctl_out(s->mib, (uint64_t)s->mib_len * 4, old, oldlenp);
     }
-    uint64_t have = 0;
-    rl_vm_kernel_read(&mac.vm, &have, oldlenp, 8);
-    uint64_t need = str ? strlen(str) + 1 : (uint64_t)size;
-    if (old) {
-        if (have < need)
-            return D_ENOMEM;
-        if (str)
-            rl_vm_kernel_write(&mac.vm, old, str, need);
-        else
-            rl_vm_kernel_write(&mac.vm, old, &v64, need);
+    if (mib[0] == 0 && n > 2 && mib[1] == 1) {
+        const mac_sysctl *s = sysctl_by_mib(mib + 2, (uint32_t)n - 2);
+        if (!s)
+            return sysctl_unknown(NULL, mib, (uint32_t)n);
+        return sysctl_out(s->name, strlen(s->name) + 1, old, oldlenp);
     }
-    rl_vm_kernel_write(&mac.vm, oldlenp, &need, 8);
-    r[0] = 0;
-    return 0;
+    if (newp)
+        return 1;
+    const mac_sysctl *s = sysctl_by_mib(mib, (uint32_t)n);
+    if (!s)
+        return sysctl_unknown(NULL, mib, (uint32_t)n);
+    return sysctl_out(s->value, s->size, old, oldlenp);
+}
+
+/** @brief AMFI's dyld policy flags for an ordinary unsandboxed process, as amfi_check_dyld_policy_self returned them on
+ * the Mac (macOS 26.4.1, 25E253; runtime/tools/macos/macsys.c). */
+#define MAC_AMFI_DYLD_FLAGS 0x1dfull
+
+/**
+ * @brief __mac_syscall(policy, call, arg) for the MAC policies dyld and libSystem reach, answered as the Mac answers an
+ * unsandboxed process (runtime/tools/macos/macsys.c): AMFI call 0x5a (the dyld policy query; arg points at the input
+ * flags and the address of the output word) gives 0 with the flags above; a Sandbox call gives 0. Any other policy or
+ * call is refused with ENOSYS and named.
+ */
+static int do_mac_syscall(uint64_t policy_at, uint64_t call, uint64_t arg)
+{
+    char policy[32];
+    if (!mac_get_str(policy, policy_at, sizeof policy))
+        return D_EFAULT;
+    if (strcmp(policy, "AMFI") == 0 && call == 0x5a) {
+        uint64_t out = 0;
+        rl_vm_kernel_read(&mac.vm, &out, arg + 8, 8);
+        uint64_t flags = MAC_AMFI_DYLD_FLAGS;
+        if (out)
+            rl_vm_kernel_write(&mac.vm, out, &flags, 8);
+        return 0;
+    }
+    if (strcmp(policy, "Sandbox") == 0)
+        return 0;
+    rl_report_unknown(0x4d41435359530000ull ^ (call << 8) ^ (uint8_t)policy[0], "macos",
+                      "__mac_syscall %s call %llu is not answered (returns ENOSYS)", policy, (unsigned long long)call);
+    return D_ENOSYS;
 }
 
 int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend)
@@ -480,8 +569,24 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         rl_vm_kernel_write(&mac.vm, a[1], lim, 16);
         return 0;
     }
+    case 381:
+        return do_mac_syscall(a[0], a[1], a[2]);
+    case 202:
+        return do_sysctl(a[0], a[1], a[2], a[3], a[4], a[5]);
     case 274:
-        return do_sysctlbyname(a[0], a[1], a[2], a[3], r);
+        return do_sysctlbyname(a[0], a[1], a[2], a[3]);
+    case 520:
+    case 521: {
+        char why[512] = "";
+        uint64_t at = nr == 521 ? a[4] : a[5];
+        if (at)
+            mac_get_str(why, at, sizeof why);
+        rl_log(RL_LOG_ERROR, "macos", "the guest aborts: namespace %llu, code 0x%llx: %s", (unsigned long long)(nr == 521 ? a[0] : a[1]),
+               (unsigned long long)(nr == 521 ? a[1] : a[2]), why[0] ? why : "(no reason given)");
+        fflush(stdout);
+        *pend = 1;
+        return rl_pend_exit_process(c, 128 + 6), 0;
+    }
     default:
         if (rl_report_unknown(0x4253440000000000ull | nr, "macos", "system call %u (%s) is not implemented (returns ENOSYS)", nr,
                               mac_bsd_name(nr) ? mac_bsd_name(nr) : "?"))
