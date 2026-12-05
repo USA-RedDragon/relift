@@ -38,6 +38,17 @@ rl_gc *rl_gc_run_machine(void);
 void rl_gc_run_attach(rl_gc *m);
 
 /**
+ * @brief Records the lifted functions of units with the hash of the MEM1
+ * bytes each was lifted from (call after the boot, before the guest runs),
+ * so icbi can unbind them and a later entry binds them again only over the
+ * same bytes. Returns 0 or -1.
+ */
+int rl_gc_code_init(const rl_unit *const *units, uint32_t count);
+
+/** @brief Empties the dispatch slots of the lifted functions whose extent touches guest [lo, lo+n). */
+void rl_gc_code_invalidate(uint32_t lo, uint32_t n);
+
+/**
  * @brief Runs the program: reserves the 4 GiB guest space with MEM1 at its
  * cached window, boots the DOL there, registers the units and runs the
  * guest from the DOL's entry until it halts. The debug UART's bytes go to

@@ -114,8 +114,40 @@ rl_gc_boot_err rl_gc_boot_dol(rl_gc *m, const uint8_t *dol, size_t len, uint32_t
     return RL_GC_BOOT_OK;
 }
 
+uint8_t *rl_gc_lc(rl_gc *m) { return m->lc; }
+
+static bool in_lc(uint32_t a, unsigned n) { return a >= RL_GC_LC_BASE && a - RL_GC_LC_BASE + n <= RL_GC_LC_SIZE; }
+
+int rl_gc_lc_dma(rl_gc *m, uint32_t dmau, uint32_t dmal)
+{
+    if (!(dmal & 2u))
+        return 0;
+    uint32_t lines = (dmau & 0x1Fu) << 2 | (dmal >> 2 & 3u);
+    if (lines == 0)
+        lines = 128;
+    uint32_t n = lines * 32u, mem = dmau & ~31u, lc = (dmal & ~31u) & (RL_GC_LC_SIZE - 1u);
+    /* MEM_ADDR is a physical address; accept the cached and uncached views too. */
+    uint32_t phys = mem >= RL_GC_MEM1_CACHED ? mem & 0x0FFFFFFFu : mem;
+    if ((uint64_t)phys + n > RL_GC_MEM1_SIZE)
+        return -1;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t k = (lc + i) & (RL_GC_LC_SIZE - 1u);
+        if (dmal & 0x10u)
+            m->lc[k] = m->mem1[phys + i];
+        else
+            m->mem1[phys + i] = m->lc[k];
+    }
+    return 0;
+}
+
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    if (in_lc(a, n)) {
+        uint32_t v = 0;
+        for (unsigned i = 0; i < n; i++)
+            v = v << 8 | m->lc[a - RL_GC_LC_BASE + i];
+        return v;
+    }
     if (n == 4 && (a & 3) == 0 && rl_gc_exi_owns(a))
         return rl_gc_exi_read(m, a);
     m->unmapped++;
@@ -124,6 +156,11 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
+    if (in_lc(a, n)) {
+        for (unsigned i = 0; i < n; i++)
+            m->lc[a - RL_GC_LC_BASE + i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+        return;
+    }
     if (n == 4 && (a & 3) == 0 && rl_gc_exi_owns(a)) {
         rl_gc_exi_write(m, a, v);
         return;

@@ -132,3 +132,31 @@ TEST(gc_the_ipl_chips_uart_takes_writes_to_its_address)
     CHECK_EQ(rl_gc_unmapped(m), 1);
     rl_gc_destroy(m);
 }
+TEST(gc_the_locked_cache_is_its_own_store_and_dma_moves_lines)
+{
+    rl_gc *m = rl_gc_create();
+    uint8_t *mem1 = rl_gc_mem1(m);
+    for (int i = 0; i < 0x100; i++)
+        mem1[0x10000 + i] = (uint8_t)i;
+    /* A store through the 0xE0000000 window reaches the locked cache, not MEM1. */
+    rl_gc_write(m, 0xE0000040u, 4, 0x11223344u);
+    CHECK_EQ(rl_gc_read(m, 0xE0000040u, 4), 0x11223344u);
+    CHECK_EQ(rl_gc_lc(m)[0x40], 0x11);
+    CHECK_EQ(mem1[0x40], 0);
+    CHECK_EQ(rl_gc_unmapped(m), 0);
+    /* Load 2 lines from MEM1 0x10000 (cached address) to the locked cache at 0x100. */
+    CHECK_EQ(rl_gc_lc_dma(m, 0x80010000u, 0xE0000100u | 2u << 2 | 0x10u | 2u), 0);
+    CHECK(memcmp(rl_gc_lc(m) + 0x100, mem1 + 0x10000, 64) == 0);
+    CHECK_EQ(rl_gc_lc(m)[0x140], 0);
+    /* Store them back to MEM1 0x20000 (physical address). */
+    CHECK_EQ(rl_gc_lc_dma(m, 0x00020000u, 0xE0000100u | 2u << 2 | 2u), 0);
+    CHECK(memcmp(mem1 + 0x20000, mem1 + 0x10000, 64) == 0);
+    CHECK_EQ(mem1[0x20040], 0);
+    /* Without DMA_T nothing moves; a length of 0 lines is 128. */
+    CHECK_EQ(rl_gc_lc_dma(m, 0x00030000u, 0xE0000000u | 0x10u), 0);
+    CHECK_EQ(rl_gc_lc_dma(m, 0x00010000u, 0xE0000000u | 0x10u | 2u), 0);
+    CHECK_EQ(rl_gc_lc(m)[0xFFF], mem1[0x10FFF]);
+    CHECK_EQ(rl_gc_lc_dma(m, 0x017FFFE0u, 0xE0000000u | 1u << 2 | 0x10u | 2u), 0);
+    CHECK_EQ(rl_gc_lc_dma(m, 0x01800000u, 0xE0000000u | 1u << 2 | 0x10u | 2u), -1);
+    rl_gc_destroy(m);
+}

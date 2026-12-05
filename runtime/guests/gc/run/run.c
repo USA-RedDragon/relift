@@ -2,12 +2,147 @@
  * @file run.c
  * @brief The run layer's half that lifted code reaches: the CPU's accesses
  * outside MEM1's cached window (rl_gc_cpu_read, rl_gc_cpu_write), the halt
- * of a branch to itself, and the PowerPC layer's hooks for the GameCube.
+ * of a branch to itself, and the PowerPC layer's hooks for the GameCube:
+ * the time base, the supervisor operations (decrementer, locked-cache DMA,
+ * instruction cache invalidation) and the binding of lifted code.
  */
 #include "gcmain.h"
 #include "ppc.h"
 
+#include <stdlib.h>
+
 static rl_gc *g_m;
+
+/* The time base: the guest clock at the bus clock / 4 plus the offset the
+ * guest's last write set; the decrementer counts down at the same rate from
+ * the value written, at the time base it was written at. */
+static int64_t g_tb_offset;
+static uint32_t g_dec;
+static uint64_t g_dec_at;
+
+static uint64_t tb_raw(void) { return (uint64_t)((unsigned __int128)rl_guest_clock_ns() * (RL_GC_BUS_HZ / 4u) / 1000000000u); }
+
+static uint64_t timebase(rl_ctx *c)
+{
+    (void)c;
+    return tb_raw() + (uint64_t)g_tb_offset;
+}
+
+/* Lifted code bound at run time (docs/abi.md section 6.1). Every lifted
+ * function has the FNV-1a hash of the bytes it was lifted from (MEM1 at
+ * boot). icbi of a line, or HID0[ICFI], empties the dispatch slots of the
+ * functions whose extent it touches; the next entry misses, and the miss
+ * hook binds the function again only when its bytes still hash the same.
+ * Code that changed is never interpreted: the miss goes on to the core's
+ * missed-code path. */
+typedef struct code_fn {
+    const rl_fn_entry *e;
+    uint64_t hash;
+} code_fn;
+
+static code_fn *g_fns;
+static uint32_t g_fn_count;
+
+static uint64_t fnv(const uint8_t *p, uint32_t n)
+{
+    uint64_t h = UINT64_C(0xcbf29ce484222325);
+    for (uint32_t i = 0; i < n; i++)
+        h = (h ^ p[i]) * UINT64_C(0x100000001b3);
+    return h;
+}
+
+static bool hash_of(const rl_fn_entry *e, uint64_t *h)
+{
+    uint32_t n = e->guest_size ? e->guest_size : 4u;
+    int64_t off = rl_gc_mem1_offset((uint32_t)e->guest_addr, n);
+    if (off < 0)
+        return false;
+    *h = fnv(rl_gc_mem1(g_m) + off, n);
+    return true;
+}
+
+int rl_gc_code_init(const rl_unit *const *units, uint32_t count)
+{
+    uint32_t n = 0;
+    for (uint32_t u = 0; u < count; u++)
+        n += units[u]->fn_count;
+    free(g_fns);
+    g_fns = calloc(n ? n : 1, sizeof *g_fns);
+    if (!g_fns)
+        return -1;
+    g_fn_count = 0;
+    for (uint32_t u = 0; u < count; u++)
+        for (uint32_t i = 0; i < units[u]->fn_count; i++) {
+            code_fn *f = &g_fns[g_fn_count];
+            f->e = &units[u]->fns[i];
+            if (hash_of(f->e, &f->hash))
+                g_fn_count++;
+        }
+    return 0;
+}
+
+void rl_gc_code_invalidate(uint32_t lo, uint32_t n)
+{
+    for (uint32_t i = 0; i < g_fn_count; i++) {
+        const rl_fn_entry *e = g_fns[i].e;
+        uint64_t end = e->guest_addr + (e->guest_size ? e->guest_size : 4u);
+        if (e->guest_addr < (uint64_t)lo + n && end > lo)
+            rl_dispatch_set(e->guest_addr, NULL);
+    }
+}
+
+static rl_fn miss(rl_ctx *c, uint64_t target)
+{
+    (void)c;
+    for (uint32_t i = 0; i < g_fn_count; i++) {
+        const code_fn *f = &g_fns[i];
+        uint64_t h;
+        if (f->e->guest_addr == target && hash_of(f->e, &h) && h == f->hash) {
+            rl_dispatch_set(target, f->e->fn);
+            return f->e->fn;
+        }
+    }
+    return NULL;
+}
+
+static uint64_t sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a)
+{
+    (void)mem;
+    switch (op) {
+    case RL_PPC_SUP_DEC_READ:
+        return (uint32_t)(g_dec - (uint32_t)(timebase(c) - g_dec_at));
+    case RL_PPC_SUP_DEC_WRITE:
+        g_dec = (uint32_t)a;
+        g_dec_at = timebase(c);
+        return 0;
+    case RL_PPC_SUP_TBL_WRITE:
+    case RL_PPC_SUP_TBU_WRITE: {
+        uint64_t tb = timebase(c);
+        uint64_t want = op == RL_PPC_SUP_TBL_WRITE ? (tb & ~UINT64_C(0xFFFFFFFF)) | (uint32_t)a
+                                                   : (tb & UINT64_C(0xFFFFFFFF)) | a << 32;
+        g_tb_offset += (int64_t)(want - tb);
+        return 0;
+    }
+    case RL_PPC_SUP_WPAR_READ:
+        /* No gather pipe yet: its buffer is always empty. */
+        return a & ~UINT64_C(1);
+    case RL_PPC_SUP_WPAR_WRITE:
+        return 0;
+    case RL_PPC_SUP_DMA:
+        if (rl_gc_lc_dma(g_m, (uint32_t)(a >> 32), (uint32_t)a) != 0)
+            rl_log(RL_LOG_ERROR, "gc", "locked-cache DMA with memory address %#x outside MEM1", (uint32_t)(a >> 32) & ~31u);
+        return 0;
+    case RL_PPC_SUP_ICBI:
+        rl_gc_code_invalidate((uint32_t)a & ~31u, 32u);
+        return 0;
+    case RL_PPC_SUP_ICFI:
+        rl_gc_code_invalidate(RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+        return 0;
+    default:
+        rl_log(RL_LOG_ERROR, "gc", "unknown supervisor operation %u", op);
+        abort();
+    }
+}
 
 rl_gc *rl_gc_run_machine(void) { return g_m; }
 
@@ -73,7 +208,11 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
 void rl_gc_run_attach(rl_gc *m)
 {
     g_m = m;
+    g_tb_offset = 0;
+    g_dec = 0;
+    g_dec_at = 0;
     rl_ppc_set_trap_hook(trap);
-    rl_ppc_set_timebase_hook(NULL);
-    rl_ppc_set_timebase_hz(RL_GC_BUS_HZ / 4u);
+    rl_ppc_set_timebase_hook(timebase);
+    rl_ppc_set_sup_hook(sup);
+    rl_ppc_set_miss_hook(miss);
 }
