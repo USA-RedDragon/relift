@@ -10,6 +10,7 @@ use relift_ir::{BinOp, Builder, CmpOp, Order, UnOp, Width};
 
 use relift_cpu_x86_rt::lift::encoding64::Encoding;
 use relift_cpu_x86_rt::lift::rt::{self, LiftError, St, Target};
+use relift_cpu_x86_rt::lift::tab::{self, Op};
 use relift_cpu_x86_rt::regs64 as regs;
 
 use relift_cpu_x86_t64_shared as xh;
@@ -190,13 +191,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 50, 51,
                 ],
             );
-            v[52] = b.extract(v[51], 0, Width::new(1));
-            st.set(b, regs::CF, v[52], None);
-            v[53] = b.konst(Width::new(32), 0x1);
-            v[54] = b.bin(BinOp::Shl, v[53], v[38]);
-            v[55] = b.not(v[54]);
-            v[56] = b.bin(BinOp::And, v[50], v[55]);
-            v[57] = b.konst(Width::new(32), 0x1);
+            tab::run(b, st, &mut v, &T0);
             xh::h784(
                 b,
                 st,
@@ -209,9 +204,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[68, 69],
             );
-            st.set(b, regs::AF, v[73], None);
-            v[74] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[74], None);
+            tab::run(b, st, &mut v, &T1);
             Ok(())
         }
         0x0000c000 => {
@@ -239,9 +232,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[10, 18],
             );
-            v[30] = b.not(v[29]);
-            v[31] = b.bin(BinOp::And, v[25], v[30]);
-            v[32] = b.konst(Width::new(32), 0x1);
+            tab::run(b, st, &mut v, &T2);
             xh::h1241(
                 b,
                 st,
@@ -272,13 +263,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 50, 51,
                 ],
             );
-            v[52] = b.extract(v[51], 0, Width::new(1));
-            st.set(b, regs::CF, v[52], None);
-            v[53] = b.konst(Width::new(16), 0x1);
-            v[54] = b.bin(BinOp::Shl, v[53], v[38]);
-            v[55] = b.not(v[54]);
-            v[56] = b.bin(BinOp::And, v[50], v[55]);
-            v[57] = b.konst(Width::new(16), 0x1);
+            tab::run(b, st, &mut v, &T3);
             xh::h784(
                 b,
                 st,
@@ -291,9 +276,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[68, 69],
             );
-            st.set(b, regs::AF, v[73], None);
-            v[74] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[74], None);
+            tab::run(b, st, &mut v, &T1);
             Ok(())
         }
         0x0001c000 => {
@@ -321,9 +304,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[10, 18],
             );
-            v[30] = b.not(v[29]);
-            v[31] = b.bin(BinOp::And, v[25], v[30]);
-            v[32] = b.konst(Width::new(16), 0x1);
+            tab::run(b, st, &mut v, &T4);
             xh::h1241(
                 b,
                 st,
@@ -354,13 +335,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 50, 51,
                 ],
             );
-            v[52] = b.extract(v[51], 0, Width::new(1));
-            st.set(b, regs::CF, v[52], None);
-            v[53] = b.konst(Width::new(64), 0x1);
-            v[54] = b.bin(BinOp::Shl, v[53], v[38]);
-            v[55] = b.not(v[54]);
-            v[56] = b.bin(BinOp::And, v[50], v[55]);
-            v[57] = b.konst(Width::new(64), 0x1);
+            tab::run(b, st, &mut v, &T5);
             xh::h784(
                 b,
                 st,
@@ -373,9 +348,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[68, 69],
             );
-            st.set(b, regs::AF, v[73], None);
-            v[74] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[74], None);
+            tab::run(b, st, &mut v, &T1);
             Ok(())
         }
         0x100000c000 | 0x100001c000 => {
@@ -403,9 +376,7 @@ pub fn Op0fAB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[10, 18],
             );
-            v[30] = b.not(v[29]);
-            v[31] = b.bin(BinOp::And, v[25], v[30]);
-            v[32] = b.konst(Width::new(64), 0x1);
+            tab::run(b, st, &mut v, &T6);
             xh::h1241(
                 b,
                 st,
@@ -631,8 +602,7 @@ pub fn Op0fAC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[33],
             );
             v[194] = b.konst(Width::new(128), (s_i128[33]) as u128);
-            v[195] = b.bin(BinOp::LShr, v[193], v[194]);
-            v[196] = b.extract(v[195], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T7);
             xh::h1132(
                 b,
                 st,
@@ -707,8 +677,7 @@ pub fn Op0fAC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[25],
             );
             v[186] = b.konst(Width::new(128), (s_i128[25]) as u128);
-            v[187] = b.bin(BinOp::LShr, v[185], v[186]);
-            v[188] = b.extract(v[187], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T8);
             s_bool[189] = s_u128[116] == 1;
             v[190] = if s_bool[189] { v[188] } else { v[113] };
             st.set_gpr(b, (s_i128[20]) as u32, v[190], !(s_bool[19]), None);
@@ -1310,164 +1279,54 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[84] {
                 st.fault(b, 13u8, Some(v[80]));
             }
-            v[86] = st.get(b, regs::FSW);
-            v[87] = b.extract(v[86], 7, Width::new(1));
-            v[88] = b.konst(Width::new(1), 0x1);
-            v[89] = b.cmp(CmpOp::Eq, v[87], v[88]);
-            v[90] = st.get(b, regs::FOP);
-            v[92] = b.konst(Width::new(11), 0x0);
-            v[93] = b.select(v[89], v[90], v[92]);
-            v[94] = st.get(b, regs::FIP);
-            v[96] = b.konst(Width::new(64), 0x0);
-            v[97] = b.select(v[89], v[94], v[96]);
-            v[98] = st.get(b, regs::FDP);
-            v[100] = b.konst(Width::new(64), 0x0);
-            v[101] = b.select(v[89], v[98], v[100]);
-            v[102] = st.get(b, regs::FCS);
-            v[104] = b.konst(Width::new(16), 0x0);
-            v[105] = b.select(v[89], v[102], v[104]);
-            v[106] = st.get(b, regs::FDS);
-            v[108] = b.konst(Width::new(16), 0x0);
-            v[109] = b.select(v[89], v[106], v[108]);
-            v[110] = st.get(b, regs::FCW);
+            tab::run(b, st, &mut v, &T9);
             if s_bool[53] {
                 st.store(b, v[74], v[110], None);
             }
-            v[111] = b.konst(Width::new(64), 0x2);
-            v[112] = b.bin(BinOp::Add, v[74], v[111]);
-            v[113] = st.get(b, regs::FSW);
+            tab::run(b, st, &mut v, &T10);
             if s_bool[53] {
                 st.store(b, v[112], v[113], None);
             }
-            v[114] = b.konst(Width::new(64), 0x4);
-            v[115] = b.bin(BinOp::Add, v[74], v[114]);
-            v[116] = st.get(b, regs::FTW);
-            v[117] = b.extract(v[116], 0, Width::new(2));
-            v[118] = b.konst(Width::new(2), 0x3);
-            v[119] = b.cmp(CmpOp::Ne, v[117], v[118]);
-            v[121] = b.konst(Width::new(8), 0x1);
-            v[122] = b.konst(Width::new(8), 0x0);
-            v[123] = b.select(v[119], v[121], v[122]);
-            v[124] = b.extract(v[116], 2, Width::new(2));
-            v[125] = b.konst(Width::new(2), 0x3);
-            v[126] = b.cmp(CmpOp::Ne, v[124], v[125]);
-            v[127] = b.extract(v[123], 2, Width::new(6));
-            v[128] = b.konst(Width::new(1), 0x1);
-            v[129] = b.concat(v[127], v[128]);
-            v[130] = b.extract(v[123], 0, Width::new(1));
-            v[131] = b.concat(v[129], v[130]);
-            v[133] = b.select(v[126], v[131], v[123]);
-            v[134] = b.extract(v[116], 4, Width::new(2));
-            v[135] = b.konst(Width::new(2), 0x3);
-            v[136] = b.cmp(CmpOp::Ne, v[134], v[135]);
-            v[137] = b.extract(v[133], 3, Width::new(5));
-            v[138] = b.konst(Width::new(1), 0x1);
-            v[139] = b.concat(v[137], v[138]);
-            v[140] = b.extract(v[133], 0, Width::new(2));
-            v[141] = b.concat(v[139], v[140]);
-            v[143] = b.select(v[136], v[141], v[133]);
-            v[144] = b.extract(v[116], 6, Width::new(2));
-            v[145] = b.konst(Width::new(2), 0x3);
-            v[146] = b.cmp(CmpOp::Ne, v[144], v[145]);
-            v[147] = b.extract(v[143], 4, Width::new(4));
-            v[148] = b.konst(Width::new(1), 0x1);
-            v[149] = b.concat(v[147], v[148]);
-            v[150] = b.extract(v[143], 0, Width::new(3));
-            v[151] = b.concat(v[149], v[150]);
-            v[153] = b.select(v[146], v[151], v[143]);
-            v[154] = b.extract(v[116], 8, Width::new(2));
-            v[155] = b.konst(Width::new(2), 0x3);
-            v[156] = b.cmp(CmpOp::Ne, v[154], v[155]);
-            v[157] = b.extract(v[153], 5, Width::new(3));
-            v[158] = b.konst(Width::new(1), 0x1);
-            v[159] = b.concat(v[157], v[158]);
-            v[160] = b.extract(v[153], 0, Width::new(4));
-            v[161] = b.concat(v[159], v[160]);
-            v[163] = b.select(v[156], v[161], v[153]);
-            v[164] = b.extract(v[116], 10, Width::new(2));
-            v[165] = b.konst(Width::new(2), 0x3);
-            v[166] = b.cmp(CmpOp::Ne, v[164], v[165]);
-            v[167] = b.extract(v[163], 6, Width::new(2));
-            v[168] = b.konst(Width::new(1), 0x1);
-            v[169] = b.concat(v[167], v[168]);
-            v[170] = b.extract(v[163], 0, Width::new(5));
-            v[171] = b.concat(v[169], v[170]);
-            v[173] = b.select(v[166], v[171], v[163]);
-            v[174] = b.extract(v[116], 12, Width::new(2));
-            v[175] = b.konst(Width::new(2), 0x3);
-            v[176] = b.cmp(CmpOp::Ne, v[174], v[175]);
-            v[177] = b.extract(v[173], 7, Width::new(1));
-            v[178] = b.konst(Width::new(1), 0x1);
-            v[179] = b.concat(v[177], v[178]);
-            v[180] = b.extract(v[173], 0, Width::new(6));
-            v[181] = b.concat(v[179], v[180]);
-            v[183] = b.select(v[176], v[181], v[173]);
-            v[184] = b.extract(v[116], 14, Width::new(2));
-            v[185] = b.konst(Width::new(2), 0x3);
-            v[186] = b.cmp(CmpOp::Ne, v[184], v[185]);
-            v[187] = b.extract(v[183], 0, Width::new(7));
-            v[188] = b.konst(Width::new(1), 0x1);
-            v[189] = b.concat(v[188], v[187]);
-            v[191] = b.select(v[186], v[189], v[183]);
+            tab::run(b, st, &mut v, &T11);
             if s_bool[53] {
                 st.store(b, v[115], v[191], None);
             }
-            v[192] = b.konst(Width::new(64), 0x5);
-            v[193] = b.bin(BinOp::Add, v[74], v[192]);
-            v[194] = b.konst(Width::new(8), 0x0);
+            tab::run(b, st, &mut v, &T12);
             if s_bool[53] {
                 st.store(b, v[193], v[194], None);
             }
-            v[195] = b.konst(Width::new(64), 0x6);
-            v[196] = b.bin(BinOp::Add, v[74], v[195]);
-            v[197] = b.konst(Width::new(5), 0x0);
-            v[198] = b.concat(v[197], v[93]);
+            tab::run(b, st, &mut v, &T13);
             if s_bool[53] {
                 st.store(b, v[196], v[198], None);
             }
             s_bool[199] = s_bool[53] && s_bool[8];
-            v[200] = b.konst(Width::new(64), 0x8);
-            v[201] = b.bin(BinOp::Add, v[74], v[200]);
+            tab::run(b, st, &mut v, &T14);
             if s_bool[199] {
                 st.store(b, v[201], v[97], None);
             }
-            v[202] = b.konst(Width::new(64), 0x10);
-            v[203] = b.bin(BinOp::Add, v[74], v[202]);
+            tab::run(b, st, &mut v, &T15);
             if s_bool[199] {
                 st.store(b, v[203], v[101], None);
             }
             s_bool[204] = !s_bool[8];
             s_bool[205] = s_bool[53] && s_bool[204];
-            v[206] = b.konst(Width::new(64), 0x8);
-            v[207] = b.bin(BinOp::Add, v[74], v[206]);
-            v[208] = b.extract(v[97], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T16);
             if s_bool[205] {
                 st.store(b, v[207], v[208], None);
             }
-            v[209] = b.konst(Width::new(64), 0xc);
-            v[210] = b.bin(BinOp::Add, v[74], v[209]);
-            v[211] = b.konst(Width::new(16), 0x0);
-            v[212] = b.concat(v[211], v[105]);
+            tab::run(b, st, &mut v, &T17);
             if s_bool[205] {
                 st.store(b, v[210], v[212], None);
             }
-            v[213] = b.konst(Width::new(64), 0x10);
-            v[214] = b.bin(BinOp::Add, v[74], v[213]);
-            v[215] = b.extract(v[101], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T18);
             if s_bool[205] {
                 st.store(b, v[214], v[215], None);
             }
-            v[216] = b.konst(Width::new(64), 0x14);
-            v[217] = b.bin(BinOp::Add, v[74], v[216]);
-            v[218] = b.konst(Width::new(16), 0x0);
-            v[219] = b.concat(v[218], v[109]);
+            tab::run(b, st, &mut v, &T19);
             if s_bool[205] {
                 st.store(b, v[217], v[219], None);
             }
-            v[220] = st.get(b, regs::FSW);
-            v[221] = b.extract(v[220], 11, Width::new(3));
-            v[222] = b.zext(v[221], Width::W128);
-            v[223] = b.konst(Width::new(128), 0u128);
+            tab::run(b, st, &mut v, &T20);
             xh::h526(
                 b,
                 st,
@@ -1477,18 +1336,11 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                     238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253,
                 ],
             );
-            v[254] = b.cmp(CmpOp::Eq, v[226], v[253]);
-            v[255] = b.select(v[254], v[227], v[252]);
-            v[256] = b.konst(Width::new(64), 0x20);
-            v[257] = b.bin(BinOp::Add, v[74], v[256]);
-            v[258] = b.konst(Width::new(64), 0x0);
-            v[259] = b.bin(BinOp::Add, v[257], v[258]);
+            tab::run(b, st, &mut v, &T21);
             if s_bool[53] {
                 st.store(b, v[259], v[255], None);
             }
-            v[260] = b.konst(Width::new(64), 0x20);
-            v[261] = b.bin(BinOp::Add, v[74], v[260]);
-            v[262] = b.konst(Width::new(64), 0x0);
+            tab::run(b, st, &mut v, &T22);
             xh::h1485(
                 b,
                 st,
@@ -1513,14 +1365,11 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[291, 290, 228, 288, 292, 293, 273, 294, 227, 295, 296, 74],
             );
-            v[297] = b.konst(Width::new(64), 0x10);
-            v[298] = b.bin(BinOp::Add, v[296], v[297]);
+            tab::run(b, st, &mut v, &T23);
             if s_bool[53] {
                 st.store(b, v[298], v[294], None);
             }
-            v[299] = b.konst(Width::new(64), 0x20);
-            v[300] = b.bin(BinOp::Add, v[74], v[299]);
-            v[301] = b.konst(Width::new(64), 0x10);
+            tab::run(b, st, &mut v, &T24);
             xh::h1485(
                 b,
                 st,
@@ -1545,14 +1394,11 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[330, 329, 228, 327, 331, 332, 312, 333, 227, 334, 335, 74],
             );
-            v[336] = b.konst(Width::new(64), 0x20);
-            v[337] = b.bin(BinOp::Add, v[335], v[336]);
+            tab::run(b, st, &mut v, &T25);
             if s_bool[53] {
                 st.store(b, v[337], v[333], None);
             }
-            v[338] = b.konst(Width::new(64), 0x20);
-            v[339] = b.bin(BinOp::Add, v[74], v[338]);
-            v[340] = b.konst(Width::new(64), 0x20);
+            tab::run(b, st, &mut v, &T26);
             xh::h1485(
                 b,
                 st,
@@ -1577,14 +1423,11 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[369, 368, 228, 366, 370, 371, 351, 372, 227, 373, 374, 74],
             );
-            v[375] = b.konst(Width::new(64), 0x30);
-            v[376] = b.bin(BinOp::Add, v[374], v[375]);
+            tab::run(b, st, &mut v, &T27);
             if s_bool[53] {
                 st.store(b, v[376], v[372], None);
             }
-            v[377] = b.konst(Width::new(64), 0x20);
-            v[378] = b.bin(BinOp::Add, v[74], v[377]);
-            v[379] = b.konst(Width::new(64), 0x30);
+            tab::run(b, st, &mut v, &T28);
             xh::h1485(
                 b,
                 st,
@@ -1609,14 +1452,11 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[408, 407, 228, 405, 409, 410, 390, 411, 227, 412, 413, 74],
             );
-            v[414] = b.konst(Width::new(64), 0x40);
-            v[415] = b.bin(BinOp::Add, v[413], v[414]);
+            tab::run(b, st, &mut v, &T29);
             if s_bool[53] {
                 st.store(b, v[415], v[411], None);
             }
-            v[416] = b.konst(Width::new(64), 0x20);
-            v[417] = b.bin(BinOp::Add, v[74], v[416]);
-            v[418] = b.konst(Width::new(64), 0x40);
+            tab::run(b, st, &mut v, &T30);
             xh::h1485(
                 b,
                 st,
@@ -1641,14 +1481,11 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[447, 446, 228, 444, 448, 449, 429, 450, 227, 451, 452, 74],
             );
-            v[453] = b.konst(Width::new(64), 0x50);
-            v[454] = b.bin(BinOp::Add, v[452], v[453]);
+            tab::run(b, st, &mut v, &T31);
             if s_bool[53] {
                 st.store(b, v[454], v[450], None);
             }
-            v[455] = b.konst(Width::new(64), 0x20);
-            v[456] = b.bin(BinOp::Add, v[74], v[455]);
-            v[457] = b.konst(Width::new(64), 0x50);
+            tab::run(b, st, &mut v, &T32);
             xh::h1485(
                 b,
                 st,
@@ -1673,14 +1510,11 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[486, 485, 228, 483, 487, 488, 468, 489, 227, 490, 491, 74],
             );
-            v[492] = b.konst(Width::new(64), 0x60);
-            v[493] = b.bin(BinOp::Add, v[491], v[492]);
+            tab::run(b, st, &mut v, &T33);
             if s_bool[53] {
                 st.store(b, v[493], v[489], None);
             }
-            v[494] = b.konst(Width::new(64), 0x20);
-            v[495] = b.bin(BinOp::Add, v[74], v[494]);
-            v[496] = b.konst(Width::new(64), 0x60);
+            tab::run(b, st, &mut v, &T34);
             xh::h1485(
                 b,
                 st,
@@ -1705,37 +1539,23 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[525, 524, 228, 522, 526, 527, 507, 528, 227, 529, 530, 74],
             );
-            v[531] = b.konst(Width::new(64), 0x70);
-            v[532] = b.bin(BinOp::Add, v[530], v[531]);
+            tab::run(b, st, &mut v, &T35);
             if s_bool[53] {
                 st.store(b, v[532], v[528], None);
             }
-            v[533] = b.konst(Width::new(64), 0x20);
-            v[534] = b.bin(BinOp::Add, v[74], v[533]);
-            v[535] = b.konst(Width::new(64), 0x70);
-            v[536] = b.bin(BinOp::Add, v[534], v[535]);
-            v[537] = b.konst(Width::new(64), 0xa);
-            v[538] = b.bin(BinOp::Add, v[536], v[537]);
-            v[539] = b.konst(Width::new(48), 0x0);
+            tab::run(b, st, &mut v, &T36);
             if s_bool[53] {
                 st.store(b, v[538], v[539], None);
             }
-            v[540] = b.konst(Width::new(64), 0x18);
-            v[541] = b.bin(BinOp::Add, v[74], v[540]);
-            v[542] = st.get(b, regs::MXCSR);
+            tab::run(b, st, &mut v, &T37);
             if s_bool[53] {
                 st.store(b, v[541], v[542], None);
             }
-            v[543] = b.konst(Width::new(64), 0x1c);
-            v[544] = b.bin(BinOp::Add, v[74], v[543]);
-            v[545] = b.konst(Width::new(32), 0x2ffff);
+            tab::run(b, st, &mut v, &T38);
             if s_bool[53] {
                 st.store(b, v[544], v[545], None);
             }
-            v[546] = b.konst(Width::new(64), 0xa0);
-            v[547] = b.bin(BinOp::Add, v[74], v[546]);
-            v[548] = b.konst(Width::new(64), 0x0);
-            v[549] = b.bin(BinOp::Add, v[547], v[548]);
+            tab::run(b, st, &mut v, &T39);
             xh::h1133(
                 b,
                 st,
@@ -1749,108 +1569,63 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[53] {
                 st.store(b, v[549], v[550], None);
             }
-            v[582] = b.konst(Width::new(64), 0xa0);
-            v[583] = b.bin(BinOp::Add, v[74], v[582]);
-            v[584] = b.konst(Width::new(64), 0x10);
-            v[585] = b.bin(BinOp::Add, v[583], v[584]);
+            tab::run(b, st, &mut v, &T40);
             if s_bool[53] {
                 st.store(b, v[585], v[552], None);
             }
-            v[586] = b.konst(Width::new(64), 0xa0);
-            v[587] = b.bin(BinOp::Add, v[74], v[586]);
-            v[588] = b.konst(Width::new(64), 0x20);
-            v[589] = b.bin(BinOp::Add, v[587], v[588]);
+            tab::run(b, st, &mut v, &T41);
             if s_bool[53] {
                 st.store(b, v[589], v[554], None);
             }
-            v[590] = b.konst(Width::new(64), 0xa0);
-            v[591] = b.bin(BinOp::Add, v[74], v[590]);
-            v[592] = b.konst(Width::new(64), 0x30);
-            v[593] = b.bin(BinOp::Add, v[591], v[592]);
+            tab::run(b, st, &mut v, &T42);
             if s_bool[53] {
                 st.store(b, v[593], v[556], None);
             }
-            v[594] = b.konst(Width::new(64), 0xa0);
-            v[595] = b.bin(BinOp::Add, v[74], v[594]);
-            v[596] = b.konst(Width::new(64), 0x40);
-            v[597] = b.bin(BinOp::Add, v[595], v[596]);
+            tab::run(b, st, &mut v, &T43);
             if s_bool[53] {
                 st.store(b, v[597], v[558], None);
             }
-            v[598] = b.konst(Width::new(64), 0xa0);
-            v[599] = b.bin(BinOp::Add, v[74], v[598]);
-            v[600] = b.konst(Width::new(64), 0x50);
-            v[601] = b.bin(BinOp::Add, v[599], v[600]);
+            tab::run(b, st, &mut v, &T44);
             if s_bool[53] {
                 st.store(b, v[601], v[560], None);
             }
-            v[602] = b.konst(Width::new(64), 0xa0);
-            v[603] = b.bin(BinOp::Add, v[74], v[602]);
-            v[604] = b.konst(Width::new(64), 0x60);
-            v[605] = b.bin(BinOp::Add, v[603], v[604]);
+            tab::run(b, st, &mut v, &T45);
             if s_bool[53] {
                 st.store(b, v[605], v[562], None);
             }
-            v[606] = b.konst(Width::new(64), 0xa0);
-            v[607] = b.bin(BinOp::Add, v[74], v[606]);
-            v[608] = b.konst(Width::new(64), 0x70);
-            v[609] = b.bin(BinOp::Add, v[607], v[608]);
+            tab::run(b, st, &mut v, &T46);
             if s_bool[53] {
                 st.store(b, v[609], v[564], None);
             }
-            v[610] = b.konst(Width::new(64), 0xa0);
-            v[611] = b.bin(BinOp::Add, v[74], v[610]);
-            v[612] = b.konst(Width::new(64), 0x80);
-            v[613] = b.bin(BinOp::Add, v[611], v[612]);
+            tab::run(b, st, &mut v, &T47);
             if s_bool[53] {
                 st.store(b, v[613], v[566], None);
             }
-            v[614] = b.konst(Width::new(64), 0xa0);
-            v[615] = b.bin(BinOp::Add, v[74], v[614]);
-            v[616] = b.konst(Width::new(64), 0x90);
-            v[617] = b.bin(BinOp::Add, v[615], v[616]);
+            tab::run(b, st, &mut v, &T48);
             if s_bool[53] {
                 st.store(b, v[617], v[568], None);
             }
-            v[618] = b.konst(Width::new(64), 0xa0);
-            v[619] = b.bin(BinOp::Add, v[74], v[618]);
-            v[620] = b.konst(Width::new(64), 0xa0);
-            v[621] = b.bin(BinOp::Add, v[619], v[620]);
+            tab::run(b, st, &mut v, &T49);
             if s_bool[53] {
                 st.store(b, v[621], v[570], None);
             }
-            v[622] = b.konst(Width::new(64), 0xa0);
-            v[623] = b.bin(BinOp::Add, v[74], v[622]);
-            v[624] = b.konst(Width::new(64), 0xb0);
-            v[625] = b.bin(BinOp::Add, v[623], v[624]);
+            tab::run(b, st, &mut v, &T50);
             if s_bool[53] {
                 st.store(b, v[625], v[572], None);
             }
-            v[626] = b.konst(Width::new(64), 0xa0);
-            v[627] = b.bin(BinOp::Add, v[74], v[626]);
-            v[628] = b.konst(Width::new(64), 0xc0);
-            v[629] = b.bin(BinOp::Add, v[627], v[628]);
+            tab::run(b, st, &mut v, &T51);
             if s_bool[53] {
                 st.store(b, v[629], v[574], None);
             }
-            v[630] = b.konst(Width::new(64), 0xa0);
-            v[631] = b.bin(BinOp::Add, v[74], v[630]);
-            v[632] = b.konst(Width::new(64), 0xd0);
-            v[633] = b.bin(BinOp::Add, v[631], v[632]);
+            tab::run(b, st, &mut v, &T52);
             if s_bool[53] {
                 st.store(b, v[633], v[576], None);
             }
-            v[634] = b.konst(Width::new(64), 0xa0);
-            v[635] = b.bin(BinOp::Add, v[74], v[634]);
-            v[636] = b.konst(Width::new(64), 0xe0);
-            v[637] = b.bin(BinOp::Add, v[635], v[636]);
+            tab::run(b, st, &mut v, &T53);
             if s_bool[53] {
                 st.store(b, v[637], v[578], None);
             }
-            v[638] = b.konst(Width::new(64), 0xa0);
-            v[639] = b.bin(BinOp::Add, v[74], v[638]);
-            v[640] = b.konst(Width::new(64), 0xf0);
-            v[641] = b.bin(BinOp::Add, v[639], v[640]);
+            tab::run(b, st, &mut v, &T54);
             if s_bool[53] {
                 st.store(b, v[641], v[580], None);
             }
@@ -1879,17 +1654,13 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[676] {
                 st.fault(b, 13u8, Some(v[672]));
             }
-            v[678] = b.konst(Width::new(64), 0x18);
-            v[679] = b.bin(BinOp::Add, v[666], v[678]);
+            tab::run(b, st, &mut v, &T55);
             v[680] = if s_bool[645] {
                 st.load(b, v[679], 32, None)
             } else {
                 b.konst(Width::new(32), 0)
             };
-            v[681] = b.konst(Width::new(32), 0xfffd0000);
-            v[682] = b.bin(BinOp::And, v[680], v[681]);
-            v[683] = b.konst(Width::new(32), 0x0);
-            v[684] = b.cmp(CmpOp::Ne, v[682], v[683]);
+            tab::run(b, st, &mut v, &T56);
             if s_bool[645] {
                 st.fault(b, 13u8, Some(v[684]));
             }
@@ -1898,10 +1669,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             } else {
                 b.konst(Width::new(16), 0)
             };
-            v[687] = b.konst(Width::new(16), 0x1f3f);
-            v[688] = b.bin(BinOp::And, v[686], v[687]);
-            v[689] = b.konst(Width::new(16), 0x40);
-            v[690] = b.bin(BinOp::Or, v[688], v[689]);
+            tab::run(b, st, &mut v, &T57);
             if s_bool[645] {
                 st.set(b, regs::FCW, v[690], None);
             }
@@ -1919,8 +1687,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::FSW, v[710], None);
             }
-            v[711] = b.konst(Width::new(64), 0x2);
-            v[712] = b.bin(BinOp::Add, v[666], v[711]);
+            tab::run(b, st, &mut v, &T58);
             v[713] = if s_bool[645] {
                 st.load(b, v[712], 16, None)
             } else {
@@ -1943,85 +1710,17 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::FSW, v[733], None);
             }
-            v[734] = b.konst(Width::new(64), 0x4);
-            v[735] = b.bin(BinOp::Add, v[666], v[734]);
+            tab::run(b, st, &mut v, &T59);
             v[736] = if s_bool[645] {
                 st.load(b, v[735], 8, None)
             } else {
                 b.konst(Width::new(8), 0)
             };
-            v[737] = b.extract(v[736], 0, Width::new(1));
-            v[738] = b.konst(Width::new(1), 0x0);
-            v[739] = b.cmp(CmpOp::Eq, v[737], v[738]);
-            v[741] = b.konst(Width::new(16), 0x3);
-            v[742] = b.konst(Width::new(16), 0x0);
-            v[743] = b.select(v[739], v[741], v[742]);
-            v[744] = b.extract(v[736], 1, Width::new(1));
-            v[745] = b.konst(Width::new(1), 0x0);
-            v[746] = b.cmp(CmpOp::Eq, v[744], v[745]);
-            v[747] = b.extract(v[743], 4, Width::new(12));
-            v[748] = b.konst(Width::new(2), 0x3);
-            v[749] = b.concat(v[747], v[748]);
-            v[750] = b.extract(v[743], 0, Width::new(2));
-            v[751] = b.concat(v[749], v[750]);
-            v[753] = b.select(v[746], v[751], v[743]);
-            v[754] = b.extract(v[736], 2, Width::new(1));
-            v[755] = b.konst(Width::new(1), 0x0);
-            v[756] = b.cmp(CmpOp::Eq, v[754], v[755]);
-            v[757] = b.extract(v[753], 6, Width::new(10));
-            v[758] = b.konst(Width::new(2), 0x3);
-            v[759] = b.concat(v[757], v[758]);
-            v[760] = b.extract(v[753], 0, Width::new(4));
-            v[761] = b.concat(v[759], v[760]);
-            v[763] = b.select(v[756], v[761], v[753]);
-            v[764] = b.extract(v[736], 3, Width::new(1));
-            v[765] = b.konst(Width::new(1), 0x0);
-            v[766] = b.cmp(CmpOp::Eq, v[764], v[765]);
-            v[767] = b.extract(v[763], 8, Width::new(8));
-            v[768] = b.konst(Width::new(2), 0x3);
-            v[769] = b.concat(v[767], v[768]);
-            v[770] = b.extract(v[763], 0, Width::new(6));
-            v[771] = b.concat(v[769], v[770]);
-            v[773] = b.select(v[766], v[771], v[763]);
-            v[774] = b.extract(v[736], 4, Width::new(1));
-            v[775] = b.konst(Width::new(1), 0x0);
-            v[776] = b.cmp(CmpOp::Eq, v[774], v[775]);
-            v[777] = b.extract(v[773], 10, Width::new(6));
-            v[778] = b.konst(Width::new(2), 0x3);
-            v[779] = b.concat(v[777], v[778]);
-            v[780] = b.extract(v[773], 0, Width::new(8));
-            v[781] = b.concat(v[779], v[780]);
-            v[783] = b.select(v[776], v[781], v[773]);
-            v[784] = b.extract(v[736], 5, Width::new(1));
-            v[785] = b.konst(Width::new(1), 0x0);
-            v[786] = b.cmp(CmpOp::Eq, v[784], v[785]);
-            v[787] = b.extract(v[783], 12, Width::new(4));
-            v[788] = b.konst(Width::new(2), 0x3);
-            v[789] = b.concat(v[787], v[788]);
-            v[790] = b.extract(v[783], 0, Width::new(10));
-            v[791] = b.concat(v[789], v[790]);
-            v[793] = b.select(v[786], v[791], v[783]);
-            v[794] = b.extract(v[736], 6, Width::new(1));
-            v[795] = b.konst(Width::new(1), 0x0);
-            v[796] = b.cmp(CmpOp::Eq, v[794], v[795]);
-            v[797] = b.extract(v[793], 14, Width::new(2));
-            v[798] = b.konst(Width::new(2), 0x3);
-            v[799] = b.concat(v[797], v[798]);
-            v[800] = b.extract(v[793], 0, Width::new(12));
-            v[801] = b.concat(v[799], v[800]);
-            v[803] = b.select(v[796], v[801], v[793]);
-            v[804] = b.extract(v[736], 7, Width::new(1));
-            v[805] = b.konst(Width::new(1), 0x0);
-            v[806] = b.cmp(CmpOp::Eq, v[804], v[805]);
-            v[807] = b.extract(v[803], 0, Width::new(14));
-            v[808] = b.konst(Width::new(2), 0x3);
-            v[809] = b.concat(v[808], v[807]);
-            v[811] = b.select(v[806], v[809], v[803]);
+            tab::run(b, st, &mut v, &T60);
             if s_bool[645] {
                 st.set(b, regs::FTW, v[811], None);
             }
-            v[812] = b.konst(Width::new(64), 0x6);
-            v[813] = b.bin(BinOp::Add, v[666], v[812]);
+            tab::run(b, st, &mut v, &T61);
             v[814] = if s_bool[645] {
                 st.load(b, v[813], 16, None)
             } else {
@@ -2032,15 +1731,13 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 st.set(b, regs::FOP, v[815], None);
             }
             s_bool[816] = s_bool[645] && s_bool[8];
-            v[817] = b.konst(Width::new(64), 0x8);
-            v[818] = b.bin(BinOp::Add, v[666], v[817]);
+            tab::run(b, st, &mut v, &T62);
             v[819] = if s_bool[816] {
                 st.load(b, v[818], 64, None)
             } else {
                 b.konst(Width::new(64), 0)
             };
-            v[820] = b.konst(Width::new(64), 0x10);
-            v[821] = b.bin(BinOp::Add, v[666], v[820]);
+            tab::run(b, st, &mut v, &T63);
             v[822] = if s_bool[816] {
                 st.load(b, v[821], 64, None)
             } else {
@@ -2054,15 +1751,13 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[823] = !s_bool[8];
             s_bool[824] = s_bool[645] && s_bool[823];
-            v[825] = b.konst(Width::new(64), 0x8);
-            v[826] = b.bin(BinOp::Add, v[666], v[825]);
+            tab::run(b, st, &mut v, &T64);
             v[827] = if s_bool[824] {
                 st.load(b, v[826], 32, None)
             } else {
                 b.konst(Width::new(32), 0)
             };
-            v[828] = b.konst(Width::new(64), 0x10);
-            v[829] = b.bin(BinOp::Add, v[666], v[828]);
+            tab::run(b, st, &mut v, &T65);
             v[830] = if s_bool[824] {
                 st.load(b, v[829], 32, None)
             } else {
@@ -2076,15 +1771,13 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[824] {
                 st.set(b, regs::FDP, v[832], None);
             }
-            v[833] = b.konst(Width::new(64), 0xc);
-            v[834] = b.bin(BinOp::Add, v[666], v[833]);
+            tab::run(b, st, &mut v, &T66);
             v[835] = if s_bool[645] {
                 st.load(b, v[834], 16, None)
             } else {
                 b.konst(Width::new(16), 0)
             };
-            v[836] = b.konst(Width::new(64), 0x14);
-            v[837] = b.bin(BinOp::Add, v[666], v[836]);
+            tab::run(b, st, &mut v, &T67);
             v[838] = if s_bool[645] {
                 st.load(b, v[837], 16, None)
             } else {
@@ -2100,10 +1793,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::FDS, v[848], None);
             }
-            v[849] = b.konst(Width::new(64), 0x20);
-            v[850] = b.bin(BinOp::Add, v[666], v[849]);
-            v[851] = b.konst(Width::new(64), 0x0);
-            v[852] = b.bin(BinOp::Add, v[850], v[851]);
+            tab::run(b, st, &mut v, &T68);
             v[853] = if s_bool[645] {
                 st.load(b, v[852], 80, None)
             } else {
@@ -2125,22 +1815,13 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[892], None);
             }
-            v[893] = b.konst(Width::new(64), 0x20);
-            v[894] = b.bin(BinOp::Add, v[666], v[893]);
-            v[895] = b.konst(Width::new(64), 0x10);
-            v[896] = b.bin(BinOp::Add, v[894], v[895]);
+            tab::run(b, st, &mut v, &T69);
             v[897] = if s_bool[645] {
                 st.load(b, v[896], 80, None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            v[898] = st.get(b, regs::FSW);
-            v[899] = b.extract(v[898], 11, Width::new(3));
-            v[900] = b.zext(v[899], Width::W128);
-            v[901] = b.konst(Width::new(128), 1u128);
-            v[902] = b.bin(BinOp::Add, v[900], v[901]);
-            v[903] = b.extract(v[902], 0, Width::new(3));
-            v[904] = b.zext(v[903], Width::W128);
+            tab::run(b, st, &mut v, &T70);
             xh::h501(
                 b,
                 st,
@@ -2156,10 +1837,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[928], None);
             }
-            v[929] = b.konst(Width::new(64), 0x20);
-            v[930] = b.bin(BinOp::Add, v[666], v[929]);
-            v[931] = b.konst(Width::new(64), 0x20);
-            v[932] = b.bin(BinOp::Add, v[930], v[931]);
+            tab::run(b, st, &mut v, &T71);
             v[933] = if s_bool[645] {
                 st.load(b, v[932], 80, None)
             } else {
@@ -2182,22 +1860,13 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[964], None);
             }
-            v[965] = b.konst(Width::new(64), 0x20);
-            v[966] = b.bin(BinOp::Add, v[666], v[965]);
-            v[967] = b.konst(Width::new(64), 0x30);
-            v[968] = b.bin(BinOp::Add, v[966], v[967]);
+            tab::run(b, st, &mut v, &T72);
             v[969] = if s_bool[645] {
                 st.load(b, v[968], 80, None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            v[970] = st.get(b, regs::FSW);
-            v[971] = b.extract(v[970], 11, Width::new(3));
-            v[972] = b.zext(v[971], Width::W128);
-            v[973] = b.konst(Width::new(128), 3u128);
-            v[974] = b.bin(BinOp::Add, v[972], v[973]);
-            v[975] = b.extract(v[974], 0, Width::new(3));
-            v[976] = b.zext(v[975], Width::W128);
+            tab::run(b, st, &mut v, &T73);
             xh::h501(
                 b,
                 st,
@@ -2213,10 +1882,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[1000], None);
             }
-            v[1001] = b.konst(Width::new(64), 0x20);
-            v[1002] = b.bin(BinOp::Add, v[666], v[1001]);
-            v[1003] = b.konst(Width::new(64), 0x40);
-            v[1004] = b.bin(BinOp::Add, v[1002], v[1003]);
+            tab::run(b, st, &mut v, &T74);
             v[1005] = if s_bool[645] {
                 st.load(b, v[1004], 80, None)
             } else {
@@ -2240,10 +1906,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[1036], None);
             }
-            v[1037] = b.konst(Width::new(64), 0x20);
-            v[1038] = b.bin(BinOp::Add, v[666], v[1037]);
-            v[1039] = b.konst(Width::new(64), 0x50);
-            v[1040] = b.bin(BinOp::Add, v[1038], v[1039]);
+            tab::run(b, st, &mut v, &T75);
             v[1041] = if s_bool[645] {
                 st.load(b, v[1040], 80, None)
             } else {
@@ -2267,22 +1930,13 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[1072], None);
             }
-            v[1073] = b.konst(Width::new(64), 0x20);
-            v[1074] = b.bin(BinOp::Add, v[666], v[1073]);
-            v[1075] = b.konst(Width::new(64), 0x60);
-            v[1076] = b.bin(BinOp::Add, v[1074], v[1075]);
+            tab::run(b, st, &mut v, &T76);
             v[1077] = if s_bool[645] {
                 st.load(b, v[1076], 80, None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            v[1078] = st.get(b, regs::FSW);
-            v[1079] = b.extract(v[1078], 11, Width::new(3));
-            v[1080] = b.zext(v[1079], Width::W128);
-            v[1081] = b.konst(Width::new(128), 6u128);
-            v[1082] = b.bin(BinOp::Add, v[1080], v[1081]);
-            v[1083] = b.extract(v[1082], 0, Width::new(3));
-            v[1084] = b.zext(v[1083], Width::W128);
+            tab::run(b, st, &mut v, &T77);
             xh::h501(
                 b,
                 st,
@@ -2299,10 +1953,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[1108], None);
             }
-            v[1109] = b.konst(Width::new(64), 0x20);
-            v[1110] = b.bin(BinOp::Add, v[666], v[1109]);
-            v[1111] = b.konst(Width::new(64), 0x70);
-            v[1112] = b.bin(BinOp::Add, v[1110], v[1111]);
+            tab::run(b, st, &mut v, &T78);
             v[1113] = if s_bool[645] {
                 st.load(b, v[1112], 80, None)
             } else {
@@ -2326,8 +1977,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::st(7), v[1144], None);
             }
-            v[1145] = b.konst(Width::new(64), 0x18);
-            v[1146] = b.bin(BinOp::Add, v[666], v[1145]);
+            tab::run(b, st, &mut v, &T79);
             v[1147] = if s_bool[645] {
                 st.load(b, v[1146], 32, None)
             } else {
@@ -2336,10 +1986,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::MXCSR, v[1147], None);
             }
-            v[1148] = b.konst(Width::new(64), 0xa0);
-            v[1149] = b.bin(BinOp::Add, v[666], v[1148]);
-            v[1150] = b.konst(Width::new(64), 0x0);
-            v[1151] = b.bin(BinOp::Add, v[1149], v[1150]);
+            tab::run(b, st, &mut v, &T80);
             v[1152] = if s_bool[645] {
                 st.load(b, v[1151], 128, None)
             } else {
@@ -2367,10 +2014,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(0), v[1154], None);
             }
-            v[1185] = b.konst(Width::new(64), 0xa0);
-            v[1186] = b.bin(BinOp::Add, v[666], v[1185]);
-            v[1187] = b.konst(Width::new(64), 0x10);
-            v[1188] = b.bin(BinOp::Add, v[1186], v[1187]);
+            tab::run(b, st, &mut v, &T81);
             v[1189] = if s_bool[645] {
                 st.load(b, v[1188], 128, None)
             } else {
@@ -2382,10 +2026,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(1), v[1156], None);
             }
-            v[1190] = b.konst(Width::new(64), 0xa0);
-            v[1191] = b.bin(BinOp::Add, v[666], v[1190]);
-            v[1192] = b.konst(Width::new(64), 0x20);
-            v[1193] = b.bin(BinOp::Add, v[1191], v[1192]);
+            tab::run(b, st, &mut v, &T82);
             v[1194] = if s_bool[645] {
                 st.load(b, v[1193], 128, None)
             } else {
@@ -2397,10 +2038,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(2), v[1158], None);
             }
-            v[1195] = b.konst(Width::new(64), 0xa0);
-            v[1196] = b.bin(BinOp::Add, v[666], v[1195]);
-            v[1197] = b.konst(Width::new(64), 0x30);
-            v[1198] = b.bin(BinOp::Add, v[1196], v[1197]);
+            tab::run(b, st, &mut v, &T83);
             v[1199] = if s_bool[645] {
                 st.load(b, v[1198], 128, None)
             } else {
@@ -2412,10 +2050,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(3), v[1160], None);
             }
-            v[1200] = b.konst(Width::new(64), 0xa0);
-            v[1201] = b.bin(BinOp::Add, v[666], v[1200]);
-            v[1202] = b.konst(Width::new(64), 0x40);
-            v[1203] = b.bin(BinOp::Add, v[1201], v[1202]);
+            tab::run(b, st, &mut v, &T84);
             v[1204] = if s_bool[645] {
                 st.load(b, v[1203], 128, None)
             } else {
@@ -2427,10 +2062,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(4), v[1162], None);
             }
-            v[1205] = b.konst(Width::new(64), 0xa0);
-            v[1206] = b.bin(BinOp::Add, v[666], v[1205]);
-            v[1207] = b.konst(Width::new(64), 0x50);
-            v[1208] = b.bin(BinOp::Add, v[1206], v[1207]);
+            tab::run(b, st, &mut v, &T85);
             v[1209] = if s_bool[645] {
                 st.load(b, v[1208], 128, None)
             } else {
@@ -2442,10 +2074,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(5), v[1164], None);
             }
-            v[1210] = b.konst(Width::new(64), 0xa0);
-            v[1211] = b.bin(BinOp::Add, v[666], v[1210]);
-            v[1212] = b.konst(Width::new(64), 0x60);
-            v[1213] = b.bin(BinOp::Add, v[1211], v[1212]);
+            tab::run(b, st, &mut v, &T86);
             v[1214] = if s_bool[645] {
                 st.load(b, v[1213], 128, None)
             } else {
@@ -2457,10 +2086,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(6), v[1166], None);
             }
-            v[1215] = b.konst(Width::new(64), 0xa0);
-            v[1216] = b.bin(BinOp::Add, v[666], v[1215]);
-            v[1217] = b.konst(Width::new(64), 0x70);
-            v[1218] = b.bin(BinOp::Add, v[1216], v[1217]);
+            tab::run(b, st, &mut v, &T87);
             v[1219] = if s_bool[645] {
                 st.load(b, v[1218], 128, None)
             } else {
@@ -2472,10 +2098,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(7), v[1168], None);
             }
-            v[1220] = b.konst(Width::new(64), 0xa0);
-            v[1221] = b.bin(BinOp::Add, v[666], v[1220]);
-            v[1222] = b.konst(Width::new(64), 0x80);
-            v[1223] = b.bin(BinOp::Add, v[1221], v[1222]);
+            tab::run(b, st, &mut v, &T88);
             v[1224] = if s_bool[645] {
                 st.load(b, v[1223], 128, None)
             } else {
@@ -2487,10 +2110,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(8), v[1170], None);
             }
-            v[1225] = b.konst(Width::new(64), 0xa0);
-            v[1226] = b.bin(BinOp::Add, v[666], v[1225]);
-            v[1227] = b.konst(Width::new(64), 0x90);
-            v[1228] = b.bin(BinOp::Add, v[1226], v[1227]);
+            tab::run(b, st, &mut v, &T89);
             v[1229] = if s_bool[645] {
                 st.load(b, v[1228], 128, None)
             } else {
@@ -2502,10 +2122,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(9), v[1172], None);
             }
-            v[1230] = b.konst(Width::new(64), 0xa0);
-            v[1231] = b.bin(BinOp::Add, v[666], v[1230]);
-            v[1232] = b.konst(Width::new(64), 0xa0);
-            v[1233] = b.bin(BinOp::Add, v[1231], v[1232]);
+            tab::run(b, st, &mut v, &T90);
             v[1234] = if s_bool[645] {
                 st.load(b, v[1233], 128, None)
             } else {
@@ -2517,10 +2134,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(10), v[1174], None);
             }
-            v[1235] = b.konst(Width::new(64), 0xa0);
-            v[1236] = b.bin(BinOp::Add, v[666], v[1235]);
-            v[1237] = b.konst(Width::new(64), 0xb0);
-            v[1238] = b.bin(BinOp::Add, v[1236], v[1237]);
+            tab::run(b, st, &mut v, &T91);
             v[1239] = if s_bool[645] {
                 st.load(b, v[1238], 128, None)
             } else {
@@ -2532,10 +2146,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(11), v[1176], None);
             }
-            v[1240] = b.konst(Width::new(64), 0xa0);
-            v[1241] = b.bin(BinOp::Add, v[666], v[1240]);
-            v[1242] = b.konst(Width::new(64), 0xc0);
-            v[1243] = b.bin(BinOp::Add, v[1241], v[1242]);
+            tab::run(b, st, &mut v, &T92);
             v[1244] = if s_bool[645] {
                 st.load(b, v[1243], 128, None)
             } else {
@@ -2547,10 +2158,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(12), v[1178], None);
             }
-            v[1245] = b.konst(Width::new(64), 0xa0);
-            v[1246] = b.bin(BinOp::Add, v[666], v[1245]);
-            v[1247] = b.konst(Width::new(64), 0xd0);
-            v[1248] = b.bin(BinOp::Add, v[1246], v[1247]);
+            tab::run(b, st, &mut v, &T93);
             v[1249] = if s_bool[645] {
                 st.load(b, v[1248], 128, None)
             } else {
@@ -2562,10 +2170,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(13), v[1180], None);
             }
-            v[1250] = b.konst(Width::new(64), 0xa0);
-            v[1251] = b.bin(BinOp::Add, v[666], v[1250]);
-            v[1252] = b.konst(Width::new(64), 0xe0);
-            v[1253] = b.bin(BinOp::Add, v[1251], v[1252]);
+            tab::run(b, st, &mut v, &T94);
             v[1254] = if s_bool[645] {
                 st.load(b, v[1253], 128, None)
             } else {
@@ -2577,10 +2182,7 @@ fn Op0fAE_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[645] {
                 st.set(b, regs::ymmh(14), v[1182], None);
             }
-            v[1255] = b.konst(Width::new(64), 0xa0);
-            v[1256] = b.bin(BinOp::Add, v[666], v[1255]);
-            v[1257] = b.konst(Width::new(64), 0xf0);
-            v[1258] = b.bin(BinOp::Add, v[1256], v[1257]);
+            tab::run(b, st, &mut v, &T95);
             v[1259] = if s_bool[645] {
                 st.load(b, v[1258], 128, None)
             } else {
@@ -2892,10 +2494,7 @@ pub fn Op0fAF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     31, 18, 32, 33, 30, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
                 ],
             );
-            st.set(b, regs::AF, v[47], None);
-            v[48] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[48], None);
-            v[49] = b.extract(v[35], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T96);
             st.set_gpr(b, (s_i128[15]) as u32, v[49], !(s_bool[10]), None);
             Ok(())
         }
@@ -2928,10 +2527,7 @@ pub fn Op0fAF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     23, 21, 24, 25, 22, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
                 ],
             );
-            st.set(b, regs::AF, v[39], None);
-            v[40] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[40], None);
-            v[41] = b.extract(v[27], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T97);
             st.set_gpr(b, (s_i128[15]) as u32, v[41], !(s_bool[10]), None);
             Ok(())
         }
@@ -2965,10 +2561,7 @@ pub fn Op0fAF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     31, 18, 32, 33, 30, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
                 ],
             );
-            st.set(b, regs::AF, v[47], None);
-            v[48] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[48], None);
-            v[49] = b.extract(v[35], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T98);
             st.set_gpr(b, (s_i128[15]) as u32, v[49], !(s_bool[10]), None);
             Ok(())
         }
@@ -3001,10 +2594,7 @@ pub fn Op0fAF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     23, 21, 24, 25, 22, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
                 ],
             );
-            st.set(b, regs::AF, v[39], None);
-            v[40] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[40], None);
-            v[41] = b.extract(v[27], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T99);
             st.set_gpr(b, (s_i128[15]) as u32, v[41], !(s_bool[10]), None);
             Ok(())
         }
@@ -3140,8 +2730,7 @@ pub fn Op0fB0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[12],
             );
-            st.set(b, regs::PF, v[71], None);
-            v[72] = st.get(b, regs::ZF);
+            tab::run(b, st, &mut v, &T100);
             xh::h1053(
                 b,
                 st,
@@ -3152,9 +2741,7 @@ pub fn Op0fB0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[82, 83],
             );
-            v[85] = st.get(b, regs::ZF);
-            v[86] = b.konst(Width::new(1), 0x0);
-            v[87] = b.cmp(CmpOp::Eq, v[85], v[86]);
+            tab::run(b, st, &mut v, &T101);
             st.set_gpr(b, 0, v[31], false, Some(v[87]));
             Ok(())
         }
@@ -3188,13 +2775,9 @@ pub fn Op0fB0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[12],
             );
-            st.set(b, regs::PF, v[63], None);
-            v[64] = st.get(b, regs::ZF);
-            v[65] = b.select(v[64], v[25], v[23]);
+            tab::run(b, st, &mut v, &T102);
             st.set_gpr(b, (s_i128[21]) as u32, v[65], !(s_bool[20]), None);
-            v[66] = st.get(b, regs::ZF);
-            v[67] = b.konst(Width::new(1), 0x0);
-            v[68] = b.cmp(CmpOp::Eq, v[66], v[67]);
+            tab::run(b, st, &mut v, &T103);
             st.set_gpr(b, 0, v[23], false, Some(v[68]));
             Ok(())
         }
@@ -3256,9 +2839,7 @@ pub fn Op0fB1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[81, 82],
             );
-            v[84] = st.get(b, regs::ZF);
-            v[85] = b.konst(Width::new(1), 0x0);
-            v[86] = b.cmp(CmpOp::Eq, v[84], v[85]);
+            tab::run(b, st, &mut v, &T104);
             st.set_gpr(b, 0, v[29], false, Some(v[86]));
             Ok(())
         }
@@ -3342,9 +2923,7 @@ pub fn Op0fB1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[81, 82],
             );
-            v[84] = st.get(b, regs::ZF);
-            v[85] = b.konst(Width::new(1), 0x0);
-            v[86] = b.cmp(CmpOp::Eq, v[84], v[85]);
+            tab::run(b, st, &mut v, &T104);
             st.set_gpr(b, 0, v[29], false, Some(v[86]));
             Ok(())
         }
@@ -3430,9 +3009,7 @@ pub fn Op0fB1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[81, 82],
             );
-            v[84] = st.get(b, regs::ZF);
-            v[85] = b.konst(Width::new(1), 0x0);
-            v[86] = b.cmp(CmpOp::Eq, v[84], v[85]);
+            tab::run(b, st, &mut v, &T104);
             st.set_gpr(b, 0, v[29], false, Some(v[86]));
             Ok(())
         }
@@ -3511,13 +3088,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 50, 51,
                 ],
             );
-            v[52] = b.extract(v[51], 0, Width::new(1));
-            st.set(b, regs::CF, v[52], None);
-            v[53] = b.konst(Width::new(32), 0x1);
-            v[54] = b.bin(BinOp::Shl, v[53], v[38]);
-            v[55] = b.not(v[54]);
-            v[56] = b.bin(BinOp::And, v[50], v[55]);
-            v[57] = b.konst(Width::new(32), 0x0);
+            tab::run(b, st, &mut v, &T105);
             xh::h784(
                 b,
                 st,
@@ -3530,9 +3101,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[68, 69],
             );
-            st.set(b, regs::AF, v[73], None);
-            v[74] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[74], None);
+            tab::run(b, st, &mut v, &T1);
             Ok(())
         }
         0x0000c000 => {
@@ -3560,9 +3129,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[10, 18],
             );
-            v[30] = b.not(v[29]);
-            v[31] = b.bin(BinOp::And, v[25], v[30]);
-            v[32] = b.konst(Width::new(32), 0x0);
+            tab::run(b, st, &mut v, &T106);
             xh::h1241(
                 b,
                 st,
@@ -3593,13 +3160,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 50, 51,
                 ],
             );
-            v[52] = b.extract(v[51], 0, Width::new(1));
-            st.set(b, regs::CF, v[52], None);
-            v[53] = b.konst(Width::new(16), 0x1);
-            v[54] = b.bin(BinOp::Shl, v[53], v[38]);
-            v[55] = b.not(v[54]);
-            v[56] = b.bin(BinOp::And, v[50], v[55]);
-            v[57] = b.konst(Width::new(16), 0x0);
+            tab::run(b, st, &mut v, &T107);
             xh::h784(
                 b,
                 st,
@@ -3612,9 +3173,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[68, 69],
             );
-            st.set(b, regs::AF, v[73], None);
-            v[74] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[74], None);
+            tab::run(b, st, &mut v, &T1);
             Ok(())
         }
         0x0001c000 => {
@@ -3642,9 +3201,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[10, 18],
             );
-            v[30] = b.not(v[29]);
-            v[31] = b.bin(BinOp::And, v[25], v[30]);
-            v[32] = b.konst(Width::new(16), 0x0);
+            tab::run(b, st, &mut v, &T108);
             xh::h1241(
                 b,
                 st,
@@ -3675,13 +3232,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 50, 51,
                 ],
             );
-            v[52] = b.extract(v[51], 0, Width::new(1));
-            st.set(b, regs::CF, v[52], None);
-            v[53] = b.konst(Width::new(64), 0x1);
-            v[54] = b.bin(BinOp::Shl, v[53], v[38]);
-            v[55] = b.not(v[54]);
-            v[56] = b.bin(BinOp::And, v[50], v[55]);
-            v[57] = b.konst(Width::new(64), 0x0);
+            tab::run(b, st, &mut v, &T109);
             xh::h784(
                 b,
                 st,
@@ -3694,9 +3245,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[68, 69],
             );
-            st.set(b, regs::AF, v[73], None);
-            v[74] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[74], None);
+            tab::run(b, st, &mut v, &T1);
             Ok(())
         }
         0x100000c000 | 0x100001c000 => {
@@ -3724,9 +3273,7 @@ pub fn Op0fB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[10, 18],
             );
-            v[30] = b.not(v[29]);
-            v[31] = b.bin(BinOp::And, v[25], v[30]);
-            v[32] = b.konst(Width::new(64), 0x0);
+            tab::run(b, st, &mut v, &T110);
             xh::h1241(
                 b,
                 st,
@@ -4485,14 +4032,11 @@ pub fn Op0fBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[102, 103, 86, 104, 105, 107, 85, 108, 84, 109, 110],
             );
             v[111] = b.konst(Width::new(128), (s_i128[55]) as u128);
-            v[112] = b.bin(BinOp::LShr, v[53], v[111]);
-            v[113] = b.extract(v[112], 0, Width::new(1));
-            v[114] = b.not(v[113]);
+            tab::run(b, st, &mut v, &T111);
             s_u128[115] = rt::shl(0x1u128, s_i128[55], 32);
             s_u128[116] = !s_u128[115] & 0xffffffff;
             v[117] = b.konst(Width::new(32), s_u128[116]);
-            v[118] = b.bin(BinOp::And, v[53], v[117]);
-            v[119] = b.zext(v[114], Width::new(32));
+            tab::run(b, st, &mut v, &T112);
             xh::h871(
                 b,
                 st,
@@ -4584,8 +4128,7 @@ pub fn Op0fBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_u128[66] = rt::shl(0x1u128, s_i128[32], 32);
             s_u128[67] = !s_u128[66] & 0xffffffff;
             v[68] = b.konst(Width::new(32), s_u128[67]);
-            v[69] = b.bin(BinOp::And, v[30], v[68]);
-            v[70] = b.zext(v[65], Width::new(32));
+            tab::run(b, st, &mut v, &T113);
             xh::h1760(
                 b,
                 st,
@@ -4684,14 +4227,11 @@ pub fn Op0fBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[102, 103, 86, 104, 105, 107, 85, 108, 84, 109, 110],
             );
             v[111] = b.konst(Width::new(128), (s_i128[55]) as u128);
-            v[112] = b.bin(BinOp::LShr, v[53], v[111]);
-            v[113] = b.extract(v[112], 0, Width::new(1));
-            v[114] = b.not(v[113]);
+            tab::run(b, st, &mut v, &T111);
             s_u128[115] = rt::shl(0x1u128, s_i128[55], 16);
             s_u128[116] = !s_u128[115] & 0xffff;
             v[117] = b.konst(Width::new(16), s_u128[116]);
-            v[118] = b.bin(BinOp::And, v[53], v[117]);
-            v[119] = b.zext(v[114], Width::new(16));
+            tab::run(b, st, &mut v, &T114);
             xh::h871(
                 b,
                 st,
@@ -4783,8 +4323,7 @@ pub fn Op0fBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_u128[66] = rt::shl(0x1u128, s_i128[32], 16);
             s_u128[67] = !s_u128[66] & 0xffff;
             v[68] = b.konst(Width::new(16), s_u128[67]);
-            v[69] = b.bin(BinOp::And, v[30], v[68]);
-            v[70] = b.zext(v[65], Width::new(16));
+            tab::run(b, st, &mut v, &T115);
             xh::h1760(
                 b,
                 st,
@@ -4883,14 +4422,11 @@ pub fn Op0fBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[102, 103, 86, 104, 105, 107, 85, 108, 84, 109, 110],
             );
             v[111] = b.konst(Width::new(128), (s_i128[55]) as u128);
-            v[112] = b.bin(BinOp::LShr, v[53], v[111]);
-            v[113] = b.extract(v[112], 0, Width::new(1));
-            v[114] = b.not(v[113]);
+            tab::run(b, st, &mut v, &T111);
             s_u128[115] = rt::shl(0x1u128, s_i128[55], 64);
             s_u128[116] = !s_u128[115] & 0xffffffffffffffff;
             v[117] = b.konst(Width::new(64), s_u128[116]);
-            v[118] = b.bin(BinOp::And, v[53], v[117]);
-            v[119] = b.zext(v[114], Width::new(64));
+            tab::run(b, st, &mut v, &T116);
             xh::h871(
                 b,
                 st,
@@ -4982,8 +4518,7 @@ pub fn Op0fBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_u128[66] = rt::shl(0x1u128, s_i128[32], 64);
             s_u128[67] = !s_u128[66] & 0xffffffffffffffff;
             v[68] = b.konst(Width::new(64), s_u128[67]);
-            v[69] = b.bin(BinOp::And, v[30], v[68]);
-            v[70] = b.zext(v[65], Width::new(64));
+            tab::run(b, st, &mut v, &T117);
             xh::h1760(
                 b,
                 st,
@@ -5053,9 +4588,7 @@ pub fn Op0fBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[71, 72],
             );
-            st.set(b, regs::AF, v[76], None);
-            v[77] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[77], None);
+            tab::run(b, st, &mut v, &T118);
             Ok(())
         }
         0x0000c000 => {
@@ -5074,9 +4607,7 @@ pub fn Op0fBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined64(ENC));
             }
             v[21] = st.gpr(b, (s_i128[14]) as u32, 32, !(s_bool[10]));
-            v[22] = b.zext(v[21], Width::W128);
-            v[23] = b.konst(Width::new(128), 32u128);
-            v[24] = b.bin(BinOp::SRem, v[22], v[23]);
+            tab::run(b, st, &mut v, &T119);
             v[25] = st.gpr(b, (s_i128[19]) as u32, 32, !(s_bool[18]));
             v[26] = b.bin(BinOp::LShr, v[25], v[24]);
             xh::h1363(
@@ -5133,9 +4664,7 @@ pub fn Op0fBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[71, 72],
             );
-            st.set(b, regs::AF, v[76], None);
-            v[77] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[77], None);
+            tab::run(b, st, &mut v, &T118);
             Ok(())
         }
         0x0001c000 => {
@@ -5154,9 +4683,7 @@ pub fn Op0fBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined64(ENC));
             }
             v[21] = st.gpr(b, (s_i128[14]) as u32, 16, !(s_bool[10]));
-            v[22] = b.zext(v[21], Width::W128);
-            v[23] = b.konst(Width::new(128), 16u128);
-            v[24] = b.bin(BinOp::SRem, v[22], v[23]);
+            tab::run(b, st, &mut v, &T120);
             v[25] = st.gpr(b, (s_i128[19]) as u32, 16, !(s_bool[18]));
             v[26] = b.bin(BinOp::LShr, v[25], v[24]);
             xh::h1364(
@@ -5213,9 +4740,7 @@ pub fn Op0fBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[71, 72],
             );
-            st.set(b, regs::AF, v[76], None);
-            v[77] = st.get(b, regs::PF);
-            st.set(b, regs::PF, v[77], None);
+            tab::run(b, st, &mut v, &T118);
             Ok(())
         }
         0x100000c000 | 0x100001c000 => {
@@ -5234,9 +4759,7 @@ pub fn Op0fBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined64(ENC));
             }
             v[21] = st.gpr(b, (s_i128[14]) as u32, 64, !(s_bool[10]));
-            v[22] = b.zext(v[21], Width::W128);
-            v[23] = b.konst(Width::new(128), 64u128);
-            v[24] = b.bin(BinOp::SRem, v[22], v[23]);
+            tab::run(b, st, &mut v, &T121);
             v[25] = st.gpr(b, (s_i128[19]) as u32, 64, !(s_bool[18]));
             v[26] = b.bin(BinOp::LShr, v[25], v[24]);
             xh::h1365(
@@ -5469,8 +4992,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[25, 26],
             );
-            v[29] = b.not(v[28]);
-            v[30] = b.konst(Width::new(32), 0x1);
+            tab::run(b, st, &mut v, &T122);
             xh::h383(
                 b,
                 st,
@@ -5491,10 +5013,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[85] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::AF, v[85], None);
-            v[86] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[86], None);
+            tab::run(b, st, &mut v, &T123);
             Ok(())
         }
         0x0004c000 => {
@@ -5517,8 +5036,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[18],
             );
             v[20] = st.gpr(b, (s_i128[19]) as u32, 32, !(s_bool[18]));
-            v[21] = b.not(v[20]);
-            v[22] = b.konst(Width::new(32), 0x1);
+            tab::run(b, st, &mut v, &T124);
             xh::h383(
                 b,
                 st,
@@ -5539,10 +5057,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[77] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::AF, v[77], None);
-            v[78] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[78], None);
+            tab::run(b, st, &mut v, &T125);
             Ok(())
         }
         0x00050000 | 0x00054000 | 0x00058000 => {
@@ -5566,8 +5081,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[25, 26],
             );
-            v[29] = b.not(v[28]);
-            v[30] = b.konst(Width::new(16), 0x1);
+            tab::run(b, st, &mut v, &T126);
             xh::h383(
                 b,
                 st,
@@ -5588,10 +5102,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[85] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::AF, v[85], None);
-            v[86] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[86], None);
+            tab::run(b, st, &mut v, &T123);
             Ok(())
         }
         0x0005c000 => {
@@ -5614,8 +5125,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[18],
             );
             v[20] = st.gpr(b, (s_i128[19]) as u32, 16, !(s_bool[18]));
-            v[21] = b.not(v[20]);
-            v[22] = b.konst(Width::new(16), 0x1);
+            tab::run(b, st, &mut v, &T127);
             xh::h383(
                 b,
                 st,
@@ -5636,10 +5146,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[77] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::AF, v[77], None);
-            v[78] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[78], None);
+            tab::run(b, st, &mut v, &T125);
             Ok(())
         }
         0x1000000000 | 0x1000004000 | 0x1000008000 | 0x1000010000 | 0x1000014000 | 0x1000018000 => {
@@ -5663,13 +5170,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[25, 26],
             );
-            v[29] = b.konst(Width::new(64), 0x0);
-            v[30] = b.cmp(CmpOp::Ne, v[28], v[29]);
-            v[31] = b.not(v[30]);
-            v[32] = b.not(v[28]);
-            v[33] = b.konst(Width::new(64), 0x1);
-            v[34] = b.bin(BinOp::Sub, v[28], v[33]);
-            v[35] = b.bin(BinOp::And, v[32], v[34]);
+            tab::run(b, st, &mut v, &T128);
             xh::h243(
                 b,
                 st,
@@ -5709,13 +5210,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[18],
             );
             v[20] = st.gpr(b, (s_i128[19]) as u32, 64, !(s_bool[18]));
-            v[21] = b.konst(Width::new(64), 0x0);
-            v[22] = b.cmp(CmpOp::Ne, v[20], v[21]);
-            v[23] = b.not(v[22]);
-            v[24] = b.not(v[20]);
-            v[25] = b.konst(Width::new(64), 0x1);
-            v[26] = b.bin(BinOp::Sub, v[20], v[25]);
-            v[27] = b.bin(BinOp::And, v[24], v[26]);
+            tab::run(b, st, &mut v, &T129);
             xh::h243(
                 b,
                 st,
@@ -5776,10 +5271,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[83] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::AF, v[83], None);
-            v[84] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[84], None);
+            tab::run(b, st, &mut v, &T130);
             Ok(())
         }
         0x100004c000 | 0x100005c000 => {
@@ -5822,10 +5314,7 @@ pub fn Op0fBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[75] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::AF, v[75], None);
-            v[76] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[76], None);
+            tab::run(b, st, &mut v, &T131);
             Ok(())
         }
         _ => unreachable!(),
@@ -5884,8 +5373,7 @@ pub fn Op0fBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[124] = b.concat(v[123], v[122]);
-            v[125] = b.extract(v[100], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T132);
             st.set_gpr(b, (s_i128[14]) as u32, v[125], !(s_bool[9]), None);
             v[126] = st.gpr(b, (s_i128[14]) as u32, 64, !(s_bool[9]));
             v[127] = b.select(v[31], v[124], v[126]);
@@ -5928,8 +5416,7 @@ pub fn Op0fBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[9],
             );
-            v[116] = b.concat(v[115], v[114]);
-            v[117] = b.extract(v[92], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T133);
             st.set_gpr(b, (s_i128[14]) as u32, v[117], !(s_bool[9]), None);
             v[118] = st.gpr(b, (s_i128[14]) as u32, 64, !(s_bool[9]));
             v[119] = b.select(v[23], v[116], v[118]);
@@ -6056,9 +5543,7 @@ pub fn Op0fBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[9],
             );
             xh::h1367(b, st, &mut v, &[96, 28, 95, 97, 98, 99, 100, 101]);
-            st.set(b, regs::AF, v[101], None);
-            v[102] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[102], None);
+            tab::run(b, st, &mut v, &T134);
             Ok(())
         }
         0x0004c000 => {
@@ -6097,9 +5582,7 @@ pub fn Op0fBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[9],
             );
             xh::h1367(b, st, &mut v, &[88, 20, 87, 89, 90, 91, 92, 93]);
-            st.set(b, regs::AF, v[93], None);
-            v[94] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[94], None);
+            tab::run(b, st, &mut v, &T135);
             Ok(())
         }
         0x00050000 | 0x00054000 | 0x00058000 => {
@@ -6139,9 +5622,7 @@ pub fn Op0fBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[9],
             );
             xh::h1368(b, st, &mut v, &[96, 28, 95, 97, 98, 99, 100, 101]);
-            st.set(b, regs::AF, v[101], None);
-            v[102] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[102], None);
+            tab::run(b, st, &mut v, &T134);
             Ok(())
         }
         0x0005c000 => {
@@ -6180,9 +5661,7 @@ pub fn Op0fBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[9],
             );
             xh::h1368(b, st, &mut v, &[88, 20, 87, 89, 90, 91, 92, 93]);
-            st.set(b, regs::AF, v[93], None);
-            v[94] = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::PF, v[94], None);
+            tab::run(b, st, &mut v, &T135);
             Ok(())
         }
         0x1000000000 | 0x1000004000 | 0x1000008000 | 0x1000010000 | 0x1000014000 | 0x1000018000 => {
@@ -6382,8 +5861,7 @@ pub fn Op0fBE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[26, 27],
             );
-            v[30] = b.sext(v[29], Width::new(64));
-            v[31] = b.extract(v[30], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T136);
             st.set_gpr(b, (s_i128[15]) as u32, v[31], !(s_bool[10]), None);
             Ok(())
         }
@@ -6407,8 +5885,7 @@ pub fn Op0fBE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[19],
             );
             v[21] = st.gpr(b, (s_i128[20]) as u32, 8, !(s_bool[19]));
-            v[22] = b.sext(v[21], Width::new(64));
-            v[23] = b.extract(v[22], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T137);
             st.set_gpr(b, (s_i128[15]) as u32, v[23], !(s_bool[10]), None);
             Ok(())
         }
@@ -6433,8 +5910,7 @@ pub fn Op0fBE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[26, 27],
             );
-            v[30] = b.sext(v[29], Width::new(64));
-            v[31] = b.extract(v[30], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T138);
             st.set_gpr(b, (s_i128[15]) as u32, v[31], !(s_bool[10]), None);
             Ok(())
         }
@@ -6458,8 +5934,7 @@ pub fn Op0fBE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[19],
             );
             v[21] = st.gpr(b, (s_i128[20]) as u32, 8, !(s_bool[19]));
-            v[22] = b.sext(v[21], Width::new(64));
-            v[23] = b.extract(v[22], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T139);
             st.set_gpr(b, (s_i128[15]) as u32, v[23], !(s_bool[10]), None);
             Ok(())
         }
@@ -6551,8 +6026,7 @@ pub fn Op0fBF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[26, 27],
             );
-            v[30] = b.sext(v[29], Width::new(64));
-            v[31] = b.extract(v[30], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T136);
             st.set_gpr(b, (s_i128[15]) as u32, v[31], !(s_bool[10]), None);
             Ok(())
         }
@@ -6576,8 +6050,7 @@ pub fn Op0fBF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[19],
             );
             v[21] = st.gpr(b, (s_i128[20]) as u32, 16, !(s_bool[19]));
-            v[22] = b.sext(v[21], Width::new(64));
-            v[23] = b.extract(v[22], 0, Width::new(32));
+            tab::run(b, st, &mut v, &T137);
             st.set_gpr(b, (s_i128[15]) as u32, v[23], !(s_bool[10]), None);
             Ok(())
         }
@@ -6602,8 +6075,7 @@ pub fn Op0fBF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[26, 27],
             );
-            v[30] = b.sext(v[29], Width::new(64));
-            v[31] = b.extract(v[30], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T138);
             st.set_gpr(b, (s_i128[15]) as u32, v[31], !(s_bool[10]), None);
             Ok(())
         }
@@ -6627,8 +6099,7 @@ pub fn Op0fBF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[19],
             );
             v[21] = st.gpr(b, (s_i128[20]) as u32, 16, !(s_bool[19]));
-            v[22] = b.sext(v[21], Width::new(64));
-            v[23] = b.extract(v[22], 0, Width::new(16));
+            tab::run(b, st, &mut v, &T139);
             st.set_gpr(b, (s_i128[15]) as u32, v[23], !(s_bool[10]), None);
             Ok(())
         }
@@ -6730,30 +6201,7 @@ pub fn Op0fC0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_bool,
                 &[42, 43, 12],
             );
-            v[45] = b.konst(Width::new(1), 0x0);
-            v[46] = b.concat(v[45], v[31]);
-            v[47] = b.konst(Width::new(1), 0x0);
-            v[48] = b.concat(v[47], v[32]);
-            v[49] = b.bin(BinOp::Add, v[46], v[48]);
-            v[50] = b.extract(v[49], 8, Width::new(1));
-            st.set(b, regs::CF, v[50], None);
-            v[51] = b.extract(v[31], 7, Width::new(1));
-            v[52] = b.extract(v[32], 7, Width::new(1));
-            v[53] = b.bin(BinOp::Xor, v[51], v[52]);
-            v[54] = b.not(v[53]);
-            v[55] = b.extract(v[33], 7, Width::new(1));
-            v[56] = b.extract(v[31], 7, Width::new(1));
-            v[57] = b.bin(BinOp::Xor, v[55], v[56]);
-            v[58] = b.and(v[54], v[57]);
-            st.set(b, regs::OF, v[58], None);
-            v[59] = b.extract(v[31], 0, Width::new(4));
-            v[60] = b.konst(Width::new(1), 0x0);
-            v[61] = b.concat(v[60], v[59]);
-            v[62] = b.extract(v[32], 0, Width::new(4));
-            v[63] = b.konst(Width::new(1), 0x0);
-            v[64] = b.concat(v[63], v[62]);
-            v[65] = b.bin(BinOp::Add, v[61], v[64]);
-            v[66] = b.extract(v[65], 4, Width::new(1));
+            tab::run(b, st, &mut v, &T140);
             xh::h755(
                 b,
                 st,
@@ -7185,11 +6633,7 @@ pub fn Op0fC2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[59, 55],
             );
-            v[1283] = b.select(v[1279], v[1281], v[1282]);
-            v[1284] = b.konst(Width::new(128), 1u128);
-            v[1285] = b.cmp(CmpOp::Eq, v[1270], v[1284]);
-            v[1287] = b.konst(Width::new(1), 0x1);
-            v[1288] = b.konst(Width::new(1), 0x0);
+            tab::run(b, st, &mut v, &T141);
             xh::h384(
                 b,
                 st,
@@ -7322,11 +6766,7 @@ pub fn Op0fC2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[59, 55],
             );
-            v[1211] = b.select(v[1207], v[1209], v[1210]);
-            v[1212] = b.konst(Width::new(128), 1u128);
-            v[1213] = b.cmp(CmpOp::Eq, v[1198], v[1212]);
-            v[1215] = b.konst(Width::new(1), 0x1);
-            v[1216] = b.konst(Width::new(1), 0x0);
+            tab::run(b, st, &mut v, &T142);
             xh::h384(
                 b,
                 st,
@@ -7634,8 +7074,7 @@ pub fn Op0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     41, 42, 25, 43, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
                 ],
             );
-            v[56] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[56], None);
+            tab::run(b, st, &mut v, &T143);
             Ok(())
         }
         0x0000c000 => {
@@ -7675,8 +7114,7 @@ pub fn Op0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     33, 34, 28, 35, 30, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
                 ],
             );
-            v[48] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[48], None);
+            tab::run(b, st, &mut v, &T144);
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -7807,9 +7245,7 @@ pub fn Op0fC5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             v[28] = b.extract(v[27], 0, Width::new(64));
             s_i128[29] = s_i128[26].wrapping_mul((16i128));
             v[30] = b.konst(Width::new(128), (s_i128[29]) as u128);
-            v[31] = b.bin(BinOp::LShr, v[28], v[30]);
-            v[32] = b.extract(v[31], 0, Width::new(16));
-            v[33] = b.zext(v[32], Width::new(32));
+            tab::run(b, st, &mut v, &T145);
             st.set_gpr(b, (s_i128[21]) as u32, v[33], !(s_bool[9]), None);
             v[34] = st.get(b, regs::FSW);
             xh::h1227(b, st, &mut v, &[35, 34, 36, 37, 38, 39, 40, 41]);
@@ -7866,9 +7302,7 @@ pub fn Op0fC5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             s_i128[34] = s_u128[33] as i128;
             s_i128[35] = s_i128[34].wrapping_mul((16i128));
             v[36] = b.konst(Width::new(128), (s_i128[35]) as u128);
-            v[37] = b.bin(BinOp::LShr, v[30], v[36]);
-            v[38] = b.extract(v[37], 0, Width::new(16));
-            v[39] = b.zext(v[38], Width::new(32));
+            tab::run(b, st, &mut v, &T146);
             st.set_gpr(b, (s_i128[21]) as u32, v[39], !(s_bool[9]), None);
             Ok(())
         }
@@ -7952,19 +7386,9 @@ pub fn Op0fC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &[87],
             );
             s_u128[88] = st.imm(0);
-            v[89] = st.get(b, regs::MXCSR);
-            v[90] = b.extract(v[89], 17, Width::new(1));
-            v[91] = b.konst(Width::new(1), 0x0);
-            v[92] = b.cmp(CmpOp::Eq, v[90], v[91]);
+            tab::run(b, st, &mut v, &T147);
             v[93] = st.seg_base(b, (s_i128[86]) as u32);
-            v[94] = b.bin(BinOp::Add, v[87], v[93]);
-            v[95] = b.extract(v[94], 47, Width::new(17));
-            v[96] = b.konst(Width::new(17), 0x0);
-            v[97] = b.cmp(CmpOp::Ne, v[95], v[96]);
-            v[98] = b.konst(Width::new(17), 0x1ffff);
-            v[99] = b.cmp(CmpOp::Ne, v[95], v[98]);
-            v[100] = b.and(v[97], v[99]);
-            v[101] = b.and(v[92], v[100]);
+            tab::run(b, st, &mut v, &T148);
             s_bool[102] = s_i128[86] == (2i128);
             if s_bool[102] {
                 st.fault(b, 12u8, Some(v[101]));
@@ -7973,12 +7397,7 @@ pub fn Op0fC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[103] {
                 st.fault(b, 13u8, Some(v[101]));
             }
-            v[106] = b.zext(v[94], Width::W128);
-            v[107] = b.konst(Width::new(128), 16u128);
-            v[108] = b.bin(BinOp::SRem, v[106], v[107]);
-            v[109] = b.konst(Width::new(128), 0u128);
-            v[110] = b.cmp(CmpOp::Ne, v[108], v[109]);
-            v[111] = b.and(v[92], v[110]);
+            tab::run(b, st, &mut v, &T149);
             xh::h1143(
                 b,
                 st,
@@ -8190,23 +7609,14 @@ pub fn Op0fC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             } else {
                 b.konst(Width::new(128), 0)
             };
-            v[93] = b.extract(v[92], 0, Width::new(64));
-            v[94] = b.extract(v[92], 64, Width::new(64));
+            tab::run(b, st, &mut v, &T150);
             v[95] = st.gpr(b, 0, 64, false);
-            v[96] = b.bin(BinOp::Xor, v[95], v[93]);
-            v[97] = b.konst(Width::new(64), 0x0);
-            v[98] = b.cmp(CmpOp::Ne, v[96], v[97]);
-            v[99] = b.not(v[98]);
+            tab::run(b, st, &mut v, &T151);
             v[100] = st.gpr(b, 2, 64, false);
-            v[101] = b.bin(BinOp::Xor, v[100], v[94]);
-            v[102] = b.konst(Width::new(64), 0x0);
-            v[103] = b.cmp(CmpOp::Ne, v[101], v[102]);
-            v[104] = b.not(v[103]);
-            v[105] = b.and(v[99], v[104]);
+            tab::run(b, st, &mut v, &T152);
             v[106] = st.gpr(b, 1, 64, false);
             v[107] = st.gpr(b, 3, 64, false);
-            v[108] = b.concat(v[106], v[107]);
-            v[109] = b.select(v[105], v[108], v[92]);
+            tab::run(b, st, &mut v, &T153);
             xh::h1038(
                 b,
                 st,
@@ -8250,23 +7660,14 @@ pub fn Op0fC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             } else {
                 b.konst(Width::new(64), 0)
             };
-            v[143] = b.extract(v[142], 0, Width::new(32));
-            v[144] = b.extract(v[142], 32, Width::new(32));
+            tab::run(b, st, &mut v, &T154);
             v[145] = st.gpr(b, 0, 32, false);
-            v[146] = b.bin(BinOp::Xor, v[145], v[143]);
-            v[147] = b.konst(Width::new(32), 0x0);
-            v[148] = b.cmp(CmpOp::Ne, v[146], v[147]);
-            v[149] = b.not(v[148]);
+            tab::run(b, st, &mut v, &T155);
             v[150] = st.gpr(b, 2, 32, false);
-            v[151] = b.bin(BinOp::Xor, v[150], v[144]);
-            v[152] = b.konst(Width::new(32), 0x0);
-            v[153] = b.cmp(CmpOp::Ne, v[151], v[152]);
-            v[154] = b.not(v[153]);
-            v[155] = b.and(v[149], v[154]);
+            tab::run(b, st, &mut v, &T156);
             v[156] = st.gpr(b, 1, 32, false);
             v[157] = st.gpr(b, 3, 32, false);
-            v[158] = b.concat(v[156], v[157]);
-            v[159] = b.select(v[155], v[158], v[142]);
+            tab::run(b, st, &mut v, &T157);
             xh::h1038(
                 b,
                 st,
@@ -9229,10 +8630,7 @@ pub fn Op0fD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[18],
             );
-            v[77] = b.konst(Width::new(16), 0x0);
-            st.set(b, regs::FTW, v[77], None);
-            v[78] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[78], None);
+            tab::run(b, st, &mut v, &T158);
             Ok(())
         }
         0x0000c000 => {
@@ -9264,10 +8662,7 @@ pub fn Op0fD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[18],
             );
-            v[72] = b.konst(Width::new(16), 0x0);
-            st.set(b, regs::FTW, v[72], None);
-            v[73] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[73], None);
+            tab::run(b, st, &mut v, &T159);
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -9316,8 +8711,7 @@ pub fn Op0fD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     117, 116, 118, 68, 119, 114, 120, 121, 122, 123, 124, 62, 125, 126,
                 ],
             );
-            v[127] = b.extract(v[122], 0, Width::new(112));
-            v[128] = b.concat(v[126], v[127]);
+            tab::run(b, st, &mut v, &T160);
             v[130] = st.get(b, regs::ymmh((s_i128[19]) as u32));
             st.set(b, regs::xmm((s_i128[19]) as u32), v[128], None);
             st.set(b, regs::ymmh((s_i128[19]) as u32), v[130], None);
@@ -9351,9 +8745,7 @@ pub fn Op0fD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                     91, 92, 93, 94, 95,
                 ],
             );
-            v[96] = b.bin(BinOp::LShr, v[95], v[38]);
-            v[97] = b.extract(v[92], 0, Width::new(112));
-            v[98] = b.concat(v[96], v[97]);
+            tab::run(b, st, &mut v, &T161);
             v[100] = st.get(b, regs::ymmh((s_i128[19]) as u32));
             st.set(b, regs::xmm((s_i128[19]) as u32), v[98], None);
             st.set(b, regs::ymmh((s_i128[19]) as u32), v[100], None);
@@ -9421,9 +8813,7 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[18],
             );
-            st.set(b, regs::FTW, v[61], None);
-            v[62] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[62], None);
+            tab::run(b, st, &mut v, &T162);
             Ok(())
         }
         0x0000c000 => {
@@ -9454,9 +8844,7 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[18],
             );
-            st.set(b, regs::FTW, v[56], None);
-            v[57] = b.konst(Width::new(1), 0x1);
-            st.set(b, regs::MMX_LAST, v[57], None);
+            tab::run(b, st, &mut v, &T163);
             Ok(())
         }
         0x00010000 | 0x00014000 | 0x00018000 => {
@@ -9493,10 +8881,7 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[19],
             );
-            v[93] = b.extract(v[92], 0, Width::new(32));
-            v[94] = b.bin(BinOp::LShr, v[93], v[68]);
-            v[95] = b.extract(v[90], 0, Width::new(96));
-            v[96] = b.concat(v[94], v[95]);
+            tab::run(b, st, &mut v, &T164);
             v[98] = st.get(b, regs::ymmh((s_i128[19]) as u32));
             st.set(b, regs::xmm((s_i128[19]) as u32), v[96], None);
             st.set(b, regs::ymmh((s_i128[19]) as u32), v[98], None);
@@ -9532,10 +8917,7 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 &mut s_i128,
                 &[19],
             );
-            v[63] = b.extract(v[62], 0, Width::new(32));
-            v[64] = b.bin(BinOp::LShr, v[63], v[38]);
-            v[65] = b.extract(v[60], 0, Width::new(96));
-            v[66] = b.concat(v[64], v[65]);
+            tab::run(b, st, &mut v, &T165);
             v[68] = st.get(b, regs::ymmh((s_i128[19]) as u32));
             st.set(b, regs::xmm((s_i128[19]) as u32), v[66], None);
             st.set(b, regs::ymmh((s_i128[19]) as u32), v[68], None);
@@ -9556,3 +8938,1395 @@ pub fn Op0fD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
         _ => unreachable!(),
     }
 }
+
+/// Table 0.
+static T0: [Op; 7] = [
+    Op::Extract(52, 51, 0, Width::new(1)),
+    Op::Set(regs::CF, 52),
+    Op::Konst(53, Width::new(32), 0x1u128),
+    Op::Bin(54, BinOp::Shl, 53, 38),
+    Op::Not(55, 54),
+    Op::Bin(56, BinOp::And, 50, 55),
+    Op::Konst(57, Width::new(32), 0x1u128),
+];
+
+/// Table 1.
+static T1: [Op; 3] = [
+    Op::Set(regs::AF, 73),
+    Op::Get(74, regs::PF),
+    Op::Set(regs::PF, 74),
+];
+
+/// Table 2.
+static T2: [Op; 3] = [
+    Op::Not(30, 29),
+    Op::Bin(31, BinOp::And, 25, 30),
+    Op::Konst(32, Width::new(32), 0x1u128),
+];
+
+/// Table 3.
+static T3: [Op; 7] = [
+    Op::Extract(52, 51, 0, Width::new(1)),
+    Op::Set(regs::CF, 52),
+    Op::Konst(53, Width::new(16), 0x1u128),
+    Op::Bin(54, BinOp::Shl, 53, 38),
+    Op::Not(55, 54),
+    Op::Bin(56, BinOp::And, 50, 55),
+    Op::Konst(57, Width::new(16), 0x1u128),
+];
+
+/// Table 4.
+static T4: [Op; 3] = [
+    Op::Not(30, 29),
+    Op::Bin(31, BinOp::And, 25, 30),
+    Op::Konst(32, Width::new(16), 0x1u128),
+];
+
+/// Table 5.
+static T5: [Op; 7] = [
+    Op::Extract(52, 51, 0, Width::new(1)),
+    Op::Set(regs::CF, 52),
+    Op::Konst(53, Width::new(64), 0x1u128),
+    Op::Bin(54, BinOp::Shl, 53, 38),
+    Op::Not(55, 54),
+    Op::Bin(56, BinOp::And, 50, 55),
+    Op::Konst(57, Width::new(64), 0x1u128),
+];
+
+/// Table 6.
+static T6: [Op; 3] = [
+    Op::Not(30, 29),
+    Op::Bin(31, BinOp::And, 25, 30),
+    Op::Konst(32, Width::new(64), 0x1u128),
+];
+
+/// Table 7.
+static T7: [Op; 2] = [
+    Op::Bin(195, BinOp::LShr, 193, 194),
+    Op::Extract(196, 195, 0, Width::new(16)),
+];
+
+/// Table 8.
+static T8: [Op; 2] = [
+    Op::Bin(187, BinOp::LShr, 185, 186),
+    Op::Extract(188, 187, 0, Width::new(16)),
+];
+
+/// Table 9.
+static T9: [Op; 20] = [
+    Op::Get(86, regs::FSW),
+    Op::Extract(87, 86, 7, Width::new(1)),
+    Op::Konst(88, Width::new(1), 0x1u128),
+    Op::Cmp(89, CmpOp::Eq, 87, 88),
+    Op::Get(90, regs::FOP),
+    Op::Konst(92, Width::new(11), 0x0u128),
+    Op::Select(93, 89, 90, 92),
+    Op::Get(94, regs::FIP),
+    Op::Konst(96, Width::new(64), 0x0u128),
+    Op::Select(97, 89, 94, 96),
+    Op::Get(98, regs::FDP),
+    Op::Konst(100, Width::new(64), 0x0u128),
+    Op::Select(101, 89, 98, 100),
+    Op::Get(102, regs::FCS),
+    Op::Konst(104, Width::new(16), 0x0u128),
+    Op::Select(105, 89, 102, 104),
+    Op::Get(106, regs::FDS),
+    Op::Konst(108, Width::new(16), 0x0u128),
+    Op::Select(109, 89, 106, 108),
+    Op::Get(110, regs::FCW),
+];
+
+/// Table 10.
+static T10: [Op; 3] = [
+    Op::Konst(111, Width::new(64), 0x2u128),
+    Op::Bin(112, BinOp::Add, 74, 111),
+    Op::Get(113, regs::FSW),
+];
+
+/// Table 11.
+static T11: [Op; 70] = [
+    Op::Konst(114, Width::new(64), 0x4u128),
+    Op::Bin(115, BinOp::Add, 74, 114),
+    Op::Get(116, regs::FTW),
+    Op::Extract(117, 116, 0, Width::new(2)),
+    Op::Konst(118, Width::new(2), 0x3u128),
+    Op::Cmp(119, CmpOp::Ne, 117, 118),
+    Op::Konst(121, Width::new(8), 0x1u128),
+    Op::Konst(122, Width::new(8), 0x0u128),
+    Op::Select(123, 119, 121, 122),
+    Op::Extract(124, 116, 2, Width::new(2)),
+    Op::Konst(125, Width::new(2), 0x3u128),
+    Op::Cmp(126, CmpOp::Ne, 124, 125),
+    Op::Extract(127, 123, 2, Width::new(6)),
+    Op::Konst(128, Width::new(1), 0x1u128),
+    Op::Concat(129, 127, 128),
+    Op::Extract(130, 123, 0, Width::new(1)),
+    Op::Concat(131, 129, 130),
+    Op::Select(133, 126, 131, 123),
+    Op::Extract(134, 116, 4, Width::new(2)),
+    Op::Konst(135, Width::new(2), 0x3u128),
+    Op::Cmp(136, CmpOp::Ne, 134, 135),
+    Op::Extract(137, 133, 3, Width::new(5)),
+    Op::Konst(138, Width::new(1), 0x1u128),
+    Op::Concat(139, 137, 138),
+    Op::Extract(140, 133, 0, Width::new(2)),
+    Op::Concat(141, 139, 140),
+    Op::Select(143, 136, 141, 133),
+    Op::Extract(144, 116, 6, Width::new(2)),
+    Op::Konst(145, Width::new(2), 0x3u128),
+    Op::Cmp(146, CmpOp::Ne, 144, 145),
+    Op::Extract(147, 143, 4, Width::new(4)),
+    Op::Konst(148, Width::new(1), 0x1u128),
+    Op::Concat(149, 147, 148),
+    Op::Extract(150, 143, 0, Width::new(3)),
+    Op::Concat(151, 149, 150),
+    Op::Select(153, 146, 151, 143),
+    Op::Extract(154, 116, 8, Width::new(2)),
+    Op::Konst(155, Width::new(2), 0x3u128),
+    Op::Cmp(156, CmpOp::Ne, 154, 155),
+    Op::Extract(157, 153, 5, Width::new(3)),
+    Op::Konst(158, Width::new(1), 0x1u128),
+    Op::Concat(159, 157, 158),
+    Op::Extract(160, 153, 0, Width::new(4)),
+    Op::Concat(161, 159, 160),
+    Op::Select(163, 156, 161, 153),
+    Op::Extract(164, 116, 10, Width::new(2)),
+    Op::Konst(165, Width::new(2), 0x3u128),
+    Op::Cmp(166, CmpOp::Ne, 164, 165),
+    Op::Extract(167, 163, 6, Width::new(2)),
+    Op::Konst(168, Width::new(1), 0x1u128),
+    Op::Concat(169, 167, 168),
+    Op::Extract(170, 163, 0, Width::new(5)),
+    Op::Concat(171, 169, 170),
+    Op::Select(173, 166, 171, 163),
+    Op::Extract(174, 116, 12, Width::new(2)),
+    Op::Konst(175, Width::new(2), 0x3u128),
+    Op::Cmp(176, CmpOp::Ne, 174, 175),
+    Op::Extract(177, 173, 7, Width::new(1)),
+    Op::Konst(178, Width::new(1), 0x1u128),
+    Op::Concat(179, 177, 178),
+    Op::Extract(180, 173, 0, Width::new(6)),
+    Op::Concat(181, 179, 180),
+    Op::Select(183, 176, 181, 173),
+    Op::Extract(184, 116, 14, Width::new(2)),
+    Op::Konst(185, Width::new(2), 0x3u128),
+    Op::Cmp(186, CmpOp::Ne, 184, 185),
+    Op::Extract(187, 183, 0, Width::new(7)),
+    Op::Konst(188, Width::new(1), 0x1u128),
+    Op::Concat(189, 188, 187),
+    Op::Select(191, 186, 189, 183),
+];
+
+/// Table 12.
+static T12: [Op; 3] = [
+    Op::Konst(192, Width::new(64), 0x5u128),
+    Op::Bin(193, BinOp::Add, 74, 192),
+    Op::Konst(194, Width::new(8), 0x0u128),
+];
+
+/// Table 13.
+static T13: [Op; 4] = [
+    Op::Konst(195, Width::new(64), 0x6u128),
+    Op::Bin(196, BinOp::Add, 74, 195),
+    Op::Konst(197, Width::new(5), 0x0u128),
+    Op::Concat(198, 197, 93),
+];
+
+/// Table 14.
+static T14: [Op; 2] = [
+    Op::Konst(200, Width::new(64), 0x8u128),
+    Op::Bin(201, BinOp::Add, 74, 200),
+];
+
+/// Table 15.
+static T15: [Op; 2] = [
+    Op::Konst(202, Width::new(64), 0x10u128),
+    Op::Bin(203, BinOp::Add, 74, 202),
+];
+
+/// Table 16.
+static T16: [Op; 3] = [
+    Op::Konst(206, Width::new(64), 0x8u128),
+    Op::Bin(207, BinOp::Add, 74, 206),
+    Op::Extract(208, 97, 0, Width::new(32)),
+];
+
+/// Table 17.
+static T17: [Op; 4] = [
+    Op::Konst(209, Width::new(64), 0xcu128),
+    Op::Bin(210, BinOp::Add, 74, 209),
+    Op::Konst(211, Width::new(16), 0x0u128),
+    Op::Concat(212, 211, 105),
+];
+
+/// Table 18.
+static T18: [Op; 3] = [
+    Op::Konst(213, Width::new(64), 0x10u128),
+    Op::Bin(214, BinOp::Add, 74, 213),
+    Op::Extract(215, 101, 0, Width::new(32)),
+];
+
+/// Table 19.
+static T19: [Op; 4] = [
+    Op::Konst(216, Width::new(64), 0x14u128),
+    Op::Bin(217, BinOp::Add, 74, 216),
+    Op::Konst(218, Width::new(16), 0x0u128),
+    Op::Concat(219, 218, 109),
+];
+
+/// Table 20.
+static T20: [Op; 4] = [
+    Op::Get(220, regs::FSW),
+    Op::Extract(221, 220, 11, Width::new(3)),
+    Op::Zext(222, 221, Width::W128),
+    Op::Konst(223, Width::new(128), 0u128),
+];
+
+/// Table 21.
+static T21: [Op; 6] = [
+    Op::Cmp(254, CmpOp::Eq, 226, 253),
+    Op::Select(255, 254, 227, 252),
+    Op::Konst(256, Width::new(64), 0x20u128),
+    Op::Bin(257, BinOp::Add, 74, 256),
+    Op::Konst(258, Width::new(64), 0x0u128),
+    Op::Bin(259, BinOp::Add, 257, 258),
+];
+
+/// Table 22.
+static T22: [Op; 3] = [
+    Op::Konst(260, Width::new(64), 0x20u128),
+    Op::Bin(261, BinOp::Add, 74, 260),
+    Op::Konst(262, Width::new(64), 0x0u128),
+];
+
+/// Table 23.
+static T23: [Op; 2] = [
+    Op::Konst(297, Width::new(64), 0x10u128),
+    Op::Bin(298, BinOp::Add, 296, 297),
+];
+
+/// Table 24.
+static T24: [Op; 3] = [
+    Op::Konst(299, Width::new(64), 0x20u128),
+    Op::Bin(300, BinOp::Add, 74, 299),
+    Op::Konst(301, Width::new(64), 0x10u128),
+];
+
+/// Table 25.
+static T25: [Op; 2] = [
+    Op::Konst(336, Width::new(64), 0x20u128),
+    Op::Bin(337, BinOp::Add, 335, 336),
+];
+
+/// Table 26.
+static T26: [Op; 3] = [
+    Op::Konst(338, Width::new(64), 0x20u128),
+    Op::Bin(339, BinOp::Add, 74, 338),
+    Op::Konst(340, Width::new(64), 0x20u128),
+];
+
+/// Table 27.
+static T27: [Op; 2] = [
+    Op::Konst(375, Width::new(64), 0x30u128),
+    Op::Bin(376, BinOp::Add, 374, 375),
+];
+
+/// Table 28.
+static T28: [Op; 3] = [
+    Op::Konst(377, Width::new(64), 0x20u128),
+    Op::Bin(378, BinOp::Add, 74, 377),
+    Op::Konst(379, Width::new(64), 0x30u128),
+];
+
+/// Table 29.
+static T29: [Op; 2] = [
+    Op::Konst(414, Width::new(64), 0x40u128),
+    Op::Bin(415, BinOp::Add, 413, 414),
+];
+
+/// Table 30.
+static T30: [Op; 3] = [
+    Op::Konst(416, Width::new(64), 0x20u128),
+    Op::Bin(417, BinOp::Add, 74, 416),
+    Op::Konst(418, Width::new(64), 0x40u128),
+];
+
+/// Table 31.
+static T31: [Op; 2] = [
+    Op::Konst(453, Width::new(64), 0x50u128),
+    Op::Bin(454, BinOp::Add, 452, 453),
+];
+
+/// Table 32.
+static T32: [Op; 3] = [
+    Op::Konst(455, Width::new(64), 0x20u128),
+    Op::Bin(456, BinOp::Add, 74, 455),
+    Op::Konst(457, Width::new(64), 0x50u128),
+];
+
+/// Table 33.
+static T33: [Op; 2] = [
+    Op::Konst(492, Width::new(64), 0x60u128),
+    Op::Bin(493, BinOp::Add, 491, 492),
+];
+
+/// Table 34.
+static T34: [Op; 3] = [
+    Op::Konst(494, Width::new(64), 0x20u128),
+    Op::Bin(495, BinOp::Add, 74, 494),
+    Op::Konst(496, Width::new(64), 0x60u128),
+];
+
+/// Table 35.
+static T35: [Op; 2] = [
+    Op::Konst(531, Width::new(64), 0x70u128),
+    Op::Bin(532, BinOp::Add, 530, 531),
+];
+
+/// Table 36.
+static T36: [Op; 7] = [
+    Op::Konst(533, Width::new(64), 0x20u128),
+    Op::Bin(534, BinOp::Add, 74, 533),
+    Op::Konst(535, Width::new(64), 0x70u128),
+    Op::Bin(536, BinOp::Add, 534, 535),
+    Op::Konst(537, Width::new(64), 0xau128),
+    Op::Bin(538, BinOp::Add, 536, 537),
+    Op::Konst(539, Width::new(48), 0x0u128),
+];
+
+/// Table 37.
+static T37: [Op; 3] = [
+    Op::Konst(540, Width::new(64), 0x18u128),
+    Op::Bin(541, BinOp::Add, 74, 540),
+    Op::Get(542, regs::MXCSR),
+];
+
+/// Table 38.
+static T38: [Op; 3] = [
+    Op::Konst(543, Width::new(64), 0x1cu128),
+    Op::Bin(544, BinOp::Add, 74, 543),
+    Op::Konst(545, Width::new(32), 0x2ffffu128),
+];
+
+/// Table 39.
+static T39: [Op; 4] = [
+    Op::Konst(546, Width::new(64), 0xa0u128),
+    Op::Bin(547, BinOp::Add, 74, 546),
+    Op::Konst(548, Width::new(64), 0x0u128),
+    Op::Bin(549, BinOp::Add, 547, 548),
+];
+
+/// Table 40.
+static T40: [Op; 4] = [
+    Op::Konst(582, Width::new(64), 0xa0u128),
+    Op::Bin(583, BinOp::Add, 74, 582),
+    Op::Konst(584, Width::new(64), 0x10u128),
+    Op::Bin(585, BinOp::Add, 583, 584),
+];
+
+/// Table 41.
+static T41: [Op; 4] = [
+    Op::Konst(586, Width::new(64), 0xa0u128),
+    Op::Bin(587, BinOp::Add, 74, 586),
+    Op::Konst(588, Width::new(64), 0x20u128),
+    Op::Bin(589, BinOp::Add, 587, 588),
+];
+
+/// Table 42.
+static T42: [Op; 4] = [
+    Op::Konst(590, Width::new(64), 0xa0u128),
+    Op::Bin(591, BinOp::Add, 74, 590),
+    Op::Konst(592, Width::new(64), 0x30u128),
+    Op::Bin(593, BinOp::Add, 591, 592),
+];
+
+/// Table 43.
+static T43: [Op; 4] = [
+    Op::Konst(594, Width::new(64), 0xa0u128),
+    Op::Bin(595, BinOp::Add, 74, 594),
+    Op::Konst(596, Width::new(64), 0x40u128),
+    Op::Bin(597, BinOp::Add, 595, 596),
+];
+
+/// Table 44.
+static T44: [Op; 4] = [
+    Op::Konst(598, Width::new(64), 0xa0u128),
+    Op::Bin(599, BinOp::Add, 74, 598),
+    Op::Konst(600, Width::new(64), 0x50u128),
+    Op::Bin(601, BinOp::Add, 599, 600),
+];
+
+/// Table 45.
+static T45: [Op; 4] = [
+    Op::Konst(602, Width::new(64), 0xa0u128),
+    Op::Bin(603, BinOp::Add, 74, 602),
+    Op::Konst(604, Width::new(64), 0x60u128),
+    Op::Bin(605, BinOp::Add, 603, 604),
+];
+
+/// Table 46.
+static T46: [Op; 4] = [
+    Op::Konst(606, Width::new(64), 0xa0u128),
+    Op::Bin(607, BinOp::Add, 74, 606),
+    Op::Konst(608, Width::new(64), 0x70u128),
+    Op::Bin(609, BinOp::Add, 607, 608),
+];
+
+/// Table 47.
+static T47: [Op; 4] = [
+    Op::Konst(610, Width::new(64), 0xa0u128),
+    Op::Bin(611, BinOp::Add, 74, 610),
+    Op::Konst(612, Width::new(64), 0x80u128),
+    Op::Bin(613, BinOp::Add, 611, 612),
+];
+
+/// Table 48.
+static T48: [Op; 4] = [
+    Op::Konst(614, Width::new(64), 0xa0u128),
+    Op::Bin(615, BinOp::Add, 74, 614),
+    Op::Konst(616, Width::new(64), 0x90u128),
+    Op::Bin(617, BinOp::Add, 615, 616),
+];
+
+/// Table 49.
+static T49: [Op; 4] = [
+    Op::Konst(618, Width::new(64), 0xa0u128),
+    Op::Bin(619, BinOp::Add, 74, 618),
+    Op::Konst(620, Width::new(64), 0xa0u128),
+    Op::Bin(621, BinOp::Add, 619, 620),
+];
+
+/// Table 50.
+static T50: [Op; 4] = [
+    Op::Konst(622, Width::new(64), 0xa0u128),
+    Op::Bin(623, BinOp::Add, 74, 622),
+    Op::Konst(624, Width::new(64), 0xb0u128),
+    Op::Bin(625, BinOp::Add, 623, 624),
+];
+
+/// Table 51.
+static T51: [Op; 4] = [
+    Op::Konst(626, Width::new(64), 0xa0u128),
+    Op::Bin(627, BinOp::Add, 74, 626),
+    Op::Konst(628, Width::new(64), 0xc0u128),
+    Op::Bin(629, BinOp::Add, 627, 628),
+];
+
+/// Table 52.
+static T52: [Op; 4] = [
+    Op::Konst(630, Width::new(64), 0xa0u128),
+    Op::Bin(631, BinOp::Add, 74, 630),
+    Op::Konst(632, Width::new(64), 0xd0u128),
+    Op::Bin(633, BinOp::Add, 631, 632),
+];
+
+/// Table 53.
+static T53: [Op; 4] = [
+    Op::Konst(634, Width::new(64), 0xa0u128),
+    Op::Bin(635, BinOp::Add, 74, 634),
+    Op::Konst(636, Width::new(64), 0xe0u128),
+    Op::Bin(637, BinOp::Add, 635, 636),
+];
+
+/// Table 54.
+static T54: [Op; 4] = [
+    Op::Konst(638, Width::new(64), 0xa0u128),
+    Op::Bin(639, BinOp::Add, 74, 638),
+    Op::Konst(640, Width::new(64), 0xf0u128),
+    Op::Bin(641, BinOp::Add, 639, 640),
+];
+
+/// Table 55.
+static T55: [Op; 2] = [
+    Op::Konst(678, Width::new(64), 0x18u128),
+    Op::Bin(679, BinOp::Add, 666, 678),
+];
+
+/// Table 56.
+static T56: [Op; 4] = [
+    Op::Konst(681, Width::new(32), 0xfffd0000u128),
+    Op::Bin(682, BinOp::And, 680, 681),
+    Op::Konst(683, Width::new(32), 0x0u128),
+    Op::Cmp(684, CmpOp::Ne, 682, 683),
+];
+
+/// Table 57.
+static T57: [Op; 4] = [
+    Op::Konst(687, Width::new(16), 0x1f3fu128),
+    Op::Bin(688, BinOp::And, 686, 687),
+    Op::Konst(689, Width::new(16), 0x40u128),
+    Op::Bin(690, BinOp::Or, 688, 689),
+];
+
+/// Table 58.
+static T58: [Op; 2] = [
+    Op::Konst(711, Width::new(64), 0x2u128),
+    Op::Bin(712, BinOp::Add, 666, 711),
+];
+
+/// Table 59.
+static T59: [Op; 2] = [
+    Op::Konst(734, Width::new(64), 0x4u128),
+    Op::Bin(735, BinOp::Add, 666, 734),
+];
+
+/// Table 60.
+static T60: [Op; 67] = [
+    Op::Extract(737, 736, 0, Width::new(1)),
+    Op::Konst(738, Width::new(1), 0x0u128),
+    Op::Cmp(739, CmpOp::Eq, 737, 738),
+    Op::Konst(741, Width::new(16), 0x3u128),
+    Op::Konst(742, Width::new(16), 0x0u128),
+    Op::Select(743, 739, 741, 742),
+    Op::Extract(744, 736, 1, Width::new(1)),
+    Op::Konst(745, Width::new(1), 0x0u128),
+    Op::Cmp(746, CmpOp::Eq, 744, 745),
+    Op::Extract(747, 743, 4, Width::new(12)),
+    Op::Konst(748, Width::new(2), 0x3u128),
+    Op::Concat(749, 747, 748),
+    Op::Extract(750, 743, 0, Width::new(2)),
+    Op::Concat(751, 749, 750),
+    Op::Select(753, 746, 751, 743),
+    Op::Extract(754, 736, 2, Width::new(1)),
+    Op::Konst(755, Width::new(1), 0x0u128),
+    Op::Cmp(756, CmpOp::Eq, 754, 755),
+    Op::Extract(757, 753, 6, Width::new(10)),
+    Op::Konst(758, Width::new(2), 0x3u128),
+    Op::Concat(759, 757, 758),
+    Op::Extract(760, 753, 0, Width::new(4)),
+    Op::Concat(761, 759, 760),
+    Op::Select(763, 756, 761, 753),
+    Op::Extract(764, 736, 3, Width::new(1)),
+    Op::Konst(765, Width::new(1), 0x0u128),
+    Op::Cmp(766, CmpOp::Eq, 764, 765),
+    Op::Extract(767, 763, 8, Width::new(8)),
+    Op::Konst(768, Width::new(2), 0x3u128),
+    Op::Concat(769, 767, 768),
+    Op::Extract(770, 763, 0, Width::new(6)),
+    Op::Concat(771, 769, 770),
+    Op::Select(773, 766, 771, 763),
+    Op::Extract(774, 736, 4, Width::new(1)),
+    Op::Konst(775, Width::new(1), 0x0u128),
+    Op::Cmp(776, CmpOp::Eq, 774, 775),
+    Op::Extract(777, 773, 10, Width::new(6)),
+    Op::Konst(778, Width::new(2), 0x3u128),
+    Op::Concat(779, 777, 778),
+    Op::Extract(780, 773, 0, Width::new(8)),
+    Op::Concat(781, 779, 780),
+    Op::Select(783, 776, 781, 773),
+    Op::Extract(784, 736, 5, Width::new(1)),
+    Op::Konst(785, Width::new(1), 0x0u128),
+    Op::Cmp(786, CmpOp::Eq, 784, 785),
+    Op::Extract(787, 783, 12, Width::new(4)),
+    Op::Konst(788, Width::new(2), 0x3u128),
+    Op::Concat(789, 787, 788),
+    Op::Extract(790, 783, 0, Width::new(10)),
+    Op::Concat(791, 789, 790),
+    Op::Select(793, 786, 791, 783),
+    Op::Extract(794, 736, 6, Width::new(1)),
+    Op::Konst(795, Width::new(1), 0x0u128),
+    Op::Cmp(796, CmpOp::Eq, 794, 795),
+    Op::Extract(797, 793, 14, Width::new(2)),
+    Op::Konst(798, Width::new(2), 0x3u128),
+    Op::Concat(799, 797, 798),
+    Op::Extract(800, 793, 0, Width::new(12)),
+    Op::Concat(801, 799, 800),
+    Op::Select(803, 796, 801, 793),
+    Op::Extract(804, 736, 7, Width::new(1)),
+    Op::Konst(805, Width::new(1), 0x0u128),
+    Op::Cmp(806, CmpOp::Eq, 804, 805),
+    Op::Extract(807, 803, 0, Width::new(14)),
+    Op::Konst(808, Width::new(2), 0x3u128),
+    Op::Concat(809, 808, 807),
+    Op::Select(811, 806, 809, 803),
+];
+
+/// Table 61.
+static T61: [Op; 2] = [
+    Op::Konst(812, Width::new(64), 0x6u128),
+    Op::Bin(813, BinOp::Add, 666, 812),
+];
+
+/// Table 62.
+static T62: [Op; 2] = [
+    Op::Konst(817, Width::new(64), 0x8u128),
+    Op::Bin(818, BinOp::Add, 666, 817),
+];
+
+/// Table 63.
+static T63: [Op; 2] = [
+    Op::Konst(820, Width::new(64), 0x10u128),
+    Op::Bin(821, BinOp::Add, 666, 820),
+];
+
+/// Table 64.
+static T64: [Op; 2] = [
+    Op::Konst(825, Width::new(64), 0x8u128),
+    Op::Bin(826, BinOp::Add, 666, 825),
+];
+
+/// Table 65.
+static T65: [Op; 2] = [
+    Op::Konst(828, Width::new(64), 0x10u128),
+    Op::Bin(829, BinOp::Add, 666, 828),
+];
+
+/// Table 66.
+static T66: [Op; 2] = [
+    Op::Konst(833, Width::new(64), 0xcu128),
+    Op::Bin(834, BinOp::Add, 666, 833),
+];
+
+/// Table 67.
+static T67: [Op; 2] = [
+    Op::Konst(836, Width::new(64), 0x14u128),
+    Op::Bin(837, BinOp::Add, 666, 836),
+];
+
+/// Table 68.
+static T68: [Op; 4] = [
+    Op::Konst(849, Width::new(64), 0x20u128),
+    Op::Bin(850, BinOp::Add, 666, 849),
+    Op::Konst(851, Width::new(64), 0x0u128),
+    Op::Bin(852, BinOp::Add, 850, 851),
+];
+
+/// Table 69.
+static T69: [Op; 4] = [
+    Op::Konst(893, Width::new(64), 0x20u128),
+    Op::Bin(894, BinOp::Add, 666, 893),
+    Op::Konst(895, Width::new(64), 0x10u128),
+    Op::Bin(896, BinOp::Add, 894, 895),
+];
+
+/// Table 70.
+static T70: [Op; 7] = [
+    Op::Get(898, regs::FSW),
+    Op::Extract(899, 898, 11, Width::new(3)),
+    Op::Zext(900, 899, Width::W128),
+    Op::Konst(901, Width::new(128), 1u128),
+    Op::Bin(902, BinOp::Add, 900, 901),
+    Op::Extract(903, 902, 0, Width::new(3)),
+    Op::Zext(904, 903, Width::W128),
+];
+
+/// Table 71.
+static T71: [Op; 4] = [
+    Op::Konst(929, Width::new(64), 0x20u128),
+    Op::Bin(930, BinOp::Add, 666, 929),
+    Op::Konst(931, Width::new(64), 0x20u128),
+    Op::Bin(932, BinOp::Add, 930, 931),
+];
+
+/// Table 72.
+static T72: [Op; 4] = [
+    Op::Konst(965, Width::new(64), 0x20u128),
+    Op::Bin(966, BinOp::Add, 666, 965),
+    Op::Konst(967, Width::new(64), 0x30u128),
+    Op::Bin(968, BinOp::Add, 966, 967),
+];
+
+/// Table 73.
+static T73: [Op; 7] = [
+    Op::Get(970, regs::FSW),
+    Op::Extract(971, 970, 11, Width::new(3)),
+    Op::Zext(972, 971, Width::W128),
+    Op::Konst(973, Width::new(128), 3u128),
+    Op::Bin(974, BinOp::Add, 972, 973),
+    Op::Extract(975, 974, 0, Width::new(3)),
+    Op::Zext(976, 975, Width::W128),
+];
+
+/// Table 74.
+static T74: [Op; 4] = [
+    Op::Konst(1001, Width::new(64), 0x20u128),
+    Op::Bin(1002, BinOp::Add, 666, 1001),
+    Op::Konst(1003, Width::new(64), 0x40u128),
+    Op::Bin(1004, BinOp::Add, 1002, 1003),
+];
+
+/// Table 75.
+static T75: [Op; 4] = [
+    Op::Konst(1037, Width::new(64), 0x20u128),
+    Op::Bin(1038, BinOp::Add, 666, 1037),
+    Op::Konst(1039, Width::new(64), 0x50u128),
+    Op::Bin(1040, BinOp::Add, 1038, 1039),
+];
+
+/// Table 76.
+static T76: [Op; 4] = [
+    Op::Konst(1073, Width::new(64), 0x20u128),
+    Op::Bin(1074, BinOp::Add, 666, 1073),
+    Op::Konst(1075, Width::new(64), 0x60u128),
+    Op::Bin(1076, BinOp::Add, 1074, 1075),
+];
+
+/// Table 77.
+static T77: [Op; 7] = [
+    Op::Get(1078, regs::FSW),
+    Op::Extract(1079, 1078, 11, Width::new(3)),
+    Op::Zext(1080, 1079, Width::W128),
+    Op::Konst(1081, Width::new(128), 6u128),
+    Op::Bin(1082, BinOp::Add, 1080, 1081),
+    Op::Extract(1083, 1082, 0, Width::new(3)),
+    Op::Zext(1084, 1083, Width::W128),
+];
+
+/// Table 78.
+static T78: [Op; 4] = [
+    Op::Konst(1109, Width::new(64), 0x20u128),
+    Op::Bin(1110, BinOp::Add, 666, 1109),
+    Op::Konst(1111, Width::new(64), 0x70u128),
+    Op::Bin(1112, BinOp::Add, 1110, 1111),
+];
+
+/// Table 79.
+static T79: [Op; 2] = [
+    Op::Konst(1145, Width::new(64), 0x18u128),
+    Op::Bin(1146, BinOp::Add, 666, 1145),
+];
+
+/// Table 80.
+static T80: [Op; 4] = [
+    Op::Konst(1148, Width::new(64), 0xa0u128),
+    Op::Bin(1149, BinOp::Add, 666, 1148),
+    Op::Konst(1150, Width::new(64), 0x0u128),
+    Op::Bin(1151, BinOp::Add, 1149, 1150),
+];
+
+/// Table 81.
+static T81: [Op; 4] = [
+    Op::Konst(1185, Width::new(64), 0xa0u128),
+    Op::Bin(1186, BinOp::Add, 666, 1185),
+    Op::Konst(1187, Width::new(64), 0x10u128),
+    Op::Bin(1188, BinOp::Add, 1186, 1187),
+];
+
+/// Table 82.
+static T82: [Op; 4] = [
+    Op::Konst(1190, Width::new(64), 0xa0u128),
+    Op::Bin(1191, BinOp::Add, 666, 1190),
+    Op::Konst(1192, Width::new(64), 0x20u128),
+    Op::Bin(1193, BinOp::Add, 1191, 1192),
+];
+
+/// Table 83.
+static T83: [Op; 4] = [
+    Op::Konst(1195, Width::new(64), 0xa0u128),
+    Op::Bin(1196, BinOp::Add, 666, 1195),
+    Op::Konst(1197, Width::new(64), 0x30u128),
+    Op::Bin(1198, BinOp::Add, 1196, 1197),
+];
+
+/// Table 84.
+static T84: [Op; 4] = [
+    Op::Konst(1200, Width::new(64), 0xa0u128),
+    Op::Bin(1201, BinOp::Add, 666, 1200),
+    Op::Konst(1202, Width::new(64), 0x40u128),
+    Op::Bin(1203, BinOp::Add, 1201, 1202),
+];
+
+/// Table 85.
+static T85: [Op; 4] = [
+    Op::Konst(1205, Width::new(64), 0xa0u128),
+    Op::Bin(1206, BinOp::Add, 666, 1205),
+    Op::Konst(1207, Width::new(64), 0x50u128),
+    Op::Bin(1208, BinOp::Add, 1206, 1207),
+];
+
+/// Table 86.
+static T86: [Op; 4] = [
+    Op::Konst(1210, Width::new(64), 0xa0u128),
+    Op::Bin(1211, BinOp::Add, 666, 1210),
+    Op::Konst(1212, Width::new(64), 0x60u128),
+    Op::Bin(1213, BinOp::Add, 1211, 1212),
+];
+
+/// Table 87.
+static T87: [Op; 4] = [
+    Op::Konst(1215, Width::new(64), 0xa0u128),
+    Op::Bin(1216, BinOp::Add, 666, 1215),
+    Op::Konst(1217, Width::new(64), 0x70u128),
+    Op::Bin(1218, BinOp::Add, 1216, 1217),
+];
+
+/// Table 88.
+static T88: [Op; 4] = [
+    Op::Konst(1220, Width::new(64), 0xa0u128),
+    Op::Bin(1221, BinOp::Add, 666, 1220),
+    Op::Konst(1222, Width::new(64), 0x80u128),
+    Op::Bin(1223, BinOp::Add, 1221, 1222),
+];
+
+/// Table 89.
+static T89: [Op; 4] = [
+    Op::Konst(1225, Width::new(64), 0xa0u128),
+    Op::Bin(1226, BinOp::Add, 666, 1225),
+    Op::Konst(1227, Width::new(64), 0x90u128),
+    Op::Bin(1228, BinOp::Add, 1226, 1227),
+];
+
+/// Table 90.
+static T90: [Op; 4] = [
+    Op::Konst(1230, Width::new(64), 0xa0u128),
+    Op::Bin(1231, BinOp::Add, 666, 1230),
+    Op::Konst(1232, Width::new(64), 0xa0u128),
+    Op::Bin(1233, BinOp::Add, 1231, 1232),
+];
+
+/// Table 91.
+static T91: [Op; 4] = [
+    Op::Konst(1235, Width::new(64), 0xa0u128),
+    Op::Bin(1236, BinOp::Add, 666, 1235),
+    Op::Konst(1237, Width::new(64), 0xb0u128),
+    Op::Bin(1238, BinOp::Add, 1236, 1237),
+];
+
+/// Table 92.
+static T92: [Op; 4] = [
+    Op::Konst(1240, Width::new(64), 0xa0u128),
+    Op::Bin(1241, BinOp::Add, 666, 1240),
+    Op::Konst(1242, Width::new(64), 0xc0u128),
+    Op::Bin(1243, BinOp::Add, 1241, 1242),
+];
+
+/// Table 93.
+static T93: [Op; 4] = [
+    Op::Konst(1245, Width::new(64), 0xa0u128),
+    Op::Bin(1246, BinOp::Add, 666, 1245),
+    Op::Konst(1247, Width::new(64), 0xd0u128),
+    Op::Bin(1248, BinOp::Add, 1246, 1247),
+];
+
+/// Table 94.
+static T94: [Op; 4] = [
+    Op::Konst(1250, Width::new(64), 0xa0u128),
+    Op::Bin(1251, BinOp::Add, 666, 1250),
+    Op::Konst(1252, Width::new(64), 0xe0u128),
+    Op::Bin(1253, BinOp::Add, 1251, 1252),
+];
+
+/// Table 95.
+static T95: [Op; 4] = [
+    Op::Konst(1255, Width::new(64), 0xa0u128),
+    Op::Bin(1256, BinOp::Add, 666, 1255),
+    Op::Konst(1257, Width::new(64), 0xf0u128),
+    Op::Bin(1258, BinOp::Add, 1256, 1257),
+];
+
+/// Table 96.
+static T96: [Op; 4] = [
+    Op::Set(regs::AF, 47),
+    Op::Get(48, regs::PF),
+    Op::Set(regs::PF, 48),
+    Op::Extract(49, 35, 0, Width::new(32)),
+];
+
+/// Table 97.
+static T97: [Op; 4] = [
+    Op::Set(regs::AF, 39),
+    Op::Get(40, regs::PF),
+    Op::Set(regs::PF, 40),
+    Op::Extract(41, 27, 0, Width::new(32)),
+];
+
+/// Table 98.
+static T98: [Op; 4] = [
+    Op::Set(regs::AF, 47),
+    Op::Get(48, regs::PF),
+    Op::Set(regs::PF, 48),
+    Op::Extract(49, 35, 0, Width::new(16)),
+];
+
+/// Table 99.
+static T99: [Op; 4] = [
+    Op::Set(regs::AF, 39),
+    Op::Get(40, regs::PF),
+    Op::Set(regs::PF, 40),
+    Op::Extract(41, 27, 0, Width::new(16)),
+];
+
+/// Table 100.
+static T100: [Op; 2] = [Op::Set(regs::PF, 71), Op::Get(72, regs::ZF)];
+
+/// Table 101.
+static T101: [Op; 3] = [
+    Op::Get(85, regs::ZF),
+    Op::Konst(86, Width::new(1), 0x0u128),
+    Op::Cmp(87, CmpOp::Eq, 85, 86),
+];
+
+/// Table 102.
+static T102: [Op; 3] = [
+    Op::Set(regs::PF, 63),
+    Op::Get(64, regs::ZF),
+    Op::Select(65, 64, 25, 23),
+];
+
+/// Table 103.
+static T103: [Op; 3] = [
+    Op::Get(66, regs::ZF),
+    Op::Konst(67, Width::new(1), 0x0u128),
+    Op::Cmp(68, CmpOp::Eq, 66, 67),
+];
+
+/// Table 104.
+static T104: [Op; 3] = [
+    Op::Get(84, regs::ZF),
+    Op::Konst(85, Width::new(1), 0x0u128),
+    Op::Cmp(86, CmpOp::Eq, 84, 85),
+];
+
+/// Table 105.
+static T105: [Op; 7] = [
+    Op::Extract(52, 51, 0, Width::new(1)),
+    Op::Set(regs::CF, 52),
+    Op::Konst(53, Width::new(32), 0x1u128),
+    Op::Bin(54, BinOp::Shl, 53, 38),
+    Op::Not(55, 54),
+    Op::Bin(56, BinOp::And, 50, 55),
+    Op::Konst(57, Width::new(32), 0x0u128),
+];
+
+/// Table 106.
+static T106: [Op; 3] = [
+    Op::Not(30, 29),
+    Op::Bin(31, BinOp::And, 25, 30),
+    Op::Konst(32, Width::new(32), 0x0u128),
+];
+
+/// Table 107.
+static T107: [Op; 7] = [
+    Op::Extract(52, 51, 0, Width::new(1)),
+    Op::Set(regs::CF, 52),
+    Op::Konst(53, Width::new(16), 0x1u128),
+    Op::Bin(54, BinOp::Shl, 53, 38),
+    Op::Not(55, 54),
+    Op::Bin(56, BinOp::And, 50, 55),
+    Op::Konst(57, Width::new(16), 0x0u128),
+];
+
+/// Table 108.
+static T108: [Op; 3] = [
+    Op::Not(30, 29),
+    Op::Bin(31, BinOp::And, 25, 30),
+    Op::Konst(32, Width::new(16), 0x0u128),
+];
+
+/// Table 109.
+static T109: [Op; 7] = [
+    Op::Extract(52, 51, 0, Width::new(1)),
+    Op::Set(regs::CF, 52),
+    Op::Konst(53, Width::new(64), 0x1u128),
+    Op::Bin(54, BinOp::Shl, 53, 38),
+    Op::Not(55, 54),
+    Op::Bin(56, BinOp::And, 50, 55),
+    Op::Konst(57, Width::new(64), 0x0u128),
+];
+
+/// Table 110.
+static T110: [Op; 3] = [
+    Op::Not(30, 29),
+    Op::Bin(31, BinOp::And, 25, 30),
+    Op::Konst(32, Width::new(64), 0x0u128),
+];
+
+/// Table 111.
+static T111: [Op; 3] = [
+    Op::Bin(112, BinOp::LShr, 53, 111),
+    Op::Extract(113, 112, 0, Width::new(1)),
+    Op::Not(114, 113),
+];
+
+/// Table 112.
+static T112: [Op; 2] = [
+    Op::Bin(118, BinOp::And, 53, 117),
+    Op::Zext(119, 114, Width::new(32)),
+];
+
+/// Table 113.
+static T113: [Op; 2] = [
+    Op::Bin(69, BinOp::And, 30, 68),
+    Op::Zext(70, 65, Width::new(32)),
+];
+
+/// Table 114.
+static T114: [Op; 2] = [
+    Op::Bin(118, BinOp::And, 53, 117),
+    Op::Zext(119, 114, Width::new(16)),
+];
+
+/// Table 115.
+static T115: [Op; 2] = [
+    Op::Bin(69, BinOp::And, 30, 68),
+    Op::Zext(70, 65, Width::new(16)),
+];
+
+/// Table 116.
+static T116: [Op; 2] = [
+    Op::Bin(118, BinOp::And, 53, 117),
+    Op::Zext(119, 114, Width::new(64)),
+];
+
+/// Table 117.
+static T117: [Op; 2] = [
+    Op::Bin(69, BinOp::And, 30, 68),
+    Op::Zext(70, 65, Width::new(64)),
+];
+
+/// Table 118.
+static T118: [Op; 3] = [
+    Op::Set(regs::AF, 76),
+    Op::Get(77, regs::PF),
+    Op::Set(regs::PF, 77),
+];
+
+/// Table 119.
+static T119: [Op; 3] = [
+    Op::Zext(22, 21, Width::W128),
+    Op::Konst(23, Width::new(128), 32u128),
+    Op::Bin(24, BinOp::SRem, 22, 23),
+];
+
+/// Table 120.
+static T120: [Op; 3] = [
+    Op::Zext(22, 21, Width::W128),
+    Op::Konst(23, Width::new(128), 16u128),
+    Op::Bin(24, BinOp::SRem, 22, 23),
+];
+
+/// Table 121.
+static T121: [Op; 3] = [
+    Op::Zext(22, 21, Width::W128),
+    Op::Konst(23, Width::new(128), 64u128),
+    Op::Bin(24, BinOp::SRem, 22, 23),
+];
+
+/// Table 122.
+static T122: [Op; 2] = [Op::Not(29, 28), Op::Konst(30, Width::new(32), 0x1u128)];
+
+/// Table 123.
+static T123: [Op; 4] = [
+    Op::Konst(85, Width::new(1), 0x0u128),
+    Op::Set(regs::AF, 85),
+    Op::Konst(86, Width::new(1), 0x0u128),
+    Op::Set(regs::PF, 86),
+];
+
+/// Table 124.
+static T124: [Op; 2] = [Op::Not(21, 20), Op::Konst(22, Width::new(32), 0x1u128)];
+
+/// Table 125.
+static T125: [Op; 4] = [
+    Op::Konst(77, Width::new(1), 0x0u128),
+    Op::Set(regs::AF, 77),
+    Op::Konst(78, Width::new(1), 0x0u128),
+    Op::Set(regs::PF, 78),
+];
+
+/// Table 126.
+static T126: [Op; 2] = [Op::Not(29, 28), Op::Konst(30, Width::new(16), 0x1u128)];
+
+/// Table 127.
+static T127: [Op; 2] = [Op::Not(21, 20), Op::Konst(22, Width::new(16), 0x1u128)];
+
+/// Table 128.
+static T128: [Op; 7] = [
+    Op::Konst(29, Width::new(64), 0x0u128),
+    Op::Cmp(30, CmpOp::Ne, 28, 29),
+    Op::Not(31, 30),
+    Op::Not(32, 28),
+    Op::Konst(33, Width::new(64), 0x1u128),
+    Op::Bin(34, BinOp::Sub, 28, 33),
+    Op::Bin(35, BinOp::And, 32, 34),
+];
+
+/// Table 129.
+static T129: [Op; 7] = [
+    Op::Konst(21, Width::new(64), 0x0u128),
+    Op::Cmp(22, CmpOp::Ne, 20, 21),
+    Op::Not(23, 22),
+    Op::Not(24, 20),
+    Op::Konst(25, Width::new(64), 0x1u128),
+    Op::Bin(26, BinOp::Sub, 20, 25),
+    Op::Bin(27, BinOp::And, 24, 26),
+];
+
+/// Table 130.
+static T130: [Op; 4] = [
+    Op::Konst(83, Width::new(1), 0x0u128),
+    Op::Set(regs::AF, 83),
+    Op::Konst(84, Width::new(1), 0x0u128),
+    Op::Set(regs::PF, 84),
+];
+
+/// Table 131.
+static T131: [Op; 4] = [
+    Op::Konst(75, Width::new(1), 0x0u128),
+    Op::Set(regs::AF, 75),
+    Op::Konst(76, Width::new(1), 0x0u128),
+    Op::Set(regs::PF, 76),
+];
+
+/// Table 132.
+static T132: [Op; 2] = [
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 100, 0, Width::new(32)),
+];
+
+/// Table 133.
+static T133: [Op; 2] = [
+    Op::Concat(116, 115, 114),
+    Op::Extract(117, 92, 0, Width::new(32)),
+];
+
+/// Table 134.
+static T134: [Op; 3] = [
+    Op::Set(regs::AF, 101),
+    Op::Konst(102, Width::new(1), 0x0u128),
+    Op::Set(regs::PF, 102),
+];
+
+/// Table 135.
+static T135: [Op; 3] = [
+    Op::Set(regs::AF, 93),
+    Op::Konst(94, Width::new(1), 0x0u128),
+    Op::Set(regs::PF, 94),
+];
+
+/// Table 136.
+static T136: [Op; 2] = [
+    Op::Sext(30, 29, Width::new(64)),
+    Op::Extract(31, 30, 0, Width::new(32)),
+];
+
+/// Table 137.
+static T137: [Op; 2] = [
+    Op::Sext(22, 21, Width::new(64)),
+    Op::Extract(23, 22, 0, Width::new(32)),
+];
+
+/// Table 138.
+static T138: [Op; 2] = [
+    Op::Sext(30, 29, Width::new(64)),
+    Op::Extract(31, 30, 0, Width::new(16)),
+];
+
+/// Table 139.
+static T139: [Op; 2] = [
+    Op::Sext(22, 21, Width::new(64)),
+    Op::Extract(23, 22, 0, Width::new(16)),
+];
+
+/// Table 140.
+static T140: [Op; 24] = [
+    Op::Konst(45, Width::new(1), 0x0u128),
+    Op::Concat(46, 45, 31),
+    Op::Konst(47, Width::new(1), 0x0u128),
+    Op::Concat(48, 47, 32),
+    Op::Bin(49, BinOp::Add, 46, 48),
+    Op::Extract(50, 49, 8, Width::new(1)),
+    Op::Set(regs::CF, 50),
+    Op::Extract(51, 31, 7, Width::new(1)),
+    Op::Extract(52, 32, 7, Width::new(1)),
+    Op::Bin(53, BinOp::Xor, 51, 52),
+    Op::Not(54, 53),
+    Op::Extract(55, 33, 7, Width::new(1)),
+    Op::Extract(56, 31, 7, Width::new(1)),
+    Op::Bin(57, BinOp::Xor, 55, 56),
+    Op::And(58, 54, 57),
+    Op::Set(regs::OF, 58),
+    Op::Extract(59, 31, 0, Width::new(4)),
+    Op::Konst(60, Width::new(1), 0x0u128),
+    Op::Concat(61, 60, 59),
+    Op::Extract(62, 32, 0, Width::new(4)),
+    Op::Konst(63, Width::new(1), 0x0u128),
+    Op::Concat(64, 63, 62),
+    Op::Bin(65, BinOp::Add, 61, 64),
+    Op::Extract(66, 65, 4, Width::new(1)),
+];
+
+/// Table 141.
+static T141: [Op; 5] = [
+    Op::Select(1283, 1279, 1281, 1282),
+    Op::Konst(1284, Width::new(128), 1u128),
+    Op::Cmp(1285, CmpOp::Eq, 1270, 1284),
+    Op::Konst(1287, Width::new(1), 0x1u128),
+    Op::Konst(1288, Width::new(1), 0x0u128),
+];
+
+/// Table 142.
+static T142: [Op; 5] = [
+    Op::Select(1211, 1207, 1209, 1210),
+    Op::Konst(1212, Width::new(128), 1u128),
+    Op::Cmp(1213, CmpOp::Eq, 1198, 1212),
+    Op::Konst(1215, Width::new(1), 0x1u128),
+    Op::Konst(1216, Width::new(1), 0x0u128),
+];
+
+/// Table 143.
+static T143: [Op; 2] = [
+    Op::Konst(56, Width::new(1), 0x1u128),
+    Op::Set(regs::MMX_LAST, 56),
+];
+
+/// Table 144.
+static T144: [Op; 2] = [
+    Op::Konst(48, Width::new(1), 0x1u128),
+    Op::Set(regs::MMX_LAST, 48),
+];
+
+/// Table 145.
+static T145: [Op; 3] = [
+    Op::Bin(31, BinOp::LShr, 28, 30),
+    Op::Extract(32, 31, 0, Width::new(16)),
+    Op::Zext(33, 32, Width::new(32)),
+];
+
+/// Table 146.
+static T146: [Op; 3] = [
+    Op::Bin(37, BinOp::LShr, 30, 36),
+    Op::Extract(38, 37, 0, Width::new(16)),
+    Op::Zext(39, 38, Width::new(32)),
+];
+
+/// Table 147.
+static T147: [Op; 4] = [
+    Op::Get(89, regs::MXCSR),
+    Op::Extract(90, 89, 17, Width::new(1)),
+    Op::Konst(91, Width::new(1), 0x0u128),
+    Op::Cmp(92, CmpOp::Eq, 90, 91),
+];
+
+/// Table 148.
+static T148: [Op; 8] = [
+    Op::Bin(94, BinOp::Add, 87, 93),
+    Op::Extract(95, 94, 47, Width::new(17)),
+    Op::Konst(96, Width::new(17), 0x0u128),
+    Op::Cmp(97, CmpOp::Ne, 95, 96),
+    Op::Konst(98, Width::new(17), 0x1ffffu128),
+    Op::Cmp(99, CmpOp::Ne, 95, 98),
+    Op::And(100, 97, 99),
+    Op::And(101, 92, 100),
+];
+
+/// Table 149.
+static T149: [Op; 6] = [
+    Op::Zext(106, 94, Width::W128),
+    Op::Konst(107, Width::new(128), 16u128),
+    Op::Bin(108, BinOp::SRem, 106, 107),
+    Op::Konst(109, Width::new(128), 0u128),
+    Op::Cmp(110, CmpOp::Ne, 108, 109),
+    Op::And(111, 92, 110),
+];
+
+/// Table 150.
+static T150: [Op; 2] = [
+    Op::Extract(93, 92, 0, Width::new(64)),
+    Op::Extract(94, 92, 64, Width::new(64)),
+];
+
+/// Table 151.
+static T151: [Op; 4] = [
+    Op::Bin(96, BinOp::Xor, 95, 93),
+    Op::Konst(97, Width::new(64), 0x0u128),
+    Op::Cmp(98, CmpOp::Ne, 96, 97),
+    Op::Not(99, 98),
+];
+
+/// Table 152.
+static T152: [Op; 5] = [
+    Op::Bin(101, BinOp::Xor, 100, 94),
+    Op::Konst(102, Width::new(64), 0x0u128),
+    Op::Cmp(103, CmpOp::Ne, 101, 102),
+    Op::Not(104, 103),
+    Op::And(105, 99, 104),
+];
+
+/// Table 153.
+static T153: [Op; 2] = [Op::Concat(108, 106, 107), Op::Select(109, 105, 108, 92)];
+
+/// Table 154.
+static T154: [Op; 2] = [
+    Op::Extract(143, 142, 0, Width::new(32)),
+    Op::Extract(144, 142, 32, Width::new(32)),
+];
+
+/// Table 155.
+static T155: [Op; 4] = [
+    Op::Bin(146, BinOp::Xor, 145, 143),
+    Op::Konst(147, Width::new(32), 0x0u128),
+    Op::Cmp(148, CmpOp::Ne, 146, 147),
+    Op::Not(149, 148),
+];
+
+/// Table 156.
+static T156: [Op; 5] = [
+    Op::Bin(151, BinOp::Xor, 150, 144),
+    Op::Konst(152, Width::new(32), 0x0u128),
+    Op::Cmp(153, CmpOp::Ne, 151, 152),
+    Op::Not(154, 153),
+    Op::And(155, 149, 154),
+];
+
+/// Table 157.
+static T157: [Op; 2] = [Op::Concat(158, 156, 157), Op::Select(159, 155, 158, 142)];
+
+/// Table 158.
+static T158: [Op; 4] = [
+    Op::Konst(77, Width::new(16), 0x0u128),
+    Op::Set(regs::FTW, 77),
+    Op::Konst(78, Width::new(1), 0x1u128),
+    Op::Set(regs::MMX_LAST, 78),
+];
+
+/// Table 159.
+static T159: [Op; 4] = [
+    Op::Konst(72, Width::new(16), 0x0u128),
+    Op::Set(regs::FTW, 72),
+    Op::Konst(73, Width::new(1), 0x1u128),
+    Op::Set(regs::MMX_LAST, 73),
+];
+
+/// Table 160.
+static T160: [Op; 2] = [
+    Op::Extract(127, 122, 0, Width::new(112)),
+    Op::Concat(128, 126, 127),
+];
+
+/// Table 161.
+static T161: [Op; 3] = [
+    Op::Bin(96, BinOp::LShr, 95, 38),
+    Op::Extract(97, 92, 0, Width::new(112)),
+    Op::Concat(98, 96, 97),
+];
+
+/// Table 162.
+static T162: [Op; 3] = [
+    Op::Set(regs::FTW, 61),
+    Op::Konst(62, Width::new(1), 0x1u128),
+    Op::Set(regs::MMX_LAST, 62),
+];
+
+/// Table 163.
+static T163: [Op; 3] = [
+    Op::Set(regs::FTW, 56),
+    Op::Konst(57, Width::new(1), 0x1u128),
+    Op::Set(regs::MMX_LAST, 57),
+];
+
+/// Table 164.
+static T164: [Op; 4] = [
+    Op::Extract(93, 92, 0, Width::new(32)),
+    Op::Bin(94, BinOp::LShr, 93, 68),
+    Op::Extract(95, 90, 0, Width::new(96)),
+    Op::Concat(96, 94, 95),
+];
+
+/// Table 165.
+static T165: [Op; 4] = [
+    Op::Extract(63, 62, 0, Width::new(32)),
+    Op::Bin(64, BinOp::LShr, 63, 38),
+    Op::Extract(65, 60, 0, Width::new(96)),
+    Op::Concat(66, 64, 65),
+];

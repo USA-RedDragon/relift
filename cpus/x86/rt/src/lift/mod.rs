@@ -8,6 +8,7 @@ pub mod encoding;
 pub mod encoding64;
 pub mod fp;
 pub mod rt;
+pub mod tab;
 
 use core::fmt;
 
