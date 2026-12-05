@@ -11,6 +11,7 @@ publish.workspace = true
 band = "3"
 
 [dependencies]
+relift-cpu-ppc = { workspace = true }
 relift-sail = { workspace = true }
 
 [lints]

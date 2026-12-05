@@ -226,6 +226,7 @@ fn build_group(m: &mut Model) -> Vec<String> {
 }
 
 fn load(lib: &str, dir: &str) -> Result<(Model, Vec<Enc>), String> {
+    cut::check_slots()?;
     let mut m = Model::load(Path::new(lib), Path::new(dir), FILES).map_err(|e| e.to_string())?;
     let ctors = build_group(&mut m);
     let mut seen: HashMap<String, usize> = HashMap::new();
