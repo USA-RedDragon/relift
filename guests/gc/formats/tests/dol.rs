@@ -9,14 +9,14 @@ const UART: &[u8] = include_bytes!("prog/uart.dol");
 fn reads_the_devkitppc_dol() {
     let d = Dol::parse(UART).expect("a DOL");
     assert_eq!(d.entry, 0x8000_3100);
-    // elf2dol starts the text section at 0x80000000, zero up to the entry.
+    // One text section from the entry, one data section after it.
     let s = d.sections[0];
-    assert!(s.text && s.addr == 0x8000_0000);
+    assert!(s.text && s.addr == 0x8000_3100);
+    assert!(!d.sections[1].text && d.sections[1].addr >= s.addr + s.size);
     assert!(d.sections.iter().all(|s| s.size % 32 == 0));
-    let at = (d.entry - s.addr) as usize;
     let code = d.bytes(UART, &s);
     // _start: lis r1, 0x816f
-    assert_eq!(&code[at..at + 4], &[0x3c, 0x20, 0x81, 0x6f]);
+    assert_eq!(&code[..4], &[0x3c, 0x20, 0x81, 0x6f]);
 }
 
 fn header() -> Vec<u8> {

@@ -1,0 +1,193 @@
+//! The spike programs as emitted C: each test DOL is lifted by
+//! [`relift_gc::program::lift`] (discovery from the entry with the Gekko
+//! frontend, the C emitter with the GameCube address map), compiled with
+//! clang against the runtime's GameCube program (`runtime/guests/gc/run`,
+//! built by `make` into a scratch folder), run to its halt, and its debug
+//! UART output compared with the same expected lines the interpreter test
+//! checks (`uart-dolphin.txt`, `ps-expected.txt`). Skipped with a note when
+//! clang or make is not on `PATH`.
+
+use std::path::{Path, PathBuf};
+
+const UART: &[u8] = include_bytes!("../../formats/tests/prog/uart.dol");
+const UART_DOLPHIN: &str = include_str!("../../formats/tests/prog/uart-dolphin.txt");
+const PS: &[u8] = include_bytes!("../../formats/tests/prog/ps.dol");
+const PS_EXPECTED: &str = include_str!("../../formats/tests/prog/ps-expected.txt");
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+/// A scratch folder under the target dir, emptied.
+fn scratch(name: &str) -> PathBuf {
+    let base = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root().join("target"), PathBuf::from)
+        .join("gc-emitted")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("the scratch folder is creatable");
+    base
+}
+
+fn run_ok(cmd: &mut std::process::Command, what: &str) {
+    let out = cmd.output().unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert!(
+        out.status.success(),
+        "{what} failed:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The runtime's libraries for the GameCube program, built once per test
+/// run into `<scratch>/rt`.
+fn runtime(build: &Path) -> Vec<PathBuf> {
+    let libs = [
+        "librelift_gc_run.a",
+        "librelift_gc.a",
+        "librelift_ppc.a",
+        "librelift_core.a",
+    ];
+    let targets: Vec<String> = libs
+        .iter()
+        .map(|l| build.join(l).display().to_string())
+        .collect();
+    run_ok(
+        relift_proc::command("make")
+            .current_dir(root().join("runtime"))
+            .arg("-j8")
+            .arg(format!("BUILD={}", build.display()))
+            .args(&targets),
+        "make (the runtime)",
+    );
+    libs.iter().map(|l| build.join(l)).collect()
+}
+
+const MAIN_C: &str = r#"
+#include "gcmain.h"
+extern const rl_unit rl_gc_unit;
+extern const unsigned char rl_gc_dol[];
+extern const unsigned long rl_gc_dol_len;
+int main(int argc, char **argv)
+{
+    const rl_unit *units[] = {&rl_gc_unit};
+    rl_gc_program p = {units, 1, rl_gc_dol, rl_gc_dol_len};
+    return rl_gc_main(&p, argc, argv);
+}
+"#;
+
+/// Lifts `dol`, builds the program in `dir` and runs it; gives its UART
+/// lines.
+fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<String> {
+    let lifted = relift_gc::program::lift(dol).expect("a DOL");
+    assert!(
+        lifted.failures.is_empty(),
+        "instructions that do not lift: {:#x?}",
+        lifted.failures
+    );
+    assert_eq!(lifted.output.undefined, 0, "every instruction is expressed");
+    let mut sources = Vec::new();
+    for f in &lifted.output.files {
+        let p = dir.join(&f.name);
+        relift_cache::write_if_changed(&p, f.text.as_bytes()).expect("writes the emitted C");
+        if f.name.ends_with(".c") {
+            sources.push(p);
+        }
+    }
+    let mut dol_c = String::from("const unsigned char rl_gc_dol[] = {");
+    for b in dol {
+        dol_c.push_str(&format!("{b},"));
+    }
+    dol_c.push_str(&format!(
+        "}};\nconst unsigned long rl_gc_dol_len = {}ul;\n",
+        dol.len()
+    ));
+    for (name, text) in [("main.c", MAIN_C), ("dol.c", dol_c.as_str())] {
+        let p = dir.join(name);
+        relift_cache::write_if_changed(&p, text.as_bytes()).expect("writes the harness");
+        sources.push(p);
+    }
+    let rtd = root().join("runtime");
+    let exe = dir.join("prog");
+    let mut cmd = relift_proc::command(cc);
+    cmd.args([
+        "-std=c11",
+        "-O1",
+        "-w",
+        "-D_GNU_SOURCE",
+        "-fno-strict-aliasing",
+    ])
+    .args(
+        [
+            "core/include",
+            "core",
+            "cpus/ppc/include",
+            "cpus/ppc",
+            "guests/gc",
+            "guests/gc/run",
+            "guests/gc/run/include",
+        ]
+        .iter()
+        .map(|i| format!("-I{}", rtd.join(i).display())),
+    )
+    .arg(format!("-I{}", dir.display()))
+    .args(&sources)
+    .args(rt)
+    .args(["-lpthread", "-lm", "-o"])
+    .arg(&exe);
+    run_ok(&mut cmd, "clang (the program)");
+    let uart = dir.join("uart.txt");
+    run_ok(
+        relift_proc::command(&exe).arg("--uart").arg(&uart),
+        "the program",
+    );
+    let text = std::fs::read(&uart).expect("the UART output");
+    String::from_utf8_lossy(&text)
+        .split(['\r', '\n'])
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn differences(got: &[String], want: &str) -> Vec<String> {
+    let want: Vec<&str> = want.lines().collect();
+    let mut d: Vec<String> = (0..got.len().max(want.len()))
+        .filter(|&i| got.get(i).map(String::as_str) != want.get(i).copied())
+        .map(|i| {
+            format!(
+                "{}: emitted {:?}, expected {:?}",
+                i + 1,
+                got.get(i),
+                want.get(i)
+            )
+        })
+        .collect();
+    d.truncate(40);
+    d
+}
+
+#[test]
+fn the_test_dols_as_emitted_c_print_the_expected_lines() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    };
+    if relift_build::find_tool("make").is_none() {
+        eprintln!("skipped: no make on PATH");
+        return;
+    }
+    let base = scratch("run");
+    let rt = runtime(&base.join("rt"));
+    for (name, dol, want) in [("uart", UART, UART_DOLPHIN), ("ps", PS, PS_EXPECTED)] {
+        let dir = base.join(name);
+        std::fs::create_dir_all(&dir).expect("the program folder is creatable");
+        let got = build_and_run(&cc, dol, &dir, &rt);
+        let d = differences(&got, want);
+        assert!(
+            d.is_empty(),
+            "{name}.dol: {} lines, differences:\n{}",
+            got.len(),
+            d.join("\n")
+        );
+    }
+}

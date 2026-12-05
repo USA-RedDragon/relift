@@ -1791,10 +1791,15 @@ dependencies = [
 name = "relift-gc"
 version = "0.1.0"
 dependencies = [
+ "relift-analyze",
+ "relift-build",
+ "relift-cache",
  "relift-cpu-ppc",
+ "relift-emit",
  "relift-gc-formats",
  "relift-guest",
  "relift-ir",
+ "relift-proc",
 ]
 
 [[package]]
