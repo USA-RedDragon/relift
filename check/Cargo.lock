@@ -419,6 +419,7 @@ version = "0.1.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
+ "relift-rtables",
 ]
 
 [[package]]
@@ -462,6 +463,13 @@ version = "0.1.0"
 [[package]]
 name = "relift-proc"
 version = "0.1.0"
+
+[[package]]
+name = "relift-rtables"
+version = "0.1.0"
+dependencies = [
+ "relift-ir",
+]
 
 [[package]]
 name = "rustc-hash"
