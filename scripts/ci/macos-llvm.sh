@@ -14,7 +14,7 @@ done
 have() {
   local t d
   for t in llvm-mc llvm-objcopy ld.lld; do
-    for d in "${dirs[@]}"; do
+    for d in ${dirs[@]+"${dirs[@]}"}; do
       [ -x "$d/$t" ] && continue 2
     done
     return 1
@@ -26,8 +26,8 @@ if ! have; then
   have || { echo "macos-llvm: llvm-mc, llvm-objcopy or ld.lld still missing" >&2; exit 1; }
 fi
 path=$PATH
-for d in "${dirs[@]}"; do
+for d in ${dirs[@]+"${dirs[@]}"}; do
   path=$path:$d
 done
 [ -z "${GITHUB_ENV:-}" ] || echo "PATH=$path" >>"$GITHUB_ENV"
-printf '%s\n' "${dirs[@]}"
+printf '%s\n' ${dirs[@]+"${dirs[@]}"}
