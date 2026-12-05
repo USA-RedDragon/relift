@@ -32,3 +32,7 @@ cargo fmt $pkgs
 "$gen" split cpus/x86/templates/*/src/lib.rs
 # shellcheck disable=SC2086
 cargo fmt $pkgs
+# Runs of builder statements become tables the template runtime runs.
+"$gen" tables cpus/x86/templates/*/src/lib.rs
+# shellcheck disable=SC2086
+cargo fmt $pkgs

@@ -11,6 +11,7 @@
 //! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR REPO_ROOT MISSING_TXT
 //! relift-cpu-x86-gen kat|kat-fp|kat-avx SAIL_LIB MODEL_DIR RUNNER OUT_DIR
 //! relift-cpu-x86-gen split FILE...
+//! relift-cpu-x86-gen tables FILE...
 //! ```
 //!
 //! A command with the suffix `64` (`gen64`, `try64`, `missing64`,
@@ -31,6 +32,7 @@ mod kat_avx;
 mod kat_avx64;
 mod kat_fp;
 mod outline;
+mod tables;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -856,7 +858,12 @@ fn main() -> ExitCode {
         );
         ExitCode::from(2)
     };
-    if args.get(1).map(String::as_str) == Some("split") {
+    let pass: Option<fn(&str) -> String> = match args.get(1).map(String::as_str) {
+        Some("split") => Some(split_file),
+        Some("tables") => Some(tables::tables),
+        _ => None,
+    };
+    if let Some(pass) = pass {
         for path in &args[2..] {
             let text = match std::fs::read_to_string(path) {
                 Ok(t) => t,
@@ -865,8 +872,7 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            if let Err(e) =
-                relift_cache::write_if_changed(Path::new(path), split_file(&text).as_bytes())
+            if let Err(e) = relift_cache::write_if_changed(Path::new(path), pass(&text).as_bytes())
             {
                 eprintln!("{path}: {e}");
                 return ExitCode::FAILURE;
