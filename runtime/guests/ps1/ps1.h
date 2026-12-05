@@ -13,7 +13,8 @@
  * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
  * into the I/O window through rl_ps1_set_io. Memory is little-endian.
  *
- * The CD-ROM controller (cdrom.c, with disc images from disc.c), the
+ * The SPU's registers, sound RAM and transfers (spu.c; voices, reverb and
+ * audio output not yet), the CD-ROM controller (cdrom.c, with disc images from disc.c), the
  * GPU's command side (gpu.c: GP0 gathering, GP1, GPUSTAT; drawing
  * is a renderer's), the DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock sources only: the dot clock
  * and hblank sources and the timer 0 and 1 sync modes need the GPU) and
@@ -22,8 +23,11 @@
  *
  * Facts: psx-spx "Memory Map", "Memory Control", "Cache Control" and
  * "Interrupts", "Timers",
- * "DMA Channels", "GPU" and
- * "CDROM Drive".
+ * "DMA Channels", "GPU",
+ * "CDROM Drive" and "Sound Processing Unit (SPU)". The SPU's bus is 16
+ * bits: an 8-bit write to an odd address is dropped, one to an even
+ * address writes the value's low halfword, and a 32-bit write is two
+ * halfword writes.
  */
 #ifndef RELIFT_PS1_H
 #define RELIFT_PS1_H
@@ -70,6 +74,9 @@ enum {
     RL_PS1_DMA_BASE = 0x1F801080u,
     /** @brief The CD-ROM controller's four banked byte registers. */
     RL_PS1_CDROM = 0x1F801800u,
+    /** @brief The SPU's registers, 0x1F801C00 to 0x1F801FFF. */
+    RL_PS1_SPU_BASE = 0x1F801C00u,
+    RL_PS1_SPU_END = 0x1F802000u,
     /** @brief GP0 (write) and GPUREAD (read). */
     RL_PS1_GP0 = 0x1F801810u,
     /** @brief GP1 (write) and GPUSTAT (read). */
@@ -213,6 +220,11 @@ typedef struct rl_ps1_dma_port {
 } rl_ps1_dma_port;
 /** @brief Installs the device side of DMA channel ch (0 MDEC in, 1 MDEC out, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO); NULL removes it. Channel 6 (OTC) needs none. */
 RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma_port *port);
+
+/** @brief Bytes of the SPU's sound RAM. */
+#define RL_PS1_SPU_RAM 0x80000u
+/** @brief The SPU's sound RAM (tests and debuggers). */
+RL_RUNTIME_API const uint8_t *rl_ps1_spu_ram(const rl_ps1 *m);
 
 /** @brief Bytes of a raw CD sector. */
 #define RL_PS1_SECTOR_SIZE 2352u

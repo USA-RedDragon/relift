@@ -52,6 +52,18 @@ typedef struct ps1_cd_response {
     uint8_t bytes[16];
 } ps1_cd_response;
 
+/** @brief The SPU: its registers by halfword, sound RAM, the data FIFO, the transfer address, STATX and the steps taken. */
+typedef struct ps1_spu {
+    uint16_t regs[0x200];
+    uint8_t ram[RL_PS1_SPU_RAM];
+    uint16_t fifo[32];
+    uint32_t nfifo;
+    uint32_t addr;
+    uint16_t statx;
+    uint64_t steps;
+    rl_event event;
+} ps1_spu;
+
 /** @brief The CD-ROM controller and drive. */
 typedef struct ps1_cdrom {
     rl_ps1_disc *disc;
@@ -108,6 +120,7 @@ struct rl_ps1 {
     ps1_gpu gpu;
     rl_ps1_gpu_sink gpu_sink;
     ps1_cdrom cd;
+    ps1_spu spu;
     uint32_t dpcr;
     uint32_t dicr;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
@@ -153,5 +166,14 @@ uint8_t ps1_cdrom_read(rl_ps1 *m, uint32_t paddr);
 void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t value);
 /** @brief Prepares GetID's second response for the inserted disc. */
 void ps1_cd_getid(rl_ps1 *m);
+
+/** @brief The SPU at reset: registers and sound RAM zero. */
+void ps1_spu_reset(rl_ps1 *m);
+/** @brief Makes the SPU DMA channel 4's device. */
+void ps1_spu_attach(rl_ps1 *m);
+/** @brief A halfword read of the SPU's registers. */
+uint16_t ps1_spu_read16(rl_ps1 *m, uint32_t paddr);
+/** @brief A halfword write of the SPU's registers. */
+void ps1_spu_write16(rl_ps1 *m, uint32_t paddr, uint16_t value);
 
 #endif

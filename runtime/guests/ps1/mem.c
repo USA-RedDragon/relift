@@ -55,6 +55,8 @@ rl_ps1 *rl_ps1_create(void)
     ps1_gpu_attach(m);
     ps1_cdrom_reset(m);
     ps1_cdrom_attach(m);
+    ps1_spu_reset(m);
+    ps1_spu_attach(m);
     m->ram_size = 0x00000B88u;
     return m;
 }
@@ -62,7 +64,7 @@ rl_ps1 *rl_ps1_create(void)
 void rl_ps1_destroy(rl_ps1 *m)
 {
     if (m && m->s) {
-        rl_event *ev[] = {&m->timer_event[0], &m->timer_event[1], &m->timer_event[2], &m->cd.event};
+        rl_event *ev[] = {&m->timer_event[0], &m->timer_event[1], &m->timer_event[2], &m->cd.event, &m->spu.event};
         for (size_t i = 0; i < sizeof ev / sizeof ev[0]; i++)
             if (rl_event_queued(ev[i]))
                 rl_sched_cancel(m->s, ev[i]);
@@ -224,6 +226,15 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = reg_read(w, paddr, size);
             return true;
         }
+        if (paddr >= RL_PS1_SPU_BASE && paddr < RL_PS1_SPU_END) {
+            uint32_t w = ps1_spu_read16(m, paddr & ~1u);
+            if (size == 4)
+                w |= (uint32_t)ps1_spu_read16(m, (paddr & ~1u) + 2u) << 16;
+            else if (size == 1)
+                w = (w >> (8u * (paddr & 1u))) & 0xFFu;
+            *value = w;
+            return true;
+        }
         if (paddr >= RL_PS1_CDROM && paddr < RL_PS1_CDROM + 4u) {
             uint32_t w = 0;
             for (uint32_t i = 0; i < size; i++)
@@ -295,6 +306,14 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
             uint32_t w = 0;
             ps1_dma_read(m, paddr & ~3u, &w);
             return ps1_dma_write(m, paddr & ~3u, reg_write(w, paddr, size, value));
+        }
+        if (paddr >= RL_PS1_SPU_BASE && paddr < RL_PS1_SPU_END) {
+            if (size == 1 && (paddr & 1u))
+                return true;
+            ps1_spu_write16(m, paddr & ~1u, (uint16_t)value);
+            if (size == 4)
+                ps1_spu_write16(m, (paddr & ~1u) + 2u, (uint16_t)(value >> 16));
+            return true;
         }
         if (paddr >= RL_PS1_CDROM && paddr < RL_PS1_CDROM + 4u) {
             for (uint32_t i = 0; i < size; i++)
