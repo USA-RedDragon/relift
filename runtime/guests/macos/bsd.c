@@ -814,6 +814,13 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return mac_getattrlist(a, r);
     case 228:
         return mac_fgetattrlist(a, r);
+    case 346:
+        r[0] = 0;
+        return mac_fstatfs(a[0], a[1]);
+    case 344:
+        return mac_getdirentries64(a[0], a[1], a[2], a[3], r);
+    case 461:
+        return mac_getattrlistbulk(a, r);
     case 550:
         r[0] = 0;
         return do_map_with_linking(a);

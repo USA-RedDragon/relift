@@ -617,3 +617,81 @@ TEST(chdir_and_fchdir_move_the_working_directory)
     mac.fds[fd].used = false;
     CHECK_EQ(mac_bsd(NULL, NULL, 13, f, r, &(int){ 0 }), 9);
 }
+
+/** getdirentries64 answers in the Mac's layout (runtime/tools/macos/dircap.txt): every entry once with its name, type
+ * and record length (25 + namlen + 7) & ~7, the end flag in the buffer's last 4 bytes when the read reached the end,
+ * then 0 bytes with base 0x7fffffff. fstatfs64 answers the record of the volume holding the directory. */
+TEST(getdirentries64_and_fstatfs64_answer_in_the_macs_layout)
+{
+    uint64_t m = fs_mem();
+    CHECK(m != 0);
+    char dir[64];
+    snprintf(dir, sizeof dir, "dirtest-%d", (int)getpid());
+    CHECK(mkdir(dir, 0755) == 0);
+    char p[128];
+    snprintf(p, sizeof p, "%s/a.txt", dir);
+    FILE *f = fopen(p, "w");
+    CHECK(f != NULL);
+    fclose(f);
+    snprintf(p, sizeof p, "%s/sub", dir);
+    CHECK(mkdir(p, 0755) == 0);
+    int fd = -1;
+    for (int i = 3; i < MAC_FDS; i++)
+        if (!mac.fds[i].used) {
+            fd = i;
+            break;
+        }
+    CHECK(fd > 0);
+    mac.fds[fd] = (mac_fd){ .used = true, .host = open(dir, O_RDONLY | O_DIRECTORY) };
+    snprintf(mac.fds[fd].path, sizeof mac.fds[fd].path, "%s", dir);
+    const uint64_t buf = m + 0x8000, basep = m + 0x7000;
+    uint64_t r[2] = { 0, 0 };
+    CHECK_EQ(mac_getdirentries64((uint64_t)fd, buf, 8192, basep, r), 0);
+    uint64_t n = r[0];
+    uint8_t b[8192];
+    rl_vm_kernel_read(&mac.vm, b, buf, sizeof b);
+    int seen = 0;
+    for (uint64_t at = 0; at < n;) {
+        uint16_t rec, namlen;
+        memcpy(&rec, b + at + 16, 2);
+        memcpy(&namlen, b + at + 18, 2);
+        CHECK_EQ(rec, (25u + namlen + 7u) & ~7u);
+        const char *name = (const char *)b + at + 21;
+        CHECK_EQ(strlen(name), namlen);
+        if (!strcmp(name, "a.txt")) {
+            seen |= 1;
+            CHECK_EQ(b[at + 20], 8);
+        }
+        if (!strcmp(name, "sub")) {
+            seen |= 2;
+            CHECK_EQ(b[at + 20], 4);
+        }
+        if (!strcmp(name, "."))
+            seen |= 4;
+        at += rec;
+    }
+    CHECK_EQ(seen, 7);
+    uint32_t flag;
+    memcpy(&flag, b + 8188, 4);
+    CHECK_EQ(flag, 1u);
+    int64_t base;
+    rl_vm_kernel_read(&mac.vm, &base, basep, 8);
+    CHECK_EQ(base, 0);
+    CHECK_EQ(mac_getdirentries64((uint64_t)fd, buf, 8192, basep, r), 0);
+    CHECK_EQ(r[0], 0u);
+    rl_vm_kernel_read(&mac.vm, &base, basep, 8);
+    CHECK_EQ(base, 0x7fffffff);
+    CHECK_EQ(mac_fstatfs((uint64_t)fd, m + 0x4000), 0);
+    struct stat st;
+    CHECK(stat(dir, &st) == 0);
+    uint32_t fsid;
+    rl_vm_kernel_read(&mac.vm, &fsid, m + 0x4000 + 48, 4);
+    CHECK_EQ(fsid, (uint32_t)st.st_dev);
+    close(mac.fds[fd].host);
+    mac.fds[fd].used = false;
+    CHECK_EQ(mac_fstatfs((uint64_t)fd, m + 0x4000), 9);
+    rmdir(p);
+    snprintf(p, sizeof p, "%s/a.txt", dir);
+    remove(p);
+    rmdir(dir);
+}
