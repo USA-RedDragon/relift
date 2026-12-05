@@ -32,6 +32,25 @@ const SYS: &[(&str, u32, &str)] = &[
     ("XERBC", 7, "XERBC"),
 ];
 
+/// Fails when a register of [`SYS`] has no slot of its name in the
+/// lifter's register file.
+pub fn check_slots() -> Result<(), String> {
+    for (name, w, _) in SYS {
+        let slot = name.to_ascii_lowercase();
+        match relift_cpu_ppc::regs::DECLS.iter().find(|d| d.name == slot) {
+            Some(d) if d.width.bits() == *w => {}
+            Some(d) => {
+                return Err(format!(
+                    "{name}: the slot is {} bits, the model's {w}",
+                    d.width.bits()
+                ));
+            }
+            None => return Err(format!("{name}: the register file has no slot {slot}")),
+        }
+    }
+    Ok(())
+}
+
 /// Every cut function.
 const CUT: &[&str] = &[
     "rGPR",

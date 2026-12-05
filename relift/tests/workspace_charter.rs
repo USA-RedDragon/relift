@@ -941,8 +941,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-ppc-gen",
-        why: "the PowerPC template generator over the Sail frontend, run by hand; nothing links it",
-        normal: &["relift-sail"],
+        why: "the PowerPC template generator over the lifter's profiles and the Sail frontend, run by hand; nothing links it",
+        normal: &["relift-cpu-ppc", "relift-sail"],
         dev: NONE,
         build: NONE,
     },
