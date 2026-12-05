@@ -997,6 +997,10 @@ RL_RUNTIME_API void rl_dispatch_set_image(const uint8_t *id);
 RL_RUNTIME_API void rl_units_reset(void);
 /** @brief Keeps a copy of the dispatch table for rl_dispatch_restore (first call only; later calls keep slots filled since). Returns 0 or -1. */
 RL_RUNTIME_API int rl_dispatch_keep(void);
+/** @brief As rl_dispatch_keep for the slots of guest [lo, lo+size) only: the code watch's cost per file mapping is its range, not the table (75M slots for an x86-64 program). rl_dispatch_drop keeps what it empties. 0 or -1. */
+RL_RUNTIME_API int rl_dispatch_keep_range(uint64_t lo, uint64_t size);
+/** @brief Slots read by the keeps so far (tests). */
+RL_RUNTIME_API uint64_t rl_dispatch_keep_scanned(void);
 /** @brief Empties the dispatch slots of guest [lo, lo+size). Lock-free: the code watch's fault hook calls it. */
 RL_RUNTIME_API void rl_dispatch_drop(uint64_t lo, uint64_t size);
 /** @brief Gives the dispatch slots of guest [lo, lo+size) the functions rl_dispatch_keep kept. */
