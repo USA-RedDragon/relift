@@ -23,6 +23,8 @@ enum {
     HOST_GET_CLOCK_SERVICE = 206,
     HOST_PRIORITY_INFO = 5,
     SEMAPHORE_CREATE = 3418,
+    MACH_VM_MAP = 4811,
+    KERN_NO_SPACE = 3,
     SEMAPHORE_DESTROY = 3419,
     CLOCK_GET_TIME = 1000,
     CLOCK_GET_ATTRIBUTES = 1001,
@@ -91,9 +93,40 @@ static uint32_t clock_time(uint64_t buf, uint32_t port, uint32_t local, int32_t 
     return 44;
 }
 
+/**
+ * @brief mach_vm_map on the task port (routine 4811) with no memory object: anonymous memory as the trap form maps it.
+ * The request (100 bytes): one port descriptor (the object) at 28, then the address at 48, size 56, mask 64, flags 72,
+ * offset 76, copy 84, protections 88 and 92, inheritance 96. The reply as the Mac sends it (migcap.c): 44 bytes, NDR,
+ * the return code and the address at 36. A request with a memory object is not answered (MIG_BAD_ID) and is named.
+ */
+static uint32_t vm_map(uint64_t buf, uint32_t local, int32_t id)
+{
+    uint32_t object = 0;
+    uint64_t at = 0, size = 0, mask = 0;
+    int32_t flags = 0, cur = 0;
+    rl_vm_kernel_read(&mac.vm, &object, buf + 28, 4);
+    rl_vm_kernel_read(&mac.vm, &at, buf + 48, 8);
+    rl_vm_kernel_read(&mac.vm, &size, buf + 56, 8);
+    rl_vm_kernel_read(&mac.vm, &mask, buf + 64, 8);
+    rl_vm_kernel_read(&mac.vm, &flags, buf + 72, 4);
+    rl_vm_kernel_read(&mac.vm, &cur, buf + 88, 4);
+    if (object != 0) {
+        rl_report_unknown(0x564d4d4150000000ull ^ object, "macos", "mach_vm_map of memory object 0x%x is not answered (MIG_BAD_ID)",
+                          object);
+        reply_head(buf, 36, local, id, MIG_BAD_ID);
+        return 36;
+    }
+    uint64_t got = mac_map_anon(at, size, mask, flags & 1, (uint32_t)cur);
+    reply_head(buf, 44, local, id, got ? 0 : KERN_NO_SPACE);
+    rl_vm_kernel_write(&mac.vm, buf + 36, &got, 8);
+    return 44;
+}
+
 /** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
 static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
 {
+    if (port == 0x103 && id == MACH_VM_MAP)
+        return vm_map(buf, local, id);
     if (port == 0x103 && id == SEMAPHORE_CREATE) {
         int32_t pv[2] = { 0, 0 };
         rl_vm_kernel_read(&mac.vm, pv, buf + 32, 8);

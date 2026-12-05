@@ -149,3 +149,5 @@ hw.optional.armv8_3_compnum
 hw.optional.watchpoint
 hw.optional.breakpoint
 hw.optional.ucnormal_mem
+kern.boottime
+security.mac.lockdown_mode_state

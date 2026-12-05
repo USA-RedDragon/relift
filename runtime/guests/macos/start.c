@@ -72,6 +72,24 @@ uint32_t mac_vm_perm(uint32_t prot)
     return p;
 }
 
+uint64_t mac_map_anon(uint64_t at, uint64_t size, uint64_t mask, int anywhere, uint32_t prot)
+{
+    size = (size + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
+    if (size == 0)
+        return 0;
+    if (!anywhere) {
+        if (at & (MAC_PAGE - 1) || rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_FRESH) != 0)
+            return 0;
+        return at;
+    }
+    uint64_t align = (mask | (MAC_PAGE - 1)) + 1;
+    uint64_t a = (mac.heap_next + align - 1) & ~(align - 1);
+    if (a + size > MAC_HEAP_HI || rl_vm_set(&mac.vm, a, size, mac_vm_perm(prot), 1, RL_VM_FRESH) != 0)
+        return 0;
+    mac.heap_next = a + size + MAC_PAGE;
+    return a;
+}
+
 uint64_t mac_alloc(uint64_t size, uint32_t prot)
 {
     size = (size + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
