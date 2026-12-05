@@ -1569,10 +1569,10 @@ pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     Ok(())
 }
 
-/// `LDRAA_64W_ldst_pac_va47t`.
+/// `LDRAA_64W_ldst_pac_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ConstrainUnpredictable, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, SP_set, X_read, X_set.
-pub(super) fn LDRAA_64W_ldst_pac_va47t(
+pub(super) fn LDRAA_64W_ldst_pac_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
@@ -1613,7 +1613,7 @@ pub(super) fn LDRAA_64W_ldst_pac_va47t(
     v[27] = b.get(crate::regs::PacKey::DA.reg(true));
     v[28] = b.get(crate::regs::PacKey::DA.reg(false));
     v[29] = b.concat(v[27], v[28]);
-    st.require_va(ENC, 47, true)?;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
@@ -1724,10 +1724,10 @@ pub(super) fn LDRAA_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     Ok(())
 }
 
-/// `LDRAA_64_ldst_pac_va47t`.
+/// `LDRAA_64_ldst_pac_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, X_read, X_set.
-pub(super) fn LDRAA_64_ldst_pac_va47t(
+pub(super) fn LDRAA_64_ldst_pac_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
@@ -1759,7 +1759,7 @@ pub(super) fn LDRAA_64_ldst_pac_va47t(
     v[22] = b.get(crate::regs::PacKey::DA.reg(true));
     v[23] = b.get(crate::regs::PacKey::DA.reg(false));
     v[24] = b.concat(v[22], v[23]);
-    st.require_va(ENC, 47, true)?;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T32);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
@@ -1879,10 +1879,10 @@ pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     Ok(())
 }
 
-/// `LDRAB_64W_ldst_pac_va47t`.
+/// `LDRAB_64W_ldst_pac_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ConstrainUnpredictable, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, SP_set, X_read, X_set.
-pub(super) fn LDRAB_64W_ldst_pac_va47t(
+pub(super) fn LDRAB_64W_ldst_pac_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
@@ -1923,7 +1923,7 @@ pub(super) fn LDRAB_64W_ldst_pac_va47t(
     v[27] = b.get(crate::regs::PacKey::DB.reg(true));
     v[28] = b.get(crate::regs::PacKey::DB.reg(false));
     v[29] = b.concat(v[27], v[28]);
-    st.require_va(ENC, 47, true)?;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T24);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
@@ -2034,10 +2034,10 @@ pub(super) fn LDRAB_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     Ok(())
 }
 
-/// `LDRAB_64_ldst_pac_va47t`.
+/// `LDRAB_64_ldst_pac_va47d`.
 ///
 /// Cut: AArch64_PACFailException, CalculateBottomPACBit, ComputePACQARMA, ENV, IsFeatureImplemented, Mem_read, PACKEY, SP_read, X_read, X_set.
-pub(super) fn LDRAB_64_ldst_pac_va47t(
+pub(super) fn LDRAB_64_ldst_pac_va47d(
     word: u32,
     b: &mut Builder,
     st: &mut St,
@@ -2069,7 +2069,7 @@ pub(super) fn LDRAB_64_ldst_pac_va47t(
     v[22] = b.get(crate::regs::PacKey::DB.reg(true));
     v[23] = b.get(crate::regs::PacKey::DB.reg(false));
     v[24] = b.concat(v[22], v[23]);
-    st.require_va(ENC, 47, true)?;
+    st.require_layout(ENC, 47, true, true)?;
     tab::run(b, &mut v, &T32);
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
@@ -11715,12 +11715,12 @@ pub(crate) fn part(enc: Encoding, word: u32) -> Option<(GenFn, Option<Feature>)>
 
 /// The template of `enc` (the word `word`) for an address layout other than the 39-bit one without
 /// top-byte ignore, where its code differs, if there is one.
-pub(crate) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {
-    Some(match (enc, bits, tbi) {
-        (Encoding::LDRAA_64W_ldst_pac, 47, true) => LDRAA_64W_ldst_pac_va47t,
-        (Encoding::LDRAA_64_ldst_pac, 47, true) => LDRAA_64_ldst_pac_va47t,
-        (Encoding::LDRAB_64W_ldst_pac, 47, true) => LDRAB_64W_ldst_pac_va47t,
-        (Encoding::LDRAB_64_ldst_pac, 47, true) => LDRAB_64_ldst_pac_va47t,
+pub(crate) fn layout(enc: Encoding, word: u32, va: crate::cpu::Va) -> Option<GenFn> {
+    Some(match (enc, va.bits, va.tbi, va.tbid) {
+        (Encoding::LDRAA_64W_ldst_pac, 47, true, true) => LDRAA_64W_ldst_pac_va47d,
+        (Encoding::LDRAA_64_ldst_pac, 47, true, true) => LDRAA_64_ldst_pac_va47d,
+        (Encoding::LDRAB_64W_ldst_pac, 47, true, true) => LDRAB_64W_ldst_pac_va47d,
+        (Encoding::LDRAB_64_ldst_pac, 47, true, true) => LDRAB_64_ldst_pac_va47d,
         _ => return None,
     })
 }

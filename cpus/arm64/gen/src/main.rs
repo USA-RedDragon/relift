@@ -334,7 +334,11 @@ fn real_main() -> ExitCode {
                                     let fname = format!(
                                         "{base}_va{}{}",
                                         va.bits,
-                                        if va.tbi { "t" } else { "" }
+                                        match (va.tbi, va.tbid) {
+                                            (false, _) => "",
+                                            (true, false) => "t",
+                                            (true, true) => "d",
+                                        }
                                     );
                                     body.push('\n');
                                     body.push_str(
@@ -357,8 +361,8 @@ fn real_main() -> ExitCode {
                                     };
                                     let _ = writeln!(
                                         layouts,
-                                        "(Encoding::{n}, {}, {}){cond} => {fname},",
-                                        va.bits, va.tbi
+                                        "(Encoding::{n}, {}, {}, {}){cond} => {fname},",
+                                        va.bits, va.tbi, va.tbid
                                     );
                                 }
                                 Ok(_) => {}
@@ -386,7 +390,7 @@ fn real_main() -> ExitCode {
             body.push_str(&parts);
             body.push_str("_ => return None,\n})\n}\n");
             body.push_str(
-                "\n/// The template of `enc` (the word `word`) for an address layout other than the 39-bit one without\n/// top-byte ignore, where its code differs, if there is one.\npub(crate) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {\nSome(match (enc, bits, tbi) {\n",
+                "\n/// The template of `enc` (the word `word`) for an address layout other than the 39-bit one without\n/// top-byte ignore, where its code differs, if there is one.\npub(crate) fn layout(enc: Encoding, word: u32, va: crate::cpu::Va) -> Option<GenFn> {\nSome(match (enc, va.bits, va.tbi, va.tbid) {\n",
             );
             body.push_str(&layouts);
             body.push_str("_ => return None,\n})\n}\n");

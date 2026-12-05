@@ -154,7 +154,7 @@ pub const SLOW_FLAGS: u32 = 0x4650_5352;
 /// every operation of the template is exact under FPCR.FZ, for
 /// [`SLOW_FPCR_FZ`] when FPCR has a bit other than FZ set.
 pub fn lift_insn(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
-    let f = generated::layout(insn.encoding, insn.word, cpu.va.bits, cpu.va.tbi)
+    let f = generated::layout(insn.encoding, insn.word, cpu.va)
         .filter(|_| cpu.va != crate::cpu::Va::BITS39)
         .or_else(|| part_of(&insn, cpu))
         .or_else(|| generated::template(insn.encoding))

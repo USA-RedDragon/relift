@@ -19,6 +19,10 @@ pub struct Va {
     pub bits: u8,
     /// Top-byte ignore (`TBI0` and `TBI1`).
     pub tbi: bool,
+    /// Top-byte ignore for data accesses only (`TBID0` and `TBID1`): with
+    /// it, instruction addresses and instruction-key authentication codes
+    /// keep the top byte.
+    pub tbid: bool,
 }
 
 impl Va {
@@ -26,33 +30,41 @@ impl Va {
     pub const BITS39: Va = Va {
         bits: 39,
         tbi: false,
+        tbid: false,
     };
 
-    /// The 47-bit address space with top-byte ignore that macOS gives a
-    /// process on Apple silicon: an M2 puts a data pointer's authentication
-    /// code in bits 54:47 and a load through a pointer with a tag in the top
-    /// byte reads the untagged address (`runtime/tools/macos/pacbits.c`).
-    pub const BITS47_TBI: Va = Va {
+    /// The 47-bit address space with top-byte ignore for data that macOS
+    /// gives a process on Apple silicon: on an M2 a data pointer's
+    /// authentication code takes bits 54:47, an instruction pointer's bits
+    /// 63:47, and a load through a pointer with a tag in the top byte reads
+    /// the untagged address (`runtime/tools/macos/pacbits.c`).
+    pub const BITS47_TBID: Va = Va {
         bits: 47,
         tbi: true,
+        tbid: true,
     };
 
     /// Every layout a template set is generated for.
-    pub const ALL: [Va; 2] = [Va::BITS39, Va::BITS47_TBI];
+    pub const ALL: [Va; 2] = [Va::BITS39, Va::BITS47_TBID];
 
     /// The `TCR_EL1` fields of the layout: `T0SZ`, `T1SZ`, `TBI0` and
     /// `TBI1`.
     pub const fn tcr_el1(self) -> u64 {
         let sz = 64 - self.bits as u64;
         let tbi = self.tbi as u64;
-        sz | (sz << 16) | (tbi << 37) | (tbi << 38)
+        let tbid = self.tbid as u64;
+        sz | (sz << 16) | (tbi << 37) | (tbi << 38) | (tbid << 51) | (tbid << 52)
     }
 }
 
 impl fmt::Display for Va {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let tbi = if self.tbi { "with" } else { "without" };
-        write!(f, "a {}-bit address space {tbi} top-byte ignore", self.bits)
+        let tbi = match (self.tbi, self.tbid) {
+            (false, _) => "without top-byte ignore",
+            (true, false) => "with top-byte ignore",
+            (true, true) => "with top-byte ignore for data",
+        };
+        write!(f, "a {}-bit address space {tbi}", self.bits)
     }
 }
 

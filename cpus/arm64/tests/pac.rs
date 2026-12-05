@@ -141,6 +141,7 @@ fn top_byte_ignore_is_refused_for_every_form() {
         Va {
             bits: 39,
             tbi: true,
+            tbid: false,
         },
     );
     for w in [PACIA, AUTIA, XPACI, PACIASP, AUTIASP, XPACLRI] {
