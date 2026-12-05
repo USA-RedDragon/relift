@@ -1275,7 +1275,6 @@ dependencies = [
 name = "relift-cpu-x86"
 version = "0.1.0"
 dependencies = [
- "relift-analyze",
  "relift-cpu-x86-rt",
  "relift-cpu-x86-t32-base-0",
  "relift-cpu-x86-t32-base-1",
