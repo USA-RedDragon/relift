@@ -874,7 +874,15 @@ pub fn closure_with(
         let at = scanned;
         scanned += 1;
         for name in spelled_libraries(file) {
-            if w.names.contains(&name) || wrapped.contains(&name) {
+            if wrapped.contains(&name) {
+                // A wrapped library the program loads by name (SDL's dlopen
+                // of libEGL.so.1) needs its stub as much as a needed one.
+                if !w.out.wrapped.contains(&name) {
+                    w.out.wrapped.push(name);
+                }
+                continue;
+            }
+            if w.names.contains(&name) {
                 continue;
             }
             let tried = candidates(&w.nodes, at, &name, &conf);
@@ -1042,6 +1050,28 @@ mod tests {
             .expect("_ssl");
         assert!(ssl.paths.contains(&"/usr/lib/py/dyn/_ssl.so".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wrapped_library_a_file_names_for_dlopen_is_listed_as_wrapped() {
+        let exe = elf(&["libc.so.6"], None, Some("/lib/ld.so.1"));
+        let mut libc = elf(&[], None, None);
+        libc.extend_from_slice(b"\0libEGL.so.1\0");
+        let dir = root(
+            "dlopen-wrapped",
+            &[
+                ("/lib/ld.so.1", elf(&[], None, None)),
+                ("/lib/libc.so.6", libc),
+                ("/lib/libEGL.so.1", elf(&[], None, None)),
+            ],
+        );
+        let sys = Sysroot::new(&dir).expect("sysroot");
+        let object = elf::parse(&exe).expect("parses");
+        let w = ["libEGL.so.1".to_string()];
+        let c = closure_with(&object, &exe, "/app", &sys, &[], &w).expect("closure");
+        assert_eq!(names(&c.libraries), ["libc.so.6"]);
+        assert_eq!(c.wrapped, ["libEGL.so.1"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
