@@ -415,6 +415,15 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 
 ## 2. CPU and GPU translators
 
+### macOS guest
+
+#### Restartable ranges are stored, not honored (medium, owed by signal delivery)
+
+- Missing: `task_restartable_ranges_register` (task routine 8000, libobjc) is answered and its ranges kept (`runtime/guests/macos/mig.c`, `mac_rr_get`), but no thread is ever moved to a range's recovery address: the layer delivers no asynchronous signal and never interrupts a lifted thread, so nothing needs the restart yet.
+- Why: xnu resets a thread interrupted inside a range to its recovery point (`osfmk/kern/restartable.c`); once signals or preemption can stop a guest thread mid-range, objc's caches can be torn.
+- Where: whatever adds signal delivery or preemption to `runtime/guests/macos`; read the ranges with `mac_rr_get`.
+- Verify: `macos_tests` `restartable_ranges_are_kept_and_read_back` stays green; add a test that a signal delivered inside a range resumes at `location + recovery_offs`.
+
 ### A64: forms outside the generated set (small to medium)
 
 - Missing: `cpus/arm64/gen/forms.txt` lists 1,518 encodings; FMULX and FRECPX are absent. A form joins the list only after `relift-check forms` passes it and its mutation control on an oracle that implements the feature. Other forms of the Armv8.0 profile may be missing; compare the decoder's encoding names with the list.

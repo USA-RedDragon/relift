@@ -182,6 +182,19 @@ static int32_t restartable_register(uint64_t buf)
     return 0;
 }
 
+uint32_t mac_rr_get(uint64_t *location, uint16_t *length, uint16_t *recovery, uint32_t max)
+{
+    uint32_t n = g_rr_count < max ? g_rr_count : max;
+    for (uint32_t i = 0; i < n; i++) {
+        location[i] = g_rr[i].location;
+        length[i] = g_rr[i].length;
+        recovery[i] = g_rr[i].recovery_offs;
+    }
+    return g_rr_count;
+}
+
+int32_t mac_rr_register_at(uint64_t buf) { return restartable_register(buf); }
+
 /**
  * @brief mach_vm_deferred_reclamation_buffer_allocate (task routine 4822) as vm_reclaim.c answers it on macOS: len at
  * 32, max_len at 36; a zero-filled read-write ring of the 112-byte header and max_len 16-byte entries, rounded to a
