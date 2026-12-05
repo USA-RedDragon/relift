@@ -1,0 +1,55 @@
+# ps.dol's expected output (ps-expected.txt) is Dolphin 2609's interpreter
+# output (ps-dolphin-interp.txt) except where a document or a hardware
+# test says otherwise. Every line where the expected output differs from
+# either Dolphin path (the interpreter or the JIT, ps-dolphin-jit.txt) is
+# listed here with its source; the test fails on any unlisted difference.
+# Line numbers count from 1.
+#
+# [psq] A denormal single stored by psq_st with the GQR float type, FPSCR[NI]
+# clear. Expected 0.0 with the sign (Dolphin's interpreter; its JIT stores
+# the denormal). IBM PowerPC 750CL RISC Microprocessor User's Manual 1.0,
+# August 8, 2007, section 2.3.4.3.12, page 109: "In the case of a denorm,
+# the value 0.0 is stored in the L1 cache." The same words in the IBM
+# Broadway RISC Microprocessor User's Manual 0.6, September 15, 2005,
+# page 115.
+#
+# [rsqrte] ps_rsqrte of 1e9 in ps0: expected 3804a27f, the estimate
+# truncated to single (both Dolphin paths round it to 3804a280). Dolphin's
+# hardware test cputest/pairedmove.cpp (RsqrteTest, run on consoles)
+# expects ps_rsqrte's result with its mantissa truncated
+# (TruncateMantissaBits), not rounded; relift-cpu-ppc's tests/paired runs
+# that test's cases.
+#
+# [fpscr] FPSCR after the NI=0 pass: expected be805100, OX and UX set (the
+# interpreter gives a6805100 without them; the JIT 84000000 without the
+# sticky bits). The 750CL manual's ps_mul, page 587: "Affected: FPRF (ps0
+# only), FR, FI, FX, OX, UX, XX, VXSNAN, VXIMZ"; the pass overflows
+# (max x 3) and makes tiny inexact results. Dolphin's interpreter does not
+# set OX or UX (its source notes "FR,FI,OX,UX???").
+23 psq
+25 psq
+30 psq
+41 psq
+48 psq
+57 psq
+59 psq
+61 psq
+68 psq
+71 psq
+75 psq
+86 psq
+88 psq
+93 psq
+104 psq
+107 psq
+110 psq
+113 psq
+116 psq
+119 psq
+145 rsqrte
+146 rsqrte
+147 rsqrte
+324 fpscr
+467 rsqrte
+468 rsqrte
+469 rsqrte
