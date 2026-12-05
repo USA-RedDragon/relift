@@ -24,8 +24,17 @@ void tg64_begin(tg64_call *k, rl_ctx *c, uint8_t *mem)
     tg64_arch_args(c, mem, &k->a);
 }
 
+static void (*tg64_drain)(tg64_call *k);
+
+void tg64_set_drain(void (*drain)(tg64_call *k)) { __atomic_store_n(&tg64_drain, drain, __ATOMIC_RELEASE); }
+
+tg64_call *tg64_current(void) { return tg64_cur; }
+
 uint64_t tg64_end(tg64_call *k)
 {
+    void (*drain)(tg64_call *) = __atomic_load_n(&tg64_drain, __ATOMIC_ACQUIRE);
+    if (drain)
+        drain(k);
     for (unsigned i = 0; i < k->nspill; i++)
         free(k->spill[i]);
     k->nspill = 0;

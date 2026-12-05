@@ -16,14 +16,31 @@ tag = "OpenGL-Registry 6af574a14089"
 url = "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/6af574a14089ccfee87efe230ebcdd8742859813/xml/gl.xml"
 sha256 = "b9ca2cfa5c676e901c20d34af3407f1687cde0f1336a5ff7a8974d04c7494ad3"
 
+# glXGetProcAddress and glXGetProcAddressARB, by hand (runtime/gpuapi/lp64/gl_hand.c):
+# a 64-bit guest's GL loader (SDL's, GLEW's) asks libGL for its entry points; the
+# answer is the guest address of the thunk, as eglGetProcAddress gives.
+[[registry.extra]]
+file = "glx.xml"
+url = "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/6af574a14089ccfee87efe230ebcdd8742859813/xml/glx.xml"
+sha256 = "e977a1518ad70bde5fd25bf29941361cc7ef76836e2611d8ddcd625b3209a598"
+api = "glx"
+features = []
+commands = ["glXGetProcAddress", "glXGetProcAddressARB"]
+hand = true
+
 [api]
 name = "gl"
-features = ["GL_VERSION_1_0", "GL_VERSION_1_1", "GL_VERSION_1_2", "GL_VERSION_1_3", "GL_VERSION_1_4", "GL_VERSION_1_5", "GL_VERSION_2_0", "GL_VERSION_2_1"]
+features = ["GL_VERSION_1_0", "GL_VERSION_1_1", "GL_VERSION_1_2", "GL_VERSION_1_3", "GL_VERSION_1_4", "GL_VERSION_1_5", "GL_VERSION_2_0", "GL_VERSION_2_1", "GL_VERSION_3_0", "GL_VERSION_3_1", "GL_VERSION_3_2", "GL_VERSION_3_3", "GL_VERSION_4_0", "GL_VERSION_4_1", "GL_VERSION_4_2", "GL_VERSION_4_3", "GL_VERSION_4_4", "GL_VERSION_4_5", "GL_VERSION_4_6"]
+# Every ARB and EXT extension the registry lists for desktop GL: a host
+# driver that lacks one gives the guest NULL from GetProcAddress, as natively.
+extensions = ["GL_ARB_*", "GL_EXT_*"]
 
 [thunks]
-# Mapped buffers live in host memory outside the guest window: gl_hand.c
-# (runtime/gpuapi/lp64) maps a guest copy and writes it back on unmap.
-hand_commands = ["glMapBuffer", "glUnmapBuffer", "glGetBufferPointerv"]
+# gl_hand.c (runtime/gpuapi/lp64): mapped buffers live in host memory outside the
+# guest window, so every map, flush, unmap and map-pointer query goes through a
+# guest copy; debug output calls back into guest code; two pointer-array or
+# pointer-out forms the generator cannot convert.
+hand_commands = ["glMapBuffer", "glMapBufferARB", "glMapBufferRange", "glMapNamedBuffer", "glMapNamedBufferEXT", "glMapNamedBufferRange", "glMapNamedBufferRangeEXT", "glUnmapBuffer", "glUnmapBufferARB", "glUnmapNamedBuffer", "glUnmapNamedBufferEXT", "glFlushMappedBufferRange", "glFlushMappedNamedBufferRange", "glFlushMappedNamedBufferRangeEXT", "glGetBufferPointerv", "glGetBufferPointervARB", "glGetNamedBufferPointerv", "glGetNamedBufferPointervEXT", "glShaderSourceARB", "glGetVariantPointervEXT", "glDebugMessageCallback", "glDebugMessageCallbackARB"]
 
 # Pointer arguments that are buffer offsets while a buffer is bound to the
 # target the binding query names.
@@ -68,3 +85,11 @@ GL_PIXEL_PACK_BUFFER_BINDING = [
     "glGetTexImage.pixels",
     "glReadPixels.pixels",
 ]
+
+# The registry's #ifdef: GLhandleARB is an unsigned int everywhere but Apple.
+[types]
+GLhandleARB = "uint32_t"
+GLcharARB = "char"
+
+[thunks.lens]
+"glGetUniformIndices.uniformNames" = "uniformCount"

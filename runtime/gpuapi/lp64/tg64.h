@@ -109,6 +109,20 @@ typedef struct tg64_lib {
     void (*bind)(void);
 } tg64_lib;
 
+/**
+ * @brief Calls the guest function fn with n integer arguments (n <= 8; on x86-64 those past six go on the stack) on the guest thread of call k, as a call
+ * instruction would, and gives its integer result. Every guest register is as before when it returns. The guest
+ * layer's rl_call_guest runs it; a guest that unwinds past it or ends its thread is recorded and the call gives 0.
+ */
+uint64_t tg64_guest_call(struct tg64_call *k, uint64_t fn, const uint64_t *args, unsigned n);
+/** @brief The innermost thunk call of this thread, or NULL on a thread that is in no thunk (a driver's own thread). */
+struct tg64_call *tg64_current(void);
+/**
+ * @brief Sets the function every thunk call runs as it ends, on the guest's thread with the call still current: work
+ * a driver thread queued for the guest (debug messages) is delivered there. NULL for none.
+ */
+void tg64_set_drain(void (*drain)(struct tg64_call *k));
+
 /** @brief Starts a call: reads the arguments. */
 void tg64_begin(tg64_call *k, rl_ctx *c, uint8_t *mem);
 /** @brief Ends a call: frees its spill and returns through the CPU layer. */
