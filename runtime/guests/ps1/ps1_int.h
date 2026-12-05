@@ -18,6 +18,13 @@ typedef struct ps1_timer {
     bool fired;
 } ps1_timer;
 
+/** @brief One DMA channel's registers. */
+typedef struct ps1_dma {
+    uint32_t madr;
+    uint32_t bcr;
+    uint32_t chcr;
+} ps1_dma;
+
 struct rl_ps1 {
     uint8_t ram[RL_PS1_RAM_SIZE];
     uint32_t i_stat;
@@ -27,6 +34,10 @@ struct rl_ps1 {
     uint64_t now;
     ps1_timer timer[3];
     rl_event timer_event[3];
+    ps1_dma dma[7];
+    rl_ps1_dma_port dma_port[7];
+    uint32_t dpcr;
+    uint32_t dicr;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
     uint8_t bios[RL_PS1_BIOS_SIZE];
     uint32_t mc1[9];
@@ -45,5 +56,12 @@ void ps1_timers_reset(rl_ps1 *m);
 bool ps1_timers_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value);
 /** @brief A write of the timer registers. */
 bool ps1_timers_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value);
+
+/** @brief DMA at reset: DPCR 0x07654321, every channel stopped. */
+void ps1_dma_reset(rl_ps1 *m);
+/** @brief A 32-bit read of the DMA registers (0x1F801080 to 0x1F8010F7). */
+bool ps1_dma_read(rl_ps1 *m, uint32_t paddr, uint32_t *value);
+/** @brief A 32-bit write of the DMA registers; a write that starts a channel runs its transfer. */
+bool ps1_dma_write(rl_ps1 *m, uint32_t paddr, uint32_t value);
 
 #endif

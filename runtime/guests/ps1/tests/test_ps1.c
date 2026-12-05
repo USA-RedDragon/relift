@@ -347,3 +347,122 @@ TEST(timer_target_interrupt_is_one_shot_unless_repeat)
     CHECK_EQ(rl_ps1_irq_stat(m), RL_PS1_IRQ_TMR0);
     rl_ps1_destroy(m);
 }
+
+static uint32_t rd32(rl_ps1 *m, uint32_t a)
+{
+    uint32_t v = 0;
+    rl_ps1_read(m, a, 4, &v);
+    return v;
+}
+
+static uint32_t ram32(rl_ps1 *m, uint32_t a)
+{
+    const uint8_t *p = rl_ps1_ram(m) + a;
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+enum { OTC_MADR = 0x1F8010E0u, OTC_BCR = 0x1F8010E4u, OTC_CHCR = 0x1F8010E8u, DPCR = 0x1F8010F0u, DICR = 0x1F8010F4u };
+
+/* ps1-tests dma/otc-test (hardware log, all pass): the reverse list, the start bits, which bits stick, master disable. */
+TEST(dma_otc_builds_the_reverse_list)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK_EQ(rd32(m, DPCR), 0x07654321u);
+    for (uint32_t i = 0; i < 4; i++)
+        CHECK(rl_ps1_write(m, 0x1000 + 4 * i, 4, 0x11111111u * (i + 1)));
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x0F654321u));
+    CHECK(rl_ps1_write(m, OTC_MADR, 4, 0x8000100Cu));
+    CHECK(rl_ps1_write(m, OTC_BCR, 4, 4));
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0x11000002u));
+    CHECK_EQ(ram32(m, 0x100C), 0x1008u);
+    CHECK_EQ(ram32(m, 0x1008), 0x1004u);
+    CHECK_EQ(ram32(m, 0x1004), 0x1000u);
+    CHECK_EQ(ram32(m, 0x1000), 0xFFFFFFu);
+    CHECK_EQ(rd32(m, OTC_CHCR), 0x00000002u);
+    rl_ps1_destroy(m);
+}
+
+TEST(dma_otc_needs_both_start_bits_and_the_master_enable)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x1000, 4, 0x11111111u));
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x0F654321u));
+    CHECK(rl_ps1_write(m, OTC_MADR, 4, 0x1000));
+    CHECK(rl_ps1_write(m, OTC_BCR, 4, 1));
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0x01000002u));
+    CHECK_EQ(ram32(m, 0x1000), 0x11111111u);
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0x10000002u));
+    CHECK_EQ(ram32(m, 0x1000), 0x11111111u);
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x07654321u));
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0x11000002u));
+    CHECK_EQ(ram32(m, 0x1000), 0x11111111u);
+    rl_ps1_destroy(m);
+}
+
+TEST(dma_otc_control_bits_that_stick)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0x70770703u));
+    CHECK_EQ(rd32(m, OTC_CHCR), 0x50000002u);
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0));
+    CHECK_EQ(rd32(m, OTC_CHCR), 0x00000002u);
+    CHECK(rl_ps1_write(m, OTC_CHCR, 4, 0x8E88F8FCu));
+    CHECK_EQ(rd32(m, OTC_CHCR), 0x00000002u);
+    rl_ps1_destroy(m);
+}
+
+static uint32_t port_words[8];
+static uint32_t port_n;
+
+static void port_write(void *user, uint32_t w)
+{
+    (void)user;
+    if (port_n < 8)
+        port_words[port_n] = w;
+    port_n++;
+}
+
+static uint32_t port_read(void *user)
+{
+    (void)user;
+    return 0xA0000000u + port_n++;
+}
+
+TEST(dma_block_and_list_transfers_go_through_the_port_and_flag_dicr)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_dma_port p = {port_write, port_read, NULL};
+    rl_ps1_set_dma_port(m, 2, &p);
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x07654B21u));
+    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 18)));
+    for (uint32_t i = 0; i < 3; i++)
+        CHECK(rl_ps1_write(m, 0x2000 + 4 * i, 4, 0x100u + i));
+    port_n = 0;
+    CHECK(rl_ps1_write(m, 0x1F8010A0u, 4, 0x2000));
+    CHECK(rl_ps1_write(m, 0x1F8010A4u, 4, 3));
+    CHECK(rl_ps1_write(m, 0x1F8010A8u, 4, 0x11000001u));
+    CHECK_EQ(port_n, 3u);
+    CHECK_EQ(port_words[2], 0x102u);
+    CHECK_EQ(rd32(m, DICR) & 0xFF000000u, 0x84000000u);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, RL_PS1_IRQ_DMA);
+    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 18) | (1u << 26)));
+    CHECK_EQ(rd32(m, DICR) & 0xFF000000u, 0u);
+    /* a two-node list: 2 words, then 1 word and the end marker */
+    CHECK(rl_ps1_write(m, 0x3000, 4, 0x02003010u));
+    CHECK(rl_ps1_write(m, 0x3004, 4, 0xAAu));
+    CHECK(rl_ps1_write(m, 0x3008, 4, 0xBBu));
+    CHECK(rl_ps1_write(m, 0x3010, 4, 0x01FFFFFFu));
+    CHECK(rl_ps1_write(m, 0x3014, 4, 0xCCu));
+    port_n = 0;
+    CHECK(rl_ps1_write(m, 0x1F8010A0u, 4, 0x3000));
+    CHECK(rl_ps1_write(m, 0x1F8010A8u, 4, 0x01000401u));
+    CHECK_EQ(port_n, 3u);
+    CHECK_EQ(port_words[0], 0xAAu);
+    CHECK_EQ(port_words[2], 0xCCu);
+    CHECK_EQ(rd32(m, 0x1F8010A8u) & 0x01000000u, 0u);
+    rl_ps1_destroy(m);
+}
