@@ -44,6 +44,7 @@ typedef struct mac_fd {
     const uint8_t *mem;
     uint64_t size;
     uint64_t off;
+    bool shm;
     char path[512];
 } mac_fd;
 
@@ -143,6 +144,14 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2]);
 
 /** @brief fgetattrlist (BSD 228): getattrlist for the object open at a descriptor (fs.c). */
 int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2]);
+
+/** @brief The name of the one POSIX shared memory object the layer serves: the Mac's feature flags, read-only, from
+ * the copy the import stored (rl_macos_program.feature_flags_path). */
+#define MAC_FEATURE_FLAGS_SHM "com.apple.featureflags.shm"
+
+/** @brief shm_open (BSD 266) of name with flags oflag: MAC_FEATURE_FLAGS_SHM read-only as a descriptor of its bytes;
+ * any other name, or a write or create, is not answered (ENOSYS) and named. */
+int mac_shm_open(const char *name, uint64_t oflag, uint64_t r[2]);
 
 /** @brief A Mach trap the layer answers: the xnu name of the trap and its handler. */
 typedef struct mac_trap {

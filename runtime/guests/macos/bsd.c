@@ -67,6 +67,51 @@ static int fd_new(void)
     return -1;
 }
 
+/**
+ * @brief shm_open of the Mac's feature-flags object: a descriptor of the bytes the import stored, read once and kept
+ * for the run, as the Mac answers an ordinary process (runtime/tools/macos/shmcap.c: read-only, mode 0644, 32 KiB).
+ */
+int mac_shm_open(const char *name, uint64_t oflag, uint64_t r[2])
+{
+    static uint8_t *bytes;
+    static uint64_t size;
+    if (strcmp(name, MAC_FEATURE_FLAGS_SHM) != 0 || (oflag & (D_O_WRONLY | D_O_RDWR | D_O_CREAT))) {
+        rl_report_unknown(0x53484d0000000000ull ^ oflag ^ (uint64_t)strlen(name), "macos",
+                          "shm_open of %s with flags 0x%llx is not answered (ENOSYS)", name, (unsigned long long)oflag);
+        return D_ENOSYS;
+    }
+    if (!bytes) {
+        const char *p = mac.prog ? mac.prog->feature_flags_path : NULL;
+        FILE *f = p ? fopen(p, "rb") : NULL;
+        if (!f) {
+            rl_log(RL_LOG_ERROR, "macos", "the Mac's feature flags (%s) do not open; run relift import again", p ? p : "?");
+            return D_ENOENT;
+        }
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        uint8_t *b = n > 0 ? malloc((size_t)n) : NULL;
+        if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) {
+            fclose(f);
+            free(b);
+            return D_ENOENT;
+        }
+        fclose(f);
+        bytes = b;
+        size = (uint64_t)n;
+    }
+    int g = fd_new();
+    if (g < 0)
+        return 24;
+    mac_fd *d = &mac.fds[g];
+    d->mem = bytes;
+    d->size = size;
+    d->shm = true;
+    snprintf(d->path, sizeof d->path, "%s", name);
+    r[0] = (uint64_t)g;
+    return 0;
+}
+
 static int host_flags(uint64_t f)
 {
     int o = (f & D_O_RDWR) ? O_RDWR : (f & D_O_WRONLY) ? O_WRONLY : O_RDONLY;
@@ -157,7 +202,11 @@ static int do_fstat(uint64_t fd, uint64_t at)
     if (!f)
         return D_EBADF;
     struct stat st;
-    if (f->mem) {
+    if (f->shm) {
+        memset(&st, 0, sizeof st);
+        st.st_mode = 0644;
+        st.st_size = (off_t)f->size;
+    } else if (f->mem) {
         memset(&st, 0, sizeof st);
         st.st_mode = S_IFREG | 0755;
         st.st_nlink = 1;
@@ -753,6 +802,12 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     }
     case 347:
         return mac_getfsstat(a[0], a[1], r);
+    case 266: {
+        char name[256];
+        if (!mac_get_str(name, a[0], sizeof name))
+            return D_EFAULT;
+        return mac_shm_open(name, a[1], r);
+    }
     case 220:
         return mac_getattrlist(a, r);
     case 228:

@@ -44,6 +44,8 @@ typedef struct rl_macos_program {
     uint64_t header;
     /** @brief Host path of the shared cache's main file; the subcaches sit beside it. */
     const char *cache_path;
+    /** @brief Host path of the Mac's feature-flags object (com.apple.featureflags.shm) the import stored. */
+    const char *feature_flags_path;
     /** @brief The cache's UUID (16 bytes): the run refuses another cache. */
     const uint8_t *cache_uuid;
     /** @brief The lowest guest address of lifted code. */
