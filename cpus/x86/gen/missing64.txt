@@ -1,4 +1,4 @@
-# Opcodes without a template: 1645 of 1762 generate.
+# Opcodes without a template: 1646 of 1762 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -13,8 +13,7 @@ OpAC: not a concrete bool: D(Bool, "v16")
 OpAD: not a concrete bool: D(Bool, "v22")
 OpAE: not a concrete bool: D(Bool, "v15")
 OpAF: not a concrete bool: D(Bool, "v21")
-OpC2: signature mismatch zero_extend [Bits]
-OpC8: not a concrete int: S(Int, "s36", 0)
+OpC8: not a concrete int: S(Int, "s27", 0)
 OpCA: signature mismatch zero_extend [Bits]
 OpCB: signature mismatch zero_extend [Bits]
 OpCF: unconfigured register LDTR_limit

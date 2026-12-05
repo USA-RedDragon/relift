@@ -132,6 +132,12 @@ val neq_anything = pure {_: "neq_anything"} : forall ('a : Type). ('a, 'a) -> bo
 
 overload operator != = {neq_anything}
 
+// RET imm16 (C2) adds imm16 to RSP after the pop through `v(RSP)`, a read
+// with no width, so the `zero_extend` beside it has none to take and the
+// opcode did not generate. Both widths are written out: the model's own
+// meaning, 64-bit RSP plus the zero-extended immediate.
+$relift patch decode_execute v(64, RSP) = v(RSP) + zero_extend(imm) ==> v(64, RSP) = v(64, RSP) + zero_extend(64, imm)
+
 // Far CALL and far JMP through memory (FF /3, FF /5) change CS through the
 // descriptor tables, which flat 32-bit user code has no use for: they raise
 // #UD here, so the rest of group 5 (INC, DEC, near CALL and JMP, PUSH of

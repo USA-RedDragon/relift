@@ -319,6 +319,8 @@ pub enum Encoding {
     OpC0,
     /// `OpC1`.
     OpC1,
+    /// `OpC2`.
+    OpC2,
     /// `OpC3`.
     OpC3,
     /// `OpC4`.

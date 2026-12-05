@@ -38833,36 +38833,34 @@ pub fn h547(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
     v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 16, None)
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 16, None)
     } else {
         b.konst(Width::new(16), 0)
     };
     tab::run_at(b, st, v, i_v, &T2169);
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        st.set_gpr(b, 4, v[usize::from(i_v[7]) & m_v], false, None);
+        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (32i128);
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
-    v[usize::from(i_v[8]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[9]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[10]) & m_v] = st.seg_base(b, 2);
+    v[usize::from(i_v[7]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[8]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2170);
-    v[usize::from(i_v[13]) & m_v] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[12]) & m_v], 32, None)
+    v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[10]) & m_v], 32, None)
     } else {
         b.konst(Width::new(32), 0)
     };
     tab::run_at(b, st, v, i_v, &T2171);
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        st.set_gpr(b, 4, v[usize::from(i_v[15]) & m_v], false, None);
+        st.set_gpr(b, 4, v[usize::from(i_v[13]) & m_v], false, None);
     }
-    v[usize::from(i_v[16]) & m_v] = b.extract(v[usize::from(i_v[13]) & m_v], 0, Width::new(16));
+    v[usize::from(i_v[14]) & m_v] = b.extract(v[usize::from(i_v[11]) & m_v], 0, Width::new(16));
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
@@ -38870,8 +38868,9 @@ pub fn h547(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (64i128);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
-    v[usize::from(i_v[17]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[18]) & m_v] = st.seg_base(b, 2);
+    v[usize::from(i_v[15]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[16]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2172);
 }
 
 /// Shared statements 548.
@@ -38886,10 +38885,10 @@ pub fn h548(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2172);
+    tab::run_at(b, st, v, i_v, &T2173);
     v[usize::from(i_v[23]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2173);
+    tab::run_at(b, st, v, i_v, &T2174);
 }
 
 /// Shared statements 549.
@@ -38916,19 +38915,19 @@ pub fn h549(
     } else {
         v[usize::from(i_v[2]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2174);
+    tab::run_at(b, st, v, i_v, &T2175);
     v[usize::from(i_v[8]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2175);
+    tab::run_at(b, st, v, i_v, &T2176);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
     v[usize::from(i_v[22]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         v[usize::from(i_v[21]) & m_v]
     } else {
         v[usize::from(i_v[3]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2176);
+    tab::run_at(b, st, v, i_v, &T2177);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
     v[usize::from(i_v[24]) & m_v] = b.konst(Width::new(1), 0x1);
     v[usize::from(i_v[25]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -38936,7 +38935,7 @@ pub fn h549(
     } else {
         v[usize::from(i_v[23]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2177);
+    tab::run_at(b, st, v, i_v, &T2178);
 }
 
 /// Shared statements 550.
@@ -38959,7 +38958,7 @@ pub fn h550(
             Some(v[usize::from(i_v[2]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2178);
+    tab::run_at(b, st, v, i_v, &T2179);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -38968,7 +38967,7 @@ pub fn h550(
             Some(v[usize::from(i_v[2]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2179);
+    tab::run_at(b, st, v, i_v, &T2180);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -38977,7 +38976,7 @@ pub fn h550(
             Some(v[usize::from(i_v[2]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2180);
+    tab::run_at(b, st, v, i_v, &T2181);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -38986,7 +38985,7 @@ pub fn h550(
             Some(v[usize::from(i_v[2]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2181);
+    tab::run_at(b, st, v, i_v, &T2182);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -38995,7 +38994,7 @@ pub fn h550(
             Some(v[usize::from(i_v[2]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2182);
+    tab::run_at(b, st, v, i_v, &T2183);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -39004,13 +39003,13 @@ pub fn h550(
             Some(v[usize::from(i_v[2]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2183);
+    tab::run_at(b, st, v, i_v, &T2184);
     v[usize::from(i_v[22]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[20]) & m_v], 64, None)
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2184);
+    tab::run_at(b, st, v, i_v, &T2185);
 }
 
 /// Shared statements 551.
@@ -39068,7 +39067,7 @@ pub fn h551(
             Some(v[usize::from(i_v[1]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2185);
+    tab::run_at(b, st, v, i_v, &T2186);
     v[usize::from(i_v[29]) & m_v] = st.get(b, regs::xmm(0));
     v[usize::from(i_v[30]) & m_v] = st.get(b, regs::xmm(1));
     v[usize::from(i_v[31]) & m_v] = st.get(b, regs::xmm(2));
@@ -39077,7 +39076,7 @@ pub fn h551(
     v[usize::from(i_v[34]) & m_v] = st.get(b, regs::xmm(5));
     v[usize::from(i_v[35]) & m_v] = st.get(b, regs::xmm(6));
     v[usize::from(i_v[36]) & m_v] = st.get(b, regs::xmm(7));
-    tab::run_at(b, st, v, i_v, &T2186);
+    tab::run_at(b, st, v, i_v, &T2187);
 }
 
 /// Shared statements 552.
@@ -39101,7 +39100,7 @@ pub fn h552(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2187);
+    tab::run_at(b, st, v, i_v, &T2188);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -39112,7 +39111,7 @@ pub fn h552(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2188);
+    tab::run_at(b, st, v, i_v, &T2189);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -39123,7 +39122,7 @@ pub fn h552(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2189);
+    tab::run_at(b, st, v, i_v, &T2190);
     v[usize::from(i_v[14]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -39134,7 +39133,7 @@ pub fn h552(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2190);
+    tab::run_at(b, st, v, i_v, &T2191);
     v[usize::from(i_v[17]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -39145,7 +39144,7 @@ pub fn h552(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2191);
+    tab::run_at(b, st, v, i_v, &T2192);
     v[usize::from(i_v[21]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -39175,7 +39174,7 @@ pub fn h552(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2192);
+    tab::run_at(b, st, v, i_v, &T2193);
 }
 
 /// Shared statements 553.
@@ -39195,14 +39194,14 @@ pub fn h553(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2193);
+    tab::run_at(b, st, v, i_v, &T2194);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[21]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2194);
+    tab::run_at(b, st, v, i_v, &T2195);
 }
 
 /// Shared statements 554.
@@ -39217,7 +39216,7 @@ pub fn h554(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2195);
+    tab::run_at(b, st, v, i_v, &T2196);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39239,7 +39238,7 @@ pub fn h555(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2196);
+    tab::run_at(b, st, v, i_v, &T2197);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39261,21 +39260,21 @@ pub fn h556(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2197);
+    tab::run_at(b, st, v, i_v, &T2198);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[30]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2198);
+    tab::run_at(b, st, v, i_v, &T2199);
 }
 
 /// Shared statements 557.
 #[inline(never)]
 pub fn h557(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 36]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2199);
+    tab::run_at(b, st, v, i_v, &T2200);
 }
 
 /// Shared statements 558.
@@ -39290,7 +39289,7 @@ pub fn h558(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2200);
+    tab::run_at(b, st, v, i_v, &T2201);
     v[usize::from(i_v[34]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39307,7 +39306,7 @@ pub fn h558(
 #[inline(never)]
 pub fn h559(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 36]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2201);
+    tab::run_at(b, st, v, i_v, &T2202);
 }
 
 /// Shared statements 560.
@@ -39322,7 +39321,7 @@ pub fn h560(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2202);
+    tab::run_at(b, st, v, i_v, &T2203);
     v[usize::from(i_v[34]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39352,14 +39351,14 @@ pub fn h561(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2203);
+    tab::run_at(b, st, v, i_v, &T2204);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[21]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2194);
+    tab::run_at(b, st, v, i_v, &T2195);
 }
 
 /// Shared statements 562.
@@ -39374,7 +39373,7 @@ pub fn h562(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2204);
+    tab::run_at(b, st, v, i_v, &T2205);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39396,14 +39395,14 @@ pub fn h563(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2205);
+    tab::run_at(b, st, v, i_v, &T2206);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[21]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2206);
+    tab::run_at(b, st, v, i_v, &T2207);
 }
 
 /// Shared statements 564.
@@ -39418,7 +39417,7 @@ pub fn h564(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2207);
+    tab::run_at(b, st, v, i_v, &T2208);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39440,14 +39439,14 @@ pub fn h565(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2208);
+    tab::run_at(b, st, v, i_v, &T2209);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[21]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2206);
+    tab::run_at(b, st, v, i_v, &T2207);
 }
 
 /// Shared statements 566.
@@ -39466,7 +39465,7 @@ pub fn h566(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2209);
+    tab::run_at(b, st, v, i_v, &T2210);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39491,7 +39490,7 @@ pub fn h567(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2210);
+    tab::run_at(b, st, v, i_v, &T2211);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39512,14 +39511,14 @@ pub fn h568(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2211);
+    tab::run_at(b, st, v, i_v, &T2212);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[21]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2212);
+    tab::run_at(b, st, v, i_v, &T2213);
 }
 
 /// Shared statements 569.
@@ -39534,7 +39533,7 @@ pub fn h569(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2213);
+    tab::run_at(b, st, v, i_v, &T2214);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -39560,14 +39559,14 @@ pub fn h570(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2214);
+    tab::run_at(b, st, v, i_v, &T2215);
 }
 
 /// Shared statements 571.
 #[inline(never)]
 pub fn h571(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2215);
+    tab::run_at(b, st, v, i_v, &T2216);
 }
 
 /// Shared statements 572.
@@ -39593,7 +39592,7 @@ pub fn h572(
         32,
         true,
     );
-    tab::run_at(b, st, v, i_v, &T2216);
+    tab::run_at(b, st, v, i_v, &T2217);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[14]) & m_v], None);
     }
@@ -39617,7 +39616,7 @@ pub fn h572(
         32,
         true,
     );
-    tab::run_at(b, st, v, i_v, &T2217);
+    tab::run_at(b, st, v, i_v, &T2218);
 }
 
 /// Shared statements 573.
@@ -39782,7 +39781,7 @@ pub fn h574(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2218);
+    tab::run_at(b, st, v, i_v, &T2219);
     if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         st.set(
             b,
@@ -39810,7 +39809,7 @@ pub fn h574(
     );
     v[usize::from(i_v[11]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2219);
+    tab::run_at(b, st, v, i_v, &T2220);
 }
 
 /// Shared statements 575.
@@ -39949,7 +39948,7 @@ pub fn h576(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1840);
     v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2220);
+    tab::run_at(b, st, v, i_v, &T2221);
 }
 
 /// Shared statements 577.
@@ -39992,7 +39991,7 @@ pub fn h577(
     v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 128, None);
     tab::run_at(b, st, v, i_v, &T1720);
     v[usize::from(i_v[10]) & m_v] = st.load(b, v[usize::from(i_v[9]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2221);
+    tab::run_at(b, st, v, i_v, &T2222);
 }
 
 /// Shared statements 578.
@@ -40041,7 +40040,7 @@ pub fn h578(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2222);
+    tab::run_at(b, st, v, i_v, &T2223);
 }
 
 /// Shared statements 579.
@@ -40078,7 +40077,7 @@ pub fn h579(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1840);
     v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2223);
+    tab::run_at(b, st, v, i_v, &T2224);
 }
 
 /// Shared statements 580.
@@ -40121,7 +40120,7 @@ pub fn h580(
     v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 128, None);
     tab::run_at(b, st, v, i_v, &T1720);
     v[usize::from(i_v[10]) & m_v] = st.load(b, v[usize::from(i_v[9]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2224);
+    tab::run_at(b, st, v, i_v, &T2225);
 }
 
 /// Shared statements 581.
@@ -40170,7 +40169,7 @@ pub fn h581(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2225);
+    tab::run_at(b, st, v, i_v, &T2226);
 }
 
 /// Shared statements 582.
@@ -40334,7 +40333,7 @@ pub fn h583(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2226);
+    tab::run_at(b, st, v, i_v, &T2227);
     if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         st.set(
             b,
@@ -40362,7 +40361,7 @@ pub fn h583(
     );
     v[usize::from(i_v[11]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2219);
+    tab::run_at(b, st, v, i_v, &T2220);
 }
 
 /// Shared statements 584.
@@ -40751,7 +40750,7 @@ pub fn h588(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2227);
+    tab::run_at(b, st, v, i_v, &T2228);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -40762,7 +40761,7 @@ pub fn h588(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2228);
+    tab::run_at(b, st, v, i_v, &T2229);
     v[usize::from(i_v[10]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -40773,7 +40772,7 @@ pub fn h588(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2229);
+    tab::run_at(b, st, v, i_v, &T2230);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -40797,7 +40796,7 @@ pub fn h588(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2230);
+    tab::run_at(b, st, v, i_v, &T2231);
     v[usize::from(i_v[17]) & m_v] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.fp(
             b,
@@ -40808,7 +40807,7 @@ pub fn h588(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2231);
+    tab::run_at(b, st, v, i_v, &T2232);
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.set(
             b,
@@ -40974,7 +40973,7 @@ pub fn h590(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2232);
+    tab::run_at(b, st, v, i_v, &T2233);
     v[usize::from(i_v[12]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -40985,7 +40984,7 @@ pub fn h590(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2233);
+    tab::run_at(b, st, v, i_v, &T2234);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -41009,7 +41008,7 @@ pub fn h590(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2234);
+    tab::run_at(b, st, v, i_v, &T2235);
     v[usize::from(i_v[18]) & m_v] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.fp(
             b,
@@ -41020,7 +41019,7 @@ pub fn h590(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2235);
+    tab::run_at(b, st, v, i_v, &T2236);
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.set(
             b,
@@ -41083,7 +41082,7 @@ pub fn h591(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2236);
+    tab::run_at(b, st, v, i_v, &T2237);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -41107,7 +41106,7 @@ pub fn h591(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2237);
+    tab::run_at(b, st, v, i_v, &T2238);
     v[usize::from(i_v[15]) & m_v] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.fp(
             b,
@@ -41118,7 +41117,7 @@ pub fn h591(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2238);
+    tab::run_at(b, st, v, i_v, &T2239);
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.set(
             b,
@@ -41142,7 +41141,7 @@ pub fn h591(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2239);
+    tab::run_at(b, st, v, i_v, &T2240);
 }
 
 /// Shared statements 592.
@@ -41351,21 +41350,21 @@ pub fn h593(
 #[inline(never)]
 pub fn h594(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 39]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2240);
+    tab::run_at(b, st, v, i_v, &T2241);
 }
 
 /// Shared statements 595.
 #[inline(never)]
 pub fn h595(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 39]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2241);
+    tab::run_at(b, st, v, i_v, &T2242);
 }
 
 /// Shared statements 596.
 #[inline(never)]
 pub fn h596(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 36]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2242);
+    tab::run_at(b, st, v, i_v, &T2243);
 }
 
 /// Shared statements 597.
@@ -41392,7 +41391,7 @@ pub fn h597(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2243);
+    tab::run_at(b, st, v, i_v, &T2244);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 4) & 0x3;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
@@ -41403,7 +41402,7 @@ pub fn h597(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2244);
+    tab::run_at(b, st, v, i_v, &T2245);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 6) & 0x3;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
@@ -41414,7 +41413,7 @@ pub fn h597(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2245);
+    tab::run_at(b, st, v, i_v, &T2246);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -41437,42 +41436,42 @@ pub fn h597(
 #[inline(never)]
 pub fn h598(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 33]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2246);
+    tab::run_at(b, st, v, i_v, &T2247);
     v[usize::from(i_v[3]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[0]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2247);
+    tab::run_at(b, st, v, i_v, &T2248);
     v[usize::from(i_v[8]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[6]) & m_v], v[usize::from(i_v[7]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2248);
+    tab::run_at(b, st, v, i_v, &T2249);
     v[usize::from(i_v[14]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[11]) & m_v], v[usize::from(i_v[13]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2249);
+    tab::run_at(b, st, v, i_v, &T2250);
     v[usize::from(i_v[19]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[17]) & m_v], v[usize::from(i_v[18]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2250);
+    tab::run_at(b, st, v, i_v, &T2251);
     v[usize::from(i_v[26]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[23]) & m_v], v[usize::from(i_v[25]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2251);
+    tab::run_at(b, st, v, i_v, &T2252);
     v[usize::from(i_v[31]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
@@ -41486,42 +41485,42 @@ pub fn h598(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 33]) 
 #[inline(never)]
 pub fn h599(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 33]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2246);
+    tab::run_at(b, st, v, i_v, &T2247);
     v[usize::from(i_v[3]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[0]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2247);
+    tab::run_at(b, st, v, i_v, &T2248);
     v[usize::from(i_v[8]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[6]) & m_v], v[usize::from(i_v[7]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2248);
+    tab::run_at(b, st, v, i_v, &T2249);
     v[usize::from(i_v[14]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[11]) & m_v], v[usize::from(i_v[13]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2249);
+    tab::run_at(b, st, v, i_v, &T2250);
     v[usize::from(i_v[19]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[17]) & m_v], v[usize::from(i_v[18]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2250);
+    tab::run_at(b, st, v, i_v, &T2251);
     v[usize::from(i_v[26]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[23]) & m_v], v[usize::from(i_v[25]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2251);
+    tab::run_at(b, st, v, i_v, &T2252);
     v[usize::from(i_v[31]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
@@ -41834,7 +41833,7 @@ pub fn h602(
     } else {
         v[usize::from(i_v[30]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2252);
+    tab::run_at(b, st, v, i_v, &T2253);
     if s_bool[usize::from(i_s_bool[15]) & m_s_bool] {
         st.set(
             b,
@@ -41884,10 +41883,10 @@ pub fn h603(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xbu128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xcu128;
-    tab::run_at(b, st, v, i_v, &T2253);
+    tab::run_at(b, st, v, i_v, &T2254);
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xdu128;
-    tab::run_at(b, st, v, i_v, &T2254);
+    tab::run_at(b, st, v, i_v, &T2255);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xeu128;
     v[usize::from(i_v[13]) & m_v] = b.konst(Width::new(1), 0x1);
@@ -42077,14 +42076,14 @@ pub fn h605(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2255);
+    tab::run_at(b, st, v, i_v, &T2256);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2256);
+    tab::run_at(b, st, v, i_v, &T2257);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[7]) & m_v] = b.konst(
@@ -42098,28 +42097,28 @@ pub fn h605(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2257);
+    tab::run_at(b, st, v, i_v, &T2258);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[14]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2258);
+    tab::run_at(b, st, v, i_v, &T2259);
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[18]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[9]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2259);
+    tab::run_at(b, st, v, i_v, &T2260);
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[21]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[10]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2260);
+    tab::run_at(b, st, v, i_v, &T2261);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[25]) & m_v] = b.konst(
@@ -42132,77 +42131,77 @@ pub fn h605(
 #[inline(never)]
 pub fn h606(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2261);
+    tab::run_at(b, st, v, i_v, &T2262);
     v[usize::from(i_v[4]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[0]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2262);
+    tab::run_at(b, st, v, i_v, &T2263);
     v[usize::from(i_v[7]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[5]) & m_v], v[usize::from(i_v[6]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2263);
+    tab::run_at(b, st, v, i_v, &T2264);
     v[usize::from(i_v[10]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[8]) & m_v], v[usize::from(i_v[9]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2264);
+    tab::run_at(b, st, v, i_v, &T2265);
     v[usize::from(i_v[13]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[11]) & m_v], v[usize::from(i_v[12]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2265);
+    tab::run_at(b, st, v, i_v, &T2266);
     v[usize::from(i_v[21]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[17]) & m_v], v[usize::from(i_v[19]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2266);
+    tab::run_at(b, st, v, i_v, &T2267);
     v[usize::from(i_v[24]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[22]) & m_v], v[usize::from(i_v[23]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2267);
+    tab::run_at(b, st, v, i_v, &T2268);
     v[usize::from(i_v[27]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[25]) & m_v], v[usize::from(i_v[26]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2268);
+    tab::run_at(b, st, v, i_v, &T2269);
     v[usize::from(i_v[30]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[28]) & m_v], v[usize::from(i_v[29]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2269);
+    tab::run_at(b, st, v, i_v, &T2270);
 }
 
 /// Shared statements 607.
 #[inline(never)]
 pub fn h607(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 38]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2270);
+    tab::run_at(b, st, v, i_v, &T2271);
 }
 
 /// Shared statements 608.
 #[inline(never)]
 pub fn h608(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 37]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2271);
+    tab::run_at(b, st, v, i_v, &T2272);
 }
 
 /// Shared statements 609.
@@ -42217,7 +42216,7 @@ pub fn h609(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2272);
+    tab::run_at(b, st, v, i_v, &T2273);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -42238,7 +42237,7 @@ pub fn h610(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2273);
+    tab::run_at(b, st, v, i_v, &T2274);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -42259,7 +42258,7 @@ pub fn h611(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2274);
+    tab::run_at(b, st, v, i_v, &T2275);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -42272,77 +42271,77 @@ pub fn h611(
 #[inline(never)]
 pub fn h612(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2275);
+    tab::run_at(b, st, v, i_v, &T2276);
 }
 
 /// Shared statements 613.
 #[inline(never)]
 pub fn h613(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2276);
+    tab::run_at(b, st, v, i_v, &T2277);
 }
 
 /// Shared statements 614.
 #[inline(never)]
 pub fn h614(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 33]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2277);
+    tab::run_at(b, st, v, i_v, &T2278);
 }
 
 /// Shared statements 615.
 #[inline(never)]
 pub fn h615(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 37]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2278);
+    tab::run_at(b, st, v, i_v, &T2279);
 }
 
 /// Shared statements 616.
 #[inline(never)]
 pub fn h616(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 33]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2279);
+    tab::run_at(b, st, v, i_v, &T2280);
 }
 
 /// Shared statements 617.
 #[inline(never)]
 pub fn h617(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2280);
+    tab::run_at(b, st, v, i_v, &T2281);
 }
 
 /// Shared statements 618.
 #[inline(never)]
 pub fn h618(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2281);
+    tab::run_at(b, st, v, i_v, &T2282);
 }
 
 /// Shared statements 619.
 #[inline(never)]
 pub fn h619(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 36]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2282);
+    tab::run_at(b, st, v, i_v, &T2283);
 }
 
 /// Shared statements 620.
 #[inline(never)]
 pub fn h620(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 45]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2283);
+    tab::run_at(b, st, v, i_v, &T2284);
 }
 
 /// Shared statements 621.
 #[inline(never)]
 pub fn h621(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 31]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2284);
+    tab::run_at(b, st, v, i_v, &T2285);
 }
 
 /// Shared statements 622.
 #[inline(never)]
 pub fn h622(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 31]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2285);
+    tab::run_at(b, st, v, i_v, &T2286);
 }
 
 /// Shared statements 623.
@@ -42357,7 +42356,7 @@ pub fn h623(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2286);
+    tab::run_at(b, st, v, i_v, &T2287);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -42370,77 +42369,77 @@ pub fn h623(
 #[inline(never)]
 pub fn h624(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2287);
+    tab::run_at(b, st, v, i_v, &T2288);
 }
 
 /// Shared statements 625.
 #[inline(never)]
 pub fn h625(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2288);
+    tab::run_at(b, st, v, i_v, &T2289);
 }
 
 /// Shared statements 626.
 #[inline(never)]
 pub fn h626(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 36]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2289);
+    tab::run_at(b, st, v, i_v, &T2290);
 }
 
 /// Shared statements 627.
 #[inline(never)]
 pub fn h627(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 31]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2290);
+    tab::run_at(b, st, v, i_v, &T2291);
 }
 
 /// Shared statements 628.
 #[inline(never)]
 pub fn h628(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 31]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2291);
+    tab::run_at(b, st, v, i_v, &T2292);
 }
 
 /// Shared statements 629.
 #[inline(never)]
 pub fn h629(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2292);
+    tab::run_at(b, st, v, i_v, &T2293);
 }
 
 /// Shared statements 630.
 #[inline(never)]
 pub fn h630(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 32]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2293);
+    tab::run_at(b, st, v, i_v, &T2294);
 }
 
 /// Shared statements 631.
 #[inline(never)]
 pub fn h631(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2294);
+    tab::run_at(b, st, v, i_v, &T2295);
 }
 
 /// Shared statements 632.
 #[inline(never)]
 pub fn h632(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 39]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2295);
+    tab::run_at(b, st, v, i_v, &T2296);
 }
 
 /// Shared statements 633.
 #[inline(never)]
 pub fn h633(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 32]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2296);
+    tab::run_at(b, st, v, i_v, &T2297);
 }
 
 /// Shared statements 634.
 #[inline(never)]
 pub fn h634(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 34]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2297);
+    tab::run_at(b, st, v, i_v, &T2298);
 }
 
 /// Shared statements 635.
@@ -42455,7 +42454,7 @@ pub fn h635(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2298);
+    tab::run_at(b, st, v, i_v, &T2299);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -42468,7 +42467,7 @@ pub fn h635(
 #[inline(never)]
 pub fn h636(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 31]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2299);
+    tab::run_at(b, st, v, i_v, &T2300);
 }
 
 /// Shared statements 637.
@@ -42576,7 +42575,7 @@ pub fn h637(
 #[inline(never)]
 pub fn h638(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 35]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2300);
+    tab::run_at(b, st, v, i_v, &T2301);
 }
 
 /// Shared statements 639.
@@ -42704,7 +42703,7 @@ pub fn h640(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2301);
+    tab::run_at(b, st, v, i_v, &T2302);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
@@ -42713,7 +42712,7 @@ pub fn h640(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2302);
+    tab::run_at(b, st, v, i_v, &T2303);
 }
 
 /// Shared statements 641.
@@ -42783,7 +42782,7 @@ pub fn h641(
         rt::sext(s_u128[usize::from(i_s_u128[10]) & m_s_u128], 1, 32);
     v[usize::from(i_v[9]) & m_v] =
         b.konst(Width::new(32), s_u128[usize::from(i_s_u128[11]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2303);
+    tab::run_at(b, st, v, i_v, &T2304);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -42813,7 +42812,7 @@ pub fn h642(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2304);
+    tab::run_at(b, st, v, i_v, &T2305);
     v[usize::from(i_v[8]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[9],
@@ -42826,7 +42825,7 @@ pub fn h642(
         rt::sext(s_u128[usize::from(i_s_u128[0]) & m_s_u128], 1, 64);
     v[usize::from(i_v[9]) & m_v] =
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[2]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2305);
+    tab::run_at(b, st, v, i_v, &T2306);
     v[usize::from(i_v[13]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[9],
@@ -42867,7 +42866,7 @@ pub fn h642(
         rt::sext(s_u128[usize::from(i_s_u128[7]) & m_s_u128], 1, 64);
     v[usize::from(i_v[19]) & m_v] =
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[8]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2306);
+    tab::run_at(b, st, v, i_v, &T2307);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -42880,7 +42879,7 @@ pub fn h642(
 #[inline(never)]
 pub fn h643(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 49]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2307);
+    tab::run_at(b, st, v, i_v, &T2308);
 }
 
 /// Shared statements 644.
@@ -43031,14 +43030,14 @@ pub fn h646(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2308);
+    tab::run_at(b, st, v, i_v, &T2309);
     v[usize::from(i_v[4]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2309);
+    tab::run_at(b, st, v, i_v, &T2310);
     st.fault(b, 13u8, Some(v[usize::from(i_v[14]) & m_v]));
     v[usize::from(i_v[15]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2310);
+    tab::run_at(b, st, v, i_v, &T2311);
     v[usize::from(i_v[19]) & m_v] = st.load(b, v[usize::from(i_v[18]) & m_v], 128, None);
 }
 
@@ -43213,21 +43212,21 @@ pub fn h649(
 #[inline(never)]
 pub fn h650(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2311);
+    tab::run_at(b, st, v, i_v, &T2312);
 }
 
 /// Shared statements 651.
 #[inline(never)]
 pub fn h651(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2312);
+    tab::run_at(b, st, v, i_v, &T2313);
 }
 
 /// Shared statements 652.
 #[inline(never)]
 pub fn h652(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2313);
+    tab::run_at(b, st, v, i_v, &T2314);
 }
 
 /// Shared statements 653.
@@ -43446,7 +43445,7 @@ pub fn h656(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 32]) 
     v[usize::from(i_v[11]) & m_v] = st.get(b, regs::st(5));
     v[usize::from(i_v[12]) & m_v] = st.get(b, regs::st(6));
     v[usize::from(i_v[13]) & m_v] = st.get(b, regs::st(7));
-    tab::run_at(b, st, v, i_v, &T2314);
+    tab::run_at(b, st, v, i_v, &T2315);
 }
 
 /// Shared statements 657.
@@ -43570,7 +43569,7 @@ pub fn h658(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1840);
     v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2315);
+    tab::run_at(b, st, v, i_v, &T2316);
     v[usize::from(i_v[9]) & m_v] = st.load(b, v[usize::from(i_v[8]) & m_v], 128, None);
 }
 
@@ -43715,9 +43714,9 @@ pub fn h660(
 pub fn h661(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 8, false);
-    tab::run_at(b, st, v, i_v, &T2316);
-    st.set_gpr(b, 0, v[usize::from(i_v[5]) & m_v], false, None);
     tab::run_at(b, st, v, i_v, &T2317);
+    st.set_gpr(b, 0, v[usize::from(i_v[5]) & m_v], false, None);
+    tab::run_at(b, st, v, i_v, &T2318);
 }
 
 /// Shared statements 662.
@@ -43725,9 +43724,9 @@ pub fn h661(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) 
 pub fn h662(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 8, false);
-    tab::run_at(b, st, v, i_v, &T2318);
-    st.set_gpr(b, 0, v[usize::from(i_v[5]) & m_v], false, None);
     tab::run_at(b, st, v, i_v, &T2319);
+    st.set_gpr(b, 0, v[usize::from(i_v[5]) & m_v], false, None);
+    tab::run_at(b, st, v, i_v, &T2320);
 }
 
 /// Shared statements 663.
@@ -43737,11 +43736,11 @@ pub fn h663(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) 
     tab::run_at(b, st, v, i_v, &T2024);
     st.fault(b, 0u8, Some(v[usize::from(i_v[3]) & m_v]));
     v[usize::from(i_v[4]) & m_v] = st.gpr(b, 0, 16, false);
-    tab::run_at(b, st, v, i_v, &T2320);
-    st.fault(b, 0u8, Some(v[usize::from(i_v[10]) & m_v]));
     tab::run_at(b, st, v, i_v, &T2321);
-    st.set_gpr(b, 0, v[usize::from(i_v[13]) & m_v], false, None);
+    st.fault(b, 0u8, Some(v[usize::from(i_v[10]) & m_v]));
     tab::run_at(b, st, v, i_v, &T2322);
+    st.set_gpr(b, 0, v[usize::from(i_v[13]) & m_v], false, None);
+    tab::run_at(b, st, v, i_v, &T2323);
 }
 
 /// Shared statements 664.
@@ -43749,11 +43748,11 @@ pub fn h663(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) 
 pub fn h664(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 32, false);
-    tab::run_at(b, st, v, i_v, &T2323);
+    tab::run_at(b, st, v, i_v, &T2324);
     st.set_gpr(b, 0, v[usize::from(i_v[6]) & m_v], false, None);
     v[usize::from(i_v[7]) & m_v] = b.extract(v[usize::from(i_v[5]) & m_v], 32, Width::new(32));
     st.set_gpr(b, 2, v[usize::from(i_v[7]) & m_v], false, None);
-    tab::run_at(b, st, v, i_v, &T2324);
+    tab::run_at(b, st, v, i_v, &T2325);
 }
 
 /// Shared statements 665.
@@ -43761,11 +43760,11 @@ pub fn h664(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) 
 pub fn h665(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 32, false);
-    tab::run_at(b, st, v, i_v, &T2325);
+    tab::run_at(b, st, v, i_v, &T2326);
     st.set_gpr(b, 0, v[usize::from(i_v[6]) & m_v], false, None);
     v[usize::from(i_v[7]) & m_v] = b.extract(v[usize::from(i_v[5]) & m_v], 32, Width::new(32));
     st.set_gpr(b, 2, v[usize::from(i_v[7]) & m_v], false, None);
-    tab::run_at(b, st, v, i_v, &T2326);
+    tab::run_at(b, st, v, i_v, &T2327);
 }
 
 /// Shared statements 666.
@@ -43773,11 +43772,11 @@ pub fn h665(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) 
 pub fn h666(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 16, false);
-    tab::run_at(b, st, v, i_v, &T2327);
+    tab::run_at(b, st, v, i_v, &T2328);
     st.set_gpr(b, 0, v[usize::from(i_v[6]) & m_v], false, None);
     v[usize::from(i_v[7]) & m_v] = b.extract(v[usize::from(i_v[5]) & m_v], 16, Width::new(16));
     st.set_gpr(b, 2, v[usize::from(i_v[7]) & m_v], false, None);
-    tab::run_at(b, st, v, i_v, &T2328);
+    tab::run_at(b, st, v, i_v, &T2329);
 }
 
 /// Shared statements 667.
@@ -43785,11 +43784,11 @@ pub fn h666(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) 
 pub fn h667(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 16, false);
-    tab::run_at(b, st, v, i_v, &T2329);
+    tab::run_at(b, st, v, i_v, &T2330);
     st.set_gpr(b, 0, v[usize::from(i_v[6]) & m_v], false, None);
     v[usize::from(i_v[7]) & m_v] = b.extract(v[usize::from(i_v[5]) & m_v], 16, Width::new(16));
     st.set_gpr(b, 2, v[usize::from(i_v[7]) & m_v], false, None);
-    tab::run_at(b, st, v, i_v, &T2330);
+    tab::run_at(b, st, v, i_v, &T2331);
 }
 
 /// Shared statements 668.
@@ -43804,7 +43803,7 @@ pub fn h668(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2331);
+    tab::run_at(b, st, v, i_v, &T2332);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -43813,7 +43812,7 @@ pub fn h668(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2332);
+    tab::run_at(b, st, v, i_v, &T2333);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -43822,7 +43821,7 @@ pub fn h668(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2333);
+    tab::run_at(b, st, v, i_v, &T2334);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -43831,7 +43830,7 @@ pub fn h668(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2334);
+    tab::run_at(b, st, v, i_v, &T2335);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
@@ -44218,19 +44217,19 @@ pub fn h674(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::st(4), v[usize::from(i_v[0]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2335);
+    tab::run_at(b, st, v, i_v, &T2336);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::st(5), v[usize::from(i_v[7]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2336);
+    tab::run_at(b, st, v, i_v, &T2337);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::st(6), v[usize::from(i_v[11]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2337);
+    tab::run_at(b, st, v, i_v, &T2338);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::st(7), v[usize::from(i_v[15]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2338);
+    tab::run_at(b, st, v, i_v, &T2339);
 }
 
 /// Shared statements 675.
@@ -44249,14 +44248,14 @@ pub fn h675(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FTW, v[usize::from(i_v[8]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2339);
+    tab::run_at(b, st, v, i_v, &T2340);
 }
 
 /// Shared statements 676.
 #[inline(never)]
 pub fn h676(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 28]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2340);
+    tab::run_at(b, st, v, i_v, &T2341);
 }
 
 /// Shared statements 677.
@@ -44278,14 +44277,13 @@ pub fn h677(
     v[usize::from(i_v[1]) & m_v] =
         b.concat(v[usize::from(i_v[0]) & m_v], v[usize::from(i_v[2]) & m_v]);
     v[usize::from(i_v[3]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2341);
-    v[usize::from(i_v[6]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[7]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2342);
+    v[usize::from(i_v[6]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2343);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
-            v[usize::from(i_v[9]) & m_v],
+            v[usize::from(i_v[8]) & m_v],
             v[usize::from(i_v[1]) & m_v],
             None,
         );
@@ -44300,10 +44298,11 @@ pub fn h677(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (64i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
-    v[usize::from(i_v[10]) & m_v] = b.zext(v[usize::from(i_v[2]) & m_v], Width::new(64));
-    v[usize::from(i_v[11]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2343);
-    v[usize::from(i_v[14]) & m_v] = st.seg_base(b, 2);
+    v[usize::from(i_v[9]) & m_v] = b.zext(v[usize::from(i_v[2]) & m_v], Width::new(64));
+    v[usize::from(i_v[10]) & m_v] = st.gpr(b, 4, 32, false);
+    tab::run_at(b, st, v, i_v, &T2344);
+    v[usize::from(i_v[13]) & m_v] = st.seg_base(b, 2);
+    v[usize::from(i_v[14]) & m_v] = b.zext(v[usize::from(i_v[12]) & m_v], Width::new(64));
 }
 
 /// Shared statements 678.
@@ -44603,16 +44602,16 @@ pub fn h682(
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2308);
+    tab::run_at(b, st, v, i_v, &T2309);
     v[usize::from(i_v[4]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2309);
+    tab::run_at(b, st, v, i_v, &T2310);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 13u8, Some(v[usize::from(i_v[14]) & m_v]));
     }
     v[usize::from(i_v[15]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2310);
+    tab::run_at(b, st, v, i_v, &T2311);
     v[usize::from(i_v[19]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[18]) & m_v], 128, None)
     } else {
@@ -44632,11 +44631,11 @@ pub fn h683(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2344);
+    tab::run_at(b, st, v, i_v, &T2345);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[15]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2345);
+    tab::run_at(b, st, v, i_v, &T2346);
 }
 
 /// Shared statements 684.
@@ -44666,11 +44665,11 @@ pub fn h684(
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2346);
+    tab::run_at(b, st, v, i_v, &T2347);
     st.fault(b, 13u8, Some(v[usize::from(i_v[9]) & m_v]));
     v[usize::from(i_v[10]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2347);
+    tab::run_at(b, st, v, i_v, &T2348);
 }
 
 /// Shared statements 685.
@@ -44700,7 +44699,7 @@ pub fn h685(
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2346);
+    tab::run_at(b, st, v, i_v, &T2347);
     st.fault(b, 13u8, Some(v[usize::from(i_v[9]) & m_v]));
     v[usize::from(i_v[10]) & m_v] = st.get(
         b,
@@ -44708,56 +44707,56 @@ pub fn h685(
     );
     v[usize::from(i_v[11]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2219);
+    tab::run_at(b, st, v, i_v, &T2220);
 }
 
 /// Shared statements 686.
 #[inline(never)]
 pub fn h686(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2348);
+    tab::run_at(b, st, v, i_v, &T2349);
 }
 
 /// Shared statements 687.
 #[inline(never)]
 pub fn h687(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2349);
+    tab::run_at(b, st, v, i_v, &T2350);
 }
 
 /// Shared statements 688.
 #[inline(never)]
 pub fn h688(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2350);
+    tab::run_at(b, st, v, i_v, &T2351);
 }
 
 /// Shared statements 689.
 #[inline(never)]
 pub fn h689(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2351);
+    tab::run_at(b, st, v, i_v, &T2352);
 }
 
 /// Shared statements 690.
 #[inline(never)]
 pub fn h690(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2352);
+    tab::run_at(b, st, v, i_v, &T2353);
 }
 
 /// Shared statements 691.
 #[inline(never)]
 pub fn h691(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2353);
+    tab::run_at(b, st, v, i_v, &T2354);
 }
 
 /// Shared statements 692.
 #[inline(never)]
 pub fn h692(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2354);
+    tab::run_at(b, st, v, i_v, &T2355);
 }
 
 /// Shared statements 693.
@@ -44772,77 +44771,77 @@ pub fn h693(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2355);
+    tab::run_at(b, st, v, i_v, &T2356);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[12]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2356);
+    tab::run_at(b, st, v, i_v, &T2357);
 }
 
 /// Shared statements 694.
 #[inline(never)]
 pub fn h694(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2357);
+    tab::run_at(b, st, v, i_v, &T2358);
 }
 
 /// Shared statements 695.
 #[inline(never)]
 pub fn h695(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2358);
+    tab::run_at(b, st, v, i_v, &T2359);
 }
 
 /// Shared statements 696.
 #[inline(never)]
 pub fn h696(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2359);
+    tab::run_at(b, st, v, i_v, &T2360);
 }
 
 /// Shared statements 697.
 #[inline(never)]
 pub fn h697(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 21]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2360);
+    tab::run_at(b, st, v, i_v, &T2361);
 }
 
 /// Shared statements 698.
 #[inline(never)]
 pub fn h698(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 21]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2361);
+    tab::run_at(b, st, v, i_v, &T2362);
 }
 
 /// Shared statements 699.
 #[inline(never)]
 pub fn h699(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2362);
+    tab::run_at(b, st, v, i_v, &T2363);
 }
 
 /// Shared statements 700.
 #[inline(never)]
 pub fn h700(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 21]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2363);
+    tab::run_at(b, st, v, i_v, &T2364);
 }
 
 /// Shared statements 701.
 #[inline(never)]
 pub fn h701(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 21]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2364);
+    tab::run_at(b, st, v, i_v, &T2365);
 }
 
 /// Shared statements 702.
 #[inline(never)]
 pub fn h702(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2365);
+    tab::run_at(b, st, v, i_v, &T2366);
 }
 
 /// Shared statements 703.
@@ -44869,7 +44868,7 @@ pub fn h703(
     } else {
         v[usize::from(i_v[3]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2366);
+    tab::run_at(b, st, v, i_v, &T2367);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 1) & 0x1;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 1;
@@ -44926,7 +44925,7 @@ pub fn h704(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2367);
+    tab::run_at(b, st, v, i_v, &T2368);
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.set(
             b,
@@ -45190,7 +45189,7 @@ pub fn h708(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2368);
+    tab::run_at(b, st, v, i_v, &T2369);
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.fp(
             b,
@@ -45201,7 +45200,7 @@ pub fn h708(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2369);
+    tab::run_at(b, st, v, i_v, &T2370);
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.set(
             b,
@@ -45225,7 +45224,7 @@ pub fn h708(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2370);
+    tab::run_at(b, st, v, i_v, &T2371);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
         st.fp(
             b,
@@ -45260,7 +45259,7 @@ pub fn h709(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2368);
+    tab::run_at(b, st, v, i_v, &T2369);
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.fp(
             b,
@@ -45271,7 +45270,7 @@ pub fn h709(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2369);
+    tab::run_at(b, st, v, i_v, &T2370);
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.set(
             b,
@@ -45295,7 +45294,7 @@ pub fn h709(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2370);
+    tab::run_at(b, st, v, i_v, &T2371);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
         st.fp(
             b,
@@ -45330,7 +45329,7 @@ pub fn h710(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2368);
+    tab::run_at(b, st, v, i_v, &T2369);
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.fp(
             b,
@@ -45341,7 +45340,7 @@ pub fn h710(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2369);
+    tab::run_at(b, st, v, i_v, &T2370);
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.set(
             b,
@@ -45365,7 +45364,7 @@ pub fn h710(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2370);
+    tab::run_at(b, st, v, i_v, &T2371);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
         st.fp(
             b,
@@ -45400,7 +45399,7 @@ pub fn h711(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2368);
+    tab::run_at(b, st, v, i_v, &T2369);
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.fp(
             b,
@@ -45411,7 +45410,7 @@ pub fn h711(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2369);
+    tab::run_at(b, st, v, i_v, &T2370);
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.set(
             b,
@@ -45435,7 +45434,7 @@ pub fn h711(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2370);
+    tab::run_at(b, st, v, i_v, &T2371);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
         st.fp(
             b,
@@ -45470,7 +45469,7 @@ pub fn h712(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2368);
+    tab::run_at(b, st, v, i_v, &T2369);
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.fp(
             b,
@@ -45481,7 +45480,7 @@ pub fn h712(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2369);
+    tab::run_at(b, st, v, i_v, &T2370);
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.set(
             b,
@@ -45505,7 +45504,7 @@ pub fn h712(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2370);
+    tab::run_at(b, st, v, i_v, &T2371);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
         st.fp(
             b,
@@ -45540,7 +45539,7 @@ pub fn h713(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2368);
+    tab::run_at(b, st, v, i_v, &T2369);
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.fp(
             b,
@@ -45551,7 +45550,7 @@ pub fn h713(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2369);
+    tab::run_at(b, st, v, i_v, &T2370);
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.set(
             b,
@@ -45575,7 +45574,7 @@ pub fn h713(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2370);
+    tab::run_at(b, st, v, i_v, &T2371);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
         st.fp(
             b,
@@ -45728,7 +45727,7 @@ pub fn h715(
 #[inline(never)]
 pub fn h716(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2371);
+    tab::run_at(b, st, v, i_v, &T2372);
 }
 
 /// Shared statements 717.
@@ -46368,7 +46367,7 @@ pub fn h726(
     s_bool: &mut [bool],
     i_s_bool: &[u16; 3],
     v: &mut [Value],
-    i_v: &[u16; 16],
+    i_v: &[u16; 15],
 ) {
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
@@ -46382,36 +46381,37 @@ pub fn h726(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (32i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
     v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 32, None)
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 32, None)
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2372);
-    if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        st.set_gpr(b, 4, v[usize::from(i_v[7]) & m_v], false, None);
-    }
-    v[usize::from(i_v[8]) & m_v] = b.extract(v[usize::from(i_v[5]) & m_v], 0, Width::new(16));
-    s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
-    v[usize::from(i_v[9]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[10]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[11]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2373);
-    v[usize::from(i_v[14]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[13]) & m_v], 16, None)
+    if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    }
+    v[usize::from(i_v[7]) & m_v] = b.extract(v[usize::from(i_v[4]) & m_v], 0, Width::new(16));
+    s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
+    v[usize::from(i_v[8]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[9]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2374);
+    v[usize::from(i_v[12]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[11]) & m_v], 16, None)
     } else {
         b.konst(Width::new(16), 0)
     };
-    v[usize::from(i_v[15]) & m_v] = b.konst(Width::new(32), 0x2);
+    tab::run_at(b, st, v, i_v, &T2375);
+    if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[14]) & m_v], false, None);
+    }
 }
 
 /// Shared statements 727.
 #[inline(never)]
 pub fn h727(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 29]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2374);
+    tab::run_at(b, st, v, i_v, &T2376);
 }
 
 /// Shared statements 728.
@@ -46444,7 +46444,7 @@ pub fn h728(
             Some(v[usize::from(i_v[1]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2375);
+    tab::run_at(b, st, v, i_v, &T2377);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -46471,7 +46471,7 @@ pub fn h728(
             Some(v[usize::from(i_v[10]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2376);
+    tab::run_at(b, st, v, i_v, &T2378);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -46494,7 +46494,7 @@ pub fn h729(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2377);
+    tab::run_at(b, st, v, i_v, &T2379);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -46566,7 +46566,7 @@ pub fn h729(
             Some(v[usize::from(i_v[0]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2378);
+    tab::run_at(b, st, v, i_v, &T2380);
 }
 
 /// Shared statements 730.
@@ -46653,7 +46653,7 @@ pub fn h731(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2379);
+    tab::run_at(b, st, v, i_v, &T2381);
     v[usize::from(i_v[7]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(
             b,
@@ -46664,7 +46664,7 @@ pub fn h731(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2380);
+    tab::run_at(b, st, v, i_v, &T2382);
     v[usize::from(i_v[20]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(
             b,
@@ -46731,7 +46731,7 @@ pub fn h733(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) 
     let m_v = v.len().wrapping_sub(1);
     st.set(b, regs::CF, v[usize::from(i_v[0]) & m_v], None);
     st.set_gpr(b, 0, v[usize::from(i_v[1]) & m_v], false, None);
-    tab::run_at(b, st, v, i_v, &T2381);
+    tab::run_at(b, st, v, i_v, &T2383);
 }
 
 /// Shared statements 734.
@@ -46764,7 +46764,7 @@ pub fn h734(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2382);
+    tab::run_at(b, st, v, i_v, &T2384);
 }
 
 /// Shared statements 735.
@@ -46797,7 +46797,7 @@ pub fn h735(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2383);
+    tab::run_at(b, st, v, i_v, &T2385);
 }
 
 /// Shared statements 736.
@@ -47072,130 +47072,14 @@ pub fn h739(
 
 /// Shared statements 740.
 #[inline(never)]
-pub fn h740(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 4],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 2],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 2],
-    v: &mut [Value],
-    i_v: &[u16; 11],
-) {
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
+pub fn h740(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 21]) {
     let m_v = v.len().wrapping_sub(1);
-    s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 6) & 0x3;
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
-    s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
-    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x7;
-    s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[2]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 32, None)
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2372);
-    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.set_gpr(b, 4, v[usize::from(i_v[7]) & m_v], false, None);
-    }
-    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.set_gpr(
-            b,
-            (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
-            v[usize::from(i_v[5]) & m_v],
-            false,
-            None,
-        );
-    }
-    s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
-    v[usize::from(i_v[8]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[9]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[10]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2386);
 }
 
 /// Shared statements 741.
 #[inline(never)]
-pub fn h741(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 4],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 2],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 2],
-    v: &mut [Value],
-    i_v: &[u16; 11],
-) {
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 6) & 0x3;
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
-    s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
-    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x7;
-    s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[2]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 16, None)
-    } else {
-        b.konst(Width::new(16), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2169);
-    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.set_gpr(b, 4, v[usize::from(i_v[7]) & m_v], false, None);
-    }
-    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.set_gpr(
-            b,
-            (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
-            v[usize::from(i_v[5]) & m_v],
-            false,
-            None,
-        );
-    }
-    s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
-    v[usize::from(i_v[8]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[9]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[10]) & m_v] = st.seg_base(b, 2);
-}
-
-/// Shared statements 742.
-#[inline(never)]
-pub fn h742(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 21]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2384);
-}
-
-/// Shared statements 743.
-#[inline(never)]
-pub fn h743(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
+pub fn h741(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = b.bin(
         BinOp::Add,
@@ -47203,19 +47087,19 @@ pub fn h743(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) 
         v[usize::from(i_v[2]) & m_v],
     );
     st.set_gpr(b, 4, v[usize::from(i_v[0]) & m_v], false, None);
-    tab::run_at(b, st, v, i_v, &T2385);
+    tab::run_at(b, st, v, i_v, &T2387);
 }
 
-/// Shared statements 744.
+/// Shared statements 742.
 #[inline(never)]
-pub fn h744(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
+pub fn h742(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2386);
+    tab::run_at(b, st, v, i_v, &T2388);
 }
 
-/// Shared statements 745.
+/// Shared statements 743.
 #[inline(never)]
-pub fn h745(
+pub fn h743(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47233,7 +47117,7 @@ pub fn h745(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::PF, v[usize::from(i_v[0]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2387);
+    tab::run_at(b, st, v, i_v, &T2389);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::AF, v[usize::from(i_v[5]) & m_v], None);
     }
@@ -47293,9 +47177,9 @@ pub fn h745(
     };
 }
 
-/// Shared statements 746.
+/// Shared statements 744.
 #[inline(never)]
-pub fn h746(
+pub fn h744(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -47353,9 +47237,9 @@ pub fn h746(
     };
 }
 
-/// Shared statements 747.
+/// Shared statements 745.
 #[inline(never)]
-pub fn h747(
+pub fn h745(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47365,7 +47249,7 @@ pub fn h747(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2331);
+    tab::run_at(b, st, v, i_v, &T2332);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47374,7 +47258,7 @@ pub fn h747(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2332);
+    tab::run_at(b, st, v, i_v, &T2333);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47383,7 +47267,7 @@ pub fn h747(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2333);
+    tab::run_at(b, st, v, i_v, &T2334);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47392,13 +47276,13 @@ pub fn h747(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2334);
+    tab::run_at(b, st, v, i_v, &T2335);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
 }
 
-/// Shared statements 748.
+/// Shared statements 746.
 #[inline(never)]
-pub fn h748(
+pub fn h746(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -47411,7 +47295,7 @@ pub fn h748(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[0]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2388);
+    tab::run_at(b, st, v, i_v, &T2390);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[3]) & m_v], None);
     }
@@ -47419,7 +47303,7 @@ pub fn h748(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FTW, v[usize::from(i_v[5]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2389);
+    tab::run_at(b, st, v, i_v, &T2391);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FIP, v[usize::from(i_v[9]) & m_v], None);
     }
@@ -47431,16 +47315,16 @@ pub fn h748(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FOP, v[usize::from(i_v[12]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2390);
+    tab::run_at(b, st, v, i_v, &T2392);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FDP, v[usize::from(i_v[15]) & m_v], None);
     }
     v[usize::from(i_v[16]) & m_v] = b.extract(v[usize::from(i_v[11]) & m_v], 64, Width::new(16));
 }
 
-/// Shared statements 749.
+/// Shared statements 747.
 #[inline(never)]
-pub fn h749(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
+pub fn h747(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.undefined(b, 16);
     v[usize::from(i_v[1]) & m_v] =
@@ -47449,24 +47333,24 @@ pub fn h749(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) 
         let x = st.get(b, regs::FIP);
         b.zext(x, Width::new(64))
     };
-    tab::run_at(b, st, v, i_v, &T2391);
+    tab::run_at(b, st, v, i_v, &T2393);
     v[usize::from(i_v[18]) & m_v] = {
         let x = st.get(b, regs::FDP);
         b.zext(x, Width::new(64))
     };
-    tab::run_at(b, st, v, i_v, &T2392);
+    tab::run_at(b, st, v, i_v, &T2394);
 }
 
-/// Shared statements 750.
+/// Shared statements 748.
 #[inline(never)]
-pub fn h750(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
+pub fn h748(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2393);
+    tab::run_at(b, st, v, i_v, &T2395);
 }
 
-/// Shared statements 751.
+/// Shared statements 749.
 #[inline(never)]
-pub fn h751(
+pub fn h749(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47476,7 +47360,7 @@ pub fn h751(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2394);
+    tab::run_at(b, st, v, i_v, &T2396);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47485,7 +47369,7 @@ pub fn h751(
             Some(v[usize::from(i_v[5]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2395);
+    tab::run_at(b, st, v, i_v, &T2397);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47499,9 +47383,9 @@ pub fn h751(
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
-/// Shared statements 752.
+/// Shared statements 750.
 #[inline(never)]
-pub fn h752(
+pub fn h750(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47511,7 +47395,7 @@ pub fn h752(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2396);
+    tab::run_at(b, st, v, i_v, &T2398);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47523,9 +47407,9 @@ pub fn h752(
     v[usize::from(i_v[21]) & m_v] = b.not(v[usize::from(i_v[14]) & m_v]);
 }
 
-/// Shared statements 753.
+/// Shared statements 751.
 #[inline(never)]
-pub fn h753(
+pub fn h751(
     b: &mut Builder,
     st: &mut St<'_>,
     pc: u128,
@@ -47574,23 +47458,23 @@ pub fn h753(
     st.set(b, regs::FIP, v[usize::from(i_v[10]) & m_v], None);
 }
 
+/// Shared statements 752.
+#[inline(never)]
+pub fn h752(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 30]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2399);
+}
+
+/// Shared statements 753.
+#[inline(never)]
+pub fn h753(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2400);
+}
+
 /// Shared statements 754.
 #[inline(never)]
-pub fn h754(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 30]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2397);
-}
-
-/// Shared statements 755.
-#[inline(never)]
-pub fn h755(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2398);
-}
-
-/// Shared statements 756.
-#[inline(never)]
-pub fn h756(
+pub fn h754(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47614,7 +47498,7 @@ pub fn h756(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FTW, v[usize::from(i_v[0]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2399);
+    tab::run_at(b, st, v, i_v, &T2401);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[15]) & m_v], None);
     }
@@ -47627,9 +47511,9 @@ pub fn h756(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
 }
 
-/// Shared statements 757.
+/// Shared statements 755.
 #[inline(never)]
-pub fn h757(
+pub fn h755(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -47676,9 +47560,9 @@ pub fn h757(
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
 }
 
-/// Shared statements 758.
+/// Shared statements 756.
 #[inline(never)]
-pub fn h758(
+pub fn h756(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47710,7 +47594,7 @@ pub fn h758(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2400);
+    tab::run_at(b, st, v, i_v, &T2402);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47746,7 +47630,7 @@ pub fn h758(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2401);
+    tab::run_at(b, st, v, i_v, &T2403);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -47768,9 +47652,9 @@ pub fn h758(
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
-/// Shared statements 759.
+/// Shared statements 757.
 #[inline(never)]
-pub fn h759(
+pub fn h757(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -47801,13 +47685,13 @@ pub fn h759(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2402);
+    tab::run_at(b, st, v, i_v, &T2404);
     v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[5]) & m_v], 64, None)
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2403);
+    tab::run_at(b, st, v, i_v, &T2405);
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[12]) & m_v], None);
     }
@@ -47818,9 +47702,9 @@ pub fn h759(
     v[usize::from(i_v[14]) & m_v] = b.konst(Width::new(1), 0x1);
 }
 
-/// Shared statements 760.
+/// Shared statements 758.
 #[inline(never)]
-pub fn h760(
+pub fn h758(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -47856,7 +47740,7 @@ pub fn h760(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2404);
+    tab::run_at(b, st, v, i_v, &T2406);
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[8]) & m_v], None);
     }
@@ -47874,9 +47758,9 @@ pub fn h760(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
 }
 
-/// Shared statements 761.
+/// Shared statements 759.
 #[inline(never)]
-pub fn h761(
+pub fn h759(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47909,7 +47793,7 @@ pub fn h761(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2405);
+    tab::run_at(b, st, v, i_v, &T2407);
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[11]) & m_v], None);
     }
@@ -47923,9 +47807,9 @@ pub fn h761(
     }
 }
 
-/// Shared statements 762.
+/// Shared statements 760.
 #[inline(never)]
-pub fn h762(
+pub fn h760(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47939,19 +47823,19 @@ pub fn h762(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2406);
+    tab::run_at(b, st, v, i_v, &T2408);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[10]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2407);
+    tab::run_at(b, st, v, i_v, &T2409);
 }
 
-/// Shared statements 763.
+/// Shared statements 761.
 #[inline(never)]
-pub fn h763(
+pub fn h761(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -47984,9 +47868,9 @@ pub fn h763(
     );
 }
 
-/// Shared statements 764.
+/// Shared statements 762.
 #[inline(never)]
-pub fn h764(
+pub fn h762(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48000,19 +47884,19 @@ pub fn h764(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2408);
+    tab::run_at(b, st, v, i_v, &T2410);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[10]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2407);
+    tab::run_at(b, st, v, i_v, &T2409);
 }
 
-/// Shared statements 765.
+/// Shared statements 763.
 #[inline(never)]
-pub fn h765(
+pub fn h763(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48045,9 +47929,9 @@ pub fn h765(
     );
 }
 
-/// Shared statements 766.
+/// Shared statements 764.
 #[inline(never)]
-pub fn h766(
+pub fn h764(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48057,22 +47941,22 @@ pub fn h766(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2409);
+    tab::run_at(b, st, v, i_v, &T2411);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2410);
+    tab::run_at(b, st, v, i_v, &T2412);
     v[usize::from(i_v[21]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2411);
+    tab::run_at(b, st, v, i_v, &T2413);
 }
 
-/// Shared statements 767.
+/// Shared statements 765.
 #[inline(never)]
-pub fn h767(
+pub fn h765(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -48113,22 +47997,22 @@ pub fn h767(
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
-    tab::run_at(b, st, v, i_v, &T2412);
+    tab::run_at(b, st, v, i_v, &T2414);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2413);
+    tab::run_at(b, st, v, i_v, &T2415);
     v[usize::from(i_v[13]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2414);
+    tab::run_at(b, st, v, i_v, &T2416);
 }
 
-/// Shared statements 768.
+/// Shared statements 766.
 #[inline(never)]
-pub fn h768(
+pub fn h766(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48138,16 +48022,16 @@ pub fn h768(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2415);
+    tab::run_at(b, st, v, i_v, &T2417);
     v[usize::from(i_v[21]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
 }
 
-/// Shared statements 769.
+/// Shared statements 767.
 #[inline(never)]
-pub fn h769(
+pub fn h767(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -48183,12 +48067,12 @@ pub fn h769(
         v[usize::from(i_v[2]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2416);
+    tab::run_at(b, st, v, i_v, &T2418);
 }
 
-/// Shared statements 770.
+/// Shared statements 768.
 #[inline(never)]
-pub fn h770(
+pub fn h768(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48204,14 +48088,14 @@ pub fn h770(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2417);
+    tab::run_at(b, st, v, i_v, &T2419);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
     v[usize::from(i_v[10]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         v[usize::from(i_v[9]) & m_v]
     } else {
         v[usize::from(i_v[11]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2418);
+    tab::run_at(b, st, v, i_v, &T2420);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
     v[usize::from(i_v[13]) & m_v] = b.konst(Width::new(1), 0x1);
     v[usize::from(i_v[14]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -48219,7 +48103,7 @@ pub fn h770(
     } else {
         v[usize::from(i_v[12]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2419);
+    tab::run_at(b, st, v, i_v, &T2421);
     v[usize::from(i_v[19]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -48231,23 +48115,23 @@ pub fn h770(
     );
 }
 
+/// Shared statements 769.
+#[inline(never)]
+pub fn h769(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 17]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2422);
+}
+
+/// Shared statements 770.
+#[inline(never)]
+pub fn h770(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2423);
+}
+
 /// Shared statements 771.
 #[inline(never)]
-pub fn h771(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 17]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2420);
-}
-
-/// Shared statements 772.
-#[inline(never)]
-pub fn h772(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2421);
-}
-
-/// Shared statements 773.
-#[inline(never)]
-pub fn h773(
+pub fn h771(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48297,26 +48181,26 @@ pub fn h773(
             Some(v[usize::from(i_v[4]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2422);
+    tab::run_at(b, st, v, i_v, &T2424);
+}
+
+/// Shared statements 772.
+#[inline(never)]
+pub fn h772(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2425);
+}
+
+/// Shared statements 773.
+#[inline(never)]
+pub fn h773(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2426);
 }
 
 /// Shared statements 774.
 #[inline(never)]
-pub fn h774(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2423);
-}
-
-/// Shared statements 775.
-#[inline(never)]
-pub fn h775(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2424);
-}
-
-/// Shared statements 776.
-#[inline(never)]
-pub fn h776(
+pub fn h774(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -48335,24 +48219,24 @@ pub fn h776(
         !s_u128[usize::from(i_s_u128[0]) & m_s_u128] & 0xffffffffffffffff;
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[1]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2425);
+    tab::run_at(b, st, v, i_v, &T2427);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2426);
+    tab::run_at(b, st, v, i_v, &T2428);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
         v[usize::from(i_v[9]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2427);
+    tab::run_at(b, st, v, i_v, &T2429);
 }
 
-/// Shared statements 777.
+/// Shared statements 775.
 #[inline(never)]
-pub fn h777(
+pub fn h775(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48368,12 +48252,12 @@ pub fn h777(
         b.concat(v[usize::from(i_v[0]) & m_v], v[usize::from(i_v[1]) & m_v]);
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2428);
+    tab::run_at(b, st, v, i_v, &T2430);
 }
 
-/// Shared statements 778.
+/// Shared statements 776.
 #[inline(never)]
-pub fn h778(
+pub fn h776(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -48404,12 +48288,12 @@ pub fn h778(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2429);
+    tab::run_at(b, st, v, i_v, &T2431);
 }
 
-/// Shared statements 779.
+/// Shared statements 777.
 #[inline(never)]
-pub fn h779(
+pub fn h777(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -48437,12 +48321,12 @@ pub fn h779(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2430);
+    tab::run_at(b, st, v, i_v, &T2432);
 }
 
-/// Shared statements 780.
+/// Shared statements 778.
 #[inline(never)]
-pub fn h780(
+pub fn h778(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48452,19 +48336,19 @@ pub fn h780(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2431);
+    tab::run_at(b, st, v, i_v, &T2433);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[11]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2432);
+    tab::run_at(b, st, v, i_v, &T2434);
 }
 
-/// Shared statements 781.
+/// Shared statements 779.
 #[inline(never)]
-pub fn h781(
+pub fn h779(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -48487,21 +48371,21 @@ pub fn h781(
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x7;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
-    tab::run_at(b, st, v, i_v, &T2433);
+    tab::run_at(b, st, v, i_v, &T2435);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::st((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2434);
+    tab::run_at(b, st, v, i_v, &T2436);
     v[usize::from(i_v[11]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
 }
 
-/// Shared statements 782.
+/// Shared statements 780.
 #[inline(never)]
-pub fn h782(
+pub fn h780(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -48517,63 +48401,63 @@ pub fn h782(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 64, None);
-    tab::run_at(b, st, v, i_v, &T2435);
+    tab::run_at(b, st, v, i_v, &T2437);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
         v[usize::from(i_v[9]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2427);
+    tab::run_at(b, st, v, i_v, &T2429);
+}
+
+/// Shared statements 781.
+#[inline(never)]
+pub fn h781(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 20],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2438);
+    st.set(
+        b,
+        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[11]) & m_v],
+        None,
+    );
+    tab::run_at(b, st, v, i_v, &T2434);
+}
+
+/// Shared statements 782.
+#[inline(never)]
+pub fn h782(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 20],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2439);
+    st.set(
+        b,
+        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[11]) & m_v],
+        None,
+    );
+    tab::run_at(b, st, v, i_v, &T2434);
 }
 
 /// Shared statements 783.
 #[inline(never)]
 pub fn h783(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 20],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2436);
-    st.set(
-        b,
-        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[11]) & m_v],
-        None,
-    );
-    tab::run_at(b, st, v, i_v, &T2432);
-}
-
-/// Shared statements 784.
-#[inline(never)]
-pub fn h784(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 20],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2437);
-    st.set(
-        b,
-        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[11]) & m_v],
-        None,
-    );
-    tab::run_at(b, st, v, i_v, &T2432);
-}
-
-/// Shared statements 785.
-#[inline(never)]
-pub fn h785(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -48601,12 +48485,12 @@ pub fn h785(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2438);
+    tab::run_at(b, st, v, i_v, &T2440);
 }
 
-/// Shared statements 786.
+/// Shared statements 784.
 #[inline(never)]
-pub fn h786(
+pub fn h784(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48616,26 +48500,26 @@ pub fn h786(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2439);
+    tab::run_at(b, st, v, i_v, &T2441);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[13]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2440);
+    tab::run_at(b, st, v, i_v, &T2442);
 }
 
-/// Shared statements 787.
+/// Shared statements 785.
 #[inline(never)]
-pub fn h787(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
+pub fn h785(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2441);
+    tab::run_at(b, st, v, i_v, &T2443);
 }
 
-/// Shared statements 788.
+/// Shared statements 786.
 #[inline(never)]
-pub fn h788(
+pub fn h786(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48645,19 +48529,19 @@ pub fn h788(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2442);
+    tab::run_at(b, st, v, i_v, &T2444);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[14]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2443);
+    tab::run_at(b, st, v, i_v, &T2445);
 }
 
-/// Shared statements 789.
+/// Shared statements 787.
 #[inline(never)]
-pub fn h789(
+pub fn h787(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48682,9 +48566,9 @@ pub fn h789(
         v[usize::from(i_v[5]) & m_v],
         Some(v[usize::from(i_v[6]) & m_v]),
     );
-    tab::run_at(b, st, v, i_v, &T2444);
+    tab::run_at(b, st, v, i_v, &T2446);
     v[usize::from(i_v[11]) & m_v] = st.gpr(b, 7, 64, false);
-    tab::run_at(b, st, v, i_v, &T2445);
+    tab::run_at(b, st, v, i_v, &T2447);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
@@ -48694,10 +48578,10 @@ pub fn h789(
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (16i128);
-    tab::run_at(b, st, v, i_v, &T2446);
+    tab::run_at(b, st, v, i_v, &T2448);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (32i128);
-    tab::run_at(b, st, v, i_v, &T2447);
+    tab::run_at(b, st, v, i_v, &T2449);
     v[usize::from(i_v[18]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[17]) & m_v]
     } else {
@@ -48705,35 +48589,9 @@ pub fn h789(
     };
 }
 
-/// Shared statements 790.
+/// Shared statements 788.
 #[inline(never)]
-pub fn h790(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 20],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = st.get(
-        b,
-        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-    );
-    tab::run_at(b, st, v, i_v, &T2448);
-    st.set(
-        b,
-        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[15]) & m_v],
-        None,
-    );
-    tab::run_at(b, st, v, i_v, &T2449);
-}
-
-/// Shared statements 791.
-#[inline(never)]
-pub fn h791(
+pub fn h788(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48754,12 +48612,38 @@ pub fn h791(
         v[usize::from(i_v[15]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2449);
+    tab::run_at(b, st, v, i_v, &T2451);
 }
 
-/// Shared statements 792.
+/// Shared statements 789.
 #[inline(never)]
-pub fn h792(
+pub fn h789(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 20],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = st.get(
+        b,
+        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+    );
+    tab::run_at(b, st, v, i_v, &T2452);
+    st.set(
+        b,
+        regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[15]) & m_v],
+        None,
+    );
+    tab::run_at(b, st, v, i_v, &T2451);
+}
+
+/// Shared statements 790.
+#[inline(never)]
+pub fn h790(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48773,19 +48657,19 @@ pub fn h792(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2451);
+    tab::run_at(b, st, v, i_v, &T2453);
 }
 
-/// Shared statements 793.
+/// Shared statements 791.
 #[inline(never)]
-pub fn h793(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
+pub fn h791(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2452);
+    tab::run_at(b, st, v, i_v, &T2454);
 }
 
-/// Shared statements 794.
+/// Shared statements 792.
 #[inline(never)]
-pub fn h794(
+pub fn h792(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48795,7 +48679,7 @@ pub fn h794(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2453);
+    tab::run_at(b, st, v, i_v, &T2455);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -48805,9 +48689,9 @@ pub fn h794(
     );
 }
 
-/// Shared statements 795.
+/// Shared statements 793.
 #[inline(never)]
-pub fn h795(
+pub fn h793(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48824,7 +48708,7 @@ pub fn h795(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2454);
+    tab::run_at(b, st, v, i_v, &T2456);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
@@ -48833,19 +48717,19 @@ pub fn h795(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2455);
+    tab::run_at(b, st, v, i_v, &T2457);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[8]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2456);
+    tab::run_at(b, st, v, i_v, &T2458);
 }
 
-/// Shared statements 796.
+/// Shared statements 794.
 #[inline(never)]
-pub fn h796(
+pub fn h794(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -48905,7 +48789,7 @@ pub fn h796(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2457);
+    tab::run_at(b, st, v, i_v, &T2459);
     v[usize::from(i_v[9]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[5]) & m_v]
     } else {
@@ -48919,9 +48803,9 @@ pub fn h796(
     v[usize::from(i_v[11]) & m_v] = b.konst(Width::new(128), 0x0);
 }
 
-/// Shared statements 797.
+/// Shared statements 795.
 #[inline(never)]
-pub fn h797(
+pub fn h795(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -48960,10 +48844,10 @@ pub fn h797(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2458);
+    tab::run_at(b, st, v, i_v, &T2460);
     v[usize::from(i_v[5]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2459);
+    tab::run_at(b, st, v, i_v, &T2461);
     st.store(
         b,
         v[usize::from(i_v[8]) & m_v],
@@ -48972,9 +48856,9 @@ pub fn h797(
     );
 }
 
-/// Shared statements 798.
+/// Shared statements 796.
 #[inline(never)]
-pub fn h798(
+pub fn h796(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -48998,7 +48882,7 @@ pub fn h798(
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 4) & 0x1;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
-    tab::run_at(b, st, v, i_v, &T2460);
+    tab::run_at(b, st, v, i_v, &T2462);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -49019,7 +48903,7 @@ pub fn h798(
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 5) & 0x1;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x1u128;
-    tab::run_at(b, st, v, i_v, &T2461);
+    tab::run_at(b, st, v, i_v, &T2463);
     v[usize::from(i_v[9]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fp(
             b,
@@ -49055,9 +48939,9 @@ pub fn h798(
     );
 }
 
-/// Shared statements 799.
+/// Shared statements 797.
 #[inline(never)]
-pub fn h799(
+pub fn h797(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -49070,7 +48954,7 @@ pub fn h799(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2462);
+    tab::run_at(b, st, v, i_v, &T2464);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -49098,9 +48982,9 @@ pub fn h799(
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] != (0i128);
 }
 
-/// Shared statements 800.
+/// Shared statements 798.
 #[inline(never)]
-pub fn h800(
+pub fn h798(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49158,7 +49042,7 @@ pub fn h800(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2463);
+    tab::run_at(b, st, v, i_v, &T2465);
     if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         st.set(
             b,
@@ -49169,9 +49053,9 @@ pub fn h800(
     }
 }
 
-/// Shared statements 801.
+/// Shared statements 799.
 #[inline(never)]
-pub fn h801(
+pub fn h799(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -49184,7 +49068,7 @@ pub fn h801(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2464);
+    tab::run_at(b, st, v, i_v, &T2466);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -49195,9 +49079,9 @@ pub fn h801(
     }
 }
 
-/// Shared statements 802.
+/// Shared statements 800.
 #[inline(never)]
-pub fn h802(
+pub fn h800(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49233,12 +49117,12 @@ pub fn h802(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2465);
+    tab::run_at(b, st, v, i_v, &T2467);
 }
 
-/// Shared statements 803.
+/// Shared statements 801.
 #[inline(never)]
-pub fn h803(
+pub fn h801(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49270,12 +49154,12 @@ pub fn h803(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1840);
     v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2466);
+    tab::run_at(b, st, v, i_v, &T2468);
 }
 
-/// Shared statements 804.
+/// Shared statements 802.
 #[inline(never)]
-pub fn h804(
+pub fn h802(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49313,12 +49197,12 @@ pub fn h804(
     v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 128, None);
     tab::run_at(b, st, v, i_v, &T1720);
     v[usize::from(i_v[10]) & m_v] = st.load(b, v[usize::from(i_v[9]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2467);
+    tab::run_at(b, st, v, i_v, &T2469);
 }
 
-/// Shared statements 805.
+/// Shared statements 803.
 #[inline(never)]
-pub fn h805(
+pub fn h803(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49362,12 +49246,12 @@ pub fn h805(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2468);
+    tab::run_at(b, st, v, i_v, &T2470);
 }
 
-/// Shared statements 806.
+/// Shared statements 804.
 #[inline(never)]
-pub fn h806(
+pub fn h804(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49403,12 +49287,12 @@ pub fn h806(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2469);
+    tab::run_at(b, st, v, i_v, &T2471);
 }
 
-/// Shared statements 807.
+/// Shared statements 805.
 #[inline(never)]
-pub fn h807(
+pub fn h805(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49440,12 +49324,12 @@ pub fn h807(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1840);
     v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2470);
+    tab::run_at(b, st, v, i_v, &T2472);
 }
 
-/// Shared statements 808.
+/// Shared statements 806.
 #[inline(never)]
-pub fn h808(
+pub fn h806(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49485,12 +49369,12 @@ pub fn h808(
     v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 128, None);
     tab::run_at(b, st, v, i_v, &T1720);
     v[usize::from(i_v[10]) & m_v] = st.load(b, v[usize::from(i_v[9]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2471);
+    tab::run_at(b, st, v, i_v, &T2473);
 }
 
-/// Shared statements 809.
+/// Shared statements 807.
 #[inline(never)]
-pub fn h809(
+pub fn h807(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49534,12 +49418,12 @@ pub fn h809(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2472);
+    tab::run_at(b, st, v, i_v, &T2474);
 }
 
-/// Shared statements 810.
+/// Shared statements 808.
 #[inline(never)]
-pub fn h810(
+pub fn h808(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49597,7 +49481,7 @@ pub fn h810(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2473);
+    tab::run_at(b, st, v, i_v, &T2475);
     if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         st.set(
             b,
@@ -49608,9 +49492,9 @@ pub fn h810(
     }
 }
 
-/// Shared statements 811.
+/// Shared statements 809.
 #[inline(never)]
-pub fn h811(
+pub fn h809(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -49623,7 +49507,7 @@ pub fn h811(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2474);
+    tab::run_at(b, st, v, i_v, &T2476);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -49634,9 +49518,9 @@ pub fn h811(
     }
 }
 
-/// Shared statements 812.
+/// Shared statements 810.
 #[inline(never)]
-pub fn h812(
+pub fn h810(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49715,9 +49599,9 @@ pub fn h812(
     };
 }
 
-/// Shared statements 813.
+/// Shared statements 811.
 #[inline(never)]
-pub fn h813(
+pub fn h811(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -49763,7 +49647,7 @@ pub fn h813(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2475);
+    tab::run_at(b, st, v, i_v, &T2477);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -49774,7 +49658,7 @@ pub fn h813(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2476);
+    tab::run_at(b, st, v, i_v, &T2478);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -49802,9 +49686,9 @@ pub fn h813(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
 }
 
-/// Shared statements 814.
+/// Shared statements 812.
 #[inline(never)]
-pub fn h814(
+pub fn h812(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -49852,15 +49736,15 @@ pub fn h814(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2477);
+    tab::run_at(b, st, v, i_v, &T2479);
     v[usize::from(i_v[8]) & m_v] = st.load(b, v[usize::from(i_v[7]) & m_v], 128, None);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] != (0i128);
 }
 
-/// Shared statements 815.
+/// Shared statements 813.
 #[inline(never)]
-pub fn h815(
+pub fn h813(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -49884,7 +49768,7 @@ pub fn h815(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2478);
+    tab::run_at(b, st, v, i_v, &T2480);
     v[usize::from(i_v[10]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -49895,7 +49779,7 @@ pub fn h815(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2479);
+    tab::run_at(b, st, v, i_v, &T2481);
     v[usize::from(i_v[15]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -49906,7 +49790,7 @@ pub fn h815(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2480);
+    tab::run_at(b, st, v, i_v, &T2482);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -49926,9 +49810,9 @@ pub fn h815(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
-/// Shared statements 816.
+/// Shared statements 814.
 #[inline(never)]
-pub fn h816(
+pub fn h814(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -49938,13 +49822,73 @@ pub fn h816(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2481);
+    tab::run_at(b, st, v, i_v, &T2483);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[28]) & m_v],
         None,
     );
+}
+
+/// Shared statements 815.
+#[inline(never)]
+pub fn h815(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 29],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2484);
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[28]) & m_v],
+        None,
+    );
+}
+
+/// Shared statements 816.
+#[inline(never)]
+pub fn h816(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    w: u128,
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 4],
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 3],
+    v: &mut [Value],
+    i_v: &[u16; 13],
+) {
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (8i128));
+    st.used_op(1);
+    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
+    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
+    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
+    s_i128[usize::from(i_s_i128[3]) & m_s_i128] = st.ea_seg();
+    v[usize::from(i_v[0]) & m_v] = st.ea(b);
+    v[usize::from(i_v[1]) & m_v] = st.get(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+    );
+    v[usize::from(i_v[2]) & m_v] =
+        st.seg_base(b, (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32);
+    tab::run_at(b, st, v, i_v, &T1840);
+    v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
+    tab::run_at(b, st, v, i_v, &T2485);
 }
 
 /// Shared statements 817.
@@ -49952,103 +49896,43 @@ pub fn h816(
 pub fn h817(
     b: &mut Builder,
     st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 29],
+    w: u128,
     s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
+    i_s_i128: &[u16; 4],
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 3],
+    v: &mut [Value],
+    i_v: &[u16; 13],
 ) {
-    let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2482);
-    st.set(
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (8i128));
+    st.used_op(1);
+    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
+    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
+    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
+    s_i128[usize::from(i_s_i128[3]) & m_s_i128] = st.ea_seg();
+    v[usize::from(i_v[0]) & m_v] = st.ea(b);
+    v[usize::from(i_v[1]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[28]) & m_v],
-        None,
     );
+    v[usize::from(i_v[2]) & m_v] =
+        st.seg_base(b, (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32);
+    tab::run_at(b, st, v, i_v, &T1840);
+    v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
+    tab::run_at(b, st, v, i_v, &T2486);
 }
 
 /// Shared statements 818.
 #[inline(never)]
-pub fn h818(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    w: u128,
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 4],
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 3],
-    v: &mut [Value],
-    i_v: &[u16; 13],
-) {
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (8i128));
-    st.used_op(1);
-    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
-    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
-    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
-    s_i128[usize::from(i_s_i128[3]) & m_s_i128] = st.ea_seg();
-    v[usize::from(i_v[0]) & m_v] = st.ea(b);
-    v[usize::from(i_v[1]) & m_v] = st.get(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-    );
-    v[usize::from(i_v[2]) & m_v] =
-        st.seg_base(b, (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T1840);
-    v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2483);
-}
-
-/// Shared statements 819.
-#[inline(never)]
-pub fn h819(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    w: u128,
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 4],
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 3],
-    v: &mut [Value],
-    i_v: &[u16; 13],
-) {
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (8i128));
-    st.used_op(1);
-    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
-    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
-    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
-    s_i128[usize::from(i_s_i128[3]) & m_s_i128] = st.ea_seg();
-    v[usize::from(i_v[0]) & m_v] = st.ea(b);
-    v[usize::from(i_v[1]) & m_v] = st.get(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-    );
-    v[usize::from(i_v[2]) & m_v] =
-        st.seg_base(b, (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T1840);
-    v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2484);
-}
-
-/// Shared statements 820.
-#[inline(never)]
-pub fn h820(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
+pub fn h818(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.fp(
         b,
@@ -50056,33 +49940,33 @@ pub fn h820(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) 
         &[v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2485);
+    tab::run_at(b, st, v, i_v, &T2487);
     v[usize::from(i_v[8]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[5]) & m_v], v[usize::from(i_v[7]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2486);
+    tab::run_at(b, st, v, i_v, &T2488);
     v[usize::from(i_v[14]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[11]) & m_v], v[usize::from(i_v[13]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2249);
+    tab::run_at(b, st, v, i_v, &T2250);
     v[usize::from(i_v[19]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[17]) & m_v], v[usize::from(i_v[18]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2487);
+    tab::run_at(b, st, v, i_v, &T2489);
 }
 
-/// Shared statements 821.
+/// Shared statements 819.
 #[inline(never)]
-pub fn h821(
+pub fn h819(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -50122,12 +50006,12 @@ pub fn h821(
     v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 128, None);
     tab::run_at(b, st, v, i_v, &T1720);
     v[usize::from(i_v[10]) & m_v] = st.load(b, v[usize::from(i_v[9]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2488);
+    tab::run_at(b, st, v, i_v, &T2490);
 }
 
-/// Shared statements 822.
+/// Shared statements 820.
 #[inline(never)]
-pub fn h822(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
+pub fn h820(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.fp(
         b,
@@ -50135,33 +50019,33 @@ pub fn h822(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) 
         &[v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2485);
+    tab::run_at(b, st, v, i_v, &T2487);
     v[usize::from(i_v[8]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[5]) & m_v], v[usize::from(i_v[7]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2486);
+    tab::run_at(b, st, v, i_v, &T2488);
     v[usize::from(i_v[14]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[11]) & m_v], v[usize::from(i_v[13]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2249);
+    tab::run_at(b, st, v, i_v, &T2250);
     v[usize::from(i_v[19]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[17]) & m_v], v[usize::from(i_v[18]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2487);
+    tab::run_at(b, st, v, i_v, &T2489);
 }
 
-/// Shared statements 823.
+/// Shared statements 821.
 #[inline(never)]
-pub fn h823(
+pub fn h821(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -50226,9 +50110,9 @@ pub fn h823(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
-/// Shared statements 824.
+/// Shared statements 822.
 #[inline(never)]
-pub fn h824(
+pub fn h822(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -50302,7 +50186,7 @@ pub fn h824(
     } else {
         v[usize::from(i_v[21]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2489);
+    tab::run_at(b, st, v, i_v, &T2491);
     if s_bool[usize::from(i_s_bool[12]) & m_s_bool] {
         st.set(
             b,
@@ -50322,9 +50206,9 @@ pub fn h824(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] = !s_bool[usize::from(i_s_bool[12]) & m_s_bool];
 }
 
-/// Shared statements 825.
+/// Shared statements 823.
 #[inline(never)]
-pub fn h825(
+pub fn h823(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -50337,10 +50221,10 @@ pub fn h825(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2490);
+    tab::run_at(b, st, v, i_v, &T2492);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xdu128;
-    tab::run_at(b, st, v, i_v, &T2491);
+    tab::run_at(b, st, v, i_v, &T2493);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xeu128;
     v[usize::from(i_v[8]) & m_v] = b.konst(Width::new(1), 0x1);
@@ -50402,9 +50286,9 @@ pub fn h825(
     };
 }
 
-/// Shared statements 826.
+/// Shared statements 824.
 #[inline(never)]
-pub fn h826(
+pub fn h824(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -50467,7 +50351,7 @@ pub fn h826(
     } else {
         v[usize::from(i_v[17]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2492);
+    tab::run_at(b, st, v, i_v, &T2494);
     if s_bool[usize::from(i_s_bool[10]) & m_s_bool] {
         st.set(
             b,
@@ -50491,9 +50375,9 @@ pub fn h826(
         && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
 }
 
-/// Shared statements 827.
+/// Shared statements 825.
 #[inline(never)]
-pub fn h827(
+pub fn h825(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -50509,14 +50393,14 @@ pub fn h827(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2255);
+    tab::run_at(b, st, v, i_v, &T2256);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2256);
+    tab::run_at(b, st, v, i_v, &T2257);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
     v[usize::from(i_v[7]) & m_v] = b.konst(
@@ -50530,12 +50414,12 @@ pub fn h827(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2493);
+    tab::run_at(b, st, v, i_v, &T2495);
 }
 
-/// Shared statements 828.
+/// Shared statements 826.
 #[inline(never)]
-pub fn h828(
+pub fn h826(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -50548,7 +50432,7 @@ pub fn h828(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2494);
+    tab::run_at(b, st, v, i_v, &T2496);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x1;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
@@ -50557,7 +50441,7 @@ pub fn h828(
     } else {
         v[usize::from(i_v[0]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2495);
+    tab::run_at(b, st, v, i_v, &T2497);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 1) & 0x1;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 1;
@@ -50566,7 +50450,7 @@ pub fn h828(
     } else {
         v[usize::from(i_v[4]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2496);
+    tab::run_at(b, st, v, i_v, &T2498);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 2) & 0x1;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 1;
@@ -50575,7 +50459,7 @@ pub fn h828(
     } else {
         v[usize::from(i_v[8]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2497);
+    tab::run_at(b, st, v, i_v, &T2499);
     s_u128[usize::from(i_s_u128[4]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 3) & 0x1;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 1;
@@ -50586,44 +50470,44 @@ pub fn h828(
     };
 }
 
-/// Shared statements 829.
+/// Shared statements 827.
 #[inline(never)]
-pub fn h829(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
+pub fn h827(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 22]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2498);
+    tab::run_at(b, st, v, i_v, &T2500);
     v[usize::from(i_v[8]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[6]) & m_v], v[usize::from(i_v[7]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2499);
+    tab::run_at(b, st, v, i_v, &T2501);
     v[usize::from(i_v[11]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[9]) & m_v], v[usize::from(i_v[10]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2500);
+    tab::run_at(b, st, v, i_v, &T2502);
     v[usize::from(i_v[14]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[12]) & m_v], v[usize::from(i_v[13]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2501);
+    tab::run_at(b, st, v, i_v, &T2503);
     v[usize::from(i_v[17]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[15]) & m_v], v[usize::from(i_v[16]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2502);
+    tab::run_at(b, st, v, i_v, &T2504);
 }
 
-/// Shared statements 830.
+/// Shared statements 828.
 #[inline(never)]
-pub fn h830(
+pub fn h828(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -50633,7 +50517,7 @@ pub fn h830(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2503);
+    tab::run_at(b, st, v, i_v, &T2505);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -50642,9 +50526,9 @@ pub fn h830(
     );
 }
 
-/// Shared statements 831.
+/// Shared statements 829.
 #[inline(never)]
-pub fn h831(
+pub fn h829(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -50677,12 +50561,12 @@ pub fn h831(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2504);
+    tab::run_at(b, st, v, i_v, &T2506);
 }
 
-/// Shared statements 832.
+/// Shared statements 830.
 #[inline(never)]
-pub fn h832(
+pub fn h830(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -50719,12 +50603,12 @@ pub fn h832(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2505);
+    tab::run_at(b, st, v, i_v, &T2507);
 }
 
-/// Shared statements 833.
+/// Shared statements 831.
 #[inline(never)]
-pub fn h833(
+pub fn h831(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -50734,7 +50618,7 @@ pub fn h833(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2506);
+    tab::run_at(b, st, v, i_v, &T2508);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -50743,9 +50627,9 @@ pub fn h833(
     );
 }
 
-/// Shared statements 834.
+/// Shared statements 832.
 #[inline(never)]
-pub fn h834(
+pub fn h832(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -50811,9 +50695,9 @@ pub fn h834(
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
 }
 
-/// Shared statements 835.
+/// Shared statements 833.
 #[inline(never)]
-pub fn h835(
+pub fn h833(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -50879,134 +50763,134 @@ pub fn h835(
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
 }
 
+/// Shared statements 834.
+#[inline(never)]
+pub fn h834(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2509);
+}
+
+/// Shared statements 835.
+#[inline(never)]
+pub fn h835(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 22],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(64));
+    v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[24],
+            &[v[usize::from(i_v[0]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T1944);
+    v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[24],
+            &[v[usize::from(i_v[5]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T1945);
+    v[usize::from(i_v[13]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[24],
+            &[v[usize::from(i_v[11]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T1946);
+    v[usize::from(i_v[19]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[24],
+            &[v[usize::from(i_v[18]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2510);
+}
+
 /// Shared statements 836.
 #[inline(never)]
-pub fn h836(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
+pub fn h836(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 22],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2507);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(64));
+    v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &[v[usize::from(i_v[0]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T1944);
+    v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &[v[usize::from(i_v[5]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T1945);
+    v[usize::from(i_v[13]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &[v[usize::from(i_v[11]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T1946);
+    v[usize::from(i_v[19]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &[v[usize::from(i_v[18]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2510);
 }
 
 /// Shared statements 837.
 #[inline(never)]
 pub fn h837(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 22],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(64));
-    v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[24],
-            &[v[usize::from(i_v[0]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T1944);
-    v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[24],
-            &[v[usize::from(i_v[5]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T1945);
-    v[usize::from(i_v[13]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[24],
-            &[v[usize::from(i_v[11]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T1946);
-    v[usize::from(i_v[19]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[24],
-            &[v[usize::from(i_v[18]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2508);
-}
-
-/// Shared statements 838.
-#[inline(never)]
-pub fn h838(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 22],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(64));
-    v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[28],
-            &[v[usize::from(i_v[0]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T1944);
-    v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[28],
-            &[v[usize::from(i_v[5]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T1945);
-    v[usize::from(i_v[13]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[28],
-            &[v[usize::from(i_v[11]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T1946);
-    v[usize::from(i_v[19]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[28],
-            &[v[usize::from(i_v[18]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2508);
-}
-
-/// Shared statements 839.
-#[inline(never)]
-pub fn h839(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -51071,9 +50955,9 @@ pub fn h839(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
-/// Shared statements 840.
+/// Shared statements 838.
 #[inline(never)]
-pub fn h840(
+pub fn h838(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -51083,11 +50967,53 @@ pub fn h840(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2509);
+    tab::run_at(b, st, v, i_v, &T2511);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[30]) & m_v],
+        None,
+    );
+}
+
+/// Shared statements 839.
+#[inline(never)]
+pub fn h839(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 31],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2512);
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[30]) & m_v],
+        None,
+    );
+}
+
+/// Shared statements 840.
+#[inline(never)]
+pub fn h840(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 28],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2513);
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[27]) & m_v],
         None,
     );
 }
@@ -51098,55 +51024,13 @@ pub fn h841(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
-    i_v: &[u16; 31],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2510);
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[30]) & m_v],
-        None,
-    );
-}
-
-/// Shared statements 842.
-#[inline(never)]
-pub fn h842(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 28],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2511);
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[27]) & m_v],
-        None,
-    );
-}
-
-/// Shared statements 843.
-#[inline(never)]
-pub fn h843(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
     i_v: &[u16; 21],
     s_i128: &mut [i128],
     i_s_i128: &[u16; 1],
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2512);
+    tab::run_at(b, st, v, i_v, &T2514);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -51155,16 +51039,16 @@ pub fn h843(
     );
 }
 
-/// Shared statements 844.
+/// Shared statements 842.
 #[inline(never)]
-pub fn h844(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
+pub fn h842(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2513);
+    tab::run_at(b, st, v, i_v, &T2515);
 }
 
-/// Shared statements 845.
+/// Shared statements 843.
 #[inline(never)]
-pub fn h845(
+pub fn h843(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -51229,6 +51113,76 @@ pub fn h845(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
+/// Shared statements 844.
+#[inline(never)]
+pub fn h844(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    w: u128,
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 3],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 2],
+    v: &mut [Value],
+    i_v: &[u16; 14],
+) {
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    st.used_op(1);
+    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
+    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
+    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
+    s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
+    v[usize::from(i_v[0]) & m_v] = st.ea(b);
+    v[usize::from(i_v[1]) & m_v] =
+        st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
+    tab::run_at(b, st, v, i_v, &T1754);
+    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 32, None);
+    tab::run_at(b, st, v, i_v, &T2516);
+}
+
+/// Shared statements 845.
+#[inline(never)]
+pub fn h845(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    w: u128,
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 5],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 2],
+    v: &mut [Value],
+    i_v: &[u16; 12],
+) {
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    st.used_op(1);
+    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
+    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
+    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
+    s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 0) & 0x7;
+    s_u128[usize::from(i_s_u128[4]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[3]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
+    v[usize::from(i_v[0]) & m_v] = st.get(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
+    );
+    tab::run_at(b, st, v, i_v, &T2517);
+}
+
 /// Shared statements 846.
 #[inline(never)]
 pub fn h846(
@@ -51259,7 +51213,7 @@ pub fn h846(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 32, None);
-    tab::run_at(b, st, v, i_v, &T2514);
+    tab::run_at(b, st, v, i_v, &T2518);
 }
 
 /// Shared statements 847.
@@ -51296,82 +51250,12 @@ pub fn h847(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2515);
+    tab::run_at(b, st, v, i_v, &T2519);
 }
 
 /// Shared statements 848.
 #[inline(never)]
 pub fn h848(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    w: u128,
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 3],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 2],
-    v: &mut [Value],
-    i_v: &[u16; 14],
-) {
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    st.used_op(1);
-    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
-    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
-    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
-    s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
-    v[usize::from(i_v[0]) & m_v] = st.ea(b);
-    v[usize::from(i_v[1]) & m_v] =
-        st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T1754);
-    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 32, None);
-    tab::run_at(b, st, v, i_v, &T2516);
-}
-
-/// Shared statements 849.
-#[inline(never)]
-pub fn h849(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    w: u128,
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 5],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 2],
-    v: &mut [Value],
-    i_v: &[u16; 12],
-) {
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    st.used_op(1);
-    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
-    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
-    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
-    s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 0) & 0x7;
-    s_u128[usize::from(i_s_u128[4]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[3]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
-    v[usize::from(i_v[0]) & m_v] = st.get(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
-    );
-    tab::run_at(b, st, v, i_v, &T2517);
-}
-
-/// Shared statements 850.
-#[inline(never)]
-pub fn h850(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -51437,86 +51321,86 @@ pub fn h850(
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
 }
 
+/// Shared statements 849.
+#[inline(never)]
+pub fn h849(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2520);
+}
+
+/// Shared statements 850.
+#[inline(never)]
+pub fn h850(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 31],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2521);
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[30]) & m_v],
+        None,
+    );
+}
+
 /// Shared statements 851.
 #[inline(never)]
-pub fn h851(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
+pub fn h851(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 31],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2518);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2522);
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[30]) & m_v],
+        None,
+    );
 }
 
 /// Shared statements 852.
 #[inline(never)]
-pub fn h852(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 31],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
+pub fn h852(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
     let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2519);
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[30]) & m_v],
-        None,
-    );
+    tab::run_at(b, st, v, i_v, &T2523);
 }
 
 /// Shared statements 853.
 #[inline(never)]
-pub fn h853(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 31],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
+pub fn h853(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2520);
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[30]) & m_v],
-        None,
-    );
+    tab::run_at(b, st, v, i_v, &T2524);
 }
 
 /// Shared statements 854.
 #[inline(never)]
 pub fn h854(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2521);
+    tab::run_at(b, st, v, i_v, &T2525);
 }
 
 /// Shared statements 855.
 #[inline(never)]
 pub fn h855(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2522);
+    tab::run_at(b, st, v, i_v, &T2526);
 }
 
 /// Shared statements 856.
 #[inline(never)]
-pub fn h856(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2523);
-}
-
-/// Shared statements 857.
-#[inline(never)]
-pub fn h857(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 23]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2524);
-}
-
-/// Shared statements 858.
-#[inline(never)]
-pub fn h858(
+pub fn h856(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -51594,9 +51478,9 @@ pub fn h858(
     ) & 0x1;
 }
 
-/// Shared statements 859.
+/// Shared statements 857.
 #[inline(never)]
-pub fn h859(
+pub fn h857(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -51606,7 +51490,7 @@ pub fn h859(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2525);
+    tab::run_at(b, st, v, i_v, &T2527);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -51615,7 +51499,7 @@ pub fn h859(
             Some(v[usize::from(i_v[3]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2526);
+    tab::run_at(b, st, v, i_v, &T2528);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -51624,12 +51508,12 @@ pub fn h859(
             Some(v[usize::from(i_v[11]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2527);
+    tab::run_at(b, st, v, i_v, &T2529);
 }
 
-/// Shared statements 860.
+/// Shared statements 858.
 #[inline(never)]
-pub fn h860(
+pub fn h858(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -51647,7 +51531,7 @@ pub fn h860(
         32,
         false,
     );
-    tab::run_at(b, st, v, i_v, &T2528);
+    tab::run_at(b, st, v, i_v, &T2530);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32,
@@ -51655,12 +51539,12 @@ pub fn h860(
         false,
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2529);
+    tab::run_at(b, st, v, i_v, &T2531);
 }
 
-/// Shared statements 861.
+/// Shared statements 859.
 #[inline(never)]
-pub fn h861(
+pub fn h859(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -51725,9 +51609,9 @@ pub fn h861(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
-/// Shared statements 862.
+/// Shared statements 860.
 #[inline(never)]
-pub fn h862(
+pub fn h860(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -51749,7 +51633,7 @@ pub fn h862(
     } else {
         v[usize::from(i_v[0]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2530);
+    tab::run_at(b, st, v, i_v, &T2532);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 1) & 0x1;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 1;
@@ -51758,7 +51642,7 @@ pub fn h862(
     } else {
         v[usize::from(i_v[5]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2531);
+    tab::run_at(b, st, v, i_v, &T2533);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 2) & 0x1;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 1;
@@ -51767,12 +51651,12 @@ pub fn h862(
     } else {
         v[usize::from(i_v[8]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2532);
+    tab::run_at(b, st, v, i_v, &T2534);
 }
 
-/// Shared statements 863.
+/// Shared statements 861.
 #[inline(never)]
-pub fn h863(
+pub fn h861(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -51785,7 +51669,7 @@ pub fn h863(
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2533);
+    tab::run_at(b, st, v, i_v, &T2535);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
@@ -51794,12 +51678,12 @@ pub fn h863(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2534);
+    tab::run_at(b, st, v, i_v, &T2536);
 }
 
-/// Shared statements 864.
+/// Shared statements 862.
 #[inline(never)]
-pub fn h864(
+pub fn h862(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -51862,9 +51746,9 @@ pub fn h864(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
 }
 
-/// Shared statements 865.
+/// Shared statements 863.
 #[inline(never)]
-pub fn h865(
+pub fn h863(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -51930,9 +51814,9 @@ pub fn h865(
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
 }
 
-/// Shared statements 866.
+/// Shared statements 864.
 #[inline(never)]
-pub fn h866(
+pub fn h864(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -51950,12 +51834,12 @@ pub fn h866(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2535);
+    tab::run_at(b, st, v, i_v, &T2537);
 }
 
-/// Shared statements 867.
+/// Shared statements 865.
 #[inline(never)]
-pub fn h867(
+pub fn h865(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52020,9 +51904,9 @@ pub fn h867(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
-/// Shared statements 868.
+/// Shared statements 866.
 #[inline(never)]
-pub fn h868(
+pub fn h866(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52060,16 +51944,16 @@ pub fn h868(
     v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 128, None);
 }
 
-/// Shared statements 869.
+/// Shared statements 867.
 #[inline(never)]
-pub fn h869(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 29]) {
+pub fn h867(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 29]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2536);
+    tab::run_at(b, st, v, i_v, &T2538);
 }
 
-/// Shared statements 870.
+/// Shared statements 868.
 #[inline(never)]
-pub fn h870(
+pub fn h868(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -52079,19 +51963,19 @@ pub fn h870(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2537);
+    tab::run_at(b, st, v, i_v, &T2539);
     st.set(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
         v[usize::from(i_v[1]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2538);
+    tab::run_at(b, st, v, i_v, &T2540);
 }
 
-/// Shared statements 871.
+/// Shared statements 869.
 #[inline(never)]
-pub fn h871(
+pub fn h869(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52139,9 +52023,9 @@ pub fn h871(
         rt::lshr(0xffffu128, s_i128[usize::from(i_s_i128[6]) & m_s_i128]) & 0x1;
 }
 
-/// Shared statements 872.
+/// Shared statements 870.
 #[inline(never)]
-pub fn h872(
+pub fn h870(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52189,9 +52073,9 @@ pub fn h872(
         rt::lshr(0xffffu128, s_i128[usize::from(i_s_i128[6]) & m_s_i128]) & 0x1;
 }
 
-/// Shared statements 873.
+/// Shared statements 871.
 #[inline(never)]
-pub fn h873(
+pub fn h871(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52249,58 +52133,58 @@ pub fn h873(
     );
 }
 
+/// Shared statements 872.
+#[inline(never)]
+pub fn h872(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2541);
+}
+
+/// Shared statements 873.
+#[inline(never)]
+pub fn h873(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 15],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = b.sext(v[usize::from(i_v[1]) & m_v], Width::W128);
+    v[usize::from(i_v[2]) & m_v] =
+        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
+    tab::run_at(b, st, v, i_v, &T2542);
+    v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 64, None);
+    tab::run_at(b, st, v, i_v, &T2543);
+    st.fault(b, 5u8, Some(v[usize::from(i_v[14]) & m_v]));
+}
+
 /// Shared statements 874.
 #[inline(never)]
-pub fn h874(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+pub fn h874(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 15],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2539);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = b.sext(v[usize::from(i_v[1]) & m_v], Width::W128);
+    v[usize::from(i_v[2]) & m_v] =
+        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
+    tab::run_at(b, st, v, i_v, &T2542);
+    v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 32, None);
+    tab::run_at(b, st, v, i_v, &T2544);
+    st.fault(b, 5u8, Some(v[usize::from(i_v[14]) & m_v]));
 }
 
 /// Shared statements 875.
 #[inline(never)]
 pub fn h875(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 15],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = b.sext(v[usize::from(i_v[1]) & m_v], Width::W128);
-    v[usize::from(i_v[2]) & m_v] =
-        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
-    v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 64, None);
-    tab::run_at(b, st, v, i_v, &T2541);
-    st.fault(b, 5u8, Some(v[usize::from(i_v[14]) & m_v]));
-}
-
-/// Shared statements 876.
-#[inline(never)]
-pub fn h876(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 15],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = b.sext(v[usize::from(i_v[1]) & m_v], Width::W128);
-    v[usize::from(i_v[2]) & m_v] =
-        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
-    v[usize::from(i_v[7]) & m_v] = st.load(b, v[usize::from(i_v[6]) & m_v], 32, None);
-    tab::run_at(b, st, v, i_v, &T2542);
-    st.fault(b, 5u8, Some(v[usize::from(i_v[14]) & m_v]));
-}
-
-/// Shared statements 877.
-#[inline(never)]
-pub fn h877(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -52358,9 +52242,9 @@ pub fn h877(
     };
 }
 
-/// Shared statements 878.
+/// Shared statements 876.
 #[inline(never)]
-pub fn h878(
+pub fn h876(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52391,10 +52275,10 @@ pub fn h878(
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (16i128);
-    tab::run_at(b, st, v, i_v, &T2543);
+    tab::run_at(b, st, v, i_v, &T2545);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (32i128);
-    tab::run_at(b, st, v, i_v, &T2544);
+    tab::run_at(b, st, v, i_v, &T2546);
     v[usize::from(i_v[7]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[6]) & m_v]
     } else {
@@ -52415,9 +52299,9 @@ pub fn h878(
     );
 }
 
-/// Shared statements 879.
+/// Shared statements 877.
 #[inline(never)]
-pub fn h879(
+pub fn h877(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52452,9 +52336,9 @@ pub fn h879(
     v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
 }
 
-/// Shared statements 880.
+/// Shared statements 878.
 #[inline(never)]
-pub fn h880(
+pub fn h878(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -52464,22 +52348,22 @@ pub fn h880(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2545);
+    tab::run_at(b, st, v, i_v, &T2547);
     v[usize::from(i_v[5]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2546);
+    tab::run_at(b, st, v, i_v, &T2548);
     st.store(
         b,
         v[usize::from(i_v[9]) & m_v],
         v[usize::from(i_v[3]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2547);
+    tab::run_at(b, st, v, i_v, &T2549);
 }
 
-/// Shared statements 881.
+/// Shared statements 879.
 #[inline(never)]
-pub fn h881(
+pub fn h879(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52515,9 +52399,9 @@ pub fn h881(
     v[usize::from(i_v[6]) & m_v] = st.load(b, v[usize::from(i_v[5]) & m_v], 128, None);
 }
 
-/// Shared statements 882.
+/// Shared statements 880.
 #[inline(never)]
-pub fn h882(
+pub fn h880(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52575,9 +52459,9 @@ pub fn h882(
     );
 }
 
-/// Shared statements 883.
+/// Shared statements 881.
 #[inline(never)]
-pub fn h883(
+pub fn h881(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52609,9 +52493,9 @@ pub fn h883(
     v[usize::from(i_v[6]) & m_v] = b.konst(Width::new(64), 16);
 }
 
-/// Shared statements 884.
+/// Shared statements 882.
 #[inline(never)]
-pub fn h884(
+pub fn h882(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52647,12 +52531,12 @@ pub fn h884(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2548);
+    tab::run_at(b, st, v, i_v, &T2550);
 }
 
-/// Shared statements 885.
+/// Shared statements 883.
 #[inline(never)]
-pub fn h885(
+pub fn h883(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52687,9 +52571,9 @@ pub fn h885(
     v[usize::from(i_v[7]) & m_v] = b.konst(Width::new(128), 0u128);
 }
 
-/// Shared statements 886.
+/// Shared statements 884.
 #[inline(never)]
-pub fn h886(
+pub fn h884(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52727,9 +52611,9 @@ pub fn h886(
     tab::run_at(b, st, v, i_v, &T1308);
 }
 
-/// Shared statements 887.
+/// Shared statements 885.
 #[inline(never)]
-pub fn h887(
+pub fn h885(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -52739,10 +52623,10 @@ pub fn h887(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2549);
+    tab::run_at(b, st, v, i_v, &T2551);
     v[usize::from(i_v[10]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2550);
+    tab::run_at(b, st, v, i_v, &T2552);
     st.store(
         b,
         v[usize::from(i_v[14]) & m_v],
@@ -52751,9 +52635,9 @@ pub fn h887(
     );
 }
 
-/// Shared statements 888.
+/// Shared statements 886.
 #[inline(never)]
-pub fn h888(
+pub fn h886(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -52814,9 +52698,9 @@ pub fn h888(
     };
 }
 
-/// Shared statements 889.
+/// Shared statements 887.
 #[inline(never)]
-pub fn h889(
+pub fn h887(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -52834,7 +52718,7 @@ pub fn h889(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(11), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2551);
+    tab::run_at(b, st, v, i_v, &T2553);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
     v[usize::from(i_v[3]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
@@ -52872,9 +52756,9 @@ pub fn h889(
     };
 }
 
-/// Shared statements 890.
+/// Shared statements 888.
 #[inline(never)]
-pub fn h890(
+pub fn h888(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -52936,16 +52820,16 @@ pub fn h890(
     };
 }
 
-/// Shared statements 891.
+/// Shared statements 889.
 #[inline(never)]
-pub fn h891(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
+pub fn h889(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2552);
+    tab::run_at(b, st, v, i_v, &T2554);
 }
 
-/// Shared statements 892.
+/// Shared statements 890.
 #[inline(never)]
-pub fn h892(
+pub fn h890(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -52991,82 +52875,82 @@ pub fn h892(
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2553);
+    tab::run_at(b, st, v, i_v, &T2555);
+}
+
+/// Shared statements 891.
+#[inline(never)]
+pub fn h891(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2556);
+}
+
+/// Shared statements 892.
+#[inline(never)]
+pub fn h892(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2557);
 }
 
 /// Shared statements 893.
 #[inline(never)]
 pub fn h893(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2554);
+    tab::run_at(b, st, v, i_v, &T2558);
 }
 
 /// Shared statements 894.
 #[inline(never)]
-pub fn h894(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
+pub fn h894(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2555);
+    tab::run_at(b, st, v, i_v, &T2559);
 }
 
 /// Shared statements 895.
 #[inline(never)]
 pub fn h895(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2556);
+    tab::run_at(b, st, v, i_v, &T2560);
 }
 
 /// Shared statements 896.
 #[inline(never)]
-pub fn h896(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
+pub fn h896(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2557);
+    tab::run_at(b, st, v, i_v, &T2561);
 }
 
 /// Shared statements 897.
 #[inline(never)]
-pub fn h897(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
+pub fn h897(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 17]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2558);
+    tab::run_at(b, st, v, i_v, &T2562);
 }
 
 /// Shared statements 898.
 #[inline(never)]
 pub fn h898(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2559);
+    tab::run_at(b, st, v, i_v, &T2563);
 }
 
 /// Shared statements 899.
 #[inline(never)]
-pub fn h899(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 17]) {
+pub fn h899(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2560);
+    tab::run_at(b, st, v, i_v, &T2564);
 }
 
 /// Shared statements 900.
 #[inline(never)]
-pub fn h900(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
+pub fn h900(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2561);
+    tab::run_at(b, st, v, i_v, &T2565);
 }
 
 /// Shared statements 901.
 #[inline(never)]
-pub fn h901(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2562);
-}
-
-/// Shared statements 902.
-#[inline(never)]
-pub fn h902(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2563);
-}
-
-/// Shared statements 903.
-#[inline(never)]
-pub fn h903(
+pub fn h901(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53094,12 +52978,12 @@ pub fn h903(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 32, None);
-    tab::run_at(b, st, v, i_v, &T2564);
+    tab::run_at(b, st, v, i_v, &T2566);
 }
 
-/// Shared statements 904.
+/// Shared statements 902.
 #[inline(never)]
-pub fn h904(
+pub fn h902(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53127,26 +53011,26 @@ pub fn h904(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 64, None);
-    tab::run_at(b, st, v, i_v, &T2565);
+    tab::run_at(b, st, v, i_v, &T2567);
+}
+
+/// Shared statements 903.
+#[inline(never)]
+pub fn h903(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2568);
+}
+
+/// Shared statements 904.
+#[inline(never)]
+pub fn h904(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2569);
 }
 
 /// Shared statements 905.
 #[inline(never)]
-pub fn h905(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2566);
-}
-
-/// Shared statements 906.
-#[inline(never)]
-pub fn h906(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2567);
-}
-
-/// Shared statements 907.
-#[inline(never)]
-pub fn h907(
+pub fn h905(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -53156,7 +53040,7 @@ pub fn h907(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2227);
+    tab::run_at(b, st, v, i_v, &T2228);
     v[usize::from(i_v[4]) & m_v] =
         b.konst(Width::new(8), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     v[usize::from(i_v[5]) & m_v] = st.fp(
@@ -53165,7 +53049,7 @@ pub fn h907(
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[4]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2568);
+    tab::run_at(b, st, v, i_v, &T2570);
     v[usize::from(i_v[11]) & m_v] =
         b.konst(Width::new(8), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     v[usize::from(i_v[12]) & m_v] = st.fp(
@@ -53174,12 +53058,12 @@ pub fn h907(
         &[v[usize::from(i_v[10]) & m_v], v[usize::from(i_v[11]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2569);
+    tab::run_at(b, st, v, i_v, &T2571);
 }
 
-/// Shared statements 908.
+/// Shared statements 906.
 #[inline(never)]
-pub fn h908(
+pub fn h906(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53231,9 +53115,9 @@ pub fn h908(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
 }
 
-/// Shared statements 909.
+/// Shared statements 907.
 #[inline(never)]
-pub fn h909(
+pub fn h907(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53284,9 +53168,9 @@ pub fn h909(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] != (0i128);
 }
 
-/// Shared statements 910.
+/// Shared statements 908.
 #[inline(never)]
-pub fn h910(
+pub fn h908(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53312,12 +53196,12 @@ pub fn h910(
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2570);
+    tab::run_at(b, st, v, i_v, &T2572);
 }
 
-/// Shared statements 911.
+/// Shared statements 909.
 #[inline(never)]
-pub fn h911(
+pub fn h909(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -53327,7 +53211,7 @@ pub fn h911(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2571);
+    tab::run_at(b, st, v, i_v, &T2573);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -53336,9 +53220,9 @@ pub fn h911(
     );
 }
 
-/// Shared statements 912.
+/// Shared statements 910.
 #[inline(never)]
-pub fn h912(
+pub fn h910(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53389,9 +53273,9 @@ pub fn h912(
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
 }
 
-/// Shared statements 913.
+/// Shared statements 911.
 #[inline(never)]
-pub fn h913(
+pub fn h911(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53424,12 +53308,12 @@ pub fn h913(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     v[usize::from(i_v[1]) & m_v] =
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[6]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2572);
+    tab::run_at(b, st, v, i_v, &T2574);
 }
 
-/// Shared statements 914.
+/// Shared statements 912.
 #[inline(never)]
-pub fn h914(
+pub fn h912(
     b: &mut Builder,
     st: &mut St<'_>,
     pc: u128,
@@ -53440,7 +53324,7 @@ pub fn h914(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2573);
+    tab::run_at(b, st, v, i_v, &T2575);
     st.set(
         b,
         regs::FSW,
@@ -53460,9 +53344,9 @@ pub fn h914(
     st.set(b, regs::FCS, v[usize::from(i_v[9]) & m_v], None);
 }
 
-/// Shared statements 915.
+/// Shared statements 913.
 #[inline(never)]
-pub fn h915(
+pub fn h913(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -53477,7 +53361,7 @@ pub fn h915(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2574);
+    tab::run_at(b, st, v, i_v, &T2576);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 13u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -53487,12 +53371,12 @@ pub fn h915(
     );
     v[usize::from(i_v[11]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2575);
+    tab::run_at(b, st, v, i_v, &T2577);
 }
 
-/// Shared statements 916.
+/// Shared statements 914.
 #[inline(never)]
-pub fn h916(
+pub fn h914(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -53502,7 +53386,7 @@ pub fn h916(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2576);
+    tab::run_at(b, st, v, i_v, &T2578);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -53529,12 +53413,12 @@ pub fn h916(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2577);
+    tab::run_at(b, st, v, i_v, &T2579);
 }
 
-/// Shared statements 917.
+/// Shared statements 915.
 #[inline(never)]
-pub fn h917(
+pub fn h915(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53590,9 +53474,9 @@ pub fn h917(
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x1u128;
 }
 
-/// Shared statements 918.
+/// Shared statements 916.
 #[inline(never)]
-pub fn h918(
+pub fn h916(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53620,12 +53504,12 @@ pub fn h918(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 64, None);
-    tab::run_at(b, st, v, i_v, &T2578);
+    tab::run_at(b, st, v, i_v, &T2580);
 }
 
-/// Shared statements 919.
+/// Shared statements 917.
 #[inline(never)]
-pub fn h919(
+pub fn h917(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53653,19 +53537,19 @@ pub fn h919(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 128, None);
-    tab::run_at(b, st, v, i_v, &T2477);
+    tab::run_at(b, st, v, i_v, &T2479);
 }
 
-/// Shared statements 920.
+/// Shared statements 918.
 #[inline(never)]
-pub fn h920(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) {
+pub fn h918(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2579);
+    tab::run_at(b, st, v, i_v, &T2581);
 }
 
-/// Shared statements 921.
+/// Shared statements 919.
 #[inline(never)]
-pub fn h921(
+pub fn h919(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53700,12 +53584,12 @@ pub fn h921(
     );
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2580);
+    tab::run_at(b, st, v, i_v, &T2582);
 }
 
-/// Shared statements 922.
+/// Shared statements 920.
 #[inline(never)]
-pub fn h922(
+pub fn h920(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53752,9 +53636,9 @@ pub fn h922(
     );
 }
 
-/// Shared statements 923.
+/// Shared statements 921.
 #[inline(never)]
-pub fn h923(
+pub fn h921(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53795,9 +53679,9 @@ pub fn h923(
     );
 }
 
-/// Shared statements 924.
+/// Shared statements 922.
 #[inline(never)]
-pub fn h924(
+pub fn h922(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53838,9 +53722,9 @@ pub fn h924(
     );
 }
 
-/// Shared statements 925.
+/// Shared statements 923.
 #[inline(never)]
-pub fn h925(
+pub fn h923(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -53881,11 +53765,99 @@ pub fn h925(
     );
 }
 
+/// Shared statements 924.
+#[inline(never)]
+pub fn h924(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 4],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 2],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+    v: &mut [Value],
+    i_v: &[u16; 7],
+) {
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 6) & 0x3;
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
+    s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x7;
+    s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[2]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2168);
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 32, None)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2373);
+    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    }
+}
+
+/// Shared statements 925.
+#[inline(never)]
+pub fn h925(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 4],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 2],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+    v: &mut [Value],
+    i_v: &[u16; 7],
+) {
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 6) & 0x3;
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
+    s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x7;
+    s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[2]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2168);
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 16, None)
+    } else {
+        b.konst(Width::new(16), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2169);
+    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    }
+}
+
 /// Shared statements 926.
 #[inline(never)]
 pub fn h926(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2581);
+    tab::run_at(b, st, v, i_v, &T2583);
 }
 
 /// Shared statements 927.
@@ -53933,14 +53905,14 @@ pub fn h927(
 #[inline(never)]
 pub fn h928(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2582);
+    tab::run_at(b, st, v, i_v, &T2584);
 }
 
 /// Shared statements 929.
 #[inline(never)]
 pub fn h929(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 24]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2583);
+    tab::run_at(b, st, v, i_v, &T2585);
 }
 
 /// Shared statements 930.
@@ -53955,7 +53927,7 @@ pub fn h930(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2584);
+    tab::run_at(b, st, v, i_v, &T2586);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -53964,7 +53936,7 @@ pub fn h930(
             Some(v[usize::from(i_v[6]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2585);
+    tab::run_at(b, st, v, i_v, &T2587);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -53979,7 +53951,7 @@ pub fn h930(
 #[inline(never)]
 pub fn h931(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2586);
+    tab::run_at(b, st, v, i_v, &T2588);
 }
 
 /// Shared statements 932.
@@ -54007,7 +53979,7 @@ pub fn h932(
             Some(v[usize::from(i_v[4]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2587);
+    tab::run_at(b, st, v, i_v, &T2589);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -54016,7 +53988,7 @@ pub fn h932(
             Some(v[usize::from(i_v[4]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2588);
+    tab::run_at(b, st, v, i_v, &T2590);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
@@ -54169,7 +54141,7 @@ pub fn h937(
     } else {
         b.konst(Width::new(80), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2589);
+    tab::run_at(b, st, v, i_v, &T2591);
 }
 
 /// Shared statements 938.
@@ -54198,7 +54170,7 @@ pub fn h938(
     } else {
         b.konst(Width::new(80), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2590);
+    tab::run_at(b, st, v, i_v, &T2592);
     v[usize::from(i_v[19]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -54231,7 +54203,7 @@ pub fn h939(
     } else {
         b.konst(Width::new(80), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2590);
+    tab::run_at(b, st, v, i_v, &T2592);
     v[usize::from(i_v[19]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -54257,7 +54229,7 @@ pub fn h940(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2573);
+    tab::run_at(b, st, v, i_v, &T2575);
     st.set(
         b,
         regs::FSW,
@@ -54303,12 +54275,12 @@ pub fn h941(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2591);
+    tab::run_at(b, st, v, i_v, &T2593);
     v[usize::from(i_v[3]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2592);
+    tab::run_at(b, st, v, i_v, &T2594);
 }
 
 /// Shared statements 942.
@@ -54327,10 +54299,10 @@ pub fn h942(
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 1, 32, false);
-    tab::run_at(b, st, v, i_v, &T2593);
+    tab::run_at(b, st, v, i_v, &T2595);
     st.set_gpr(b, 1, v[usize::from(i_v[2]) & m_v], false, None);
     v[usize::from(i_v[3]) & m_v] = st.gpr(b, 1, 32, false);
-    tab::run_at(b, st, v, i_v, &T2594);
+    tab::run_at(b, st, v, i_v, &T2596);
 }
 
 /// Shared statements 943.
@@ -54349,10 +54321,10 @@ pub fn h943(
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 1, 16, false);
-    tab::run_at(b, st, v, i_v, &T2595);
+    tab::run_at(b, st, v, i_v, &T2597);
     st.set_gpr(b, 1, v[usize::from(i_v[2]) & m_v], false, None);
     v[usize::from(i_v[3]) & m_v] = st.gpr(b, 1, 16, false);
-    tab::run_at(b, st, v, i_v, &T2596);
+    tab::run_at(b, st, v, i_v, &T2598);
 }
 
 /// Shared statements 944.
@@ -54371,10 +54343,10 @@ pub fn h944(
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 1, 32, false);
-    tab::run_at(b, st, v, i_v, &T2593);
+    tab::run_at(b, st, v, i_v, &T2595);
     st.set_gpr(b, 1, v[usize::from(i_v[2]) & m_v], false, None);
     v[usize::from(i_v[3]) & m_v] = st.gpr(b, 1, 32, false);
-    tab::run_at(b, st, v, i_v, &T2597);
+    tab::run_at(b, st, v, i_v, &T2599);
 }
 
 /// Shared statements 945.
@@ -54393,10 +54365,10 @@ pub fn h945(
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 1, 16, false);
-    tab::run_at(b, st, v, i_v, &T2595);
+    tab::run_at(b, st, v, i_v, &T2597);
     st.set_gpr(b, 1, v[usize::from(i_v[2]) & m_v], false, None);
     v[usize::from(i_v[3]) & m_v] = st.gpr(b, 1, 16, false);
-    tab::run_at(b, st, v, i_v, &T2598);
+    tab::run_at(b, st, v, i_v, &T2600);
 }
 
 /// Shared statements 946.
@@ -54421,7 +54393,7 @@ pub fn h946(
     );
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2599);
+    tab::run_at(b, st, v, i_v, &T2601);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -54439,7 +54411,7 @@ pub fn h946(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[8]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2600);
+    tab::run_at(b, st, v, i_v, &T2602);
 }
 
 /// Shared statements 947.
@@ -54448,11 +54420,11 @@ pub fn h947(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
-    i_v: &[u16; 10],
+    i_v: &[u16; 9],
     s_u128: &mut [u128],
     i_s_u128: &[u16; 2],
     s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
+    i_s_bool: &[u16; 3],
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
@@ -54462,17 +54434,16 @@ pub fn h947(
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 0) & 0xffffffff;
     v[usize::from(i_v[2]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2601);
+    tab::run_at(b, st, v, i_v, &T2603);
     v[usize::from(i_v[5]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[6]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2602);
-    v[usize::from(i_v[9]) & m_v] =
+    tab::run_at(b, st, v, i_v, &T2604);
+    v[usize::from(i_v[8]) & m_v] =
         b.konst(Width::new(32), s_u128[usize::from(i_s_u128[1]) & m_s_u128]);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
+            v[usize::from(i_v[7]) & m_v],
             v[usize::from(i_v[8]) & m_v],
-            v[usize::from(i_v[9]) & m_v],
             None,
         );
     }
@@ -54482,6 +54453,7 @@ pub fn h947(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.branch(b, Target::Dynamic(v[usize::from(i_v[0]) & m_v]), None);
     }
+    s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
 /// Shared statements 948.
@@ -54490,11 +54462,11 @@ pub fn h948(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
-    i_v: &[u16; 10],
+    i_v: &[u16; 9],
     s_u128: &mut [u128],
     i_s_u128: &[u16; 2],
     s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
+    i_s_bool: &[u16; 3],
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
@@ -54504,17 +54476,16 @@ pub fn h948(
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 0) & 0xffff;
     v[usize::from(i_v[2]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2603);
+    tab::run_at(b, st, v, i_v, &T2605);
     v[usize::from(i_v[5]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[6]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2602);
-    v[usize::from(i_v[9]) & m_v] =
+    tab::run_at(b, st, v, i_v, &T2604);
+    v[usize::from(i_v[8]) & m_v] =
         b.konst(Width::new(16), s_u128[usize::from(i_s_u128[1]) & m_s_u128]);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
+            v[usize::from(i_v[7]) & m_v],
             v[usize::from(i_v[8]) & m_v],
-            v[usize::from(i_v[9]) & m_v],
             None,
         );
     }
@@ -54524,6 +54495,7 @@ pub fn h948(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.branch(b, Target::Dynamic(v[usize::from(i_v[0]) & m_v]), None);
     }
+    s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
 /// Shared statements 949.
@@ -54541,7 +54513,7 @@ pub fn h949(
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2604);
+    tab::run_at(b, st, v, i_v, &T2606);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -54718,7 +54690,7 @@ pub fn h952(
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2553);
+    tab::run_at(b, st, v, i_v, &T2555);
 }
 
 /// Shared statements 953.
@@ -54741,7 +54713,7 @@ pub fn h953(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
-    tab::run_at(b, st, v, i_v, &T2605);
+    tab::run_at(b, st, v, i_v, &T2607);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[5]) & m_v], None);
     }
@@ -55044,7 +55016,7 @@ pub fn h958(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2606);
+    tab::run_at(b, st, v, i_v, &T2608);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -55075,7 +55047,7 @@ pub fn h959(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2607);
+    tab::run_at(b, st, v, i_v, &T2609);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -55106,7 +55078,7 @@ pub fn h960(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2608);
+    tab::run_at(b, st, v, i_v, &T2610);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -55179,7 +55151,7 @@ pub fn h962(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2609);
+    tab::run_at(b, st, v, i_v, &T2611);
     v[usize::from(i_v[16]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -55266,12 +55238,12 @@ pub fn h964(
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
-    tab::run_at(b, st, v, i_v, &T2227);
+    tab::run_at(b, st, v, i_v, &T2228);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2610);
+    tab::run_at(b, st, v, i_v, &T2612);
     v[usize::from(i_v[11]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
@@ -55290,7 +55262,7 @@ pub fn h965(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2611);
+    tab::run_at(b, st, v, i_v, &T2613);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -55375,7 +55347,7 @@ pub fn h967(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2612);
+    tab::run_at(b, st, v, i_v, &T2614);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
     v[usize::from(i_v[2]) & m_v] = b.konst(Width::new(1), 0x1);
     v[usize::from(i_v[3]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
@@ -55393,7 +55365,7 @@ pub fn h967(
     };
     v[usize::from(i_v[7]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2613);
+    tab::run_at(b, st, v, i_v, &T2615);
     st.store(
         b,
         v[usize::from(i_v[11]) & m_v],
@@ -55421,13 +55393,13 @@ pub fn h968(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2574);
+    tab::run_at(b, st, v, i_v, &T2576);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 13u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
     v[usize::from(i_v[10]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2614);
+    tab::run_at(b, st, v, i_v, &T2616);
 }
 
 /// Shared statements 969.
@@ -55451,27 +55423,27 @@ pub fn h969(
         b.concat(v[usize::from(i_v[0]) & m_v], v[usize::from(i_v[1]) & m_v]);
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2615);
+    tab::run_at(b, st, v, i_v, &T2617);
     v[usize::from(i_v[12]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[11]) & m_v], 64, None)
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2616);
+    tab::run_at(b, st, v, i_v, &T2618);
 }
 
 /// Shared statements 970.
 #[inline(never)]
 pub fn h970(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2617);
+    tab::run_at(b, st, v, i_v, &T2619);
 }
 
 /// Shared statements 971.
 #[inline(never)]
 pub fn h971(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2618);
+    tab::run_at(b, st, v, i_v, &T2620);
 }
 
 /// Shared statements 972.
@@ -55505,7 +55477,7 @@ pub fn h972(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2619);
+    tab::run_at(b, st, v, i_v, &T2621);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (4i128);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
@@ -55543,7 +55515,7 @@ pub fn h973(
     );
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2599);
+    tab::run_at(b, st, v, i_v, &T2601);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -55563,7 +55535,7 @@ pub fn h973(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2620);
+    tab::run_at(b, st, v, i_v, &T2622);
 }
 
 /// Shared statements 974.
@@ -55597,7 +55569,7 @@ pub fn h974(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2619);
+    tab::run_at(b, st, v, i_v, &T2621);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (4i128);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
@@ -55625,7 +55597,7 @@ pub fn h975(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2621);
+    tab::run_at(b, st, v, i_v, &T2623);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -55633,7 +55605,7 @@ pub fn h975(
         true,
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2622);
+    tab::run_at(b, st, v, i_v, &T2624);
 }
 
 /// Shared statements 976.
@@ -55648,7 +55620,7 @@ pub fn h976(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2623);
+    tab::run_at(b, st, v, i_v, &T2625);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -55656,7 +55628,7 @@ pub fn h976(
         true,
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2624);
+    tab::run_at(b, st, v, i_v, &T2626);
 }
 
 /// Shared statements 977.
@@ -55731,7 +55703,7 @@ pub fn h977(
     } else {
         v[usize::from(i_v[21]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2625);
+    tab::run_at(b, st, v, i_v, &T2627);
 }
 
 /// Shared statements 978.
@@ -55765,14 +55737,14 @@ pub fn h978(
     );
     v[usize::from(i_v[1]) & m_v] =
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2626);
+    tab::run_at(b, st, v, i_v, &T2628);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((16i128));
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2627);
+    tab::run_at(b, st, v, i_v, &T2629);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
@@ -55794,7 +55766,7 @@ pub fn h979(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2628);
+    tab::run_at(b, st, v, i_v, &T2630);
     v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -55805,7 +55777,7 @@ pub fn h979(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2629);
+    tab::run_at(b, st, v, i_v, &T2631);
     v[usize::from(i_v[9]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -55878,7 +55850,7 @@ pub fn h980(
         b,
         regs::st((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2630);
+    tab::run_at(b, st, v, i_v, &T2632);
 }
 
 /// Shared statements 981.
@@ -55952,14 +55924,14 @@ pub fn h982(
         b,
         regs::st((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2631);
+    tab::run_at(b, st, v, i_v, &T2633);
 }
 
 /// Shared statements 983.
 #[inline(never)]
 pub fn h983(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 17]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2632);
+    tab::run_at(b, st, v, i_v, &T2634);
 }
 
 /// Shared statements 984.
@@ -55974,7 +55946,7 @@ pub fn h984(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2633);
+    tab::run_at(b, st, v, i_v, &T2635);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56030,7 +56002,7 @@ pub fn h985(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2634);
+    tab::run_at(b, st, v, i_v, &T2636);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56064,7 +56036,7 @@ pub fn h985(
 #[inline(never)]
 pub fn h986(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 17]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2635);
+    tab::run_at(b, st, v, i_v, &T2637);
 }
 
 /// Shared statements 987.
@@ -56079,7 +56051,7 @@ pub fn h987(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2636);
+    tab::run_at(b, st, v, i_v, &T2638);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56128,7 +56100,7 @@ pub fn h988(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
     v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 16, None);
-    tab::run_at(b, st, v, i_v, &T2637);
+    tab::run_at(b, st, v, i_v, &T2639);
 }
 
 /// Shared statements 989.
@@ -56143,7 +56115,7 @@ pub fn h989(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2638);
+    tab::run_at(b, st, v, i_v, &T2640);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56174,7 +56146,7 @@ pub fn h990(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2639);
+    tab::run_at(b, st, v, i_v, &T2641);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56205,7 +56177,7 @@ pub fn h991(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2640);
+    tab::run_at(b, st, v, i_v, &T2642);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56236,7 +56208,7 @@ pub fn h992(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2641);
+    tab::run_at(b, st, v, i_v, &T2643);
     v[usize::from(i_v[14]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56271,7 +56243,7 @@ pub fn h993(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2642);
+    tab::run_at(b, st, v, i_v, &T2644);
 }
 
 /// Shared statements 994.
@@ -56290,7 +56262,7 @@ pub fn h994(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2643);
+    tab::run_at(b, st, v, i_v, &T2645);
 }
 
 /// Shared statements 995.
@@ -56305,7 +56277,7 @@ pub fn h995(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2644);
+    tab::run_at(b, st, v, i_v, &T2646);
     v[usize::from(i_v[21]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56380,12 +56352,12 @@ pub fn h997(
         !s_u128[usize::from(i_s_u128[2]) & m_s_u128] & 0xffffffffffffffffffffffffffffffff;
     v[usize::from(i_v[1]) & m_v] =
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2626);
+    tab::run_at(b, st, v, i_v, &T2628);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2627);
+    tab::run_at(b, st, v, i_v, &T2629);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56428,12 +56400,12 @@ pub fn h998(
         !s_u128[usize::from(i_s_u128[2]) & m_s_u128] & 0xffffffffffffffffffffffffffffffff;
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2645);
+    tab::run_at(b, st, v, i_v, &T2647);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2646);
+    tab::run_at(b, st, v, i_v, &T2648);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
@@ -56475,7 +56447,7 @@ pub fn h999(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2647);
+    tab::run_at(b, st, v, i_v, &T2649);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -56581,7 +56553,7 @@ pub fn h1001(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2648);
+    tab::run_at(b, st, v, i_v, &T2650);
 }
 
 /// Shared statements 1002.
@@ -56622,7 +56594,7 @@ pub fn h1002(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2649);
+    tab::run_at(b, st, v, i_v, &T2651);
 }
 
 /// Shared statements 1003.
@@ -56640,7 +56612,7 @@ pub fn h1003(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2650);
+    tab::run_at(b, st, v, i_v, &T2652);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -56663,7 +56635,7 @@ pub fn h1004(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2651);
+    tab::run_at(b, st, v, i_v, &T2653);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56690,7 +56662,7 @@ pub fn h1005(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2652);
+    tab::run_at(b, st, v, i_v, &T2654);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56717,7 +56689,7 @@ pub fn h1006(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2653);
+    tab::run_at(b, st, v, i_v, &T2655);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56744,7 +56716,7 @@ pub fn h1007(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2654);
+    tab::run_at(b, st, v, i_v, &T2656);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56792,7 +56764,7 @@ pub fn h1008(
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2655);
+    tab::run_at(b, st, v, i_v, &T2657);
 }
 
 /// Shared statements 1009.
@@ -56807,7 +56779,7 @@ pub fn h1009(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2656);
+    tab::run_at(b, st, v, i_v, &T2658);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56840,21 +56812,21 @@ pub fn h1010(
         &[v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2657);
+    tab::run_at(b, st, v, i_v, &T2659);
     v[usize::from(i_v[6]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[7],
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[5]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2658);
+    tab::run_at(b, st, v, i_v, &T2660);
     v[usize::from(i_v[11]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[7],
         &[v[usize::from(i_v[8]) & m_v], v[usize::from(i_v[10]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2497);
+    tab::run_at(b, st, v, i_v, &T2499);
     v[usize::from(i_v[15]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[7],
@@ -56940,21 +56912,21 @@ pub fn h1012(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2659);
+    tab::run_at(b, st, v, i_v, &T2661);
     v[usize::from(i_v[6]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[5]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2660);
+    tab::run_at(b, st, v, i_v, &T2662);
     v[usize::from(i_v[11]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[0],
         &[v[usize::from(i_v[9]) & m_v], v[usize::from(i_v[10]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2661);
+    tab::run_at(b, st, v, i_v, &T2663);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -56987,21 +56959,21 @@ pub fn h1013(
         &[v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2657);
+    tab::run_at(b, st, v, i_v, &T2659);
     v[usize::from(i_v[6]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[8],
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[5]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2658);
+    tab::run_at(b, st, v, i_v, &T2660);
     v[usize::from(i_v[11]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[8],
         &[v[usize::from(i_v[8]) & m_v], v[usize::from(i_v[10]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2497);
+    tab::run_at(b, st, v, i_v, &T2499);
     v[usize::from(i_v[15]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[8],
@@ -57036,21 +57008,21 @@ pub fn h1014(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2659);
+    tab::run_at(b, st, v, i_v, &T2661);
     v[usize::from(i_v[6]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[5]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2660);
+    tab::run_at(b, st, v, i_v, &T2662);
     v[usize::from(i_v[11]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[1],
         &[v[usize::from(i_v[9]) & m_v], v[usize::from(i_v[10]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2661);
+    tab::run_at(b, st, v, i_v, &T2663);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57197,14 +57169,14 @@ pub fn h1017(
         !s_u128[usize::from(i_s_u128[2]) & m_s_u128] & 0xffffffffffffffffffffffffffffffff;
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2645);
+    tab::run_at(b, st, v, i_v, &T2647);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         (16i128).wrapping_mul(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2662);
+    tab::run_at(b, st, v, i_v, &T2664);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32),
@@ -57231,7 +57203,7 @@ pub fn h1018(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2494);
+    tab::run_at(b, st, v, i_v, &T2496);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x1;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
@@ -57240,7 +57212,7 @@ pub fn h1018(
     } else {
         v[usize::from(i_v[0]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2495);
+    tab::run_at(b, st, v, i_v, &T2497);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 1) & 0x1;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 1;
@@ -57249,7 +57221,7 @@ pub fn h1018(
     } else {
         v[usize::from(i_v[4]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2663);
+    tab::run_at(b, st, v, i_v, &T2665);
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.set(
             b,
@@ -57286,21 +57258,21 @@ pub fn h1019(
         &[v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2664);
+    tab::run_at(b, st, v, i_v, &T2666);
     v[usize::from(i_v[7]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[8],
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[5]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2665);
+    tab::run_at(b, st, v, i_v, &T2667);
     v[usize::from(i_v[13]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[7],
         &[v[usize::from(i_v[9]) & m_v], v[usize::from(i_v[11]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2666);
+    tab::run_at(b, st, v, i_v, &T2668);
     v[usize::from(i_v[16]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[8],
@@ -57335,7 +57307,7 @@ pub fn h1020(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2667);
+    tab::run_at(b, st, v, i_v, &T2669);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57394,7 +57366,7 @@ pub fn h1021(
 #[inline(never)]
 pub fn h1022(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2668);
+    tab::run_at(b, st, v, i_v, &T2670);
 }
 
 /// Shared statements 1023.
@@ -57409,7 +57381,7 @@ pub fn h1023(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2669);
+    tab::run_at(b, st, v, i_v, &T2671);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57503,7 +57475,7 @@ pub fn h1025(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2236);
+    tab::run_at(b, st, v, i_v, &T2237);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -57560,7 +57532,7 @@ pub fn h1026(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2236);
+    tab::run_at(b, st, v, i_v, &T2237);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -57669,7 +57641,7 @@ pub fn h1028(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2670);
+    tab::run_at(b, st, v, i_v, &T2672);
     v[usize::from(i_v[9]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -57680,7 +57652,7 @@ pub fn h1028(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2671);
+    tab::run_at(b, st, v, i_v, &T2673);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -57716,7 +57688,7 @@ pub fn h1029(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2672);
+    tab::run_at(b, st, v, i_v, &T2674);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57729,7 +57701,7 @@ pub fn h1029(
 #[inline(never)]
 pub fn h1030(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 18]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2673);
+    tab::run_at(b, st, v, i_v, &T2675);
 }
 
 /// Shared statements 1031.
@@ -57744,7 +57716,7 @@ pub fn h1031(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2674);
+    tab::run_at(b, st, v, i_v, &T2676);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57771,7 +57743,7 @@ pub fn h1032(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2675);
+    tab::run_at(b, st, v, i_v, &T2677);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57798,7 +57770,7 @@ pub fn h1033(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2676);
+    tab::run_at(b, st, v, i_v, &T2678);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57857,7 +57829,7 @@ pub fn h1034(
 #[inline(never)]
 pub fn h1035(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2677);
+    tab::run_at(b, st, v, i_v, &T2679);
 }
 
 /// Shared statements 1036.
@@ -57894,7 +57866,7 @@ pub fn h1036(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2678);
+    tab::run_at(b, st, v, i_v, &T2680);
 }
 
 /// Shared statements 1037.
@@ -57945,7 +57917,7 @@ pub fn h1037(
 #[inline(never)]
 pub fn h1038(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2679);
+    tab::run_at(b, st, v, i_v, &T2681);
 }
 
 /// Shared statements 1039.
@@ -57960,7 +57932,7 @@ pub fn h1039(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2680);
+    tab::run_at(b, st, v, i_v, &T2682);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -57981,7 +57953,7 @@ pub fn h1040(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2681);
+    tab::run_at(b, st, v, i_v, &T2683);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58002,7 +57974,7 @@ pub fn h1041(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2682);
+    tab::run_at(b, st, v, i_v, &T2684);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58023,7 +57995,7 @@ pub fn h1042(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2683);
+    tab::run_at(b, st, v, i_v, &T2685);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58074,7 +58046,7 @@ pub fn h1043(
     );
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2684);
+    tab::run_at(b, st, v, i_v, &T2686);
 }
 
 /// Shared statements 1044.
@@ -58089,7 +58061,7 @@ pub fn h1044(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2685);
+    tab::run_at(b, st, v, i_v, &T2687);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58110,7 +58082,7 @@ pub fn h1045(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2686);
+    tab::run_at(b, st, v, i_v, &T2688);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58131,7 +58103,7 @@ pub fn h1046(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2687);
+    tab::run_at(b, st, v, i_v, &T2689);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58152,7 +58124,7 @@ pub fn h1047(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2688);
+    tab::run_at(b, st, v, i_v, &T2690);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58179,7 +58151,7 @@ pub fn h1048(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2689);
+    tab::run_at(b, st, v, i_v, &T2691);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58206,7 +58178,7 @@ pub fn h1049(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2690);
+    tab::run_at(b, st, v, i_v, &T2692);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58233,7 +58205,7 @@ pub fn h1050(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2691);
+    tab::run_at(b, st, v, i_v, &T2693);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58252,7 +58224,7 @@ pub fn h1050(
 #[inline(never)]
 pub fn h1051(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 17]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2692);
+    tab::run_at(b, st, v, i_v, &T2694);
 }
 
 /// Shared statements 1052.
@@ -58267,7 +58239,7 @@ pub fn h1052(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2693);
+    tab::run_at(b, st, v, i_v, &T2695);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -58276,7 +58248,7 @@ pub fn h1052(
             Some(v[usize::from(i_v[3]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2694);
+    tab::run_at(b, st, v, i_v, &T2696);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -58310,7 +58282,7 @@ pub fn h1053(
         32,
         false,
     );
-    tab::run_at(b, st, v, i_v, &T2695);
+    tab::run_at(b, st, v, i_v, &T2697);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set_gpr(
             b,
@@ -58348,7 +58320,7 @@ pub fn h1054(
     } else {
         v[usize::from(i_v[2]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2696);
+    tab::run_at(b, st, v, i_v, &T2698);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 7) & 0x1;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
@@ -58357,7 +58329,7 @@ pub fn h1054(
     } else {
         v[usize::from(i_v[7]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2697);
+    tab::run_at(b, st, v, i_v, &T2699);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -58405,7 +58377,7 @@ pub fn h1055(
         &[v[usize::from(i_v[7]) & m_v], v[usize::from(i_v[9]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2698);
+    tab::run_at(b, st, v, i_v, &T2700);
     v[usize::from(i_v[15]) & m_v] =
         b.konst(Width::new(8), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
 }
@@ -58593,12 +58565,12 @@ pub fn h1059(
         !s_u128[usize::from(i_s_u128[2]) & m_s_u128] & 0xffffffffffffffffffffffffffffffff;
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2645);
+    tab::run_at(b, st, v, i_v, &T2647);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2662);
+    tab::run_at(b, st, v, i_v, &T2664);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
@@ -58643,12 +58615,12 @@ pub fn h1060(
         !s_u128[usize::from(i_s_u128[2]) & m_s_u128] & 0xffffffffffffffffffffffffffffffff;
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2645);
+    tab::run_at(b, st, v, i_v, &T2647);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2662);
+    tab::run_at(b, st, v, i_v, &T2664);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
@@ -58675,7 +58647,7 @@ pub fn h1061(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2699);
+    tab::run_at(b, st, v, i_v, &T2701);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -59118,7 +59090,7 @@ pub fn h1072(
     );
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2580);
+    tab::run_at(b, st, v, i_v, &T2582);
 }
 
 /// Shared statements 1073.
@@ -59154,14 +59126,14 @@ pub fn h1073(
     );
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2580);
+    tab::run_at(b, st, v, i_v, &T2582);
 }
 
 /// Shared statements 1074.
 #[inline(never)]
 pub fn h1074(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2700);
+    tab::run_at(b, st, v, i_v, &T2702);
 }
 
 /// Shared statements 1075.
@@ -59307,22 +59279,24 @@ pub fn h1078(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
-    i_v: &[u16; 8],
+    i_v: &[u16; 7],
     s_bool: &mut [bool],
-    i_s_bool: &[u16; 2],
+    i_s_bool: &[u16; 3],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2701);
+    tab::run_at(b, st, v, i_v, &T2703);
     v[usize::from(i_v[3]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[4]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2702);
+    tab::run_at(b, st, v, i_v, &T2704);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
+            v[usize::from(i_v[5]) & m_v],
             v[usize::from(i_v[6]) & m_v],
-            v[usize::from(i_v[7]) & m_v],
             None,
         );
     }
@@ -59330,6 +59304,8 @@ pub fn h1078(
         st.set_gpr(b, 4, v[usize::from(i_v[2]) & m_v], false, None);
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
+    s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (32i128);
 }
 
 /// Shared statements 1079.
@@ -59503,7 +59479,7 @@ pub fn h1083(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2549);
+    tab::run_at(b, st, v, i_v, &T2551);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -59541,14 +59517,14 @@ pub fn h1084(
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = st.imm(0);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2553);
+    tab::run_at(b, st, v, i_v, &T2555);
 }
 
 /// Shared statements 1085.
 #[inline(never)]
 pub fn h1085(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 21]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2703);
+    tab::run_at(b, st, v, i_v, &T2705);
 }
 
 /// Shared statements 1086.
@@ -59594,22 +59570,21 @@ pub fn h1087(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
-    i_v: &[u16; 8],
+    i_v: &[u16; 7],
     s_bool: &mut [bool],
-    i_s_bool: &[u16; 3],
+    i_s_bool: &[u16; 5],
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2704);
+    tab::run_at(b, st, v, i_v, &T2706);
     v[usize::from(i_v[3]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[4]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2702);
+    tab::run_at(b, st, v, i_v, &T2704);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
+            v[usize::from(i_v[5]) & m_v],
             v[usize::from(i_v[6]) & m_v],
-            v[usize::from(i_v[7]) & m_v],
             None,
         );
     }
@@ -59617,6 +59592,8 @@ pub fn h1087(
         st.set_gpr(b, 4, v[usize::from(i_v[2]) & m_v], false, None);
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
+    s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
+        s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
 /// Shared statements 1088.
@@ -59660,14 +59637,14 @@ pub fn h1088(
 #[inline(never)]
 pub fn h1089(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2705);
+    tab::run_at(b, st, v, i_v, &T2707);
 }
 
 /// Shared statements 1090.
 #[inline(never)]
 pub fn h1090(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2706);
+    tab::run_at(b, st, v, i_v, &T2708);
 }
 
 /// Shared statements 1091.
@@ -59680,7 +59657,7 @@ pub fn h1091(
     s_bool: &mut [bool],
     i_s_bool: &[u16; 2],
     v: &mut [Value],
-    i_v: &[u16; 8],
+    i_v: &[u16; 7],
 ) {
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
@@ -59694,14 +59671,16 @@ pub fn h1091(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
     v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 16, None)
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 16, None)
     } else {
         b.konst(Width::new(16), 0)
     };
     tab::run_at(b, st, v, i_v, &T2169);
+    if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    }
 }
 
 /// Shared statements 1092.
@@ -59726,14 +59705,13 @@ pub fn h1092(
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
     v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 32, None)
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 32, None)
     } else {
         b.konst(Width::new(32), 0)
     };
-    v[usize::from(i_v[6]) & m_v] = b.konst(Width::new(32), 0x4);
+    tab::run_at(b, st, v, i_v, &T2373);
 }
 
 /// Shared statements 1093.
@@ -59760,13 +59738,13 @@ pub fn h1093(
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
     v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 64, None)
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 64, None)
     } else {
         b.konst(Width::new(64), 0)
     };
+    v[usize::from(i_v[5]) & m_v] = b.konst(Width::new(32), 0x8);
 }
 
 /// Shared statements 1094.
@@ -59867,7 +59845,7 @@ pub fn h1096(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2707);
+    tab::run_at(b, st, v, i_v, &T2709);
 }
 
 /// Shared statements 1097.
@@ -59968,7 +59946,7 @@ pub fn h1099(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2545);
+    tab::run_at(b, st, v, i_v, &T2547);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -59976,7 +59954,7 @@ pub fn h1099(
         true,
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2708);
+    tab::run_at(b, st, v, i_v, &T2710);
 }
 
 /// Shared statements 1100.
@@ -60163,14 +60141,14 @@ pub fn h1104(
 #[inline(never)]
 pub fn h1105(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2709);
+    tab::run_at(b, st, v, i_v, &T2711);
 }
 
 /// Shared statements 1106.
 #[inline(never)]
 pub fn h1106(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2710);
+    tab::run_at(b, st, v, i_v, &T2712);
 }
 
 /// Shared statements 1107.
@@ -60230,19 +60208,19 @@ pub fn h1108(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2711);
+    tab::run_at(b, st, v, i_v, &T2713);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2712);
+    tab::run_at(b, st, v, i_v, &T2714);
 }
 
 /// Shared statements 1109.
 #[inline(never)]
 pub fn h1109(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2713);
+    tab::run_at(b, st, v, i_v, &T2715);
 }
 
 /// Shared statements 1110.
@@ -60347,7 +60325,7 @@ pub fn h1111(
     };
     v[usize::from(i_v[7]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2613);
+    tab::run_at(b, st, v, i_v, &T2615);
 }
 
 /// Shared statements 1112.
@@ -60356,9 +60334,9 @@ pub fn h1112(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
-    i_v: &[u16; 8],
+    i_v: &[u16; 7],
     s_bool: &mut [bool],
-    i_s_bool: &[u16; 6],
+    i_s_bool: &[u16; 7],
     s_i128: &mut [i128],
     i_s_i128: &[u16; 1],
 ) {
@@ -60371,13 +60349,12 @@ pub fn h1112(
         v[usize::from(i_v[2]) & m_v],
     );
     v[usize::from(i_v[3]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[4]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2714);
+    tab::run_at(b, st, v, i_v, &T2716);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
+            v[usize::from(i_v[5]) & m_v],
             v[usize::from(i_v[6]) & m_v],
-            v[usize::from(i_v[7]) & m_v],
             None,
         );
     }
@@ -60389,6 +60366,8 @@ pub fn h1112(
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+    s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
+        s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
 
 /// Shared statements 1113.
@@ -60542,7 +60521,7 @@ pub fn h1115(
 #[inline(never)]
 pub fn h1116(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2715);
+    tab::run_at(b, st, v, i_v, &T2717);
 }
 
 /// Shared statements 1117.
@@ -60557,12 +60536,12 @@ pub fn h1117(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2716);
+    tab::run_at(b, st, v, i_v, &T2718);
     v[usize::from(i_v[8]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2717);
+    tab::run_at(b, st, v, i_v, &T2719);
 }
 
 /// Shared statements 1118.
@@ -60596,14 +60575,14 @@ pub fn h1118(
     );
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2580);
+    tab::run_at(b, st, v, i_v, &T2582);
 }
 
 /// Shared statements 1119.
 #[inline(never)]
 pub fn h1119(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2718);
+    tab::run_at(b, st, v, i_v, &T2720);
 }
 
 /// Shared statements 1120.
@@ -60646,70 +60625,70 @@ pub fn h1120(
 #[inline(never)]
 pub fn h1121(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2719);
+    tab::run_at(b, st, v, i_v, &T2721);
 }
 
 /// Shared statements 1122.
 #[inline(never)]
 pub fn h1122(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2720);
+    tab::run_at(b, st, v, i_v, &T2722);
 }
 
 /// Shared statements 1123.
 #[inline(never)]
 pub fn h1123(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2721);
+    tab::run_at(b, st, v, i_v, &T2723);
 }
 
 /// Shared statements 1124.
 #[inline(never)]
 pub fn h1124(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2722);
+    tab::run_at(b, st, v, i_v, &T2724);
 }
 
 /// Shared statements 1125.
 #[inline(never)]
 pub fn h1125(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2723);
+    tab::run_at(b, st, v, i_v, &T2725);
 }
 
 /// Shared statements 1126.
 #[inline(never)]
 pub fn h1126(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2724);
+    tab::run_at(b, st, v, i_v, &T2726);
 }
 
 /// Shared statements 1127.
 #[inline(never)]
 pub fn h1127(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2725);
+    tab::run_at(b, st, v, i_v, &T2727);
 }
 
 /// Shared statements 1128.
 #[inline(never)]
 pub fn h1128(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2726);
+    tab::run_at(b, st, v, i_v, &T2728);
 }
 
 /// Shared statements 1129.
 #[inline(never)]
 pub fn h1129(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2727);
+    tab::run_at(b, st, v, i_v, &T2729);
 }
 
 /// Shared statements 1130.
 #[inline(never)]
 pub fn h1130(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2728);
+    tab::run_at(b, st, v, i_v, &T2730);
 }
 
 /// Shared statements 1131.
@@ -60753,7 +60732,7 @@ pub fn h1131(
 #[inline(never)]
 pub fn h1132(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2729);
+    tab::run_at(b, st, v, i_v, &T2731);
 }
 
 /// Shared statements 1133.
@@ -60768,7 +60747,7 @@ pub fn h1133(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2730);
+    tab::run_at(b, st, v, i_v, &T2732);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -60916,7 +60895,7 @@ pub fn h1137(
     );
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
+    tab::run_at(b, st, v, i_v, &T2542);
     v[usize::from(i_v[7]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[6]) & m_v], 128, None)
     } else {
@@ -60974,7 +60953,7 @@ pub fn h1138(
 #[inline(never)]
 pub fn h1139(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 7]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2731);
+    tab::run_at(b, st, v, i_v, &T2733);
 }
 
 /// Shared statements 1140.
@@ -61026,7 +61005,7 @@ pub fn h1141(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2732);
+    tab::run_at(b, st, v, i_v, &T2734);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0xf;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
@@ -61052,14 +61031,14 @@ pub fn h1142(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2733);
+    tab::run_at(b, st, v, i_v, &T2735);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0xf;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (0x0u128 << 4) | s_u128[usize::from(i_s_u128[0]) & m_s_u128];
     v[usize::from(i_v[7]) & m_v] =
         b.konst(Width::new(5), s_u128[usize::from(i_s_u128[2]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2734);
+    tab::run_at(b, st, v, i_v, &T2736);
 }
 
 /// Shared statements 1143.
@@ -61074,14 +61053,14 @@ pub fn h1143(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2733);
+    tab::run_at(b, st, v, i_v, &T2735);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0xf;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (0x0u128 << 4) | s_u128[usize::from(i_s_u128[0]) & m_s_u128];
     v[usize::from(i_v[7]) & m_v] =
         b.konst(Width::new(5), s_u128[usize::from(i_s_u128[2]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2735);
+    tab::run_at(b, st, v, i_v, &T2737);
 }
 
 /// Shared statements 1144.
@@ -61092,25 +61071,25 @@ pub fn h1144(
     s_u128: &mut [u128],
     i_s_u128: &[u16; 2],
     v: &mut [Value],
-    i_v: &[u16; 8],
+    i_v: &[u16; 7],
 ) {
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0xffffffff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2704);
+    tab::run_at(b, st, v, i_v, &T2706);
     v[usize::from(i_v[3]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[4]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2702);
-    v[usize::from(i_v[7]) & m_v] =
+    tab::run_at(b, st, v, i_v, &T2704);
+    v[usize::from(i_v[6]) & m_v] =
         b.konst(Width::new(32), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     st.store(
         b,
+        v[usize::from(i_v[5]) & m_v],
         v[usize::from(i_v[6]) & m_v],
-        v[usize::from(i_v[7]) & m_v],
         None,
     );
+    st.set_gpr(b, 4, v[usize::from(i_v[2]) & m_v], false, None);
 }
 
 /// Shared statements 1145.
@@ -61121,25 +61100,25 @@ pub fn h1145(
     s_u128: &mut [u128],
     i_s_u128: &[u16; 2],
     v: &mut [Value],
-    i_v: &[u16; 8],
+    i_v: &[u16; 7],
 ) {
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0xffff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    tab::run_at(b, st, v, i_v, &T2701);
+    tab::run_at(b, st, v, i_v, &T2703);
     v[usize::from(i_v[3]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[4]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2702);
-    v[usize::from(i_v[7]) & m_v] =
+    tab::run_at(b, st, v, i_v, &T2704);
+    v[usize::from(i_v[6]) & m_v] =
         b.konst(Width::new(16), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     st.store(
         b,
+        v[usize::from(i_v[5]) & m_v],
         v[usize::from(i_v[6]) & m_v],
-        v[usize::from(i_v[7]) & m_v],
         None,
     );
+    st.set_gpr(b, 4, v[usize::from(i_v[2]) & m_v], false, None);
 }
 
 /// Shared statements 1146.
@@ -61168,7 +61147,7 @@ pub fn h1146(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     v[usize::from(i_v[6]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2736);
+    tab::run_at(b, st, v, i_v, &T2738);
 }
 
 /// Shared statements 1147.
@@ -61197,7 +61176,7 @@ pub fn h1147(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     v[usize::from(i_v[6]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2736);
+    tab::run_at(b, st, v, i_v, &T2738);
 }
 
 /// Shared statements 1148.
@@ -61227,7 +61206,7 @@ pub fn h1148(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     v[usize::from(i_v[1]) & m_v] =
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[2]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2572);
+    tab::run_at(b, st, v, i_v, &T2574);
 }
 
 /// Shared statements 1149.
@@ -61286,7 +61265,7 @@ pub fn h1150(
     v[usize::from(i_v[1]) & m_v] = st.gpr(b, 1, 8, false);
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2580);
+    tab::run_at(b, st, v, i_v, &T2582);
 }
 
 /// Shared statements 1151.
@@ -61344,7 +61323,7 @@ pub fn h1152(
     );
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2599);
+    tab::run_at(b, st, v, i_v, &T2601);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -61384,7 +61363,7 @@ pub fn h1153(
     v[usize::from(i_v[1]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(32));
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
+    tab::run_at(b, st, v, i_v, &T2542);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -61485,7 +61464,7 @@ pub fn h1156(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2737);
+    tab::run_at(b, st, v, i_v, &T2739);
     v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(
             b,
@@ -61496,7 +61475,7 @@ pub fn h1156(
     } else {
         b.konst(Width::new(32), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2738);
+    tab::run_at(b, st, v, i_v, &T2740);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 13u8, Some(v[usize::from(i_v[11]) & m_v]));
     }
@@ -61514,17 +61493,17 @@ pub fn h1157(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2739);
+    tab::run_at(b, st, v, i_v, &T2741);
     v[usize::from(i_v[4]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2740);
+    tab::run_at(b, st, v, i_v, &T2742);
     st.store(
         b,
         v[usize::from(i_v[8]) & m_v],
         v[usize::from(i_v[1]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2741);
+    tab::run_at(b, st, v, i_v, &T2743);
 }
 
 /// Shared statements 1158.
@@ -61550,7 +61529,7 @@ pub fn h1158(
     } else {
         b.konst(Width::new(128), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2477);
+    tab::run_at(b, st, v, i_v, &T2479);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[7]) & m_v], 128, None)
     } else {
@@ -61599,7 +61578,7 @@ pub fn h1159(
     );
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
+    tab::run_at(b, st, v, i_v, &T2542);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -61608,7 +61587,7 @@ pub fn h1159(
             None,
         );
     }
-    tab::run_at(b, st, v, i_v, &T2742);
+    tab::run_at(b, st, v, i_v, &T2744);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -61680,7 +61659,7 @@ pub fn h1161(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2743);
+    tab::run_at(b, st, v, i_v, &T2745);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -61711,7 +61690,7 @@ pub fn h1162(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2744);
+    tab::run_at(b, st, v, i_v, &T2746);
     v[usize::from(i_v[8]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     v[usize::from(i_v[9]) & m_v] = b.bin(
@@ -61726,14 +61705,14 @@ pub fn h1162(
 pub fn h1163(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 8, false);
-    tab::run_at(b, st, v, i_v, &T2745);
+    tab::run_at(b, st, v, i_v, &T2747);
 }
 
 /// Shared statements 1164.
 #[inline(never)]
 pub fn h1164(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 12]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2746);
+    tab::run_at(b, st, v, i_v, &T2748);
 }
 
 /// Shared statements 1165.
@@ -61741,7 +61720,7 @@ pub fn h1164(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 12])
 pub fn h1165(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 8, false);
-    tab::run_at(b, st, v, i_v, &T2747);
+    tab::run_at(b, st, v, i_v, &T2749);
     v[usize::from(i_v[9]) & m_v] = st.gpr(b, 0, 16, false);
 }
 
@@ -61763,14 +61742,14 @@ pub fn h1166(
         16,
         true,
     );
-    tab::run_at(b, st, v, i_v, &T2748);
+    tab::run_at(b, st, v, i_v, &T2750);
     st.set(
         b,
         regs::ZF,
         v[usize::from(i_v[7]) & m_v],
         Some(v[usize::from(i_v[6]) & m_v]),
     );
-    tab::run_at(b, st, v, i_v, &T2749);
+    tab::run_at(b, st, v, i_v, &T2751);
 }
 
 /// Shared statements 1167.
@@ -61849,7 +61828,7 @@ pub fn h1169(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2750);
+    tab::run_at(b, st, v, i_v, &T2752);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -61875,7 +61854,7 @@ pub fn h1170(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2750);
+    tab::run_at(b, st, v, i_v, &T2752);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -61901,7 +61880,7 @@ pub fn h1171(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2751);
+    tab::run_at(b, st, v, i_v, &T2753);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -61927,7 +61906,7 @@ pub fn h1172(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2751);
+    tab::run_at(b, st, v, i_v, &T2753);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -61953,7 +61932,7 @@ pub fn h1173(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2752);
+    tab::run_at(b, st, v, i_v, &T2754);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -61979,7 +61958,7 @@ pub fn h1174(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2752);
+    tab::run_at(b, st, v, i_v, &T2754);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62005,7 +61984,7 @@ pub fn h1175(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2753);
+    tab::run_at(b, st, v, i_v, &T2755);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62031,7 +62010,7 @@ pub fn h1176(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2753);
+    tab::run_at(b, st, v, i_v, &T2755);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62057,7 +62036,7 @@ pub fn h1177(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2754);
+    tab::run_at(b, st, v, i_v, &T2756);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62083,7 +62062,7 @@ pub fn h1178(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2754);
+    tab::run_at(b, st, v, i_v, &T2756);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62109,7 +62088,7 @@ pub fn h1179(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2755);
+    tab::run_at(b, st, v, i_v, &T2757);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62135,7 +62114,7 @@ pub fn h1180(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2755);
+    tab::run_at(b, st, v, i_v, &T2757);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62161,7 +62140,7 @@ pub fn h1181(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2756);
+    tab::run_at(b, st, v, i_v, &T2758);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62187,7 +62166,7 @@ pub fn h1182(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2756);
+    tab::run_at(b, st, v, i_v, &T2758);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62213,7 +62192,7 @@ pub fn h1183(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2757);
+    tab::run_at(b, st, v, i_v, &T2759);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62239,7 +62218,7 @@ pub fn h1184(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2757);
+    tab::run_at(b, st, v, i_v, &T2759);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62265,7 +62244,7 @@ pub fn h1185(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2758);
+    tab::run_at(b, st, v, i_v, &T2760);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62291,7 +62270,7 @@ pub fn h1186(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2758);
+    tab::run_at(b, st, v, i_v, &T2760);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62317,7 +62296,7 @@ pub fn h1187(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2759);
+    tab::run_at(b, st, v, i_v, &T2761);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62343,7 +62322,7 @@ pub fn h1188(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2759);
+    tab::run_at(b, st, v, i_v, &T2761);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62369,7 +62348,7 @@ pub fn h1189(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2760);
+    tab::run_at(b, st, v, i_v, &T2762);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62395,7 +62374,7 @@ pub fn h1190(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2760);
+    tab::run_at(b, st, v, i_v, &T2762);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62421,7 +62400,7 @@ pub fn h1191(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2761);
+    tab::run_at(b, st, v, i_v, &T2763);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62447,7 +62426,7 @@ pub fn h1192(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2761);
+    tab::run_at(b, st, v, i_v, &T2763);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62473,7 +62452,7 @@ pub fn h1193(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2762);
+    tab::run_at(b, st, v, i_v, &T2764);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62499,7 +62478,7 @@ pub fn h1194(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2762);
+    tab::run_at(b, st, v, i_v, &T2764);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62525,7 +62504,7 @@ pub fn h1195(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2763);
+    tab::run_at(b, st, v, i_v, &T2765);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62551,7 +62530,7 @@ pub fn h1196(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2763);
+    tab::run_at(b, st, v, i_v, &T2765);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62577,7 +62556,7 @@ pub fn h1197(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2764);
+    tab::run_at(b, st, v, i_v, &T2766);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62603,7 +62582,7 @@ pub fn h1198(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2764);
+    tab::run_at(b, st, v, i_v, &T2766);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62629,7 +62608,7 @@ pub fn h1199(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2765);
+    tab::run_at(b, st, v, i_v, &T2767);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62655,7 +62634,7 @@ pub fn h1200(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2765);
+    tab::run_at(b, st, v, i_v, &T2767);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.next_pc();
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = s_u128[usize::from(i_s_u128[0]) & m_s_u128]
         .wrapping_add(s_u128[usize::from(i_s_u128[2]) & m_s_u128])
@@ -62697,7 +62676,7 @@ pub fn h1201(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     v[usize::from(i_v[6]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2766);
+    tab::run_at(b, st, v, i_v, &T2768);
 }
 
 /// Shared statements 1202.
@@ -62770,7 +62749,35 @@ pub fn h1203(
 
 /// Shared statements 1204.
 #[inline(never)]
-pub fn h1204(
+pub fn h1204(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
+    let m_v = v.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2168);
+    v[usize::from(i_v[4]) & m_v] = st.load(b, v[usize::from(i_v[3]) & m_v], 32, None);
+    tab::run_at(b, st, v, i_v, &T2373);
+    st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    v[usize::from(i_v[7]) & m_v] = b.zext(v[usize::from(i_v[4]) & m_v], Width::new(64));
+    st.branch(b, Target::Dynamic(v[usize::from(i_v[7]) & m_v]), None);
+}
+
+/// Shared statements 1205.
+#[inline(never)]
+pub fn h1205(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
+    let m_v = v.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2168);
+    v[usize::from(i_v[4]) & m_v] = st.load(b, v[usize::from(i_v[3]) & m_v], 16, None);
+    tab::run_at(b, st, v, i_v, &T2169);
+    st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    v[usize::from(i_v[7]) & m_v] = b.zext(v[usize::from(i_v[4]) & m_v], Width::new(64));
+    st.branch(b, Target::Dynamic(v[usize::from(i_v[7]) & m_v]), None);
+}
+
+/// Shared statements 1206.
+#[inline(never)]
+pub fn h1206(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -62800,9 +62807,9 @@ pub fn h1204(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
 }
 
-/// Shared statements 1205.
+/// Shared statements 1207.
 #[inline(never)]
-pub fn h1205(
+pub fn h1207(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -62835,23 +62842,23 @@ pub fn h1205(
     tab::run_at(b, st, v, i_v, &T1217);
 }
 
-/// Shared statements 1206.
-#[inline(never)]
-pub fn h1206(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2767);
-}
-
-/// Shared statements 1207.
-#[inline(never)]
-pub fn h1207(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2768);
-}
-
 /// Shared statements 1208.
 #[inline(never)]
-pub fn h1208(
+pub fn h1208(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2769);
+}
+
+/// Shared statements 1209.
+#[inline(never)]
+pub fn h1209(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2770);
+}
+
+/// Shared statements 1210.
+#[inline(never)]
+pub fn h1210(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -62869,7 +62876,7 @@ pub fn h1208(
             Some(v[usize::from(i_v[1]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2769);
+    tab::run_at(b, st, v, i_v, &T2771);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -62881,9 +62888,9 @@ pub fn h1208(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
-/// Shared statements 1209.
+/// Shared statements 1211.
 #[inline(never)]
-pub fn h1209(
+pub fn h1211(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -62901,15 +62908,15 @@ pub fn h1209(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::st(7), v[usize::from(i_v[0]) & m_v], None);
     }
-    tab::run_at(b, st, v, i_v, &T2770);
+    tab::run_at(b, st, v, i_v, &T2772);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FTW, v[usize::from(i_v[11]) & m_v], None);
     }
 }
 
-/// Shared statements 1210.
+/// Shared statements 1212.
 #[inline(never)]
-pub fn h1210(
+pub fn h1212(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -62967,9 +62974,9 @@ pub fn h1210(
     };
 }
 
-/// Shared statements 1211.
+/// Shared statements 1213.
 #[inline(never)]
-pub fn h1211(
+pub fn h1213(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -62979,7 +62986,7 @@ pub fn h1211(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2771);
+    tab::run_at(b, st, v, i_v, &T2773);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[7]) & m_v], None);
     }
@@ -62988,9 +62995,9 @@ pub fn h1211(
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
-/// Shared statements 1212.
+/// Shared statements 1214.
 #[inline(never)]
-pub fn h1212(
+pub fn h1214(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -63020,9 +63027,9 @@ pub fn h1212(
     tab::run_at(b, st, v, i_v, &T777);
 }
 
-/// Shared statements 1213.
+/// Shared statements 1215.
 #[inline(never)]
-pub fn h1213(
+pub fn h1215(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -63056,9 +63063,9 @@ pub fn h1213(
     }
 }
 
-/// Shared statements 1214.
+/// Shared statements 1216.
 #[inline(never)]
-pub fn h1214(
+pub fn h1216(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -63092,9 +63099,9 @@ pub fn h1214(
     }
 }
 
-/// Shared statements 1215.
+/// Shared statements 1217.
 #[inline(never)]
-pub fn h1215(
+pub fn h1217(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63134,9 +63141,9 @@ pub fn h1215(
     };
 }
 
-/// Shared statements 1216.
+/// Shared statements 1218.
 #[inline(never)]
-pub fn h1216(
+pub fn h1218(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63150,16 +63157,16 @@ pub fn h1216(
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 1, 32, false);
-    tab::run_at(b, st, v, i_v, &T2593);
+    tab::run_at(b, st, v, i_v, &T2595);
     st.set_gpr(b, 1, v[usize::from(i_v[2]) & m_v], false, None);
     v[usize::from(i_v[3]) & m_v] = st.gpr(b, 1, 32, false);
-    tab::run_at(b, st, v, i_v, &T2772);
+    tab::run_at(b, st, v, i_v, &T2774);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = st.next_pc();
 }
 
-/// Shared statements 1217.
+/// Shared statements 1219.
 #[inline(never)]
-pub fn h1217(
+pub fn h1219(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63173,16 +63180,16 @@ pub fn h1217(
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 1, 16, false);
-    tab::run_at(b, st, v, i_v, &T2595);
+    tab::run_at(b, st, v, i_v, &T2597);
     st.set_gpr(b, 1, v[usize::from(i_v[2]) & m_v], false, None);
     v[usize::from(i_v[3]) & m_v] = st.gpr(b, 1, 16, false);
-    tab::run_at(b, st, v, i_v, &T2773);
+    tab::run_at(b, st, v, i_v, &T2775);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = st.next_pc();
 }
 
-/// Shared statements 1218.
+/// Shared statements 1220.
 #[inline(never)]
-pub fn h1218(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s_u128: &[u16; 9]) {
+pub fn h1220(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s_u128: &[u16; 9]) {
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
@@ -63203,9 +63210,9 @@ pub fn h1218(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s
     s_u128[usize::from(i_s_u128[8]) & m_s_u128] = st.next_pc();
 }
 
-/// Shared statements 1219.
+/// Shared statements 1221.
 #[inline(never)]
-pub fn h1219(
+pub fn h1221(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63224,7 +63231,7 @@ pub fn h1219(
     );
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2402);
+    tab::run_at(b, st, v, i_v, &T2404);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -63242,9 +63249,9 @@ pub fn h1219(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
 
-/// Shared statements 1220.
+/// Shared statements 1222.
 #[inline(never)]
-pub fn h1220(
+pub fn h1222(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63294,9 +63301,9 @@ pub fn h1220(
     };
 }
 
-/// Shared statements 1221.
+/// Shared statements 1223.
 #[inline(never)]
-pub fn h1221(
+pub fn h1223(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63334,12 +63341,12 @@ pub fn h1221(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[4]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2740);
+    tab::run_at(b, st, v, i_v, &T2742);
 }
 
-/// Shared statements 1222.
+/// Shared statements 1224.
 #[inline(never)]
-pub fn h1222(
+pub fn h1224(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63352,7 +63359,7 @@ pub fn h1222(
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2774);
+    tab::run_at(b, st, v, i_v, &T2776);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -63375,9 +63382,9 @@ pub fn h1222(
     }
 }
 
-/// Shared statements 1223.
+/// Shared statements 1225.
 #[inline(never)]
-pub fn h1223(
+pub fn h1225(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63414,9 +63421,9 @@ pub fn h1223(
     );
 }
 
-/// Shared statements 1224.
+/// Shared statements 1226.
 #[inline(never)]
-pub fn h1224(
+pub fn h1226(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63454,9 +63461,9 @@ pub fn h1224(
     );
 }
 
-/// Shared statements 1225.
+/// Shared statements 1227.
 #[inline(never)]
-pub fn h1225(
+pub fn h1227(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63494,9 +63501,9 @@ pub fn h1225(
     );
 }
 
-/// Shared statements 1226.
+/// Shared statements 1228.
 #[inline(never)]
-pub fn h1226(
+pub fn h1228(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63527,7 +63534,7 @@ pub fn h1226(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2775);
+    tab::run_at(b, st, v, i_v, &T2777);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -63551,9 +63558,9 @@ pub fn h1226(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
-/// Shared statements 1227.
+/// Shared statements 1229.
 #[inline(never)]
-pub fn h1227(
+pub fn h1229(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63584,7 +63591,7 @@ pub fn h1227(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2776);
+    tab::run_at(b, st, v, i_v, &T2778);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -63608,9 +63615,9 @@ pub fn h1227(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (0i128);
 }
 
-/// Shared statements 1228.
+/// Shared statements 1230.
 #[inline(never)]
-pub fn h1228(
+pub fn h1230(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63623,7 +63630,7 @@ pub fn h1228(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2777);
+    tab::run_at(b, st, v, i_v, &T2779);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FSW, v[usize::from(i_v[5]) & m_v], None);
     }
@@ -63639,9 +63646,9 @@ pub fn h1228(
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 3) & 0x7;
 }
 
-/// Shared statements 1229.
+/// Shared statements 1231.
 #[inline(never)]
-pub fn h1229(
+pub fn h1231(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -63691,56 +63698,6 @@ pub fn h1229(
     };
 }
 
-/// Shared statements 1230.
-#[inline(never)]
-pub fn h1230(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 12],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2778);
-    v[usize::from(i_v[11]) & m_v] = st.get(
-        b,
-        regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-    );
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[10]) & m_v],
-        None,
-    );
-}
-
-/// Shared statements 1231.
-#[inline(never)]
-pub fn h1231(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 12],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2779);
-    v[usize::from(i_v[11]) & m_v] = st.get(
-        b,
-        regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-    );
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[10]) & m_v],
-        None,
-    );
-}
-
 /// Shared statements 1232.
 #[inline(never)]
 pub fn h1232(
@@ -63771,6 +63728,56 @@ pub fn h1232(
 pub fn h1233(
     b: &mut Builder,
     st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 12],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2781);
+    v[usize::from(i_v[11]) & m_v] = st.get(
+        b,
+        regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+    );
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[10]) & m_v],
+        None,
+    );
+}
+
+/// Shared statements 1234.
+#[inline(never)]
+pub fn h1234(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 12],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2782);
+    v[usize::from(i_v[11]) & m_v] = st.get(
+        b,
+        regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+    );
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[10]) & m_v],
+        None,
+    );
+}
+
+/// Shared statements 1235.
+#[inline(never)]
+pub fn h1235(
+    b: &mut Builder,
+    st: &mut St<'_>,
     s_u128: &mut [u128],
     i_s_u128: &[u16; 2],
     s_i128: &mut [i128],
@@ -63791,7 +63798,7 @@ pub fn h1233(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
-    tab::run_at(b, st, v, i_v, &T2781);
+    tab::run_at(b, st, v, i_v, &T2783);
     v[usize::from(i_v[7]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32),
@@ -63804,29 +63811,9 @@ pub fn h1233(
     );
 }
 
-/// Shared statements 1234.
+/// Shared statements 1236.
 #[inline(never)]
-pub fn h1234(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 12],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2782);
-    v[usize::from(i_v[8]) & m_v] = b.konst(
-        Width::new(128),
-        (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
-    );
-    tab::run_at(b, st, v, i_v, &T2783);
-}
-
-/// Shared statements 1235.
-#[inline(never)]
-pub fn h1235(
+pub fn h1236(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63837,6 +63824,26 @@ pub fn h1235(
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2784);
+    v[usize::from(i_v[8]) & m_v] = b.konst(
+        Width::new(128),
+        (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
+    );
+    tab::run_at(b, st, v, i_v, &T2785);
+}
+
+/// Shared statements 1237.
+#[inline(never)]
+pub fn h1237(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 12],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2786);
     v[usize::from(i_v[11]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -63849,42 +63856,9 @@ pub fn h1235(
     );
 }
 
-/// Shared statements 1236.
+/// Shared statements 1238.
 #[inline(never)]
-pub fn h1236(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 10],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 4],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2785);
-    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[3]) & m_v], 64, None)
-    } else {
-        b.konst(Width::new(64), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2786);
-    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
-    }
-    v[usize::from(i_v[7]) & m_v] = b.extract(v[usize::from(i_v[4]) & m_v], 0, Width::new(16));
-    s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_bool[usize::from(i_s_bool[2]) & m_s_bool] || s_bool[usize::from(i_s_bool[0]) & m_s_bool];
-    v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        v[usize::from(i_v[9]) & m_v]
-    } else {
-        v[usize::from(i_v[7]) & m_v]
-    };
-}
-
-/// Shared statements 1237.
-#[inline(never)]
-pub fn h1237(
+pub fn h1238(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63900,7 +63874,7 @@ pub fn h1237(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2612);
+    tab::run_at(b, st, v, i_v, &T2614);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 1;
     v[usize::from(i_v[2]) & m_v] = b.konst(Width::new(1), 0x1);
     v[usize::from(i_v[3]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
@@ -63925,18 +63899,18 @@ pub fn h1237(
     );
 }
 
-/// Shared statements 1238.
+/// Shared statements 1239.
 #[inline(never)]
-pub fn h1238(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
+pub fn h1239(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2787);
     v[usize::from(i_v[3]) & m_v] = st.load(b, v[usize::from(i_v[2]) & m_v], 32, None);
     tab::run_at(b, st, v, i_v, &T2788);
 }
 
-/// Shared statements 1239.
+/// Shared statements 1240.
 #[inline(never)]
-pub fn h1239(
+pub fn h1240(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63962,18 +63936,18 @@ pub fn h1239(
     tab::run_at(b, st, v, i_v, &T2790);
 }
 
-/// Shared statements 1240.
+/// Shared statements 1241.
 #[inline(never)]
-pub fn h1240(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
+pub fn h1241(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2787);
     v[usize::from(i_v[3]) & m_v] = st.load(b, v[usize::from(i_v[2]) & m_v], 16, None);
     tab::run_at(b, st, v, i_v, &T2791);
 }
 
-/// Shared statements 1241.
+/// Shared statements 1242.
 #[inline(never)]
-pub fn h1241(
+pub fn h1242(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -63999,9 +63973,9 @@ pub fn h1241(
     tab::run_at(b, st, v, i_v, &T2793);
 }
 
-/// Shared statements 1242.
+/// Shared statements 1243.
 #[inline(never)]
-pub fn h1242(
+pub fn h1243(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64028,9 +64002,9 @@ pub fn h1242(
     }
 }
 
-/// Shared statements 1243.
+/// Shared statements 1244.
 #[inline(never)]
-pub fn h1243(
+pub fn h1244(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -64050,7 +64024,7 @@ pub fn h1243(
     v[usize::from(i_v[0]) & m_v] = st.get(b, regs::MXCSR);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2402);
+    tab::run_at(b, st, v, i_v, &T2404);
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.store(
             b,
@@ -64064,9 +64038,9 @@ pub fn h1243(
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
 }
 
-/// Shared statements 1244.
+/// Shared statements 1245.
 #[inline(never)]
-pub fn h1244(
+pub fn h1245(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -64090,9 +64064,9 @@ pub fn h1244(
     tab::run_at(b, st, v, i_v, &T2795);
 }
 
-/// Shared statements 1245.
+/// Shared statements 1246.
 #[inline(never)]
-pub fn h1245(
+pub fn h1246(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -64125,9 +64099,9 @@ pub fn h1245(
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
-/// Shared statements 1246.
+/// Shared statements 1247.
 #[inline(never)]
-pub fn h1246(
+pub fn h1247(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64147,7 +64121,7 @@ pub fn h1246(
     );
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2599);
+    tab::run_at(b, st, v, i_v, &T2601);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -64165,9 +64139,9 @@ pub fn h1246(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
 
-/// Shared statements 1247.
+/// Shared statements 1248.
 #[inline(never)]
-pub fn h1247(
+pub fn h1248(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64187,7 +64161,7 @@ pub fn h1247(
     tab::run_at(b, st, v, i_v, &T2796);
     v[usize::from(i_v[5]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2546);
+    tab::run_at(b, st, v, i_v, &T2548);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -64201,9 +64175,9 @@ pub fn h1247(
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
-/// Shared statements 1248.
+/// Shared statements 1249.
 #[inline(never)]
-pub fn h1248(
+pub fn h1249(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -64234,9 +64208,9 @@ pub fn h1248(
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
-/// Shared statements 1249.
+/// Shared statements 1250.
 #[inline(never)]
-pub fn h1249(
+pub fn h1250(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64277,23 +64251,23 @@ pub fn h1249(
     tab::run_at(b, st, v, i_v, &T2797);
 }
 
-/// Shared statements 1250.
-#[inline(never)]
-pub fn h1250(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2798);
-}
-
 /// Shared statements 1251.
 #[inline(never)]
 pub fn h1251(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2799);
+    tab::run_at(b, st, v, i_v, &T2798);
 }
 
 /// Shared statements 1252.
 #[inline(never)]
-pub fn h1252(
+pub fn h1252(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2799);
+}
+
+/// Shared statements 1253.
+#[inline(never)]
+pub fn h1253(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64320,9 +64294,9 @@ pub fn h1252(
     );
 }
 
-/// Shared statements 1253.
+/// Shared statements 1254.
 #[inline(never)]
-pub fn h1253(
+pub fn h1254(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64367,30 +64341,30 @@ pub fn h1253(
     );
 }
 
-/// Shared statements 1254.
-#[inline(never)]
-pub fn h1254(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2802);
-}
-
 /// Shared statements 1255.
 #[inline(never)]
 pub fn h1255(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2803);
+    tab::run_at(b, st, v, i_v, &T2802);
 }
 
 /// Shared statements 1256.
 #[inline(never)]
-pub fn h1256(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
+pub fn h1256(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2804);
+    tab::run_at(b, st, v, i_v, &T2803);
 }
 
 /// Shared statements 1257.
 #[inline(never)]
-pub fn h1257(
+pub fn h1257(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2804);
+}
+
+/// Shared statements 1258.
+#[inline(never)]
+pub fn h1258(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64413,9 +64387,9 @@ pub fn h1257(
     );
 }
 
-/// Shared statements 1258.
+/// Shared statements 1259.
 #[inline(never)]
-pub fn h1258(
+pub fn h1259(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -64446,12 +64420,12 @@ pub fn h1258(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2707);
+    tab::run_at(b, st, v, i_v, &T2709);
 }
 
-/// Shared statements 1259.
+/// Shared statements 1260.
 #[inline(never)]
-pub fn h1259(
+pub fn h1260(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64474,9 +64448,9 @@ pub fn h1259(
     );
 }
 
-/// Shared statements 1260.
+/// Shared statements 1261.
 #[inline(never)]
-pub fn h1260(
+pub fn h1261(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64499,9 +64473,9 @@ pub fn h1260(
     );
 }
 
-/// Shared statements 1261.
+/// Shared statements 1262.
 #[inline(never)]
-pub fn h1261(
+pub fn h1262(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64524,9 +64498,9 @@ pub fn h1261(
     );
 }
 
-/// Shared statements 1262.
+/// Shared statements 1263.
 #[inline(never)]
-pub fn h1262(
+pub fn h1263(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64549,9 +64523,9 @@ pub fn h1262(
     );
 }
 
-/// Shared statements 1263.
+/// Shared statements 1264.
 #[inline(never)]
-pub fn h1263(
+pub fn h1264(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64613,9 +64587,9 @@ pub fn h1263(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
 }
 
-/// Shared statements 1264.
+/// Shared statements 1265.
 #[inline(never)]
-pub fn h1264(
+pub fn h1265(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64673,9 +64647,9 @@ pub fn h1264(
     }
 }
 
-/// Shared statements 1265.
+/// Shared statements 1266.
 #[inline(never)]
-pub fn h1265(
+pub fn h1266(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -64711,9 +64685,9 @@ pub fn h1265(
     );
 }
 
-/// Shared statements 1266.
+/// Shared statements 1267.
 #[inline(never)]
-pub fn h1266(
+pub fn h1267(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -64760,16 +64734,16 @@ pub fn h1266(
     };
 }
 
-/// Shared statements 1267.
+/// Shared statements 1268.
 #[inline(never)]
-pub fn h1267(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
+pub fn h1268(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2811);
 }
 
-/// Shared statements 1268.
+/// Shared statements 1269.
 #[inline(never)]
-pub fn h1268(
+pub fn h1269(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64786,9 +64760,9 @@ pub fn h1268(
     );
 }
 
-/// Shared statements 1269.
+/// Shared statements 1270.
 #[inline(never)]
-pub fn h1269(
+pub fn h1270(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64811,9 +64785,9 @@ pub fn h1269(
     );
 }
 
-/// Shared statements 1270.
+/// Shared statements 1271.
 #[inline(never)]
-pub fn h1270(
+pub fn h1271(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64836,9 +64810,9 @@ pub fn h1270(
     );
 }
 
-/// Shared statements 1271.
+/// Shared statements 1272.
 #[inline(never)]
-pub fn h1271(
+pub fn h1272(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64861,9 +64835,9 @@ pub fn h1271(
     );
 }
 
-/// Shared statements 1272.
+/// Shared statements 1273.
 #[inline(never)]
-pub fn h1272(
+pub fn h1273(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -64898,9 +64872,9 @@ pub fn h1272(
     v[usize::from(i_v[1]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(16));
 }
 
-/// Shared statements 1273.
+/// Shared statements 1274.
 #[inline(never)]
-pub fn h1273(
+pub fn h1274(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64923,9 +64897,9 @@ pub fn h1273(
     );
 }
 
-/// Shared statements 1274.
+/// Shared statements 1275.
 #[inline(never)]
-pub fn h1274(
+pub fn h1275(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -64948,9 +64922,9 @@ pub fn h1274(
     );
 }
 
-/// Shared statements 1275.
+/// Shared statements 1276.
 #[inline(never)]
-pub fn h1275(
+pub fn h1276(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -64996,31 +64970,6 @@ pub fn h1275(
     };
 }
 
-/// Shared statements 1276.
-#[inline(never)]
-pub fn h1276(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 10],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2818);
-    v[usize::from(i_v[9]) & m_v] = st.get(
-        b,
-        regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-    );
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[8]) & m_v],
-        None,
-    );
-}
-
 /// Shared statements 1277.
 #[inline(never)]
 pub fn h1277(
@@ -65033,7 +64982,7 @@ pub fn h1277(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2819);
+    tab::run_at(b, st, v, i_v, &T2818);
     v[usize::from(i_v[9]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -65058,7 +65007,7 @@ pub fn h1278(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2820);
+    tab::run_at(b, st, v, i_v, &T2819);
     v[usize::from(i_v[9]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -65074,6 +65023,31 @@ pub fn h1278(
 /// Shared statements 1279.
 #[inline(never)]
 pub fn h1279(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 10],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2820);
+    v[usize::from(i_v[9]) & m_v] = st.get(
+        b,
+        regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+    );
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[8]) & m_v],
+        None,
+    );
+}
+
+/// Shared statements 1280.
+#[inline(never)]
+pub fn h1280(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65096,9 +65070,9 @@ pub fn h1279(
     );
 }
 
-/// Shared statements 1280.
+/// Shared statements 1281.
 #[inline(never)]
-pub fn h1280(
+pub fn h1281(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65121,9 +65095,9 @@ pub fn h1280(
     );
 }
 
-/// Shared statements 1281.
+/// Shared statements 1282.
 #[inline(never)]
-pub fn h1281(
+pub fn h1282(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65152,9 +65126,9 @@ pub fn h1281(
     );
 }
 
-/// Shared statements 1282.
+/// Shared statements 1283.
 #[inline(never)]
-pub fn h1282(
+pub fn h1283(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65177,9 +65151,9 @@ pub fn h1282(
     );
 }
 
-/// Shared statements 1283.
+/// Shared statements 1284.
 #[inline(never)]
-pub fn h1283(
+pub fn h1284(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65208,9 +65182,9 @@ pub fn h1283(
     );
 }
 
-/// Shared statements 1284.
+/// Shared statements 1285.
 #[inline(never)]
-pub fn h1284(
+pub fn h1285(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65235,9 +65209,9 @@ pub fn h1284(
     );
 }
 
-/// Shared statements 1285.
+/// Shared statements 1286.
 #[inline(never)]
-pub fn h1285(
+pub fn h1286(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65280,9 +65254,9 @@ pub fn h1285(
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
 
-/// Shared statements 1286.
+/// Shared statements 1287.
 #[inline(never)]
-pub fn h1286(
+pub fn h1287(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65322,9 +65296,9 @@ pub fn h1286(
     }
 }
 
-/// Shared statements 1287.
+/// Shared statements 1288.
 #[inline(never)]
-pub fn h1287(
+pub fn h1288(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65367,23 +65341,23 @@ pub fn h1287(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
 }
 
-/// Shared statements 1288.
-#[inline(never)]
-pub fn h1288(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2830);
-}
-
 /// Shared statements 1289.
 #[inline(never)]
 pub fn h1289(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2831);
+    tab::run_at(b, st, v, i_v, &T2830);
 }
 
 /// Shared statements 1290.
 #[inline(never)]
-pub fn h1290(
+pub fn h1290(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 14]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2831);
+}
+
+/// Shared statements 1291.
+#[inline(never)]
+pub fn h1291(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65426,9 +65400,9 @@ pub fn h1290(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
 }
 
-/// Shared statements 1291.
+/// Shared statements 1292.
 #[inline(never)]
-pub fn h1291(
+pub fn h1292(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -65463,9 +65437,9 @@ pub fn h1291(
     v[usize::from(i_v[1]) & m_v] = b.konst(Width::new(128), 0x0);
 }
 
-/// Shared statements 1292.
+/// Shared statements 1293.
 #[inline(never)]
-pub fn h1292(
+pub fn h1293(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65485,14 +65459,14 @@ pub fn h1292(
     );
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
+    tab::run_at(b, st, v, i_v, &T2542);
     st.store(
         b,
         v[usize::from(i_v[6]) & m_v],
         v[usize::from(i_v[0]) & m_v],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2742);
+    tab::run_at(b, st, v, i_v, &T2744);
     st.store(
         b,
         v[usize::from(i_v[8]) & m_v],
@@ -65501,9 +65475,9 @@ pub fn h1292(
     );
 }
 
-/// Shared statements 1293.
+/// Shared statements 1294.
 #[inline(never)]
-pub fn h1293(
+pub fn h1294(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65543,9 +65517,9 @@ pub fn h1293(
     tab::run_at(b, st, v, i_v, &T2834);
 }
 
-/// Shared statements 1294.
+/// Shared statements 1295.
 #[inline(never)]
-pub fn h1294(
+pub fn h1295(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -65580,9 +65554,9 @@ pub fn h1294(
     };
 }
 
-/// Shared statements 1295.
+/// Shared statements 1296.
 #[inline(never)]
-pub fn h1295(
+pub fn h1296(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65629,9 +65603,9 @@ pub fn h1295(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
-/// Shared statements 1296.
+/// Shared statements 1297.
 #[inline(never)]
-pub fn h1296(
+pub fn h1297(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65688,9 +65662,9 @@ pub fn h1296(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
 }
 
-/// Shared statements 1297.
+/// Shared statements 1298.
 #[inline(never)]
-pub fn h1297(
+pub fn h1298(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65709,9 +65683,9 @@ pub fn h1297(
     );
 }
 
-/// Shared statements 1298.
+/// Shared statements 1299.
 #[inline(never)]
-pub fn h1298(
+pub fn h1299(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65730,16 +65704,16 @@ pub fn h1298(
     );
 }
 
-/// Shared statements 1299.
+/// Shared statements 1300.
 #[inline(never)]
-pub fn h1299(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+pub fn h1300(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2839);
 }
 
-/// Shared statements 1300.
+/// Shared statements 1301.
 #[inline(never)]
-pub fn h1300(
+pub fn h1301(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65758,9 +65732,9 @@ pub fn h1300(
     );
 }
 
-/// Shared statements 1301.
+/// Shared statements 1302.
 #[inline(never)]
-pub fn h1301(
+pub fn h1302(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65775,15 +65749,15 @@ pub fn h1301(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2574);
+    tab::run_at(b, st, v, i_v, &T2576);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 13u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
 }
 
-/// Shared statements 1302.
+/// Shared statements 1303.
 #[inline(never)]
-pub fn h1302(
+pub fn h1303(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -65822,9 +65796,9 @@ pub fn h1302(
     );
 }
 
-/// Shared statements 1303.
+/// Shared statements 1304.
 #[inline(never)]
-pub fn h1303(
+pub fn h1304(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65842,9 +65816,9 @@ pub fn h1303(
     tab::run_at(b, st, v, i_v, &T2842);
 }
 
-/// Shared statements 1304.
+/// Shared statements 1305.
 #[inline(never)]
-pub fn h1304(
+pub fn h1305(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65862,9 +65836,9 @@ pub fn h1304(
     tab::run_at(b, st, v, i_v, &T2844);
 }
 
-/// Shared statements 1305.
+/// Shared statements 1306.
 #[inline(never)]
-pub fn h1305(
+pub fn h1306(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65882,9 +65856,9 @@ pub fn h1305(
     tab::run_at(b, st, v, i_v, &T2844);
 }
 
-/// Shared statements 1306.
+/// Shared statements 1307.
 #[inline(never)]
-pub fn h1306(
+pub fn h1307(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -65903,16 +65877,16 @@ pub fn h1306(
     );
 }
 
-/// Shared statements 1307.
+/// Shared statements 1308.
 #[inline(never)]
-pub fn h1307(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+pub fn h1308(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2847);
 }
 
-/// Shared statements 1308.
+/// Shared statements 1309.
 #[inline(never)]
-pub fn h1308(
+pub fn h1309(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -65948,9 +65922,9 @@ pub fn h1308(
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
 }
 
-/// Shared statements 1309.
+/// Shared statements 1310.
 #[inline(never)]
-pub fn h1309(
+pub fn h1310(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -65985,9 +65959,9 @@ pub fn h1309(
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
-/// Shared statements 1310.
+/// Shared statements 1311.
 #[inline(never)]
-pub fn h1310(
+pub fn h1311(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66019,9 +65993,9 @@ pub fn h1310(
     }
 }
 
-/// Shared statements 1311.
+/// Shared statements 1312.
 #[inline(never)]
-pub fn h1311(
+pub fn h1312(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66060,9 +66034,9 @@ pub fn h1311(
     );
 }
 
-/// Shared statements 1312.
+/// Shared statements 1313.
 #[inline(never)]
-pub fn h1312(
+pub fn h1313(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66081,16 +66055,16 @@ pub fn h1312(
     );
 }
 
-/// Shared statements 1313.
+/// Shared statements 1314.
 #[inline(never)]
-pub fn h1313(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 12]) {
+pub fn h1314(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 12]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2853);
 }
 
-/// Shared statements 1314.
+/// Shared statements 1315.
 #[inline(never)]
-pub fn h1314(
+pub fn h1315(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66109,9 +66083,9 @@ pub fn h1314(
     );
 }
 
-/// Shared statements 1315.
+/// Shared statements 1316.
 #[inline(never)]
-pub fn h1315(
+pub fn h1316(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66130,16 +66104,16 @@ pub fn h1315(
     );
 }
 
-/// Shared statements 1316.
+/// Shared statements 1317.
 #[inline(never)]
-pub fn h1316(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) {
+pub fn h1317(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 16]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2856);
 }
 
-/// Shared statements 1317.
+/// Shared statements 1318.
 #[inline(never)]
-pub fn h1317(
+pub fn h1318(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66158,9 +66132,9 @@ pub fn h1317(
     );
 }
 
-/// Shared statements 1318.
+/// Shared statements 1319.
 #[inline(never)]
-pub fn h1318(
+pub fn h1319(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66179,16 +66153,16 @@ pub fn h1318(
     );
 }
 
-/// Shared statements 1319.
+/// Shared statements 1320.
 #[inline(never)]
-pub fn h1319(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+pub fn h1320(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2859);
 }
 
-/// Shared statements 1320.
+/// Shared statements 1321.
 #[inline(never)]
-pub fn h1320(
+pub fn h1321(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66207,9 +66181,9 @@ pub fn h1320(
     );
 }
 
-/// Shared statements 1321.
+/// Shared statements 1322.
 #[inline(never)]
-pub fn h1321(
+pub fn h1322(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66228,9 +66202,9 @@ pub fn h1321(
     );
 }
 
-/// Shared statements 1322.
+/// Shared statements 1323.
 #[inline(never)]
-pub fn h1322(
+pub fn h1323(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66249,32 +66223,11 @@ pub fn h1322(
     );
 }
 
-/// Shared statements 1323.
-#[inline(never)]
-pub fn h1323(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2862);
-}
-
 /// Shared statements 1324.
 #[inline(never)]
-pub fn h1324(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 10],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-) {
+pub fn h1324(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 19]) {
     let m_v = v.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2863);
-    st.set(
-        b,
-        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
-        v[usize::from(i_v[8]) & m_v],
-        None,
-    );
+    tab::run_at(b, st, v, i_v, &T2862);
 }
 
 /// Shared statements 1325.
@@ -66289,7 +66242,7 @@ pub fn h1325(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2864);
+    tab::run_at(b, st, v, i_v, &T2863);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -66310,7 +66263,7 @@ pub fn h1326(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2865);
+    tab::run_at(b, st, v, i_v, &T2864);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -66331,7 +66284,7 @@ pub fn h1327(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2866);
+    tab::run_at(b, st, v, i_v, &T2865);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -66352,7 +66305,7 @@ pub fn h1328(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2867);
+    tab::run_at(b, st, v, i_v, &T2866);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -66373,7 +66326,7 @@ pub fn h1329(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2868);
+    tab::run_at(b, st, v, i_v, &T2867);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -66385,6 +66338,27 @@ pub fn h1329(
 /// Shared statements 1330.
 #[inline(never)]
 pub fn h1330(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 10],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2868);
+    st.set(
+        b,
+        regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
+        v[usize::from(i_v[8]) & m_v],
+        None,
+    );
+}
+
+/// Shared statements 1331.
+#[inline(never)]
+pub fn h1331(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66403,23 +66377,23 @@ pub fn h1330(
     );
 }
 
-/// Shared statements 1331.
-#[inline(never)]
-pub fn h1331(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2870);
-}
-
 /// Shared statements 1332.
 #[inline(never)]
 pub fn h1332(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2871);
+    tab::run_at(b, st, v, i_v, &T2870);
 }
 
 /// Shared statements 1333.
 #[inline(never)]
-pub fn h1333(
+pub fn h1333(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2871);
+}
+
+/// Shared statements 1334.
+#[inline(never)]
+pub fn h1334(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66438,23 +66412,23 @@ pub fn h1333(
     );
 }
 
-/// Shared statements 1334.
-#[inline(never)]
-pub fn h1334(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2873);
-}
-
 /// Shared statements 1335.
 #[inline(never)]
 pub fn h1335(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2874);
+    tab::run_at(b, st, v, i_v, &T2873);
 }
 
 /// Shared statements 1336.
 #[inline(never)]
-pub fn h1336(
+pub fn h1336(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2874);
+}
+
+/// Shared statements 1337.
+#[inline(never)]
+pub fn h1337(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66479,9 +66453,9 @@ pub fn h1336(
     );
 }
 
-/// Shared statements 1337.
+/// Shared statements 1338.
 #[inline(never)]
-pub fn h1337(
+pub fn h1338(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66500,16 +66474,16 @@ pub fn h1337(
     );
 }
 
-/// Shared statements 1338.
+/// Shared statements 1339.
 #[inline(never)]
-pub fn h1338(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
+pub fn h1339(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2877);
 }
 
-/// Shared statements 1339.
+/// Shared statements 1340.
 #[inline(never)]
-pub fn h1339(
+pub fn h1340(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66528,16 +66502,16 @@ pub fn h1339(
     );
 }
 
-/// Shared statements 1340.
+/// Shared statements 1341.
 #[inline(never)]
-pub fn h1340(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
+pub fn h1341(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2879);
 }
 
-/// Shared statements 1341.
+/// Shared statements 1342.
 #[inline(never)]
-pub fn h1341(
+pub fn h1342(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -66572,9 +66546,9 @@ pub fn h1341(
     v[usize::from(i_v[1]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(8));
 }
 
-/// Shared statements 1342.
+/// Shared statements 1343.
 #[inline(never)]
-pub fn h1342(
+pub fn h1343(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -66612,9 +66586,9 @@ pub fn h1342(
     );
 }
 
-/// Shared statements 1343.
+/// Shared statements 1344.
 #[inline(never)]
-pub fn h1343(
+pub fn h1344(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66654,9 +66628,9 @@ pub fn h1343(
     );
 }
 
-/// Shared statements 1344.
+/// Shared statements 1345.
 #[inline(never)]
-pub fn h1344(
+pub fn h1345(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66680,9 +66654,9 @@ pub fn h1344(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
-/// Shared statements 1345.
+/// Shared statements 1346.
 #[inline(never)]
-pub fn h1345(
+pub fn h1346(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -66716,9 +66690,9 @@ pub fn h1345(
     tab::run_at(b, st, v, i_v, &T2882);
 }
 
-/// Shared statements 1346.
+/// Shared statements 1347.
 #[inline(never)]
-pub fn h1346(
+pub fn h1347(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66758,9 +66732,9 @@ pub fn h1346(
     );
 }
 
-/// Shared statements 1347.
+/// Shared statements 1348.
 #[inline(never)]
-pub fn h1347(
+pub fn h1348(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -66792,9 +66766,9 @@ pub fn h1347(
     );
 }
 
-/// Shared statements 1348.
+/// Shared statements 1349.
 #[inline(never)]
-pub fn h1348(
+pub fn h1349(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -66829,9 +66803,9 @@ pub fn h1348(
     );
 }
 
-/// Shared statements 1349.
+/// Shared statements 1350.
 #[inline(never)]
-pub fn h1349(
+pub fn h1350(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -66867,9 +66841,9 @@ pub fn h1349(
     );
 }
 
-/// Shared statements 1350.
+/// Shared statements 1351.
 #[inline(never)]
-pub fn h1350(
+pub fn h1351(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -66902,9 +66876,9 @@ pub fn h1350(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
 }
 
-/// Shared statements 1351.
+/// Shared statements 1352.
 #[inline(never)]
-pub fn h1351(
+pub fn h1352(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -66930,9 +66904,9 @@ pub fn h1351(
     tab::run_at(b, st, v, i_v, &T2885);
 }
 
-/// Shared statements 1352.
+/// Shared statements 1353.
 #[inline(never)]
-pub fn h1352(
+pub fn h1353(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -66973,9 +66947,9 @@ pub fn h1352(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
 }
 
-/// Shared statements 1353.
+/// Shared statements 1354.
 #[inline(never)]
-pub fn h1353(
+pub fn h1354(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67008,9 +66982,9 @@ pub fn h1353(
     );
 }
 
-/// Shared statements 1354.
+/// Shared statements 1355.
 #[inline(never)]
-pub fn h1354(
+pub fn h1355(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67036,46 +67010,6 @@ pub fn h1354(
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = (w >> 8) & 0x7;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
-}
-
-/// Shared statements 1355.
-#[inline(never)]
-pub fn h1355(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    w: u128,
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 4],
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 2],
-    v: &mut [Value],
-    i_v: &[u16; 2],
-) {
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
-    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
-        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
-    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
-        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
-    s_u128[usize::from(i_s_u128[3]) & m_s_u128] = (w >> 8) & 0x7;
-    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
-    v[usize::from(i_v[0]) & m_v] = st.gpr(
-        b,
-        (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
-        32,
-        true,
-    );
-    v[usize::from(i_v[1]) & m_v] = st.gpr(
-        b,
-        (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
-        32,
-        true,
-    );
 }
 
 /// Shared statements 1356.
@@ -67107,6 +67041,46 @@ pub fn h1356(
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
+        32,
+        true,
+    );
+    v[usize::from(i_v[1]) & m_v] = st.gpr(
+        b,
+        (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
+        32,
+        true,
+    );
+}
+
+/// Shared statements 1357.
+#[inline(never)]
+pub fn h1357(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    w: u128,
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 4],
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 2],
+    v: &mut [Value],
+    i_v: &[u16; 2],
+) {
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
+    s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
+        (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 3) & 0x7;
+    s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
+        (0x0u128 << 3) | s_u128[usize::from(i_s_u128[1]) & m_s_u128];
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
+    s_u128[usize::from(i_s_u128[3]) & m_s_u128] = (w >> 8) & 0x7;
+    s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
+    v[usize::from(i_v[0]) & m_v] = st.gpr(
+        b,
+        (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
         16,
         true,
     );
@@ -67118,9 +67092,9 @@ pub fn h1356(
     );
 }
 
-/// Shared statements 1357.
+/// Shared statements 1358.
 #[inline(never)]
-pub fn h1357(
+pub fn h1358(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -67145,9 +67119,9 @@ pub fn h1357(
     );
 }
 
-/// Shared statements 1358.
+/// Shared statements 1359.
 #[inline(never)]
-pub fn h1358(
+pub fn h1359(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67178,9 +67152,9 @@ pub fn h1358(
     v[usize::from(i_v[1]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(64));
 }
 
-/// Shared statements 1359.
+/// Shared statements 1360.
 #[inline(never)]
-pub fn h1359(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s_u128: &[u16; 7]) {
+pub fn h1360(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s_u128: &[u16; 7]) {
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     st.used(2);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
@@ -67198,9 +67172,9 @@ pub fn h1359(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s
         | s_u128[usize::from(i_s_u128[4]) & m_s_u128];
 }
 
-/// Shared statements 1360.
+/// Shared statements 1361.
 #[inline(never)]
-pub fn h1360(
+pub fn h1361(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67231,9 +67205,9 @@ pub fn h1360(
     );
 }
 
-/// Shared statements 1361.
+/// Shared statements 1362.
 #[inline(never)]
-pub fn h1361(
+pub fn h1362(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67260,9 +67234,9 @@ pub fn h1361(
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
 }
 
-/// Shared statements 1362.
+/// Shared statements 1363.
 #[inline(never)]
-pub fn h1362(
+pub fn h1363(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67289,9 +67263,9 @@ pub fn h1362(
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = st.imm(0);
 }
 
-/// Shared statements 1363.
+/// Shared statements 1364.
 #[inline(never)]
-pub fn h1363(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s_u128: &[u16; 7]) {
+pub fn h1364(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s_u128: &[u16; 7]) {
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     st.used(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 8) & 0xff;
@@ -67309,9 +67283,9 @@ pub fn h1363(b: &mut Builder, st: &mut St<'_>, w: u128, s_u128: &mut [u128], i_s
         | s_u128[usize::from(i_s_u128[4]) & m_s_u128];
 }
 
-/// Shared statements 1364.
+/// Shared statements 1365.
 #[inline(never)]
-pub fn h1364(
+pub fn h1365(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67338,37 +67312,37 @@ pub fn h1364(
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = (w >> 8) & 0x7;
 }
 
-/// Shared statements 1365.
-#[inline(never)]
-pub fn h1365(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2744);
-}
-
 /// Shared statements 1366.
 #[inline(never)]
-pub fn h1366(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
+pub fn h1366(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2887);
+    tab::run_at(b, st, v, i_v, &T2746);
 }
 
 /// Shared statements 1367.
 #[inline(never)]
-pub fn h1367(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
+pub fn h1367(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 15]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2888);
+    tab::run_at(b, st, v, i_v, &T2887);
 }
 
 /// Shared statements 1368.
 #[inline(never)]
-pub fn h1368(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
+pub fn h1368(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 25]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2889);
+    tab::run_at(b, st, v, i_v, &T2888);
 }
 
 /// Shared statements 1369.
 #[inline(never)]
-pub fn h1369(
+pub fn h1369(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2889);
+}
+
+/// Shared statements 1370.
+#[inline(never)]
+pub fn h1370(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -67405,9 +67379,9 @@ pub fn h1369(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] || s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
 
-/// Shared statements 1370.
+/// Shared statements 1371.
 #[inline(never)]
-pub fn h1370(
+pub fn h1371(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67440,16 +67414,16 @@ pub fn h1370(
     );
 }
 
-/// Shared statements 1371.
+/// Shared statements 1372.
 #[inline(never)]
-pub fn h1371(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 4]) {
+pub fn h1372(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 4]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2890);
 }
 
-/// Shared statements 1372.
+/// Shared statements 1373.
 #[inline(never)]
-pub fn h1372(
+pub fn h1373(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -67466,9 +67440,9 @@ pub fn h1372(
     tab::run_at(b, st, v, i_v, &T2891);
 }
 
-/// Shared statements 1373.
+/// Shared statements 1374.
 #[inline(never)]
-pub fn h1373(
+pub fn h1374(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -67485,9 +67459,9 @@ pub fn h1373(
     tab::run_at(b, st, v, i_v, &T2891);
 }
 
-/// Shared statements 1374.
+/// Shared statements 1375.
 #[inline(never)]
-pub fn h1374(
+pub fn h1375(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67520,9 +67494,9 @@ pub fn h1374(
     );
 }
 
-/// Shared statements 1375.
+/// Shared statements 1376.
 #[inline(never)]
-pub fn h1375(
+pub fn h1376(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -67540,27 +67514,27 @@ pub fn h1375(
     tab::run_at(b, st, v, i_v, &T2893);
 }
 
-/// Shared statements 1376.
-#[inline(never)]
-pub fn h1376(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 9]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2894);
-}
-
 /// Shared statements 1377.
 #[inline(never)]
 pub fn h1377(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 9]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2895);
+    tab::run_at(b, st, v, i_v, &T2894);
 }
 
 /// Shared statements 1378.
 #[inline(never)]
-pub fn h1378(
+pub fn h1378(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 9]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2895);
+}
+
+/// Shared statements 1379.
+#[inline(never)]
+pub fn h1379(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
-    i_v: &[u16; 8],
+    i_v: &[u16; 7],
     s_bool: &mut [bool],
     i_s_bool: &[u16; 1],
 ) {
@@ -67569,21 +67543,75 @@ pub fn h1378(
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
     tab::run_at(b, st, v, i_v, &T2896);
     v[usize::from(i_v[3]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[4]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2702);
+    tab::run_at(b, st, v, i_v, &T2704);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
+            v[usize::from(i_v[5]) & m_v],
             v[usize::from(i_v[6]) & m_v],
-            v[usize::from(i_v[7]) & m_v],
             None,
         );
     }
+    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[2]) & m_v], false, None);
+    }
 }
 
-/// Shared statements 1379.
+/// Shared statements 1380.
 #[inline(never)]
-pub fn h1379(b: &mut Builder, st: &mut St<'_>, s_u128: &mut [u128], i_s_u128: &[u16; 8]) {
+pub fn h1380(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 7],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2168);
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 32, None)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2373);
+    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    }
+}
+
+/// Shared statements 1381.
+#[inline(never)]
+pub fn h1381(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 7],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
+    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
+    tab::run_at(b, st, v, i_v, &T2168);
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[3]) & m_v], 16, None)
+    } else {
+        b.konst(Width::new(16), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2169);
+    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[6]) & m_v], false, None);
+    }
+}
+
+/// Shared statements 1382.
+#[inline(never)]
+pub fn h1382(b: &mut Builder, st: &mut St<'_>, s_u128: &mut [u128], i_s_u128: &[u16; 8]) {
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = st.byte(2);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = st.byte(3);
@@ -67602,57 +67630,9 @@ pub fn h1379(b: &mut Builder, st: &mut St<'_>, s_u128: &mut [u128], i_s_u128: &[
         rt::sext(s_u128[usize::from(i_s_u128[6]) & m_s_u128], 32, 64);
 }
 
-/// Shared statements 1380.
+/// Shared statements 1383.
 #[inline(never)]
-pub fn h1380(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 8],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 32, None)
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2372);
-}
-
-/// Shared statements 1381.
-#[inline(never)]
-pub fn h1381(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 8],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.load(b, v[usize::from(i_v[4]) & m_v], 16, None)
-    } else {
-        b.konst(Width::new(16), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2169);
-}
-
-/// Shared statements 1382.
-#[inline(never)]
-pub fn h1382(
+pub fn h1383(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -67674,9 +67654,9 @@ pub fn h1382(
     tab::run_at(b, st, v, i_v, &T2898);
 }
 
-/// Shared statements 1383.
+/// Shared statements 1384.
 #[inline(never)]
-pub fn h1383(
+pub fn h1384(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67702,9 +67682,9 @@ pub fn h1383(
         b.konst(Width::new(16), s_u128[usize::from(i_s_u128[4]) & m_s_u128]);
 }
 
-/// Shared statements 1384.
+/// Shared statements 1385.
 #[inline(never)]
-pub fn h1384(
+pub fn h1385(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67737,9 +67717,9 @@ pub fn h1384(
     );
 }
 
-/// Shared statements 1385.
+/// Shared statements 1386.
 #[inline(never)]
-pub fn h1385(
+pub fn h1386(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67764,9 +67744,9 @@ pub fn h1385(
     s_u128[usize::from(i_s_u128[4]) & m_s_u128] = st.byte(3);
 }
 
-/// Shared statements 1386.
+/// Shared statements 1387.
 #[inline(never)]
-pub fn h1386(
+pub fn h1387(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -67798,16 +67778,16 @@ pub fn h1386(
     tab::run_at(b, st, v, i_v, &T2900);
 }
 
-/// Shared statements 1387.
+/// Shared statements 1388.
 #[inline(never)]
-pub fn h1387(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
+pub fn h1388(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2901);
 }
 
-/// Shared statements 1388.
+/// Shared statements 1389.
 #[inline(never)]
-pub fn h1388(
+pub fn h1389(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -67828,7 +67808,7 @@ pub fn h1388(
     } else {
         b.konst(Width::new(128), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2477);
+    tab::run_at(b, st, v, i_v, &T2479);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[7]) & m_v], 128, None)
     } else {
@@ -67836,9 +67816,9 @@ pub fn h1388(
     };
 }
 
-/// Shared statements 1389.
+/// Shared statements 1390.
 #[inline(never)]
-pub fn h1389(
+pub fn h1390(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -67869,9 +67849,9 @@ pub fn h1389(
         s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
 }
 
-/// Shared statements 1390.
+/// Shared statements 1391.
 #[inline(never)]
-pub fn h1390(
+pub fn h1391(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -67886,9 +67866,9 @@ pub fn h1390(
     tab::run_at(b, st, v, i_v, &T2902);
 }
 
-/// Shared statements 1391.
+/// Shared statements 1392.
 #[inline(never)]
-pub fn h1391(
+pub fn h1392(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -67902,25 +67882,6 @@ pub fn h1391(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::PF, v[usize::from(i_v[7]) & m_v], None);
     }
-}
-
-/// Shared statements 1392.
-#[inline(never)]
-pub fn h1392(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    v: &mut [Value],
-    i_v: &[u16; 9],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
-) {
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2881);
-    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.set(b, regs::PF, v[usize::from(i_v[7]) & m_v], None);
-    }
-    v[usize::from(i_v[8]) & m_v] = b.konst(Width::new(32), 0x1);
 }
 
 /// Shared statements 1393.
@@ -67939,12 +67900,31 @@ pub fn h1393(
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::PF, v[usize::from(i_v[7]) & m_v], None);
     }
-    v[usize::from(i_v[8]) & m_v] = b.konst(Width::new(16), 0x1);
+    v[usize::from(i_v[8]) & m_v] = b.konst(Width::new(32), 0x1);
 }
 
 /// Shared statements 1394.
 #[inline(never)]
 pub fn h1394(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 9],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2881);
+    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.set(b, regs::PF, v[usize::from(i_v[7]) & m_v], None);
+    }
+    v[usize::from(i_v[8]) & m_v] = b.konst(Width::new(16), 0x1);
+}
+
+/// Shared statements 1395.
+#[inline(never)]
+pub fn h1395(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -67972,9 +67952,9 @@ pub fn h1394(
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 1, 8, false);
 }
 
-/// Shared statements 1395.
+/// Shared statements 1396.
 #[inline(never)]
-pub fn h1395(
+pub fn h1396(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68007,16 +67987,16 @@ pub fn h1395(
     );
 }
 
-/// Shared statements 1396.
+/// Shared statements 1397.
 #[inline(never)]
-pub fn h1396(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 4]) {
+pub fn h1397(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 4]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2904);
 }
 
-/// Shared statements 1397.
+/// Shared statements 1398.
 #[inline(never)]
-pub fn h1397(
+pub fn h1398(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68047,9 +68027,9 @@ pub fn h1397(
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] || s_bool[usize::from(i_s_bool[3]) & m_s_bool];
 }
 
-/// Shared statements 1398.
+/// Shared statements 1399.
 #[inline(never)]
-pub fn h1398(
+pub fn h1399(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68067,9 +68047,9 @@ pub fn h1398(
     tab::run_at(b, st, v, i_v, &T2906);
 }
 
-/// Shared statements 1399.
+/// Shared statements 1400.
 #[inline(never)]
-pub fn h1399(
+pub fn h1400(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68096,9 +68076,9 @@ pub fn h1399(
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = st.imm(0);
 }
 
-/// Shared statements 1400.
+/// Shared statements 1401.
 #[inline(never)]
-pub fn h1400(
+pub fn h1401(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68117,9 +68097,9 @@ pub fn h1400(
     );
 }
 
-/// Shared statements 1401.
+/// Shared statements 1402.
 #[inline(never)]
-pub fn h1401(
+pub fn h1402(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68144,9 +68124,9 @@ pub fn h1401(
     );
 }
 
-/// Shared statements 1402.
+/// Shared statements 1403.
 #[inline(never)]
-pub fn h1402(
+pub fn h1403(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68171,9 +68151,9 @@ pub fn h1402(
     );
 }
 
-/// Shared statements 1403.
+/// Shared statements 1404.
 #[inline(never)]
-pub fn h1403(
+pub fn h1404(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68198,9 +68178,9 @@ pub fn h1403(
     tab::run_at(b, st, v, i_v, &T2910);
 }
 
-/// Shared statements 1404.
+/// Shared statements 1405.
 #[inline(never)]
-pub fn h1404(
+pub fn h1405(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68230,9 +68210,9 @@ pub fn h1404(
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
 }
 
-/// Shared statements 1405.
+/// Shared statements 1406.
 #[inline(never)]
-pub fn h1405(
+pub fn h1406(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68265,9 +68245,9 @@ pub fn h1405(
     );
 }
 
-/// Shared statements 1406.
+/// Shared statements 1407.
 #[inline(never)]
-pub fn h1406(
+pub fn h1407(
     b: &mut Builder,
     st: &mut St<'_>,
     pc: u128,
@@ -68278,7 +68258,7 @@ pub fn h1406(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2573);
+    tab::run_at(b, st, v, i_v, &T2575);
     st.set(
         b,
         regs::FSW,
@@ -68292,9 +68272,9 @@ pub fn h1406(
     v[usize::from(i_v[8]) & m_v] = st.get(b, regs::seg(1));
 }
 
-/// Shared statements 1407.
+/// Shared statements 1408.
 #[inline(never)]
-pub fn h1407(
+pub fn h1408(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68331,16 +68311,16 @@ pub fn h1407(
         b.or(v[usize::from(i_v[9]) & m_v], v[usize::from(i_v[10]) & m_v]);
 }
 
-/// Shared statements 1408.
+/// Shared statements 1409.
 #[inline(never)]
-pub fn h1408(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 12]) {
+pub fn h1409(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 12]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2911);
 }
 
-/// Shared statements 1409.
+/// Shared statements 1410.
 #[inline(never)]
-pub fn h1409(
+pub fn h1410(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68363,9 +68343,9 @@ pub fn h1409(
     };
 }
 
-/// Shared statements 1410.
+/// Shared statements 1411.
 #[inline(never)]
-pub fn h1410(
+pub fn h1411(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68395,9 +68375,9 @@ pub fn h1410(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (2i128);
 }
 
-/// Shared statements 1411.
+/// Shared statements 1412.
 #[inline(never)]
-pub fn h1411(
+pub fn h1412(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68425,9 +68405,9 @@ pub fn h1411(
         s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (2i128);
 }
 
-/// Shared statements 1412.
+/// Shared statements 1413.
 #[inline(never)]
-pub fn h1412(
+pub fn h1413(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68454,9 +68434,9 @@ pub fn h1412(
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = st.imm(0);
 }
 
-/// Shared statements 1413.
+/// Shared statements 1414.
 #[inline(never)]
-pub fn h1413(
+pub fn h1414(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68481,9 +68461,9 @@ pub fn h1413(
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
 }
 
-/// Shared statements 1414.
+/// Shared statements 1415.
 #[inline(never)]
-pub fn h1414(
+pub fn h1415(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68508,9 +68488,9 @@ pub fn h1414(
     s_u128[usize::from(i_s_u128[4]) & m_s_u128] = st.byte(4);
 }
 
-/// Shared statements 1415.
+/// Shared statements 1416.
 #[inline(never)]
-pub fn h1415(
+pub fn h1416(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68551,9 +68531,9 @@ pub fn h1415(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
 }
 
-/// Shared statements 1416.
+/// Shared statements 1417.
 #[inline(never)]
-pub fn h1416(
+pub fn h1417(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68584,9 +68564,9 @@ pub fn h1416(
     );
 }
 
-/// Shared statements 1417.
+/// Shared statements 1418.
 #[inline(never)]
-pub fn h1417(
+pub fn h1418(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -68622,19 +68602,19 @@ pub fn h1417(
     );
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2599);
-}
-
-/// Shared statements 1418.
-#[inline(never)]
-pub fn h1418(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
-    let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2912);
+    tab::run_at(b, st, v, i_v, &T2601);
 }
 
 /// Shared statements 1419.
 #[inline(never)]
-pub fn h1419(
+pub fn h1419(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
+    let m_v = v.len().wrapping_sub(1);
+    tab::run_at(b, st, v, i_v, &T2912);
+}
+
+/// Shared statements 1420.
+#[inline(never)]
+pub fn h1420(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68650,9 +68630,9 @@ pub fn h1419(
     tab::run_at(b, st, v, i_v, &T2910);
 }
 
-/// Shared statements 1420.
+/// Shared statements 1421.
 #[inline(never)]
-pub fn h1420(
+pub fn h1421(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68679,9 +68659,9 @@ pub fn h1420(
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = st.imm(0);
 }
 
-/// Shared statements 1421.
+/// Shared statements 1422.
 #[inline(never)]
-pub fn h1421(
+pub fn h1422(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68706,9 +68686,9 @@ pub fn h1421(
     s_u128[usize::from(i_s_u128[4]) & m_s_u128] = st.byte(2);
 }
 
-/// Shared statements 1422.
+/// Shared statements 1423.
 #[inline(never)]
-pub fn h1422(
+pub fn h1423(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -68738,7 +68718,7 @@ pub fn h1422(
     };
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2599);
+    tab::run_at(b, st, v, i_v, &T2601);
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         st.store(
             b,
@@ -68749,9 +68729,9 @@ pub fn h1422(
     }
 }
 
-/// Shared statements 1423.
+/// Shared statements 1424.
 #[inline(never)]
-pub fn h1423(
+pub fn h1424(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -68784,9 +68764,9 @@ pub fn h1423(
     );
 }
 
-/// Shared statements 1424.
+/// Shared statements 1425.
 #[inline(never)]
-pub fn h1424(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
+pub fn h1425(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
     let m_v = v.len().wrapping_sub(1);
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 64, false);
     v[usize::from(i_v[1]) & m_v] = st.gpr(b, 1, 64, false);
@@ -68796,37 +68776,6 @@ pub fn h1424(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) 
     v[usize::from(i_v[5]) & m_v] = st.gpr(b, 5, 64, false);
     v[usize::from(i_v[6]) & m_v] = st.gpr(b, 6, 64, false);
     v[usize::from(i_v[7]) & m_v] = st.gpr(b, 7, 64, false);
-}
-
-/// Shared statements 1425.
-#[inline(never)]
-pub fn h1425(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    w: u128,
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-    v: &mut [Value],
-    i_v: &[u16; 6],
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 1],
-) {
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] = rt::seg_or(w, (3i128) as i128);
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 8, false);
-    v[usize::from(i_v[1]) & m_v] =
-        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    v[usize::from(i_v[2]) & m_v] =
-        b.konst(Width::new(64), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2913);
-    st.store(
-        b,
-        v[usize::from(i_v[5]) & m_v],
-        v[usize::from(i_v[0]) & m_v],
-        None,
-    );
 }
 
 /// Shared statements 1426.
@@ -68846,7 +68795,7 @@ pub fn h1426(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = rt::seg_or(w, (3i128) as i128);
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 32, false);
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 8, false);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     v[usize::from(i_v[2]) & m_v] =
@@ -68877,7 +68826,7 @@ pub fn h1427(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = rt::seg_or(w, (3i128) as i128);
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 16, false);
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 32, false);
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     v[usize::from(i_v[2]) & m_v] =
@@ -68893,31 +68842,38 @@ pub fn h1427(
 
 /// Shared statements 1428.
 #[inline(never)]
-pub fn h1428(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
+pub fn h1428(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    w: u128,
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+    v: &mut [Value],
+    i_v: &[u16; 6],
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 1],
+) {
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 32, None);
-    tab::run_at(b, st, v, i_v, &T2372);
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] = rt::seg_or(w, (3i128) as i128);
+    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 0, 16, false);
+    v[usize::from(i_v[1]) & m_v] =
+        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
+    v[usize::from(i_v[2]) & m_v] =
+        b.konst(Width::new(64), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
+    tab::run_at(b, st, v, i_v, &T2913);
+    st.store(
+        b,
+        v[usize::from(i_v[5]) & m_v],
+        v[usize::from(i_v[0]) & m_v],
+        None,
+    );
 }
 
 /// Shared statements 1429.
 #[inline(never)]
-pub fn h1429(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
-    let m_v = v.len().wrapping_sub(1);
-    v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 32, false);
-    v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
-    v[usize::from(i_v[2]) & m_v] = st.seg_base(b, 2);
-    tab::run_at(b, st, v, i_v, &T2168);
-    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 16, None);
-    tab::run_at(b, st, v, i_v, &T2169);
-}
-
-/// Shared statements 1430.
-#[inline(never)]
-pub fn h1430(
+pub fn h1429(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68967,9 +68923,9 @@ pub fn h1430(
     }
 }
 
-/// Shared statements 1431.
+/// Shared statements 1430.
 #[inline(never)]
-pub fn h1431(
+pub fn h1430(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -68992,9 +68948,9 @@ pub fn h1431(
     };
 }
 
-/// Shared statements 1432.
+/// Shared statements 1431.
 #[inline(never)]
-pub fn h1432(
+pub fn h1431(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69015,9 +68971,9 @@ pub fn h1432(
     }
 }
 
-/// Shared statements 1433.
+/// Shared statements 1432.
 #[inline(never)]
-pub fn h1433(
+pub fn h1432(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69038,9 +68994,9 @@ pub fn h1433(
     }
 }
 
-/// Shared statements 1434.
+/// Shared statements 1433.
 #[inline(never)]
-pub fn h1434(
+pub fn h1433(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69065,9 +69021,9 @@ pub fn h1434(
     tab::run_at(b, st, v, i_v, &T1217);
 }
 
-/// Shared statements 1435.
+/// Shared statements 1434.
 #[inline(never)]
-pub fn h1435(
+pub fn h1434(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69104,9 +69060,9 @@ pub fn h1435(
     };
 }
 
-/// Shared statements 1436.
+/// Shared statements 1435.
 #[inline(never)]
-pub fn h1436(
+pub fn h1435(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69124,12 +69080,12 @@ pub fn h1436(
             Some(v[usize::from(i_v[1]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2769);
+    tab::run_at(b, st, v, i_v, &T2771);
 }
 
-/// Shared statements 1437.
+/// Shared statements 1436.
 #[inline(never)]
-pub fn h1437(
+pub fn h1436(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69147,9 +69103,9 @@ pub fn h1437(
     }
 }
 
-/// Shared statements 1438.
+/// Shared statements 1437.
 #[inline(never)]
-pub fn h1438(
+pub fn h1437(
     b: &mut Builder,
     st: &mut St<'_>,
     s_u128: &mut [u128],
@@ -69180,9 +69136,9 @@ pub fn h1438(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
-/// Shared statements 1439.
+/// Shared statements 1438.
 #[inline(never)]
-pub fn h1439(
+pub fn h1438(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69198,7 +69154,7 @@ pub fn h1439(
     tab::run_at(b, st, v, i_v, &T2918);
     v[usize::from(i_v[7]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2613);
+    tab::run_at(b, st, v, i_v, &T2615);
     v[usize::from(i_v[12]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[11]) & m_v], 32, None)
     } else {
@@ -69206,9 +69162,9 @@ pub fn h1439(
     };
 }
 
-/// Shared statements 1440.
+/// Shared statements 1439.
 #[inline(never)]
-pub fn h1440(
+pub fn h1439(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69229,16 +69185,16 @@ pub fn h1440(
     tab::run_at(b, st, v, i_v, &T2919);
 }
 
-/// Shared statements 1441.
+/// Shared statements 1440.
 #[inline(never)]
-pub fn h1441(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
+pub fn h1440(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 10]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2920);
 }
 
-/// Shared statements 1442.
+/// Shared statements 1441.
 #[inline(never)]
-pub fn h1442(
+pub fn h1441(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69264,9 +69220,9 @@ pub fn h1442(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
 
-/// Shared statements 1443.
+/// Shared statements 1442.
 #[inline(never)]
-pub fn h1443(
+pub fn h1442(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69302,9 +69258,9 @@ pub fn h1443(
     };
 }
 
-/// Shared statements 1444.
+/// Shared statements 1443.
 #[inline(never)]
-pub fn h1444(
+pub fn h1443(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -69327,9 +69283,9 @@ pub fn h1444(
         & 0xffffffffffffffff;
 }
 
-/// Shared statements 1445.
+/// Shared statements 1444.
 #[inline(never)]
-pub fn h1445(
+pub fn h1444(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -69352,6 +69308,27 @@ pub fn h1445(
         & 0xffffffffffffffff;
 }
 
+/// Shared statements 1445.
+#[inline(never)]
+pub fn h1445(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+    v: &mut [Value],
+    i_v: &[u16; 6],
+) {
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    st.used(1);
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.ea_seg();
+    v[usize::from(i_v[0]) & m_v] = st.ea(b);
+    v[usize::from(i_v[1]) & m_v] =
+        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
+    tab::run_at(b, st, v, i_v, &T1754);
+    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 8, None);
+}
+
 /// Shared statements 1446.
 #[inline(never)]
 pub fn h1446(
@@ -69370,7 +69347,7 @@ pub fn h1446(
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
-    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 8, None);
+    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 32, None);
 }
 
 /// Shared statements 1447.
@@ -69391,33 +69368,12 @@ pub fn h1447(
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1754);
-    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 32, None);
+    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 16, None);
 }
 
 /// Shared statements 1448.
 #[inline(never)]
 pub fn h1448(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-    v: &mut [Value],
-    i_v: &[u16; 6],
-) {
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    st.used(1);
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.ea_seg();
-    v[usize::from(i_v[0]) & m_v] = st.ea(b);
-    v[usize::from(i_v[1]) & m_v] =
-        st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T1754);
-    v[usize::from(i_v[5]) & m_v] = st.load(b, v[usize::from(i_v[4]) & m_v], 16, None);
-}
-
-/// Shared statements 1449.
-#[inline(never)]
-pub fn h1449(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69434,9 +69390,9 @@ pub fn h1449(
     v[usize::from(i_v[8]) & m_v] = b.konst(Width::new(8), 0x1);
 }
 
-/// Shared statements 1450.
+/// Shared statements 1449.
 #[inline(never)]
-pub fn h1450(
+pub fn h1449(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69453,9 +69409,9 @@ pub fn h1450(
     tab::run_at(b, st, v, i_v, &T2925);
 }
 
-/// Shared statements 1451.
+/// Shared statements 1450.
 #[inline(never)]
-pub fn h1451(
+pub fn h1450(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69480,9 +69436,9 @@ pub fn h1451(
     tab::run_at(b, st, v, i_v, &T1217);
 }
 
-/// Shared statements 1452.
+/// Shared statements 1451.
 #[inline(never)]
-pub fn h1452(
+pub fn h1451(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69507,9 +69463,9 @@ pub fn h1452(
     tab::run_at(b, st, v, i_v, &T1217);
 }
 
-/// Shared statements 1453.
+/// Shared statements 1452.
 #[inline(never)]
-pub fn h1453(
+pub fn h1452(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69537,9 +69493,9 @@ pub fn h1453(
     v[usize::from(i_v[6]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(128));
 }
 
-/// Shared statements 1454.
+/// Shared statements 1453.
 #[inline(never)]
-pub fn h1454(
+pub fn h1453(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69558,7 +69514,7 @@ pub fn h1454(
     );
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2402);
+    tab::run_at(b, st, v, i_v, &T2404);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -69572,9 +69528,9 @@ pub fn h1454(
         s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
 }
 
-/// Shared statements 1455.
+/// Shared statements 1454.
 #[inline(never)]
-pub fn h1455(
+pub fn h1454(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69596,7 +69552,7 @@ pub fn h1455(
     v[usize::from(i_v[1]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(64));
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
+    tab::run_at(b, st, v, i_v, &T2542);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -69607,9 +69563,9 @@ pub fn h1455(
     }
 }
 
-/// Shared statements 1456.
+/// Shared statements 1455.
 #[inline(never)]
-pub fn h1456(
+pub fn h1455(
     b: &mut Builder,
     st: &mut St<'_>,
     w: u128,
@@ -69635,9 +69591,9 @@ pub fn h1456(
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
 }
 
-/// Shared statements 1457.
+/// Shared statements 1456.
 #[inline(never)]
-pub fn h1457(
+pub fn h1456(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69663,9 +69619,9 @@ pub fn h1457(
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
 }
 
-/// Shared statements 1458.
+/// Shared statements 1457.
 #[inline(never)]
-pub fn h1458(
+pub fn h1457(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69724,9 +69680,9 @@ pub fn h1458(
     }
 }
 
-/// Shared statements 1459.
+/// Shared statements 1458.
 #[inline(never)]
-pub fn h1459(
+pub fn h1458(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69746,7 +69702,7 @@ pub fn h1459(
     v[usize::from(i_v[1]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(32));
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
+    tab::run_at(b, st, v, i_v, &T2542);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -69758,9 +69714,9 @@ pub fn h1459(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
 }
 
-/// Shared statements 1460.
+/// Shared statements 1459.
 #[inline(never)]
-pub fn h1460(
+pub fn h1459(
     b: &mut Builder,
     st: &mut St<'_>,
     s_i128: &mut [i128],
@@ -69792,6 +69748,51 @@ pub fn h1460(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
 
+/// Shared statements 1460.
+#[inline(never)]
+pub fn h1460(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    s_i128: &mut [i128],
+    i_s_i128: &[u16; 1],
+    s_u128: &mut [u128],
+    i_s_u128: &[u16; 1],
+    v: &mut [Value],
+    i_v: &[u16; 8],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 1],
+) {
+    let m_s_i128 = s_i128.len().wrapping_sub(1);
+    let m_s_u128 = s_u128.len().wrapping_sub(1);
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
+        s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
+    v[usize::from(i_v[0]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 64, Width::new(64));
+    v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &[v[usize::from(i_v[0]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    v[usize::from(i_v[3]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(64));
+    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.fp(
+            b,
+            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &[v[usize::from(i_v[3]) & m_v]],
+            None,
+        )
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2926);
+}
+
 /// Shared statements 1461.
 #[inline(never)]
 pub fn h1461(
@@ -69816,7 +69817,7 @@ pub fn h1461(
     v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
-            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &relift_cpu_x86_rt::lift::fp::FNS[24],
             &[v[usize::from(i_v[0]) & m_v]],
             None,
         )
@@ -69827,7 +69828,7 @@ pub fn h1461(
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
-            &relift_cpu_x86_rt::lift::fp::FNS[28],
+            &relift_cpu_x86_rt::lift::fp::FNS[24],
             &[v[usize::from(i_v[3]) & m_v]],
             None,
         )
@@ -69840,51 +69841,6 @@ pub fn h1461(
 /// Shared statements 1462.
 #[inline(never)]
 pub fn h1462(
-    b: &mut Builder,
-    st: &mut St<'_>,
-    s_i128: &mut [i128],
-    i_s_i128: &[u16; 1],
-    s_u128: &mut [u128],
-    i_s_u128: &[u16; 1],
-    v: &mut [Value],
-    i_v: &[u16; 8],
-    s_bool: &mut [bool],
-    i_s_bool: &[u16; 1],
-) {
-    let m_s_i128 = s_i128.len().wrapping_sub(1);
-    let m_s_u128 = s_u128.len().wrapping_sub(1);
-    let m_v = v.len().wrapping_sub(1);
-    let m_s_bool = s_bool.len().wrapping_sub(1);
-    s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
-    v[usize::from(i_v[0]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 64, Width::new(64));
-    v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[24],
-            &[v[usize::from(i_v[0]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    v[usize::from(i_v[3]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(64));
-    v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        st.fp(
-            b,
-            &relift_cpu_x86_rt::lift::fp::FNS[24],
-            &[v[usize::from(i_v[3]) & m_v]],
-            None,
-        )
-    } else {
-        b.konst(Width::new(32), 0)
-    };
-    tab::run_at(b, st, v, i_v, &T2926);
-}
-
-/// Shared statements 1463.
-#[inline(never)]
-pub fn h1463(
     b: &mut Builder,
     st: &mut St<'_>,
     s_bool: &mut [bool],
@@ -69931,16 +69887,16 @@ pub fn h1463(
     v[usize::from(i_v[5]) & m_v] = b.extract(v[usize::from(i_v[4]) & m_v], 0, Width::new(64));
 }
 
-/// Shared statements 1464.
+/// Shared statements 1463.
 #[inline(never)]
-pub fn h1464(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 9]) {
+pub fn h1463(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 9]) {
     let m_v = v.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T2927);
 }
 
-/// Shared statements 1465.
+/// Shared statements 1464.
 #[inline(never)]
-pub fn h1465(
+pub fn h1464(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69963,9 +69919,9 @@ pub fn h1465(
     );
 }
 
-/// Shared statements 1466.
+/// Shared statements 1465.
 #[inline(never)]
-pub fn h1466(
+pub fn h1465(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -69988,9 +69944,9 @@ pub fn h1466(
     );
 }
 
-/// Shared statements 1467.
+/// Shared statements 1466.
 #[inline(never)]
-pub fn h1467(
+pub fn h1466(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -70013,9 +69969,9 @@ pub fn h1467(
     );
 }
 
-/// Shared statements 1468.
+/// Shared statements 1467.
 #[inline(never)]
-pub fn h1468(
+pub fn h1467(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -70038,9 +69994,9 @@ pub fn h1468(
     );
 }
 
-/// Shared statements 1469.
+/// Shared statements 1468.
 #[inline(never)]
-pub fn h1469(
+pub fn h1468(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -70057,9 +70013,9 @@ pub fn h1469(
     );
 }
 
-/// Shared statements 1470.
+/// Shared statements 1469.
 #[inline(never)]
-pub fn h1470(
+pub fn h1469(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -70076,9 +70032,9 @@ pub fn h1470(
     );
 }
 
-/// Shared statements 1471.
+/// Shared statements 1470.
 #[inline(never)]
-pub fn h1471(
+pub fn h1470(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -70109,9 +70065,9 @@ pub fn h1471(
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
 
-/// Shared statements 1472.
+/// Shared statements 1471.
 #[inline(never)]
-pub fn h1472(
+pub fn h1471(
     b: &mut Builder,
     st: &mut St<'_>,
     v: &mut [Value],
@@ -70133,6 +70089,39 @@ pub fn h1472(
     );
 }
 
+/// Shared statements 1472.
+#[inline(never)]
+pub fn h1472(
+    b: &mut Builder,
+    st: &mut St<'_>,
+    v: &mut [Value],
+    i_v: &[u16; 8],
+    s_bool: &mut [bool],
+    i_s_bool: &[u16; 6],
+) {
+    let m_v = v.len().wrapping_sub(1);
+    let m_s_bool = s_bool.len().wrapping_sub(1);
+    v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.load(b, v[usize::from(i_v[1]) & m_v], 64, None)
+    } else {
+        b.konst(Width::new(64), 0)
+    };
+    tab::run_at(b, st, v, i_v, &T2935);
+    if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
+        st.set_gpr(b, 4, v[usize::from(i_v[3]) & m_v], false, None);
+    }
+    v[usize::from(i_v[5]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(16));
+    s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
+        s_bool[usize::from(i_s_bool[2]) & m_s_bool] || s_bool[usize::from(i_s_bool[0]) & m_s_bool];
+    v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
+        v[usize::from(i_v[7]) & m_v]
+    } else {
+        v[usize::from(i_v[5]) & m_v]
+    };
+    s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
+        s_bool[usize::from(i_s_bool[5]) & m_s_bool] || s_bool[usize::from(i_s_bool[1]) & m_s_bool];
+}
+
 /// Shared statements 1473.
 #[inline(never)]
 pub fn h1473(
@@ -70145,7 +70134,7 @@ pub fn h1473(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2935);
+    tab::run_at(b, st, v, i_v, &T2936);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -70159,7 +70148,7 @@ pub fn h1473(
 #[inline(never)]
 pub fn h1474(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 13]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2936);
+    tab::run_at(b, st, v, i_v, &T2937);
 }
 
 /// Shared statements 1475.
@@ -70241,7 +70230,7 @@ pub fn h1478(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2937);
+    tab::run_at(b, st, v, i_v, &T2938);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -70249,7 +70238,7 @@ pub fn h1478(
         true,
         Some(v[usize::from(i_v[2]) & m_v]),
     );
-    tab::run_at(b, st, v, i_v, &T2938);
+    tab::run_at(b, st, v, i_v, &T2939);
     st.set_gpr(
         b,
         0,
@@ -70279,7 +70268,7 @@ pub fn h1479(
             None,
         );
     }
-    tab::run_at(b, st, v, i_v, &T2939);
+    tab::run_at(b, st, v, i_v, &T2940);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -70305,7 +70294,7 @@ pub fn h1480(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2940);
+    tab::run_at(b, st, v, i_v, &T2941);
     v[usize::from(i_v[9]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70381,7 +70370,7 @@ pub fn h1482(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2941);
+    tab::run_at(b, st, v, i_v, &T2942);
     v[usize::from(i_v[9]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70412,7 +70401,7 @@ pub fn h1483(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2942);
+    tab::run_at(b, st, v, i_v, &T2943);
     v[usize::from(i_v[9]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70450,7 +70439,7 @@ pub fn h1484(
     v[usize::from(i_v[3]) & m_v] = b.extract(v[usize::from(i_v[4]) & m_v], 120, Width::new(8));
     v[usize::from(i_v[5]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2459);
+    tab::run_at(b, st, v, i_v, &T2461);
     st.store(
         b,
         v[usize::from(i_v[8]) & m_v],
@@ -70471,7 +70460,7 @@ pub fn h1485(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2943);
+    tab::run_at(b, st, v, i_v, &T2944);
     v[usize::from(i_v[11]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70496,7 +70485,7 @@ pub fn h1486(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2944);
+    tab::run_at(b, st, v, i_v, &T2945);
     v[usize::from(i_v[8]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70527,7 +70516,7 @@ pub fn h1487(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2945);
+    tab::run_at(b, st, v, i_v, &T2946);
     v[usize::from(i_v[11]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70561,7 +70550,7 @@ pub fn h1488(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2946);
+    tab::run_at(b, st, v, i_v, &T2947);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::OF, v[usize::from(i_v[4]) & m_v], None);
     }
@@ -70606,7 +70595,7 @@ pub fn h1489(
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[1]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2947);
+    tab::run_at(b, st, v, i_v, &T2948);
     v[usize::from(i_v[6]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70644,7 +70633,7 @@ pub fn h1490(
         rt::sext(s_u128[usize::from(i_s_u128[1]) & m_s_u128], 1, 32);
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(32), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2948);
+    tab::run_at(b, st, v, i_v, &T2949);
     v[usize::from(i_v[9]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70678,7 +70667,7 @@ pub fn h1491(
         rt::sext(s_u128[usize::from(i_s_u128[0]) & m_s_u128], 1, 64);
     v[usize::from(i_v[0]) & m_v] =
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[2]) & m_s_u128]);
-    tab::run_at(b, st, v, i_v, &T2949);
+    tab::run_at(b, st, v, i_v, &T2950);
     v[usize::from(i_v[5]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70757,7 +70746,7 @@ pub fn h1493(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2950);
+    tab::run_at(b, st, v, i_v, &T2951);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70778,7 +70767,7 @@ pub fn h1494(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2951);
+    tab::run_at(b, st, v, i_v, &T2952);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70805,7 +70794,7 @@ pub fn h1495(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2952);
+    tab::run_at(b, st, v, i_v, &T2953);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70826,7 +70815,7 @@ pub fn h1496(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2953);
+    tab::run_at(b, st, v, i_v, &T2954);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70861,7 +70850,7 @@ pub fn h1497(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2954);
+    tab::run_at(b, st, v, i_v, &T2955);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -70914,7 +70903,7 @@ pub fn h1498(
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2402);
+    tab::run_at(b, st, v, i_v, &T2404);
 }
 
 /// Shared statements 1499.
@@ -70932,7 +70921,7 @@ pub fn h1499(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2955);
+    tab::run_at(b, st, v, i_v, &T2956);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set_gpr(
             b,
@@ -70963,7 +70952,7 @@ pub fn h1500(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2956);
+    tab::run_at(b, st, v, i_v, &T2957);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -70984,7 +70973,7 @@ pub fn h1501(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2957);
+    tab::run_at(b, st, v, i_v, &T2958);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71076,7 +71065,7 @@ pub fn h1504(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2958);
+    tab::run_at(b, st, v, i_v, &T2959);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -71204,14 +71193,14 @@ pub fn h1507(
         &[v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2657);
+    tab::run_at(b, st, v, i_v, &T2659);
     v[usize::from(i_v[6]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[7],
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[5]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2959);
+    tab::run_at(b, st, v, i_v, &T2960);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71244,14 +71233,14 @@ pub fn h1508(
         &[v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2657);
+    tab::run_at(b, st, v, i_v, &T2659);
     v[usize::from(i_v[6]) & m_v] = st.fp(
         b,
         &relift_cpu_x86_rt::lift::fp::FNS[8],
         &[v[usize::from(i_v[3]) & m_v], v[usize::from(i_v[5]) & m_v]],
         None,
     );
-    tab::run_at(b, st, v, i_v, &T2959);
+    tab::run_at(b, st, v, i_v, &T2960);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71333,7 +71322,7 @@ pub fn h1510(
     } else {
         v[usize::from(i_v[5]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T2960);
+    tab::run_at(b, st, v, i_v, &T2961);
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         st.set(
             b,
@@ -71395,7 +71384,7 @@ pub fn h1512(
     );
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2402);
+    tab::run_at(b, st, v, i_v, &T2404);
     v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.load(b, v[usize::from(i_v[5]) & m_v], 128, None)
     } else {
@@ -71415,7 +71404,7 @@ pub fn h1513(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2961);
+    tab::run_at(b, st, v, i_v, &T2962);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71442,7 +71431,7 @@ pub fn h1514(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2962);
+    tab::run_at(b, st, v, i_v, &T2963);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71469,7 +71458,7 @@ pub fn h1515(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2963);
+    tab::run_at(b, st, v, i_v, &T2964);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71493,7 +71482,7 @@ pub fn h1516(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2964);
+    tab::run_at(b, st, v, i_v, &T2965);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -71525,7 +71514,7 @@ pub fn h1517(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2965);
+    tab::run_at(b, st, v, i_v, &T2966);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71581,7 +71570,7 @@ pub fn h1519(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2966);
+    tab::run_at(b, st, v, i_v, &T2967);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71610,7 +71599,7 @@ pub fn h1520(
             Some(v[usize::from(i_v[2]) & m_v]),
         );
     }
-    tab::run_at(b, st, v, i_v, &T2967);
+    tab::run_at(b, st, v, i_v, &T2968);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.store(
             b,
@@ -71664,7 +71653,7 @@ pub fn h1522(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2968);
+    tab::run_at(b, st, v, i_v, &T2969);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -71694,7 +71683,7 @@ pub fn h1523(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2969);
+    tab::run_at(b, st, v, i_v, &T2970);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -71809,14 +71798,14 @@ pub fn h1526(
 #[inline(never)]
 pub fn h1527(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 6]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2970);
+    tab::run_at(b, st, v, i_v, &T2971);
 }
 
 /// Shared statements 1528.
 #[inline(never)]
 pub fn h1528(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 3]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2971);
+    tab::run_at(b, st, v, i_v, &T2972);
 }
 
 /// Shared statements 1529.
@@ -71869,7 +71858,7 @@ pub fn h1530(
     v[usize::from(i_v[0]) & m_v] = b.zext(v[usize::from(i_v[1]) & m_v], Width::new(8));
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2540);
+    tab::run_at(b, st, v, i_v, &T2542);
     st.store(
         b,
         v[usize::from(i_v[6]) & m_v],
@@ -71966,7 +71955,7 @@ pub fn h1533(
 #[inline(never)]
 pub fn h1534(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 5]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2972);
+    tab::run_at(b, st, v, i_v, &T2973);
 }
 
 /// Shared statements 1535.
@@ -71981,7 +71970,7 @@ pub fn h1535(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2973);
+    tab::run_at(b, st, v, i_v, &T2974);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -72000,28 +71989,28 @@ pub fn h1535(
 #[inline(never)]
 pub fn h1536(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 7]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2974);
+    tab::run_at(b, st, v, i_v, &T2975);
 }
 
 /// Shared statements 1537.
 #[inline(never)]
 pub fn h1537(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 6]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2975);
+    tab::run_at(b, st, v, i_v, &T2976);
 }
 
 /// Shared statements 1538.
 #[inline(never)]
 pub fn h1538(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 6]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2976);
+    tab::run_at(b, st, v, i_v, &T2977);
 }
 
 /// Shared statements 1539.
 #[inline(never)]
 pub fn h1539(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2977);
+    tab::run_at(b, st, v, i_v, &T2978);
 }
 
 /// Shared statements 1540.
@@ -72061,7 +72050,7 @@ pub fn h1541(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2958);
+    tab::run_at(b, st, v, i_v, &T2959);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -72080,7 +72069,7 @@ pub fn h1541(
 #[inline(never)]
 pub fn h1542(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 11]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2978);
+    tab::run_at(b, st, v, i_v, &T2979);
 }
 
 /// Shared statements 1543.
@@ -72150,7 +72139,7 @@ pub fn h1544(
 #[inline(never)]
 pub fn h1545(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 12]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2979);
+    tab::run_at(b, st, v, i_v, &T2980);
 }
 
 /// Shared statements 1546.
@@ -72187,7 +72176,7 @@ pub fn h1546(
 #[inline(never)]
 pub fn h1547(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 8]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2980);
+    tab::run_at(b, st, v, i_v, &T2981);
 }
 
 /// Shared statements 1548.
@@ -72240,7 +72229,7 @@ pub fn h1549(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
     );
-    tab::run_at(b, st, v, i_v, &T2981);
+    tab::run_at(b, st, v, i_v, &T2982);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -72281,7 +72270,7 @@ pub fn h1550(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T2982);
+    tab::run_at(b, st, v, i_v, &T2983);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 13u8, Some(v[usize::from(i_v[5]) & m_v]));
     }
@@ -72336,7 +72325,7 @@ pub fn h1552(
     };
     v[usize::from(i_v[3]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
-    tab::run_at(b, st, v, i_v, &T2599);
+    tab::run_at(b, st, v, i_v, &T2601);
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.store(
             b,
@@ -72387,7 +72376,7 @@ pub fn h1554(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2983);
+    tab::run_at(b, st, v, i_v, &T2984);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72409,7 +72398,7 @@ pub fn h1555(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2984);
+    tab::run_at(b, st, v, i_v, &T2985);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72431,7 +72420,7 @@ pub fn h1556(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2985);
+    tab::run_at(b, st, v, i_v, &T2986);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72453,7 +72442,7 @@ pub fn h1557(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2986);
+    tab::run_at(b, st, v, i_v, &T2987);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72475,7 +72464,7 @@ pub fn h1558(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2987);
+    tab::run_at(b, st, v, i_v, &T2988);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72497,7 +72486,7 @@ pub fn h1559(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2988);
+    tab::run_at(b, st, v, i_v, &T2989);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72519,7 +72508,7 @@ pub fn h1560(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2989);
+    tab::run_at(b, st, v, i_v, &T2990);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72541,7 +72530,7 @@ pub fn h1561(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2990);
+    tab::run_at(b, st, v, i_v, &T2991);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72563,7 +72552,7 @@ pub fn h1562(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2991);
+    tab::run_at(b, st, v, i_v, &T2992);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72585,7 +72574,7 @@ pub fn h1563(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2992);
+    tab::run_at(b, st, v, i_v, &T2993);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72607,7 +72596,7 @@ pub fn h1564(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2993);
+    tab::run_at(b, st, v, i_v, &T2994);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72629,7 +72618,7 @@ pub fn h1565(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2994);
+    tab::run_at(b, st, v, i_v, &T2995);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72651,7 +72640,7 @@ pub fn h1566(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2995);
+    tab::run_at(b, st, v, i_v, &T2996);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72673,7 +72662,7 @@ pub fn h1567(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2996);
+    tab::run_at(b, st, v, i_v, &T2997);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72695,7 +72684,7 @@ pub fn h1568(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2997);
+    tab::run_at(b, st, v, i_v, &T2998);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72717,7 +72706,7 @@ pub fn h1569(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2998);
+    tab::run_at(b, st, v, i_v, &T2999);
     st.set_gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -72858,7 +72847,7 @@ pub fn h1574(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T2999);
+    tab::run_at(b, st, v, i_v, &T3000);
     v[usize::from(i_v[9]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -72883,7 +72872,7 @@ pub fn h1575(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3000);
+    tab::run_at(b, st, v, i_v, &T3001);
     v[usize::from(i_v[6]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -72914,7 +72903,7 @@ pub fn h1576(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3001);
+    tab::run_at(b, st, v, i_v, &T3002);
     v[usize::from(i_v[5]) & m_v] = st.get(
         b,
         regs::ymmh((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -72948,7 +72937,7 @@ pub fn h1577(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3002);
+    tab::run_at(b, st, v, i_v, &T3003);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -72982,7 +72971,7 @@ pub fn h1578(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3003);
+    tab::run_at(b, st, v, i_v, &T3004);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -72993,7 +72982,7 @@ pub fn h1578(
     } else {
         b.konst(Width::new(64), 0)
     };
-    tab::run_at(b, st, v, i_v, &T3004);
+    tab::run_at(b, st, v, i_v, &T3005);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(
             b,
@@ -73016,7 +73005,7 @@ pub fn h1579(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3005);
+    tab::run_at(b, st, v, i_v, &T3006);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -73037,7 +73026,7 @@ pub fn h1580(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3006);
+    tab::run_at(b, st, v, i_v, &T3007);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -73064,7 +73053,7 @@ pub fn h1581(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3007);
+    tab::run_at(b, st, v, i_v, &T3008);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -73134,7 +73123,7 @@ pub fn h1583(
     } else {
         v[usize::from(i_v[2]) & m_v]
     };
-    tab::run_at(b, st, v, i_v, &T3008);
+    tab::run_at(b, st, v, i_v, &T3009);
     st.set(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -73188,7 +73177,7 @@ pub fn h1585(
 ) {
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3009);
+    tab::run_at(b, st, v, i_v, &T3010);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::FTW, v[usize::from(i_v[5]) & m_v], None);
     }
@@ -73218,28 +73207,28 @@ pub fn h1586(
 #[inline(never)]
 pub fn h1587(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 6]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3010);
+    tab::run_at(b, st, v, i_v, &T3011);
 }
 
 /// Shared statements 1588.
 #[inline(never)]
 pub fn h1588(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 6]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3011);
+    tab::run_at(b, st, v, i_v, &T3012);
 }
 
 /// Shared statements 1589.
 #[inline(never)]
 pub fn h1589(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 6]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3012);
+    tab::run_at(b, st, v, i_v, &T3013);
 }
 
 /// Shared statements 1590.
 #[inline(never)]
 pub fn h1590(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 6]) {
     let m_v = v.len().wrapping_sub(1);
-    tab::run_at(b, st, v, i_v, &T3013);
+    tab::run_at(b, st, v, i_v, &T3014);
 }
 
 /// Shared statements 1591.
@@ -132467,28 +132456,34 @@ static T2167: [Op; 28] = [
 ];
 
 /// Table 2168.
-static T2168: [Op; 2] = [Op::Zext(3, 0, Width::new(64)), Op::Bin(4, BinOp::Add, 2, 3)];
+static T2168: [Op; 2] = [Op::Zext(2, 0, Width::new(64)), Op::Bin(3, BinOp::Add, 1, 2)];
 
 /// Table 2169.
 static T2169: [Op; 2] = [
-    Op::Konst(6, Width::new(32), 0x2u128),
-    Op::Bin(7, BinOp::Add, 0, 6),
+    Op::Konst(5, Width::new(32), 0x2u128),
+    Op::Bin(6, BinOp::Add, 0, 5),
 ];
 
 /// Table 2170.
 static T2170: [Op; 2] = [
-    Op::Zext(11, 8, Width::new(64)),
-    Op::Bin(12, BinOp::Add, 10, 11),
+    Op::Zext(9, 7, Width::new(64)),
+    Op::Bin(10, BinOp::Add, 8, 9),
 ];
 
 /// Table 2171.
 static T2171: [Op; 2] = [
-    Op::Konst(14, Width::new(32), 0x4u128),
-    Op::Bin(15, BinOp::Add, 8, 14),
+    Op::Konst(12, Width::new(32), 0x4u128),
+    Op::Bin(13, BinOp::Add, 7, 12),
 ];
 
 /// Table 2172.
-static T2172: [Op; 27] = [
+static T2172: [Op; 2] = [
+    Op::Zext(17, 15, Width::new(64)),
+    Op::Bin(18, BinOp::Add, 16, 17),
+];
+
+/// Table 2173.
+static T2173: [Op; 27] = [
     Op::Extract(0, 1, 7, Width::new(1)),
     Op::Get(2, regs::CF),
     Op::Konst(3, Width::new(1), 0x0u128),
@@ -132518,22 +132513,22 @@ static T2172: [Op; 27] = [
     Op::Select(21, 0, 20, 22),
 ];
 
-/// Table 2173.
-static T2173: [Op; 2] = [
+/// Table 2174.
+static T2174: [Op; 2] = [
     Op::Bin(24, BinOp::Add, 25, 23),
     Op::Extract(26, 24, 0, Width::new(32)),
 ];
 
-/// Table 2174.
-static T2174: [Op; 4] = [
+/// Table 2175.
+static T2175: [Op; 4] = [
     Op::Set(regs::ZF, 0),
     Op::Get(3, regs::PF),
     Op::Concat(4, 5, 6),
     Op::Concat(7, 5, 4),
 ];
 
-/// Table 2175.
-static T2175: [Op; 13] = [
+/// Table 2176.
+static T2176: [Op; 13] = [
     Op::Bin(9, BinOp::LShr, 7, 8),
     Op::Extract(10, 9, 0, Width::new(16)),
     Op::Extract(11, 10, 0, Width::new(8)),
@@ -132549,59 +132544,59 @@ static T2175: [Op; 13] = [
     Op::Not(21, 20),
 ];
 
-/// Table 2176.
-static T2176: [Op; 2] = [Op::Set(regs::PF, 22), Op::Get(23, regs::AF)];
-
 /// Table 2177.
-static T2177: [Op; 3] = [
+static T2177: [Op; 2] = [Op::Set(regs::PF, 22), Op::Get(23, regs::AF)];
+
+/// Table 2178.
+static T2178: [Op; 3] = [
     Op::Set(regs::AF, 25),
     Op::Concat(26, 5, 6),
     Op::Concat(27, 5, 26),
 ];
 
-/// Table 2178.
-static T2178: [Op; 3] = [
+/// Table 2179.
+static T2179: [Op; 3] = [
     Op::Konst(3, Width::new(64), 0xb0u128),
     Op::Bin(4, BinOp::Add, 5, 3),
     Op::Konst(6, Width::new(128), 0x0u128),
 ];
 
-/// Table 2179.
-static T2179: [Op; 3] = [
+/// Table 2180.
+static T2180: [Op; 3] = [
     Op::Konst(7, Width::new(64), 0xc0u128),
     Op::Bin(8, BinOp::Add, 5, 7),
     Op::Konst(9, Width::new(128), 0x0u128),
 ];
 
-/// Table 2180.
-static T2180: [Op; 3] = [
+/// Table 2181.
+static T2181: [Op; 3] = [
     Op::Konst(10, Width::new(64), 0xd0u128),
     Op::Bin(11, BinOp::Add, 5, 10),
     Op::Konst(12, Width::new(128), 0x0u128),
 ];
 
-/// Table 2181.
-static T2181: [Op; 3] = [
+/// Table 2182.
+static T2182: [Op; 3] = [
     Op::Konst(13, Width::new(64), 0xe0u128),
     Op::Bin(14, BinOp::Add, 5, 13),
     Op::Konst(15, Width::new(128), 0x0u128),
 ];
 
-/// Table 2182.
-static T2182: [Op; 3] = [
+/// Table 2183.
+static T2183: [Op; 3] = [
     Op::Konst(16, Width::new(64), 0xf0u128),
     Op::Bin(17, BinOp::Add, 5, 16),
     Op::Konst(18, Width::new(128), 0x0u128),
 ];
 
-/// Table 2183.
-static T2183: [Op; 2] = [
+/// Table 2184.
+static T2184: [Op; 2] = [
     Op::Konst(19, Width::new(64), 0x200u128),
     Op::Bin(20, BinOp::Add, 21, 19),
 ];
 
-/// Table 2184.
-static T2184: [Op; 6] = [
+/// Table 2185.
+static T2185: [Op; 6] = [
     Op::Konst(23, Width::new(64), 0x200u128),
     Op::Bin(24, BinOp::Add, 21, 23),
     Op::Not(25, 26),
@@ -132610,8 +132605,8 @@ static T2184: [Op; 6] = [
     Op::Bin(29, BinOp::And, 28, 26),
 ];
 
-/// Table 2185.
-static T2185: [Op; 8] = [
+/// Table 2186.
+static T2186: [Op; 8] = [
     Op::Select(6, 7, 8, 9),
     Op::Select(10, 7, 11, 12),
     Op::Select(13, 7, 14, 15),
@@ -132622,8 +132617,8 @@ static T2185: [Op; 8] = [
     Op::Select(27, 7, 28, 3),
 ];
 
-/// Table 2186.
-static T2186: [Op; 6] = [
+/// Table 2187.
+static T2187: [Op; 6] = [
     Op::Select(37, 38, 6, 29),
     Op::Select(39, 38, 10, 30),
     Op::Select(40, 38, 13, 31),
@@ -132632,8 +132627,8 @@ static T2186: [Op; 6] = [
     Op::Select(43, 38, 22, 34),
 ];
 
-/// Table 2187.
-static T2187: [Op; 6] = [
+/// Table 2188.
+static T2188: [Op; 6] = [
     Op::Konst(1, Width::new(128), 0u128),
     Op::Bin(2, BinOp::LShr, 0, 1),
     Op::Konst(3, Width::new(128), 0u128),
@@ -132642,39 +132637,39 @@ static T2187: [Op; 6] = [
     Op::Extract(7, 4, 96, Width::new(32)),
 ];
 
-/// Table 2188.
-static T2188: [Op; 2] = [
+/// Table 2189.
+static T2189: [Op; 2] = [
     Op::Extract(9, 2, 64, Width::new(32)),
     Op::Extract(10, 4, 64, Width::new(32)),
 ];
 
-/// Table 2189.
-static T2189: [Op; 2] = [
+/// Table 2190.
+static T2190: [Op; 2] = [
     Op::Extract(12, 2, 32, Width::new(32)),
     Op::Extract(13, 4, 32, Width::new(32)),
 ];
 
-/// Table 2190.
-static T2190: [Op; 2] = [
+/// Table 2191.
+static T2191: [Op; 2] = [
     Op::Extract(15, 2, 0, Width::new(32)),
     Op::Extract(16, 4, 0, Width::new(32)),
 ];
 
-/// Table 2191.
-static T2191: [Op; 3] = [
+/// Table 2192.
+static T2192: [Op; 3] = [
     Op::Concat(18, 14, 17),
     Op::Concat(19, 11, 18),
     Op::Concat(20, 8, 19),
 ];
 
-/// Table 2192.
-static T2192: [Op; 2] = [
+/// Table 2193.
+static T2193: [Op; 2] = [
     Op::Konst(23, Width::new(128), 0u128),
     Op::Bin(24, BinOp::LShr, 22, 23),
 ];
 
-/// Table 2193.
-static T2193: [Op; 19] = [
+/// Table 2194.
+static T2194: [Op; 19] = [
     Op::Extract(3, 2, 0, Width::new(64)),
     Op::Konst(4, Width::new(128), 32u128),
     Op::Cmp(5, CmpOp::Slt, 4, 0),
@@ -132696,8 +132691,8 @@ static T2193: [Op; 19] = [
     Op::Concat(21, 20, 19),
 ];
 
-/// Table 2194.
-static T2194: [Op; 8] = [
+/// Table 2195.
+static T2195: [Op; 8] = [
     Op::Get(22, regs::FSW),
     Op::Extract(23, 22, 14, Width::new(2)),
     Op::Konst(24, Width::new(3), 0x0u128),
@@ -132708,8 +132703,8 @@ static T2194: [Op; 8] = [
     Op::Konst(28, Width::new(16), 0x0u128),
 ];
 
-/// Table 2195.
-static T2195: [Op; 18] = [
+/// Table 2196.
+static T2196: [Op; 18] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(48)),
     Op::Concat(5, 0, 3),
@@ -132730,8 +132725,8 @@ static T2195: [Op; 18] = [
     Op::Concat(22, 21, 20),
 ];
 
-/// Table 2196.
-static T2196: [Op; 18] = [
+/// Table 2197.
+static T2197: [Op; 18] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(48)),
     Op::Concat(5, 0, 3),
@@ -132752,8 +132747,8 @@ static T2196: [Op; 18] = [
     Op::Concat(22, 21, 20),
 ];
 
-/// Table 2197.
-static T2197: [Op; 26] = [
+/// Table 2198.
+static T2198: [Op; 26] = [
     Op::Zext(0, 1, Width::new(9)),
     Op::Zext(2, 3, Width::new(9)),
     Op::Bin(4, BinOp::Add, 0, 2),
@@ -132782,15 +132777,15 @@ static T2197: [Op; 26] = [
     Op::Concat(30, 29, 28),
 ];
 
-/// Table 2198.
-static T2198: [Op; 3] = [
+/// Table 2199.
+static T2199: [Op; 3] = [
     Op::Get(31, regs::FSW),
     Op::Extract(32, 31, 14, Width::new(2)),
     Op::Konst(33, Width::new(3), 0x0u128),
 ];
 
-/// Table 2199.
-static T2199: [Op; 30] = [
+/// Table 2200.
+static T2200: [Op; 30] = [
     Op::Konst(0, Width::new(8), 0x80u128),
     Op::Bin(1, BinOp::Xor, 0, 2),
     Op::Select(3, 4, 1, 5),
@@ -132821,42 +132816,42 @@ static T2199: [Op; 30] = [
     Op::Concat(33, 31, 32),
     Op::Konst(34, Width::new(16), 0xffffu128),
     Op::Concat(35, 34, 33),
-];
-
-/// Table 2200.
-static T2200: [Op; 28] = [
-    Op::Konst(0, Width::new(16), 0x8000u128),
-    Op::Bin(1, BinOp::Xor, 0, 2),
-    Op::Select(3, 4, 1, 5),
-    Op::Extract(6, 7, 112, Width::new(16)),
-    Op::Concat(8, 6, 3),
-    Op::Extract(9, 7, 0, Width::new(96)),
-    Op::Concat(10, 8, 9),
-    Op::Konst(11, Width::new(128), 112u128),
-    Op::Bin(12, BinOp::LShr, 13, 11),
-    Op::Extract(14, 12, 0, Width::new(16)),
-    Op::Konst(15, Width::new(128), 112u128),
-    Op::Bin(16, BinOp::LShr, 17, 15),
-    Op::Extract(18, 16, 0, Width::new(16)),
-    Op::Sext(19, 14, Width::new(17)),
-    Op::Sext(20, 18, Width::new(17)),
-    Op::Bin(21, BinOp::Sub, 19, 20),
-    Op::Extract(22, 21, 0, Width::new(16)),
-    Op::Extract(23, 21, 16, Width::new(1)),
-    Op::Extract(24, 22, 15, Width::new(1)),
-    Op::Bin(25, BinOp::Xor, 23, 24),
-    Op::Extract(26, 21, 16, Width::new(1)),
-    Op::Not(27, 26),
-    Op::Sext(28, 27, Width::new(16)),
-    Op::Konst(29, Width::new(16), 0x8000u128),
-    Op::Bin(30, BinOp::Xor, 29, 28),
-    Op::Select(31, 25, 30, 22),
-    Op::Extract(32, 10, 0, Width::new(112)),
-    Op::Concat(33, 31, 32),
 ];
 
 /// Table 2201.
-static T2201: [Op; 30] = [
+static T2201: [Op; 28] = [
+    Op::Konst(0, Width::new(16), 0x8000u128),
+    Op::Bin(1, BinOp::Xor, 0, 2),
+    Op::Select(3, 4, 1, 5),
+    Op::Extract(6, 7, 112, Width::new(16)),
+    Op::Concat(8, 6, 3),
+    Op::Extract(9, 7, 0, Width::new(96)),
+    Op::Concat(10, 8, 9),
+    Op::Konst(11, Width::new(128), 112u128),
+    Op::Bin(12, BinOp::LShr, 13, 11),
+    Op::Extract(14, 12, 0, Width::new(16)),
+    Op::Konst(15, Width::new(128), 112u128),
+    Op::Bin(16, BinOp::LShr, 17, 15),
+    Op::Extract(18, 16, 0, Width::new(16)),
+    Op::Sext(19, 14, Width::new(17)),
+    Op::Sext(20, 18, Width::new(17)),
+    Op::Bin(21, BinOp::Sub, 19, 20),
+    Op::Extract(22, 21, 0, Width::new(16)),
+    Op::Extract(23, 21, 16, Width::new(1)),
+    Op::Extract(24, 22, 15, Width::new(1)),
+    Op::Bin(25, BinOp::Xor, 23, 24),
+    Op::Extract(26, 21, 16, Width::new(1)),
+    Op::Not(27, 26),
+    Op::Sext(28, 27, Width::new(16)),
+    Op::Konst(29, Width::new(16), 0x8000u128),
+    Op::Bin(30, BinOp::Xor, 29, 28),
+    Op::Select(31, 25, 30, 22),
+    Op::Extract(32, 10, 0, Width::new(112)),
+    Op::Concat(33, 31, 32),
+];
+
+/// Table 2202.
+static T2202: [Op; 30] = [
     Op::Konst(0, Width::new(8), 0x80u128),
     Op::Bin(1, BinOp::Xor, 0, 2),
     Op::Select(3, 4, 1, 5),
@@ -132889,8 +132884,8 @@ static T2201: [Op; 30] = [
     Op::Concat(35, 34, 33),
 ];
 
-/// Table 2202.
-static T2202: [Op; 28] = [
+/// Table 2203.
+static T2203: [Op; 28] = [
     Op::Konst(0, Width::new(16), 0x8000u128),
     Op::Bin(1, BinOp::Xor, 0, 2),
     Op::Select(3, 4, 1, 5),
@@ -132921,8 +132916,8 @@ static T2202: [Op; 28] = [
     Op::Concat(33, 31, 32),
 ];
 
-/// Table 2203.
-static T2203: [Op; 19] = [
+/// Table 2204.
+static T2204: [Op; 19] = [
     Op::Extract(3, 2, 0, Width::new(64)),
     Op::Konst(4, Width::new(128), 32u128),
     Op::Cmp(5, CmpOp::Slt, 4, 0),
@@ -132944,8 +132939,8 @@ static T2203: [Op; 19] = [
     Op::Concat(21, 20, 19),
 ];
 
-/// Table 2204.
-static T2204: [Op; 18] = [
+/// Table 2205.
+static T2205: [Op; 18] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(8)),
     Op::Bin(4, BinOp::Sub, 5, 3),
@@ -132966,8 +132961,8 @@ static T2204: [Op; 18] = [
     Op::Concat(22, 21, 20),
 ];
 
-/// Table 2205.
-static T2205: [Op; 20] = [
+/// Table 2206.
+static T2206: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -132990,8 +132985,8 @@ static T2205: [Op; 20] = [
     Op::Concat(21, 20, 19),
 ];
 
-/// Table 2206.
-static T2206: [Op; 9] = [
+/// Table 2207.
+static T2207: [Op; 9] = [
     Op::Get(22, regs::FSW),
     Op::Extract(23, 22, 14, Width::new(2)),
     Op::Konst(24, Width::new(3), 0x0u128),
@@ -133003,8 +132998,8 @@ static T2206: [Op; 9] = [
     Op::Set(regs::FTW, 28),
 ];
 
-/// Table 2207.
-static T2207: [Op; 18] = [
+/// Table 2208.
+static T2208: [Op; 18] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(8)),
     Op::Bin(4, BinOp::Add, 5, 3),
@@ -133025,8 +133020,8 @@ static T2207: [Op; 18] = [
     Op::Concat(22, 21, 20),
 ];
 
-/// Table 2208.
-static T2208: [Op; 20] = [
+/// Table 2209.
+static T2209: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -133049,8 +133044,8 @@ static T2208: [Op; 20] = [
     Op::Concat(21, 20, 19),
 ];
 
-/// Table 2209.
-static T2209: [Op; 28] = [
+/// Table 2210.
+static T2210: [Op; 28] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Concat(2, 3, 1),
     Op::Extract(4, 2, 0, Width::new(16)),
@@ -133081,8 +133076,8 @@ static T2209: [Op; 28] = [
     Op::Concat(29, 28, 27),
 ];
 
-/// Table 2210.
-static T2210: [Op; 28] = [
+/// Table 2211.
+static T2211: [Op; 28] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Concat(2, 3, 1),
     Op::Extract(4, 2, 0, Width::new(16)),
@@ -133113,8 +133108,8 @@ static T2210: [Op; 28] = [
     Op::Concat(29, 28, 27),
 ];
 
-/// Table 2211.
-static T2211: [Op; 18] = [
+/// Table 2212.
+static T2212: [Op; 18] = [
     Op::Sext(0, 1, Width::new(8)),
     Op::Bin(2, BinOp::Xor, 3, 0),
     Op::Bin(4, BinOp::Sub, 2, 0),
@@ -133135,8 +133130,8 @@ static T2211: [Op; 18] = [
     Op::Concat(21, 20, 19),
 ];
 
-/// Table 2212.
-static T2212: [Op; 11] = [
+/// Table 2213.
+static T2213: [Op; 11] = [
     Op::Get(22, regs::FSW),
     Op::Extract(23, 22, 14, Width::new(2)),
     Op::Konst(24, Width::new(3), 0x0u128),
@@ -133150,8 +133145,8 @@ static T2212: [Op; 11] = [
     Op::Set(regs::MMX_LAST, 29),
 ];
 
-/// Table 2213.
-static T2213: [Op; 20] = [
+/// Table 2214.
+static T2214: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -133174,8 +133169,8 @@ static T2213: [Op; 20] = [
     Op::Concat(20, 19, 18),
 ];
 
-/// Table 2214.
-static T2214: [Op; 29] = [
+/// Table 2215.
+static T2215: [Op; 29] = [
     Op::Extract(1, 2, 64, Width::new(32)),
     Op::Extract(3, 2, 32, Width::new(32)),
     Op::Extract(4, 2, 0, Width::new(32)),
@@ -133207,8 +133202,8 @@ static T2214: [Op; 29] = [
     Op::Konst(30, Width::new(128), 31u128),
 ];
 
-/// Table 2215.
-static T2215: [Op; 30] = [
+/// Table 2216.
+static T2216: [Op; 30] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Konst(3, Width::new(128), 1u128),
     Op::Bin(4, BinOp::Shl, 5, 3),
@@ -133241,8 +133236,8 @@ static T2215: [Op; 30] = [
     Op::Bin(33, BinOp::Xor, 28, 32),
 ];
 
-/// Table 2216.
-static T2216: [Op; 13] = [
+/// Table 2217.
+static T2217: [Op; 13] = [
     Op::Bin(1, BinOp::Add, 0, 2),
     Op::Get(3, regs::CF),
     Op::Zext(4, 3, Width::new(32)),
@@ -133258,8 +133253,8 @@ static T2216: [Op; 13] = [
     Op::Extract(14, 13, 32, Width::new(1)),
 ];
 
-/// Table 2217.
-static T2217: [Op; 9] = [
+/// Table 2218.
+static T2218: [Op; 9] = [
     Op::Bin(16, BinOp::Add, 15, 2),
     Op::Get(17, regs::OF),
     Op::Zext(18, 17, Width::new(32)),
@@ -133271,21 +133266,21 @@ static T2217: [Op; 9] = [
     Op::Bin(24, BinOp::Add, 21, 23),
 ];
 
-/// Table 2218.
-static T2218: [Op; 3] = [
+/// Table 2219.
+static T2219: [Op; 3] = [
     Op::Extract(7, 1, 64, Width::new(64)),
     Op::Concat(8, 7, 6),
     Op::Konst(9, Width::new(128), 0x0u128),
 ];
 
-/// Table 2219.
-static T2219: [Op; 2] = [
+/// Table 2220.
+static T2220: [Op; 2] = [
     Op::Bin(12, BinOp::Add, 0, 11),
     Op::Extract(13, 12, 0, Width::new(32)),
 ];
 
-/// Table 2220.
-static T2220: [Op; 17] = [
+/// Table 2221.
+static T2221: [Op; 17] = [
     Op::Extract(7, 1, 0, Width::new(32)),
     Op::Konst(8, Width::new(96), 0x0u128),
     Op::Concat(9, 8, 7),
@@ -133305,8 +133300,8 @@ static T2220: [Op; 17] = [
     Op::Konst(23, Width::new(128), 0x0u128),
 ];
 
-/// Table 2221.
-static T2221: [Op; 13] = [
+/// Table 2222.
+static T2222: [Op; 13] = [
     Op::Extract(11, 1, 0, Width::new(32)),
     Op::Extract(12, 7, 0, Width::new(32)),
     Op::Extract(13, 1, 32, Width::new(32)),
@@ -133322,8 +133317,8 @@ static T2221: [Op; 13] = [
     Op::Concat(23, 22, 21),
 ];
 
-/// Table 2222.
-static T2222: [Op; 18] = [
+/// Table 2223.
+static T2223: [Op; 18] = [
     Op::Extract(4, 0, 0, Width::new(32)),
     Op::Extract(5, 2, 0, Width::new(32)),
     Op::Extract(6, 0, 32, Width::new(32)),
@@ -133344,8 +133339,8 @@ static T2222: [Op; 18] = [
     Op::Extract(21, 16, 0, Width::new(32)),
 ];
 
-/// Table 2223.
-static T2223: [Op; 17] = [
+/// Table 2224.
+static T2224: [Op; 17] = [
     Op::Extract(7, 1, 64, Width::new(32)),
     Op::Konst(8, Width::new(96), 0x0u128),
     Op::Concat(9, 8, 7),
@@ -133365,8 +133360,8 @@ static T2223: [Op; 17] = [
     Op::Konst(23, Width::new(128), 0x0u128),
 ];
 
-/// Table 2224.
-static T2224: [Op; 13] = [
+/// Table 2225.
+static T2225: [Op; 13] = [
     Op::Extract(11, 1, 64, Width::new(32)),
     Op::Extract(12, 7, 64, Width::new(32)),
     Op::Extract(13, 1, 96, Width::new(32)),
@@ -133382,8 +133377,8 @@ static T2224: [Op; 13] = [
     Op::Concat(23, 22, 21),
 ];
 
-/// Table 2225.
-static T2225: [Op; 18] = [
+/// Table 2226.
+static T2226: [Op; 18] = [
     Op::Extract(4, 0, 64, Width::new(32)),
     Op::Extract(5, 2, 64, Width::new(32)),
     Op::Extract(6, 0, 96, Width::new(32)),
@@ -133404,22 +133399,22 @@ static T2225: [Op; 18] = [
     Op::Extract(21, 16, 0, Width::new(32)),
 ];
 
-/// Table 2226.
-static T2226: [Op; 3] = [
+/// Table 2227.
+static T2227: [Op; 3] = [
     Op::Extract(7, 1, 0, Width::new(64)),
     Op::Concat(8, 6, 7),
     Op::Konst(9, Width::new(128), 0x0u128),
 ];
 
-/// Table 2227.
-static T2227: [Op; 3] = [
+/// Table 2228.
+static T2228: [Op; 3] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
 ];
 
-/// Table 2228.
-static T2228: [Op; 5] = [
+/// Table 2229.
+static T2229: [Op; 5] = [
     Op::Konst(5, Width::new(64), 0x0u128),
     Op::Concat(6, 5, 4),
     Op::Konst(7, Width::new(128), 64u128),
@@ -133427,53 +133422,53 @@ static T2228: [Op; 5] = [
     Op::Extract(9, 8, 0, Width::new(64)),
 ];
 
-/// Table 2229.
-static T2229: [Op; 3] = [
+/// Table 2230.
+static T2230: [Op; 3] = [
     Op::Extract(11, 6, 0, Width::new(64)),
     Op::Concat(12, 10, 11),
     Op::Konst(13, Width::new(128), 0x0u128),
 ];
 
-/// Table 2230.
-static T2230: [Op; 2] = [
+/// Table 2231.
+static T2231: [Op; 2] = [
     Op::Extract(14, 15, 32, Width::new(96)),
     Op::Extract(16, 2, 0, Width::new(32)),
 ];
 
-/// Table 2231.
-static T2231: [Op; 2] = [
+/// Table 2232.
+static T2232: [Op; 2] = [
     Op::Concat(18, 14, 17),
     Op::Konst(19, Width::new(128), 0x0u128),
 ];
 
-/// Table 2232.
-static T2232: [Op; 4] = [
+/// Table 2233.
+static T2233: [Op; 4] = [
     Op::Konst(8, Width::new(64), 0x0u128),
     Op::Concat(9, 8, 7),
     Op::Concat(10, 4, 2),
     Op::Extract(11, 6, 64, Width::new(64)),
 ];
 
-/// Table 2233.
-static T2233: [Op; 2] = [
+/// Table 2234.
+static T2234: [Op; 2] = [
     Op::Extract(13, 9, 0, Width::new(64)),
     Op::Concat(14, 12, 13),
 ];
 
-/// Table 2234.
-static T2234: [Op; 2] = [
+/// Table 2235.
+static T2235: [Op; 2] = [
     Op::Extract(15, 16, 32, Width::new(96)),
     Op::Extract(17, 1, 0, Width::new(32)),
 ];
 
-/// Table 2235.
-static T2235: [Op; 2] = [
+/// Table 2236.
+static T2236: [Op; 2] = [
     Op::Concat(19, 15, 18),
     Op::Konst(20, Width::new(128), 0x0u128),
 ];
 
-/// Table 2236.
-static T2236: [Op; 5] = [
+/// Table 2237.
+static T2237: [Op; 5] = [
     Op::Extract(7, 4, 64, Width::new(64)),
     Op::Concat(8, 7, 6),
     Op::Extract(9, 4, 0, Width::new(32)),
@@ -133481,26 +133476,26 @@ static T2236: [Op; 5] = [
     Op::Konst(11, Width::new(128), 0x0u128),
 ];
 
-/// Table 2237.
-static T2237: [Op; 2] = [
+/// Table 2238.
+static T2238: [Op; 2] = [
     Op::Extract(12, 13, 64, Width::new(64)),
     Op::Extract(14, 1, 0, Width::new(32)),
 ];
 
-/// Table 2238.
-static T2238: [Op; 2] = [
+/// Table 2239.
+static T2239: [Op; 2] = [
     Op::Concat(16, 12, 15),
     Op::Konst(17, Width::new(128), 0x0u128),
 ];
 
-/// Table 2239.
-static T2239: [Op; 2] = [
+/// Table 2240.
+static T2240: [Op; 2] = [
     Op::Extract(18, 13, 32, Width::new(96)),
     Op::Extract(19, 1, 0, Width::new(64)),
 ];
 
-/// Table 2240.
-static T2240: [Op; 30] = [
+/// Table 2241.
+static T2241: [Op; 30] = [
     Op::Sext(0, 1, Width::new(17)),
     Op::Konst(2, Width::new(17), 0x7fu128),
     Op::Bin(3, BinOp::Sub, 2, 0),
@@ -133533,8 +133528,8 @@ static T2240: [Op; 30] = [
     Op::Concat(37, 38, 35),
 ];
 
-/// Table 2241.
-static T2241: [Op; 30] = [
+/// Table 2242.
+static T2242: [Op; 30] = [
     Op::Sext(0, 1, Width::new(17)),
     Op::Konst(2, Width::new(17), 0xffu128),
     Op::Bin(3, BinOp::Sub, 2, 0),
@@ -133567,8 +133562,8 @@ static T2241: [Op; 30] = [
     Op::Concat(37, 38, 35),
 ];
 
-/// Table 2242.
-static T2242: [Op; 30] = [
+/// Table 2243.
+static T2243: [Op; 30] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 0, 0, Width::new(16)),
     Op::Extract(5, 6, 80, Width::new(16)),
@@ -133601,8 +133596,8 @@ static T2242: [Op; 30] = [
     Op::Select(35, 33, 34, 28),
 ];
 
-/// Table 2243.
-static T2243: [Op; 6] = [
+/// Table 2244.
+static T2244: [Op; 6] = [
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(16)),
     Op::Extract(4, 5, 32, Width::new(96)),
@@ -133611,8 +133606,8 @@ static T2243: [Op; 6] = [
     Op::Concat(8, 6, 7),
 ];
 
-/// Table 2244.
-static T2244: [Op; 6] = [
+/// Table 2245.
+static T2245: [Op; 6] = [
     Op::Bin(10, BinOp::LShr, 2, 9),
     Op::Extract(11, 10, 0, Width::new(16)),
     Op::Extract(12, 8, 48, Width::new(80)),
@@ -133621,8 +133616,8 @@ static T2244: [Op; 6] = [
     Op::Concat(15, 13, 14),
 ];
 
-/// Table 2245.
-static T2245: [Op; 6] = [
+/// Table 2246.
+static T2246: [Op; 6] = [
     Op::Bin(17, BinOp::LShr, 2, 16),
     Op::Extract(18, 17, 0, Width::new(16)),
     Op::Extract(19, 15, 64, Width::new(64)),
@@ -133631,38 +133626,38 @@ static T2245: [Op; 6] = [
     Op::Concat(22, 20, 21),
 ];
 
-/// Table 2246.
-static T2246: [Op; 2] = [
+/// Table 2247.
+static T2247: [Op; 2] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Extract(2, 1, 32, Width::new(32)),
 ];
 
-/// Table 2247.
-static T2247: [Op; 4] = [
+/// Table 2248.
+static T2248: [Op; 4] = [
     Op::Konst(4, Width::new(32), 0x0u128),
     Op::Concat(5, 4, 3),
     Op::Extract(6, 1, 64, Width::new(32)),
     Op::Extract(7, 1, 96, Width::new(32)),
 ];
 
-/// Table 2248.
-static T2248: [Op; 4] = [
+/// Table 2249.
+static T2249: [Op; 4] = [
     Op::Extract(9, 5, 0, Width::new(32)),
     Op::Concat(10, 8, 9),
     Op::Extract(11, 12, 0, Width::new(32)),
     Op::Extract(13, 12, 32, Width::new(32)),
 ];
 
-/// Table 2249.
-static T2249: [Op; 4] = [
+/// Table 2250.
+static T2250: [Op; 4] = [
     Op::Konst(15, Width::new(32), 0x0u128),
     Op::Concat(16, 15, 14),
     Op::Extract(17, 12, 64, Width::new(32)),
     Op::Extract(18, 12, 96, Width::new(32)),
 ];
 
-/// Table 2250.
-static T2250: [Op; 5] = [
+/// Table 2251.
+static T2251: [Op; 5] = [
     Op::Extract(20, 16, 0, Width::new(32)),
     Op::Concat(21, 19, 20),
     Op::Concat(22, 10, 21),
@@ -133670,90 +133665,90 @@ static T2250: [Op; 5] = [
     Op::Extract(25, 24, 32, Width::new(32)),
 ];
 
-/// Table 2251.
-static T2251: [Op; 4] = [
+/// Table 2252.
+static T2252: [Op; 4] = [
     Op::Konst(27, Width::new(32), 0x0u128),
     Op::Concat(28, 27, 26),
     Op::Extract(29, 24, 64, Width::new(32)),
     Op::Extract(30, 24, 96, Width::new(32)),
 ];
 
-/// Table 2252.
-static T2252: [Op; 4] = [
+/// Table 2253.
+static T2253: [Op; 4] = [
     Op::Sext(33, 31, Width::new(64)),
     Op::Extract(34, 35, 0, Width::new(64)),
     Op::Concat(36, 33, 34),
     Op::Konst(37, Width::new(128), 0x0u128),
 ];
 
-/// Table 2253.
-static T2253: [Op; 3] = [Op::Not(7, 1), Op::Not(8, 2), Op::And(9, 7, 8)];
-
 /// Table 2254.
-static T2254: [Op; 3] = [Op::Not(10, 4), Op::Not(11, 2), Op::And(12, 10, 11)];
+static T2254: [Op; 3] = [Op::Not(7, 1), Op::Not(8, 2), Op::And(9, 7, 8)];
 
 /// Table 2255.
-static T2255: [Op; 2] = [
+static T2255: [Op; 3] = [Op::Not(10, 4), Op::Not(11, 2), Op::And(12, 10, 11)];
+
+/// Table 2256.
+static T2256: [Op; 2] = [
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
 ];
 
-/// Table 2256.
-static T2256: [Op; 2] = [
+/// Table 2257.
+static T2257: [Op; 2] = [
     Op::Bin(5, BinOp::LShr, 2, 4),
     Op::Extract(6, 5, 0, Width::new(32)),
 ];
 
-/// Table 2257.
-static T2257: [Op; 2] = [
+/// Table 2258.
+static T2258: [Op; 2] = [
     Op::Bin(12, BinOp::LShr, 9, 11),
     Op::Extract(13, 12, 0, Width::new(32)),
 ];
 
-/// Table 2258.
-static T2258: [Op; 2] = [
+/// Table 2259.
+static T2259: [Op; 2] = [
     Op::Bin(15, BinOp::LShr, 16, 14),
     Op::Extract(17, 15, 0, Width::new(32)),
 ];
 
-/// Table 2259.
-static T2259: [Op; 2] = [
+/// Table 2260.
+static T2260: [Op; 2] = [
     Op::Bin(19, BinOp::LShr, 16, 18),
     Op::Extract(20, 19, 0, Width::new(32)),
 ];
 
-/// Table 2260.
-static T2260: [Op; 2] = [
+/// Table 2261.
+static T2261: [Op; 2] = [
     Op::Bin(22, BinOp::LShr, 23, 21),
     Op::Extract(24, 22, 0, Width::new(32)),
 ];
 
-/// Table 2261.
-static T2261: [Op; 2] = [
+/// Table 2262.
+static T2262: [Op; 2] = [
     Op::Extract(0, 1, 96, Width::new(32)),
     Op::Extract(2, 3, 96, Width::new(32)),
 ];
 
-/// Table 2262.
-static T2262: [Op; 2] = [
+/// Table 2263.
+static T2263: [Op; 2] = [
     Op::Extract(5, 1, 64, Width::new(32)),
     Op::Extract(6, 3, 64, Width::new(32)),
 ];
 
-/// Table 2263.
-static T2263: [Op; 2] = [
+/// Table 2264.
+static T2264: [Op; 2] = [
     Op::Extract(8, 1, 32, Width::new(32)),
     Op::Extract(9, 3, 32, Width::new(32)),
 ];
 
-/// Table 2264.
-static T2264: [Op; 2] = [
+/// Table 2265.
+static T2265: [Op; 2] = [
     Op::Extract(11, 1, 0, Width::new(32)),
     Op::Extract(12, 3, 0, Width::new(32)),
 ];
 
-/// Table 2265.
-static T2265: [Op; 5] = [
+/// Table 2266.
+static T2266: [Op; 5] = [
     Op::Concat(14, 10, 13),
     Op::Concat(15, 7, 14),
     Op::Concat(16, 4, 15),
@@ -133761,33 +133756,33 @@ static T2265: [Op; 5] = [
     Op::Extract(19, 20, 96, Width::new(32)),
 ];
 
-/// Table 2266.
-static T2266: [Op; 2] = [
+/// Table 2267.
+static T2267: [Op; 2] = [
     Op::Extract(22, 18, 64, Width::new(32)),
     Op::Extract(23, 20, 64, Width::new(32)),
 ];
 
-/// Table 2267.
-static T2267: [Op; 2] = [
+/// Table 2268.
+static T2268: [Op; 2] = [
     Op::Extract(25, 18, 32, Width::new(32)),
     Op::Extract(26, 20, 32, Width::new(32)),
 ];
 
-/// Table 2268.
-static T2268: [Op; 2] = [
+/// Table 2269.
+static T2269: [Op; 2] = [
     Op::Extract(28, 18, 0, Width::new(32)),
     Op::Extract(29, 20, 0, Width::new(32)),
 ];
 
-/// Table 2269.
-static T2269: [Op; 3] = [
+/// Table 2270.
+static T2270: [Op; 3] = [
     Op::Concat(31, 27, 30),
     Op::Concat(32, 24, 31),
     Op::Concat(33, 21, 32),
 ];
 
-/// Table 2270.
-static T2270: [Op; 30] = [
+/// Table 2271.
+static T2271: [Op; 30] = [
     Op::Extract(0, 1, 32, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(16)),
@@ -133820,8 +133815,8 @@ static T2270: [Op; 30] = [
     Op::Concat(37, 27, 36),
 ];
 
-/// Table 2271.
-static T2271: [Op; 30] = [
+/// Table 2272.
+static T2272: [Op; 30] = [
     Op::Konst(0, Width::new(17), 0x1u128),
     Op::Bin(1, BinOp::Add, 2, 0),
     Op::Extract(3, 1, 1, Width::new(16)),
@@ -133854,8 +133849,8 @@ static T2271: [Op; 30] = [
     Op::Concat(35, 36, 32),
 ];
 
-/// Table 2272.
-static T2272: [Op; 29] = [
+/// Table 2273.
+static T2273: [Op; 29] = [
     Op::Konst(0, Width::new(16), 0x8000u128),
     Op::Bin(1, BinOp::Xor, 0, 2),
     Op::Select(3, 4, 1, 5),
@@ -133887,8 +133882,8 @@ static T2272: [Op; 29] = [
     Op::Konst(34, Width::new(128), 0x0u128),
 ];
 
-/// Table 2273.
-static T2273: [Op; 29] = [
+/// Table 2274.
+static T2274: [Op; 29] = [
     Op::Konst(0, Width::new(16), 0x8000u128),
     Op::Bin(1, BinOp::Xor, 0, 2),
     Op::Select(3, 4, 1, 5),
@@ -133920,8 +133915,8 @@ static T2273: [Op; 29] = [
     Op::Konst(34, Width::new(128), 0x0u128),
 ];
 
-/// Table 2274.
-static T2274: [Op; 29] = [
+/// Table 2275.
+static T2275: [Op; 29] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -133953,8 +133948,8 @@ static T2274: [Op; 29] = [
     Op::Konst(30, Width::new(128), 0x0u128),
 ];
 
-/// Table 2275.
-static T2275: [Op; 30] = [
+/// Table 2276.
+static T2276: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Extract(4, 0, 0, Width::new(32)),
@@ -133987,8 +133982,8 @@ static T2275: [Op; 30] = [
     Op::Extract(33, 31, 0, Width::new(32)),
 ];
 
-/// Table 2276.
-static T2276: [Op; 30] = [
+/// Table 2277.
+static T2277: [Op; 30] = [
     Op::Extract(0, 1, 64, Width::new(64)),
     Op::Extract(2, 0, 0, Width::new(32)),
     Op::Extract(3, 4, 0, Width::new(16)),
@@ -134021,8 +134016,8 @@ static T2276: [Op; 30] = [
     Op::Bin(33, BinOp::Add, 29, 32),
 ];
 
-/// Table 2277.
-static T2277: [Op; 30] = [
+/// Table 2278.
+static T2278: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Extract(2, 1, 32, Width::new(32)),
     Op::Bin(3, BinOp::Add, 0, 2),
@@ -134055,8 +134050,8 @@ static T2277: [Op; 30] = [
     Op::Extract(32, 28, 0, Width::new(32)),
 ];
 
-/// Table 2278.
-static T2278: [Op; 30] = [
+/// Table 2279.
+static T2279: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Extract(2, 3, 112, Width::new(16)),
     Op::Extract(4, 5, 112, Width::new(16)),
@@ -134089,8 +134084,8 @@ static T2278: [Op; 30] = [
     Op::Concat(35, 36, 32),
 ];
 
-/// Table 2279.
-static T2279: [Op; 30] = [
+/// Table 2280.
+static T2280: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Extract(2, 1, 32, Width::new(32)),
     Op::Bin(3, BinOp::Sub, 0, 2),
@@ -134123,8 +134118,8 @@ static T2279: [Op; 30] = [
     Op::Extract(32, 28, 0, Width::new(32)),
 ];
 
-/// Table 2280.
-static T2280: [Op; 30] = [
+/// Table 2281.
+static T2281: [Op; 30] = [
     Op::And(0, 1, 2),
     Op::Set(regs::CF, 0),
     Op::Get(3, regs::ZF),
@@ -134157,8 +134152,8 @@ static T2280: [Op; 30] = [
     Op::Set(regs::SF, 24),
 ];
 
-/// Table 2281.
-static T2281: [Op; 30] = [
+/// Table 2282.
+static T2282: [Op; 30] = [
     Op::Bin(0, BinOp::And, 1, 2),
     Op::Not(3, 1),
     Op::Bin(4, BinOp::And, 3, 2),
@@ -134191,8 +134186,8 @@ static T2281: [Op; 30] = [
     Op::Konst(24, Width::new(1), 0x0u128),
 ];
 
-/// Table 2282.
-static T2282: [Op; 30] = [
+/// Table 2283.
+static T2283: [Op; 30] = [
     Op::Konst(0, Width::new(64), 0xffffffffu128),
     Op::Bin(1, BinOp::And, 2, 0),
     Op::Konst(3, Width::new(128), 32u128),
@@ -134225,8 +134220,8 @@ static T2282: [Op; 30] = [
     Op::Select(34, 35, 24, 33),
 ];
 
-/// Table 2283.
-static T2283: [Op; 30] = [
+/// Table 2284.
+static T2284: [Op; 30] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Bin(3, BinOp::Sub, 0, 2),
     Op::Extract(4, 5, 16, Width::new(16)),
@@ -134259,8 +134254,8 @@ static T2283: [Op; 30] = [
     Op::Concat(43, 44, 41),
 ];
 
-/// Table 2284.
-static T2284: [Op; 30] = [
+/// Table 2285.
+static T2285: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Sext(2, 0, Width::new(32)),
     Op::Extract(3, 1, 8, Width::new(8)),
@@ -134293,8 +134288,8 @@ static T2284: [Op; 30] = [
     Op::Concat(30, 28, 29),
 ];
 
-/// Table 2285.
-static T2285: [Op; 30] = [
+/// Table 2286.
+static T2286: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Sext(2, 0, Width::new(32)),
     Op::Extract(3, 1, 16, Width::new(16)),
@@ -134327,8 +134322,8 @@ static T2285: [Op; 30] = [
     Op::Concat(30, 28, 29),
 ];
 
-/// Table 2286.
-static T2286: [Op; 29] = [
+/// Table 2287.
+static T2287: [Op; 29] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -134360,8 +134355,8 @@ static T2286: [Op; 29] = [
     Op::Konst(30, Width::new(128), 0x0u128),
 ];
 
-/// Table 2287.
-static T2287: [Op; 30] = [
+/// Table 2288.
+static T2288: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Extract(4, 0, 0, Width::new(32)),
@@ -134394,8 +134389,8 @@ static T2287: [Op; 30] = [
     Op::Extract(33, 31, 0, Width::new(32)),
 ];
 
-/// Table 2288.
-static T2288: [Op; 30] = [
+/// Table 2289.
+static T2289: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Bin(4, BinOp::Xor, 0, 2),
@@ -134428,8 +134423,8 @@ static T2288: [Op; 30] = [
     Op::Not(33, 32),
 ];
 
-/// Table 2289.
-static T2289: [Op; 30] = [
+/// Table 2290.
+static T2290: [Op; 30] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 0, 0, Width::new(16)),
     Op::Extract(5, 6, 80, Width::new(16)),
@@ -134462,8 +134457,8 @@ static T2289: [Op; 30] = [
     Op::Select(35, 33, 34, 28),
 ];
 
-/// Table 2290.
-static T2290: [Op; 30] = [
+/// Table 2291.
+static T2291: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Zext(2, 0, Width::new(32)),
     Op::Extract(3, 1, 8, Width::new(8)),
@@ -134496,8 +134491,8 @@ static T2290: [Op; 30] = [
     Op::Concat(30, 28, 29),
 ];
 
-/// Table 2291.
-static T2291: [Op; 30] = [
+/// Table 2292.
+static T2292: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Zext(2, 0, Width::new(32)),
     Op::Extract(3, 1, 16, Width::new(16)),
@@ -134530,8 +134525,8 @@ static T2291: [Op; 30] = [
     Op::Concat(30, 28, 29),
 ];
 
-/// Table 2292.
-static T2292: [Op; 30] = [
+/// Table 2293.
+static T2293: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Sext(4, 2, Width::new(65)),
@@ -134564,8 +134559,8 @@ static T2292: [Op; 30] = [
     Op::Extract(33, 32, 64, Width::new(1)),
 ];
 
-/// Table 2293.
-static T2293: [Op; 30] = [
+/// Table 2294.
+static T2294: [Op; 30] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -134598,8 +134593,8 @@ static T2293: [Op; 30] = [
     Op::Concat(31, 29, 30),
 ];
 
-/// Table 2294.
-static T2294: [Op; 30] = [
+/// Table 2295.
+static T2295: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Zext(4, 2, Width::W128),
@@ -134632,8 +134627,8 @@ static T2294: [Op; 30] = [
     Op::Concat(33, 19, 10),
 ];
 
-/// Table 2295.
-static T2295: [Op; 30] = [
+/// Table 2296.
+static T2296: [Op; 30] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(32)),
     Op::Bin(4, BinOp::Xor, 3, 5),
@@ -134666,8 +134661,8 @@ static T2295: [Op; 30] = [
     Op::Concat(38, 35, 36),
 ];
 
-/// Table 2296.
-static T2296: [Op; 30] = [
+/// Table 2297.
+static T2297: [Op; 30] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -134700,8 +134695,8 @@ static T2296: [Op; 30] = [
     Op::Concat(31, 29, 30),
 ];
 
-/// Table 2297.
-static T2297: [Op; 30] = [
+/// Table 2298.
+static T2298: [Op; 30] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Zext(4, 2, Width::W128),
@@ -134734,8 +134729,8 @@ static T2297: [Op; 30] = [
     Op::Concat(33, 19, 10),
 ];
 
-/// Table 2298.
-static T2298: [Op; 29] = [
+/// Table 2299.
+static T2299: [Op; 29] = [
     Op::Konst(0, Width::new(112), 0x0u128),
     Op::Concat(1, 0, 2),
     Op::Extract(3, 1, 32, Width::new(96)),
@@ -134767,8 +134762,8 @@ static T2298: [Op; 29] = [
     Op::Konst(29, Width::new(128), 0x0u128),
 ];
 
-/// Table 2299.
-static T2299: [Op; 30] = [
+/// Table 2300.
+static T2300: [Op; 30] = [
     Op::Concat(0, 1, 1),
     Op::Concat(2, 1, 0),
     Op::Concat(3, 1, 2),
@@ -134801,8 +134796,8 @@ static T2299: [Op; 30] = [
     Op::Concat(30, 18, 29),
 ];
 
-/// Table 2300.
-static T2300: [Op; 30] = [
+/// Table 2301.
+static T2301: [Op; 30] = [
     Op::Bin(0, BinOp::Shl, 1, 2),
     Op::Bin(3, BinOp::Or, 4, 0),
     Op::Extract(5, 6, 29, Width::new(1)),
@@ -134835,8 +134830,8 @@ static T2300: [Op; 30] = [
     Op::Zext(34, 29, Width::new(64)),
 ];
 
-/// Table 2301.
-static T2301: [Op; 13] = [
+/// Table 2302.
+static T2302: [Op; 13] = [
     Op::Konst(1, Width::new(128), 0x0u128),
     Op::Bin(2, BinOp::Sub, 0, 1),
     Op::Bin(3, BinOp::Sub, 1, 0),
@@ -134852,8 +134847,8 @@ static T2301: [Op; 13] = [
     Op::Bin(15, BinOp::Or, 7, 14),
 ];
 
-/// Table 2302.
-static T2302: [Op; 11] = [
+/// Table 2303.
+static T2303: [Op; 11] = [
     Op::Konst(17, Width::new(128), 0x0u128),
     Op::Bin(18, BinOp::Sub, 16, 17),
     Op::Bin(19, BinOp::Sub, 17, 16),
@@ -134867,8 +134862,8 @@ static T2302: [Op; 11] = [
     Op::Bin(29, BinOp::Shl, 28, 26),
 ];
 
-/// Table 2303.
-static T2303: [Op; 5] = [
+/// Table 2304.
+static T2304: [Op; 5] = [
     Op::Bin(10, BinOp::And, 11, 9),
     Op::Concat(12, 4, 1),
     Op::Concat(13, 7, 12),
@@ -134876,8 +134871,8 @@ static T2303: [Op; 5] = [
     Op::Konst(15, Width::new(128), 0x0u128),
 ];
 
-/// Table 2304.
-static T2304: [Op; 6] = [
+/// Table 2305.
+static T2305: [Op; 6] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Konst(3, Width::new(128), 0u128),
@@ -134886,22 +134881,22 @@ static T2304: [Op; 6] = [
     Op::Extract(7, 4, 0, Width::new(64)),
 ];
 
-/// Table 2305.
-static T2305: [Op; 3] = [
+/// Table 2306.
+static T2306: [Op; 3] = [
     Op::Bin(10, BinOp::And, 8, 9),
     Op::Extract(11, 1, 64, Width::new(64)),
     Op::Extract(12, 4, 64, Width::new(64)),
 ];
 
-/// Table 2306.
-static T2306: [Op; 3] = [
+/// Table 2307.
+static T2307: [Op; 3] = [
     Op::Bin(20, BinOp::And, 16, 19),
     Op::Concat(21, 18, 20),
     Op::Konst(22, Width::new(128), 0x0u128),
 ];
 
-/// Table 2307.
-static T2307: [Op; 30] = [
+/// Table 2308.
+static T2308: [Op; 30] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 5, 16, Width::new(16)),
     Op::Concat(6, 4, 0),
@@ -134934,16 +134929,16 @@ static T2307: [Op; 30] = [
     Op::Concat(48, 7, 46),
 ];
 
-/// Table 2308.
-static T2308: [Op; 4] = [
+/// Table 2309.
+static T2309: [Op; 4] = [
     Op::Get(0, regs::MXCSR),
     Op::Extract(1, 0, 17, Width::new(1)),
     Op::Konst(2, Width::new(1), 0x0u128),
     Op::Cmp(3, CmpOp::Eq, 1, 2),
 ];
 
-/// Table 2309.
-static T2309: [Op; 9] = [
+/// Table 2310.
+static T2310: [Op; 9] = [
     Op::Bin(5, BinOp::Add, 6, 4),
     Op::Extract(7, 5, 0, Width::new(32)),
     Op::Zext(8, 7, Width::new(64)),
@@ -134955,15 +134950,15 @@ static T2309: [Op; 9] = [
     Op::And(14, 3, 13),
 ];
 
-/// Table 2310.
-static T2310: [Op; 3] = [
+/// Table 2311.
+static T2311: [Op; 3] = [
     Op::Bin(16, BinOp::Add, 6, 15),
     Op::Extract(17, 16, 0, Width::new(32)),
     Op::Zext(18, 17, Width::new(64)),
 ];
 
-/// Table 2311.
-static T2311: [Op; 20] = [
+/// Table 2312.
+static T2312: [Op; 20] = [
     Op::Set(regs::AF, 0),
     Op::Extract(1, 2, 7, Width::new(1)),
     Op::Set(regs::SF, 1),
@@ -134986,8 +134981,8 @@ static T2311: [Op; 20] = [
     Op::Set(regs::PF, 17),
 ];
 
-/// Table 2312.
-static T2312: [Op; 20] = [
+/// Table 2313.
+static T2313: [Op; 20] = [
     Op::Set(regs::AF, 0),
     Op::Extract(1, 2, 31, Width::new(1)),
     Op::Set(regs::SF, 1),
@@ -135010,8 +135005,8 @@ static T2312: [Op; 20] = [
     Op::Not(18, 17),
 ];
 
-/// Table 2313.
-static T2313: [Op; 20] = [
+/// Table 2314.
+static T2314: [Op; 20] = [
     Op::Set(regs::AF, 0),
     Op::Extract(1, 2, 15, Width::new(1)),
     Op::Set(regs::SF, 1),
@@ -135034,8 +135029,8 @@ static T2313: [Op; 20] = [
     Op::Not(18, 17),
 ];
 
-/// Table 2314.
-static T2314: [Op; 10] = [
+/// Table 2315.
+static T2315: [Op; 10] = [
     Op::Select(14, 15, 6, 4),
     Op::Select(16, 15, 7, 17),
     Op::Select(18, 15, 8, 19),
@@ -135048,22 +135043,22 @@ static T2314: [Op; 10] = [
     Op::Konst(31, Width::new(1), 0u128),
 ];
 
-/// Table 2315.
-static T2315: [Op; 2] = [
+/// Table 2316.
+static T2316: [Op; 2] = [
     Op::Konst(7, Width::new(64), 16u128),
     Op::Bin(8, BinOp::Add, 5, 7),
 ];
 
-/// Table 2316.
-static T2316: [Op; 4] = [
+/// Table 2317.
+static T2317: [Op; 4] = [
     Op::Zext(1, 0, Width::W128),
     Op::Zext(2, 3, Width::W128),
     Op::Bin(4, BinOp::Mul, 1, 2),
     Op::Extract(5, 4, 0, Width::new(16)),
 ];
 
-/// Table 2317.
-static T2317: [Op; 14] = [
+/// Table 2318.
+static T2318: [Op; 14] = [
     Op::Extract(6, 5, 8, Width::new(8)),
     Op::Konst(7, Width::new(8), 0x0u128),
     Op::Cmp(8, CmpOp::Ne, 6, 7),
@@ -135080,16 +135075,16 @@ static T2317: [Op; 14] = [
     Op::Set(regs::PF, 13),
 ];
 
-/// Table 2318.
-static T2318: [Op; 4] = [
+/// Table 2319.
+static T2319: [Op; 4] = [
     Op::Sext(1, 0, Width::W128),
     Op::Sext(2, 3, Width::W128),
     Op::Bin(4, BinOp::Mul, 1, 2),
     Op::Extract(5, 4, 0, Width::new(16)),
 ];
 
-/// Table 2319.
-static T2319: [Op; 14] = [
+/// Table 2320.
+static T2320: [Op; 14] = [
     Op::Extract(6, 5, 8, Width::new(8)),
     Op::Extract(7, 5, 7, Width::new(1)),
     Op::Sext(8, 7, Width::new(8)),
@@ -135106,8 +135101,8 @@ static T2319: [Op; 14] = [
     Op::Get(15, regs::AF),
 ];
 
-/// Table 2320.
-static T2320: [Op; 6] = [
+/// Table 2321.
+static T2321: [Op; 6] = [
     Op::Zext(5, 4, Width::W128),
     Op::Bin(6, BinOp::UDiv, 5, 0),
     Op::Bin(7, BinOp::Mul, 6, 0),
@@ -135116,23 +135111,23 @@ static T2320: [Op; 6] = [
     Op::Cmp(10, CmpOp::Ule, 9, 6),
 ];
 
-/// Table 2321.
-static T2321: [Op; 3] = [
+/// Table 2322.
+static T2322: [Op; 3] = [
     Op::Extract(11, 6, 0, Width::new(8)),
     Op::Extract(12, 8, 0, Width::new(8)),
     Op::Concat(13, 12, 11),
 ];
 
-/// Table 2322.
-static T2322: [Op; 4] = [
+/// Table 2323.
+static T2323: [Op; 4] = [
     Op::Get(14, regs::CF),
     Op::Set(regs::CF, 14),
     Op::Get(15, regs::OF),
     Op::Set(regs::OF, 15),
 ];
 
-/// Table 2323.
-static T2323: [Op; 5] = [
+/// Table 2324.
+static T2324: [Op; 5] = [
     Op::Zext(1, 0, Width::W128),
     Op::Zext(2, 3, Width::W128),
     Op::Bin(4, BinOp::Mul, 1, 2),
@@ -135140,8 +135135,8 @@ static T2323: [Op; 5] = [
     Op::Extract(6, 5, 0, Width::new(32)),
 ];
 
-/// Table 2324.
-static T2324: [Op; 11] = [
+/// Table 2325.
+static T2325: [Op; 11] = [
     Op::Extract(8, 5, 32, Width::new(32)),
     Op::Konst(9, Width::new(32), 0x0u128),
     Op::Cmp(10, CmpOp::Ne, 8, 9),
@@ -135155,8 +135150,8 @@ static T2324: [Op; 11] = [
     Op::Get(14, regs::AF),
 ];
 
-/// Table 2325.
-static T2325: [Op; 5] = [
+/// Table 2326.
+static T2326: [Op; 5] = [
     Op::Sext(1, 0, Width::W128),
     Op::Sext(2, 3, Width::W128),
     Op::Bin(4, BinOp::Mul, 1, 2),
@@ -135164,8 +135159,8 @@ static T2325: [Op; 5] = [
     Op::Extract(6, 5, 0, Width::new(32)),
 ];
 
-/// Table 2326.
-static T2326: [Op; 11] = [
+/// Table 2327.
+static T2327: [Op; 11] = [
     Op::Extract(8, 5, 32, Width::new(32)),
     Op::Extract(9, 5, 31, Width::new(1)),
     Op::Sext(10, 9, Width::new(32)),
@@ -135179,8 +135174,8 @@ static T2326: [Op; 11] = [
     Op::Set(regs::SF, 15),
 ];
 
-/// Table 2327.
-static T2327: [Op; 5] = [
+/// Table 2328.
+static T2328: [Op; 5] = [
     Op::Zext(1, 0, Width::W128),
     Op::Zext(2, 3, Width::W128),
     Op::Bin(4, BinOp::Mul, 1, 2),
@@ -135188,8 +135183,8 @@ static T2327: [Op; 5] = [
     Op::Extract(6, 5, 0, Width::new(16)),
 ];
 
-/// Table 2328.
-static T2328: [Op; 11] = [
+/// Table 2329.
+static T2329: [Op; 11] = [
     Op::Extract(8, 5, 16, Width::new(16)),
     Op::Konst(9, Width::new(16), 0x0u128),
     Op::Cmp(10, CmpOp::Ne, 8, 9),
@@ -135203,8 +135198,8 @@ static T2328: [Op; 11] = [
     Op::Get(14, regs::AF),
 ];
 
-/// Table 2329.
-static T2329: [Op; 5] = [
+/// Table 2330.
+static T2330: [Op; 5] = [
     Op::Sext(1, 0, Width::W128),
     Op::Sext(2, 3, Width::W128),
     Op::Bin(4, BinOp::Mul, 1, 2),
@@ -135212,8 +135207,8 @@ static T2329: [Op; 5] = [
     Op::Extract(6, 5, 0, Width::new(16)),
 ];
 
-/// Table 2330.
-static T2330: [Op; 11] = [
+/// Table 2331.
+static T2331: [Op; 11] = [
     Op::Extract(8, 5, 16, Width::new(16)),
     Op::Extract(9, 5, 15, Width::new(1)),
     Op::Sext(10, 9, Width::new(16)),
@@ -135227,22 +135222,22 @@ static T2330: [Op; 11] = [
     Op::Set(regs::SF, 15),
 ];
 
-/// Table 2331.
-static T2331: [Op; 3] = [
+/// Table 2332.
+static T2332: [Op; 3] = [
     Op::Konst(0, Width::new(128), 6u128),
     Op::Cmp(1, CmpOp::Eq, 2, 0),
     Op::Select(3, 1, 4, 5),
 ];
 
-/// Table 2332.
-static T2332: [Op; 3] = [
+/// Table 2333.
+static T2333: [Op; 3] = [
     Op::Konst(7, Width::new(128), 7u128),
     Op::Cmp(8, CmpOp::Eq, 2, 7),
     Op::Select(9, 8, 4, 10),
 ];
 
-/// Table 2333.
-static T2333: [Op; 7] = [
+/// Table 2334.
+static T2334: [Op; 7] = [
     Op::Konst(11, Width::new(128), 2u128),
     Op::Bin(12, BinOp::Mul, 11, 2),
     Op::Konst(13, Width::new(16), 0x3u128),
@@ -135252,36 +135247,36 @@ static T2333: [Op; 7] = [
     Op::Bin(17, BinOp::And, 16, 15),
 ];
 
-/// Table 2334.
-static T2334: [Op; 3] = [
+/// Table 2335.
+static T2335: [Op; 3] = [
     Op::Konst(18, Width::new(1), 1u128),
     Op::Konst(19, Width::new(1), 0u128),
     Op::Select(20, 21, 18, 19),
 ];
 
-/// Table 2335.
-static T2335: [Op; 3] = [
+/// Table 2336.
+static T2336: [Op; 3] = [
     Op::Konst(4, Width::new(128), 5u128),
     Op::Cmp(5, CmpOp::Eq, 6, 4),
     Op::Select(7, 5, 2, 8),
 ];
 
-/// Table 2336.
-static T2336: [Op; 3] = [
+/// Table 2337.
+static T2337: [Op; 3] = [
     Op::Konst(9, Width::new(128), 6u128),
     Op::Cmp(10, CmpOp::Eq, 6, 9),
     Op::Select(11, 10, 2, 12),
 ];
 
-/// Table 2337.
-static T2337: [Op; 3] = [
+/// Table 2338.
+static T2338: [Op; 3] = [
     Op::Konst(13, Width::new(128), 7u128),
     Op::Cmp(14, CmpOp::Eq, 6, 13),
     Op::Select(15, 14, 2, 16),
 ];
 
-/// Table 2338.
-static T2338: [Op; 6] = [
+/// Table 2339.
+static T2339: [Op; 6] = [
     Op::Konst(17, Width::new(128), 2u128),
     Op::Bin(18, BinOp::Mul, 17, 6),
     Op::Konst(19, Width::new(16), 0x3u128),
@@ -135290,8 +135285,8 @@ static T2338: [Op; 6] = [
     Op::Get(22, regs::FTW),
 ];
 
-/// Table 2339.
-static T2339: [Op; 10] = [
+/// Table 2340.
+static T2340: [Op; 10] = [
     Op::Get(9, regs::FSW),
     Op::Extract(10, 9, 11, Width::new(3)),
     Op::Zext(11, 10, Width::W128),
@@ -135304,8 +135299,8 @@ static T2339: [Op; 10] = [
     Op::Extract(18, 17, 14, Width::new(2)),
 ];
 
-/// Table 2340.
-static T2340: [Op; 20] = [
+/// Table 2341.
+static T2341: [Op; 20] = [
     Op::Bin(0, BinOp::Add, 1, 2),
     Op::Extract(3, 0, 0, Width::new(3)),
     Op::Zext(4, 3, Width::W128),
@@ -135328,23 +135323,23 @@ static T2340: [Op; 20] = [
     Op::Cmp(27, CmpOp::Eq, 4, 26),
 ];
 
-/// Table 2341.
-static T2341: [Op; 2] = [
+/// Table 2342.
+static T2342: [Op; 2] = [
     Op::Konst(4, Width::new(32), 0x4u128),
     Op::Bin(5, BinOp::Sub, 3, 4),
 ];
 
-/// Table 2342.
-static T2342: [Op; 2] = [Op::Zext(8, 5, Width::new(64)), Op::Bin(9, BinOp::Add, 7, 8)];
-
 /// Table 2343.
-static T2343: [Op; 2] = [
-    Op::Konst(12, Width::new(32), 0x8u128),
-    Op::Bin(13, BinOp::Sub, 11, 12),
-];
+static T2343: [Op; 2] = [Op::Zext(7, 5, Width::new(64)), Op::Bin(8, BinOp::Add, 6, 7)];
 
 /// Table 2344.
-static T2344: [Op; 16] = [
+static T2344: [Op; 2] = [
+    Op::Konst(11, Width::new(32), 0x8u128),
+    Op::Bin(12, BinOp::Sub, 10, 11),
+];
+
+/// Table 2345.
+static T2345: [Op; 16] = [
     Op::Get(0, regs::FSW),
     Op::Extract(1, 0, 0, Width::new(6)),
     Op::Get(2, regs::FCW),
@@ -135363,15 +135358,15 @@ static T2344: [Op; 16] = [
     Op::Concat(15, 13, 14),
 ];
 
-/// Table 2345.
-static T2345: [Op; 3] = [
+/// Table 2346.
+static T2346: [Op; 3] = [
     Op::Get(16, regs::FSW),
     Op::Extract(17, 16, 0, Width::new(15)),
     Op::Concat(18, 10, 17),
 ];
 
-/// Table 2346.
-static T2346: [Op; 8] = [
+/// Table 2347.
+static T2347: [Op; 8] = [
     Op::Bin(2, BinOp::Add, 0, 1),
     Op::Extract(3, 2, 0, Width::new(32)),
     Op::Zext(4, 3, Width::new(64)),
@@ -135382,15 +135377,15 @@ static T2346: [Op; 8] = [
     Op::Cmp(9, CmpOp::Ne, 7, 8),
 ];
 
-/// Table 2347.
-static T2347: [Op; 3] = [
+/// Table 2348.
+static T2348: [Op; 3] = [
     Op::Bin(11, BinOp::Add, 0, 10),
     Op::Extract(12, 11, 0, Width::new(32)),
     Op::Zext(13, 12, Width::new(64)),
 ];
 
-/// Table 2348.
-static T2348: [Op; 20] = [
+/// Table 2349.
+static T2349: [Op; 20] = [
     Op::Zext(0, 1, Width::new(9)),
     Op::Zext(2, 3, Width::new(9)),
     Op::Bin(4, BinOp::Add, 0, 2),
@@ -135413,8 +135408,8 @@ static T2348: [Op; 20] = [
     Op::Konst(24, Width::new(9), 0x1u128),
 ];
 
-/// Table 2349.
-static T2349: [Op; 20] = [
+/// Table 2350.
+static T2350: [Op; 20] = [
     Op::Zext(0, 1, Width::new(17)),
     Op::Zext(2, 3, Width::new(17)),
     Op::Bin(4, BinOp::Add, 0, 2),
@@ -135437,8 +135432,8 @@ static T2349: [Op; 20] = [
     Op::Konst(24, Width::new(17), 0x1u128),
 ];
 
-/// Table 2350.
-static T2350: [Op; 20] = [
+/// Table 2351.
+static T2351: [Op; 20] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(112)),
     Op::Concat(5, 0, 3),
@@ -135461,8 +135456,8 @@ static T2350: [Op; 20] = [
     Op::Konst(24, Width::new(8), 0x80u128),
 ];
 
-/// Table 2351.
-static T2351: [Op; 20] = [
+/// Table 2352.
+static T2352: [Op; 20] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(112)),
     Op::Concat(5, 0, 3),
@@ -135485,8 +135480,8 @@ static T2351: [Op; 20] = [
     Op::Konst(24, Width::new(8), 0x80u128),
 ];
 
-/// Table 2352.
-static T2352: [Op; 20] = [
+/// Table 2353.
+static T2353: [Op; 20] = [
     Op::Konst(0, Width::new(128), 112u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(8)),
@@ -135509,8 +135504,8 @@ static T2352: [Op; 20] = [
     Op::Concat(22, 20, 21),
 ];
 
-/// Table 2353.
-static T2353: [Op; 20] = [
+/// Table 2354.
+static T2354: [Op; 20] = [
     Op::Konst(0, Width::new(128), 112u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(8)),
@@ -135533,8 +135528,8 @@ static T2353: [Op; 20] = [
     Op::Concat(22, 20, 21),
 ];
 
-/// Table 2354.
-static T2354: [Op; 20] = [
+/// Table 2355.
+static T2355: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -135557,8 +135552,8 @@ static T2354: [Op; 20] = [
     Op::Bin(21, BinOp::Add, 19, 20),
 ];
 
-/// Table 2355.
-static T2355: [Op; 9] = [
+/// Table 2356.
+static T2356: [Op; 9] = [
     Op::Not(0, 1),
     Op::Sext(2, 0, Width::new(16)),
     Op::Konst(3, Width::new(16), 0x8000u128),
@@ -135570,8 +135565,8 @@ static T2355: [Op; 9] = [
     Op::Concat(12, 11, 10),
 ];
 
-/// Table 2356.
-static T2356: [Op; 10] = [
+/// Table 2357.
+static T2357: [Op; 10] = [
     Op::Get(13, regs::FSW),
     Op::Extract(14, 13, 14, Width::new(2)),
     Op::Konst(15, Width::new(3), 0x0u128),
@@ -135584,8 +135579,8 @@ static T2356: [Op; 10] = [
     Op::Konst(20, Width::new(1), 0x1u128),
 ];
 
-/// Table 2357.
-static T2357: [Op; 20] = [
+/// Table 2358.
+static T2358: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -135608,8 +135603,8 @@ static T2357: [Op; 20] = [
     Op::Bin(21, BinOp::Sub, 19, 20),
 ];
 
-/// Table 2358.
-static T2358: [Op; 20] = [
+/// Table 2359.
+static T2359: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -135632,8 +135627,8 @@ static T2358: [Op; 20] = [
     Op::Concat(22, 20, 21),
 ];
 
-/// Table 2359.
-static T2359: [Op; 20] = [
+/// Table 2360.
+static T2360: [Op; 20] = [
     Op::Konst(0, Width::new(128), 112u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(8)),
@@ -135656,8 +135651,8 @@ static T2359: [Op; 20] = [
     Op::Concat(21, 19, 20),
 ];
 
-/// Table 2360.
-static T2360: [Op; 20] = [
+/// Table 2361.
+static T2361: [Op; 20] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Sext(2, 0, Width::new(32)),
     Op::Konst(3, Width::new(96), 0x0u128),
@@ -135680,8 +135675,8 @@ static T2360: [Op; 20] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2361.
-static T2361: [Op; 20] = [
+/// Table 2362.
+static T2362: [Op; 20] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Sext(2, 0, Width::new(32)),
     Op::Konst(3, Width::new(96), 0x0u128),
@@ -135704,8 +135699,8 @@ static T2361: [Op; 20] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2362.
-static T2362: [Op; 20] = [
+/// Table 2363.
+static T2363: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -135728,8 +135723,8 @@ static T2362: [Op; 20] = [
     Op::Not(22, 21),
 ];
 
-/// Table 2363.
-static T2363: [Op; 20] = [
+/// Table 2364.
+static T2364: [Op; 20] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Zext(2, 0, Width::new(32)),
     Op::Konst(3, Width::new(96), 0x0u128),
@@ -135752,8 +135747,8 @@ static T2363: [Op; 20] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2364.
-static T2364: [Op; 20] = [
+/// Table 2365.
+static T2365: [Op; 20] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Zext(2, 0, Width::new(32)),
     Op::Konst(3, Width::new(96), 0x0u128),
@@ -135776,8 +135771,8 @@ static T2364: [Op; 20] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2365.
-static T2365: [Op; 20] = [
+/// Table 2366.
+static T2366: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -135800,8 +135795,8 @@ static T2365: [Op; 20] = [
     Op::Extract(22, 21, 64, Width::new(1)),
 ];
 
-/// Table 2366.
-static T2366: [Op; 8] = [
+/// Table 2367.
+static T2367: [Op; 8] = [
     Op::Konst(9, Width::new(64), 0x0u128),
     Op::Concat(10, 9, 8),
     Op::Konst(11, Width::new(128), 64u128),
@@ -135812,33 +135807,33 @@ static T2366: [Op; 8] = [
     Op::Extract(16, 15, 0, Width::new(64)),
 ];
 
-/// Table 2367.
-static T2367: [Op; 4] = [
+/// Table 2368.
+static T2368: [Op; 4] = [
     Op::Extract(4, 2, 32, Width::new(96)),
     Op::Extract(5, 3, 0, Width::new(32)),
     Op::Concat(6, 4, 5),
     Op::Konst(7, Width::new(128), 0x0u128),
 ];
 
-/// Table 2368.
-static T2368: [Op; 3] = [
+/// Table 2369.
+static T2369: [Op; 3] = [
     Op::Extract(0, 1, 32, Width::new(96)),
     Op::Extract(2, 1, 0, Width::new(32)),
     Op::Extract(3, 4, 0, Width::new(32)),
 ];
 
-/// Table 2369.
-static T2369: [Op; 2] = [Op::Concat(6, 0, 5), Op::Konst(7, Width::new(128), 0x0u128)];
-
 /// Table 2370.
-static T2370: [Op; 3] = [
+static T2370: [Op; 2] = [Op::Concat(6, 0, 5), Op::Konst(7, Width::new(128), 0x0u128)];
+
+/// Table 2371.
+static T2371: [Op; 3] = [
     Op::Extract(8, 1, 64, Width::new(64)),
     Op::Extract(9, 1, 0, Width::new(64)),
     Op::Extract(10, 4, 0, Width::new(64)),
 ];
 
-/// Table 2371.
-static T2371: [Op; 20] = [
+/// Table 2372.
+static T2372: [Op; 20] = [
     Op::Extract(0, 1, 64, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(32)),
@@ -135861,20 +135856,26 @@ static T2371: [Op; 20] = [
     Op::Bin(24, BinOp::Shl, 23, 21),
 ];
 
-/// Table 2372.
-static T2372: [Op; 2] = [
-    Op::Konst(6, Width::new(32), 0x4u128),
-    Op::Bin(7, BinOp::Add, 0, 6),
-];
-
 /// Table 2373.
 static T2373: [Op; 2] = [
-    Op::Zext(12, 9, Width::new(64)),
-    Op::Bin(13, BinOp::Add, 11, 12),
+    Op::Konst(5, Width::new(32), 0x4u128),
+    Op::Bin(6, BinOp::Add, 0, 5),
 ];
 
 /// Table 2374.
-static T2374: [Op; 20] = [
+static T2374: [Op; 2] = [
+    Op::Zext(10, 8, Width::new(64)),
+    Op::Bin(11, BinOp::Add, 9, 10),
+];
+
+/// Table 2375.
+static T2375: [Op; 2] = [
+    Op::Konst(13, Width::new(32), 0x2u128),
+    Op::Bin(14, BinOp::Add, 8, 13),
+];
+
+/// Table 2376.
+static T2376: [Op; 20] = [
     Op::And(0, 1, 2),
     Op::Extract(3, 4, 15, Width::new(1)),
     Op::Konst(5, Width::new(1), 0x1u128),
@@ -135897,8 +135898,8 @@ static T2374: [Op; 20] = [
     Op::Or(27, 28, 22),
 ];
 
-/// Table 2375.
-static T2375: [Op; 6] = [
+/// Table 2377.
+static T2377: [Op; 6] = [
     Op::Not(3, 4),
     Op::And(5, 6, 3),
     Op::Konst(7, Width::new(128), 2u128),
@@ -135907,26 +135908,26 @@ static T2375: [Op; 6] = [
     Op::Konst(11, Width::new(1), 0x1u128),
 ];
 
-/// Table 2376.
-static T2376: [Op; 4] = [
+/// Table 2378.
+static T2378: [Op; 4] = [
     Op::Or(14, 1, 10),
     Op::Or(15, 16, 14),
     Op::Or(17, 18, 15),
     Op::Konst(19, Width::new(1), 0x0u128),
 ];
 
-/// Table 2377.
-static T2377: [Op; 2] = [Op::And(0, 1, 2), Op::Konst(3, Width::new(16), 0x37fu128)];
+/// Table 2379.
+static T2379: [Op; 2] = [Op::And(0, 1, 2), Op::Konst(3, Width::new(16), 0x37fu128)];
 
-/// Table 2378.
-static T2378: [Op; 3] = [
+/// Table 2380.
+static T2380: [Op; 3] = [
     Op::Extract(11, 12, 1, Width::new(1)),
     Op::Konst(13, Width::new(1), 0x1u128),
     Op::Cmp(14, CmpOp::Eq, 11, 13),
 ];
 
-/// Table 2379.
-static T2379: [Op; 5] = [
+/// Table 2381.
+static T2381: [Op; 5] = [
     Op::Extract(0, 1, 63, Width::new(1)),
     Op::Konst(2, Width::new(1), 0x1u128),
     Op::Cmp(3, CmpOp::Eq, 0, 2),
@@ -135934,8 +135935,8 @@ static T2379: [Op; 5] = [
     Op::Bin(5, BinOp::Add, 6, 4),
 ];
 
-/// Table 2380.
-static T2380: [Op; 12] = [
+/// Table 2382.
+static T2382: [Op; 12] = [
     Op::Zext(8, 7, Width::new(128)),
     Op::Konst(9, Width::new(128), 0u128),
     Op::Bin(10, BinOp::Shl, 8, 9),
@@ -135950,8 +135951,8 @@ static T2380: [Op; 12] = [
     Op::Bin(19, BinOp::Add, 6, 18),
 ];
 
-/// Table 2381.
-static T2381: [Op; 18] = [
+/// Table 2383.
+static T2383: [Op; 18] = [
     Op::Extract(2, 1, 7, Width::new(1)),
     Op::Set(regs::SF, 2),
     Op::Konst(3, Width::new(1), 0x0u128),
@@ -135972,8 +135973,8 @@ static T2381: [Op; 18] = [
     Op::Not(17, 16),
 ];
 
-/// Table 2382.
-static T2382: [Op; 15] = [
+/// Table 2384.
+static T2384: [Op; 15] = [
     Op::Bin(3, BinOp::Mul, 1, 2),
     Op::Extract(4, 3, 0, Width::new(64)),
     Op::Extract(5, 3, 0, Width::new(64)),
@@ -135991,8 +135992,8 @@ static T2382: [Op; 15] = [
     Op::Get(14, regs::ZF),
 ];
 
-/// Table 2383.
-static T2383: [Op; 15] = [
+/// Table 2385.
+static T2385: [Op; 15] = [
     Op::Bin(3, BinOp::Mul, 1, 2),
     Op::Extract(4, 3, 0, Width::new(64)),
     Op::Extract(5, 3, 0, Width::new(32)),
@@ -136010,8 +136011,8 @@ static T2383: [Op; 15] = [
     Op::Get(14, regs::ZF),
 ];
 
-/// Table 2384.
-static T2384: [Op; 20] = [
+/// Table 2386.
+static T2386: [Op; 20] = [
     Op::Get(0, regs::AC),
     Op::Extract(1, 2, 19, Width::new(45)),
     Op::Concat(3, 1, 0),
@@ -136034,8 +136035,8 @@ static T2384: [Op; 20] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2385.
-static T2385: [Op; 18] = [
+/// Table 2387.
+static T2387: [Op; 18] = [
     Op::Zext(3, 4, Width::new(64)),
     Op::Get(5, regs::IOPL),
     Op::Extract(6, 3, 14, Width::new(50)),
@@ -136056,8 +136057,8 @@ static T2385: [Op; 18] = [
     Op::Extract(21, 9, 0, Width::new(9)),
 ];
 
-/// Table 2386.
-static T2386: [Op; 20] = [
+/// Table 2388.
+static T2388: [Op; 20] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 0, 0, Width::new(1)),
     Op::Set(regs::CF, 3),
@@ -136080,32 +136081,32 @@ static T2386: [Op; 20] = [
     Op::Extract(12, 0, 12, Width::new(2)),
 ];
 
-/// Table 2387.
-static T2387: [Op; 2] = [Op::Get(4, regs::AF), Op::Select(5, 1, 4, 6)];
+/// Table 2389.
+static T2389: [Op; 2] = [Op::Get(4, regs::AF), Op::Select(5, 1, 4, 6)];
 
-/// Table 2388.
-static T2388: [Op; 3] = [
+/// Table 2390.
+static T2390: [Op; 3] = [
     Op::Get(1, regs::FSW),
     Op::Extract(2, 1, 0, Width::new(15)),
     Op::Concat(3, 4, 2),
 ];
 
-/// Table 2389.
-static T2389: [Op; 3] = [
+/// Table 2391.
+static T2391: [Op; 3] = [
     Op::Extract(7, 6, 96, Width::new(32)),
     Op::Zext(8, 7, Width::new(64)),
     Op::Extract(9, 8, 0, Width::new(32)),
 ];
 
-/// Table 2390.
-static T2390: [Op; 3] = [
+/// Table 2392.
+static T2392: [Op; 3] = [
     Op::Extract(13, 11, 32, Width::new(32)),
     Op::Zext(14, 13, Width::new(64)),
     Op::Extract(15, 14, 0, Width::new(32)),
 ];
 
-/// Table 2391.
-static T2391: [Op; 13] = [
+/// Table 2393.
+static T2393: [Op; 13] = [
     Op::Extract(5, 4, 0, Width::new(32)),
     Op::Konst(6, Width::new(96), 0x0u128),
     Op::Concat(7, 6, 5),
@@ -136121,15 +136122,15 @@ static T2391: [Op; 13] = [
     Op::Extract(17, 11, 0, Width::new(16)),
 ];
 
-/// Table 2392.
-static T2392: [Op; 3] = [
+/// Table 2394.
+static T2394: [Op; 3] = [
     Op::Extract(19, 18, 0, Width::new(32)),
     Op::Extract(20, 16, 48, Width::new(32)),
     Op::Concat(21, 20, 19),
 ];
 
-/// Table 2393.
-static T2393: [Op; 20] = [
+/// Table 2395.
+static T2395: [Op; 20] = [
     Op::Konst(0, Width::new(128), 1u128),
     Op::Cmp(1, CmpOp::Eq, 2, 0),
     Op::And(3, 4, 1),
@@ -136152,8 +136153,8 @@ static T2393: [Op; 20] = [
     Op::And(22, 4, 21),
 ];
 
-/// Table 2394.
-static T2394: [Op; 10] = [
+/// Table 2396.
+static T2396: [Op; 10] = [
     Op::Konst(0, Width::new(63), 0x0u128),
     Op::Cmp(1, CmpOp::Ne, 2, 0),
     Op::And(3, 4, 1),
@@ -136166,8 +136167,8 @@ static T2394: [Op; 10] = [
     Op::Concat(12, 10, 11),
 ];
 
-/// Table 2395.
-static T2395: [Op; 6] = [
+/// Table 2397.
+static T2397: [Op; 6] = [
     Op::Extract(13, 7, 81, Width::new(1)),
     Op::Get(14, regs::FSW),
     Op::Extract(15, 14, 15, Width::new(1)),
@@ -136176,8 +136177,8 @@ static T2395: [Op; 6] = [
     Op::Concat(18, 16, 17),
 ];
 
-/// Table 2396.
-static T2396: [Op; 18] = [
+/// Table 2398.
+static T2398: [Op; 18] = [
     Op::Zext(0, 1, Width::W128),
     Op::Not(2, 3),
     Op::Konst(4, Width::new(128), 16446u128),
@@ -136198,8 +136199,8 @@ static T2396: [Op; 18] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2397.
-static T2397: [Op; 20] = [
+/// Table 2399.
+static T2399: [Op; 20] = [
     Op::Cmp(0, CmpOp::Eq, 1, 2),
     Op::Select(3, 0, 4, 5),
     Op::Konst(6, Width::new(128), 4u128),
@@ -136222,8 +136223,8 @@ static T2397: [Op; 20] = [
     Op::Select(28, 29, 26, 27),
 ];
 
-/// Table 2398.
-static T2398: [Op; 20] = [
+/// Table 2400.
+static T2400: [Op; 20] = [
     Op::Konst(0, Width::new(2), 0x3u128),
     Op::Cmp(1, CmpOp::Ne, 2, 0),
     Op::Konst(3, Width::new(16), 0x3fffu128),
@@ -136246,8 +136247,8 @@ static T2398: [Op; 20] = [
     Op::Konst(22, Width::new(2), 0x0u128),
 ];
 
-/// Table 2399.
-static T2399: [Op; 13] = [
+/// Table 2401.
+static T2401: [Op; 13] = [
     Op::Get(3, regs::FSW),
     Op::Extract(4, 3, 11, Width::new(3)),
     Op::Zext(5, 4, Width::W128),
@@ -136263,26 +136264,26 @@ static T2399: [Op; 13] = [
     Op::Concat(15, 13, 14),
 ];
 
-/// Table 2400.
-static T2400: [Op; 2] = [Op::Extract(5, 3, 32, Width::new(96)), Op::Concat(6, 5, 2)];
+/// Table 2402.
+static T2402: [Op; 2] = [Op::Extract(5, 3, 32, Width::new(96)), Op::Concat(6, 5, 2)];
 
-/// Table 2401.
-static T2401: [Op; 4] = [
+/// Table 2403.
+static T2403: [Op; 4] = [
     Op::Extract(11, 9, 64, Width::new(64)),
     Op::Extract(12, 9, 0, Width::new(32)),
     Op::Concat(13, 8, 12),
     Op::Concat(14, 11, 13),
 ];
 
-/// Table 2402.
-static T2402: [Op; 3] = [
+/// Table 2404.
+static T2404: [Op; 3] = [
     Op::Bin(2, BinOp::Add, 3, 1),
     Op::Extract(4, 2, 0, Width::new(32)),
     Op::Zext(5, 4, Width::new(64)),
 ];
 
-/// Table 2403.
-static T2403: [Op; 6] = [
+/// Table 2405.
+static T2405: [Op; 6] = [
     Op::Get(7, regs::FSW),
     Op::Extract(8, 7, 14, Width::new(2)),
     Op::Konst(9, Width::new(3), 0x0u128),
@@ -136291,8 +136292,8 @@ static T2403: [Op; 6] = [
     Op::Concat(12, 10, 11),
 ];
 
-/// Table 2404.
-static T2404: [Op; 7] = [
+/// Table 2406.
+static T2406: [Op; 7] = [
     Op::Extract(2, 1, 0, Width::new(64)),
     Op::Get(3, regs::FSW),
     Op::Extract(4, 3, 14, Width::new(2)),
@@ -136302,8 +136303,8 @@ static T2404: [Op; 7] = [
     Op::Concat(8, 6, 7),
 ];
 
-/// Table 2405.
-static T2405: [Op; 6] = [
+/// Table 2407.
+static T2407: [Op; 6] = [
     Op::Get(6, regs::FSW),
     Op::Extract(7, 6, 14, Width::new(2)),
     Op::Konst(8, Width::new(3), 0x0u128),
@@ -136312,8 +136313,8 @@ static T2405: [Op; 6] = [
     Op::Concat(11, 9, 10),
 ];
 
-/// Table 2406.
-static T2406: [Op; 9] = [
+/// Table 2408.
+static T2408: [Op; 9] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Extract(2, 1, 0, Width::new(32)),
     Op::Konst(3, Width::new(32), 0x0u128),
@@ -136325,8 +136326,8 @@ static T2406: [Op; 9] = [
     Op::Concat(10, 9, 8),
 ];
 
-/// Table 2407.
-static T2407: [Op; 9] = [
+/// Table 2409.
+static T2409: [Op; 9] = [
     Op::Get(11, regs::FSW),
     Op::Extract(12, 11, 14, Width::new(2)),
     Op::Konst(13, Width::new(3), 0x0u128),
@@ -136338,8 +136339,8 @@ static T2407: [Op; 9] = [
     Op::Set(regs::FTW, 17),
 ];
 
-/// Table 2408.
-static T2408: [Op; 9] = [
+/// Table 2410.
+static T2410: [Op; 9] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Extract(2, 1, 32, Width::new(32)),
     Op::Konst(3, Width::new(32), 0x0u128),
@@ -136351,11 +136352,11 @@ static T2408: [Op; 9] = [
     Op::Concat(10, 9, 8),
 ];
 
-/// Table 2409.
-static T2409: [Op; 2] = [Op::Bin(0, BinOp::Xor, 1, 2), Op::Zext(3, 0, Width::new(80))];
+/// Table 2411.
+static T2411: [Op; 2] = [Op::Bin(0, BinOp::Xor, 1, 2), Op::Zext(3, 0, Width::new(80))];
 
-/// Table 2410.
-static T2410: [Op; 14] = [
+/// Table 2412.
+static T2412: [Op; 14] = [
     Op::Bin(5, BinOp::LShr, 3, 4),
     Op::Extract(6, 5, 0, Width::new(16)),
     Op::Bin(7, BinOp::Xor, 6, 2),
@@ -136372,21 +136373,21 @@ static T2410: [Op; 14] = [
     Op::Zext(20, 19, Width::new(80)),
 ];
 
-/// Table 2411.
-static T2411: [Op; 2] = [
+/// Table 2413.
+static T2413: [Op; 2] = [
     Op::Bin(22, BinOp::LShr, 20, 21),
     Op::Extract(23, 22, 0, Width::new(16)),
 ];
 
-/// Table 2412.
-static T2412: [Op; 3] = [
+/// Table 2414.
+static T2414: [Op; 3] = [
     Op::Konst(2, Width::new(128), 0u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
     Op::Extract(5, 3, 0, Width::new(64)),
 ];
 
-/// Table 2413.
-static T2413: [Op; 6] = [
+/// Table 2415.
+static T2415: [Op; 6] = [
     Op::Bin(7, BinOp::Shl, 5, 6),
     Op::Konst(8, Width::new(64), 0x0u128),
     Op::Concat(9, 8, 7),
@@ -136395,14 +136396,14 @@ static T2413: [Op; 6] = [
     Op::Extract(12, 11, 0, Width::new(64)),
 ];
 
-/// Table 2414.
-static T2414: [Op; 2] = [
+/// Table 2416.
+static T2416: [Op; 2] = [
     Op::Bin(14, BinOp::Shl, 12, 13),
     Op::Extract(15, 9, 0, Width::new(64)),
 ];
 
-/// Table 2415.
-static T2415: [Op; 19] = [
+/// Table 2417.
+static T2417: [Op; 19] = [
     Op::Zext(0, 1, Width::W128),
     Op::Konst(2, Width::new(128), 0u128),
     Op::Cmp(3, CmpOp::Eq, 0, 2),
@@ -136424,8 +136425,8 @@ static T2415: [Op; 19] = [
     Op::Select(20, 13, 15, 19),
 ];
 
-/// Table 2416.
-static T2416: [Op; 7] = [
+/// Table 2418.
+static T2418: [Op; 7] = [
     Op::Get(7, regs::FSW),
     Op::Extract(8, 7, 14, Width::new(2)),
     Op::Konst(9, Width::new(3), 0x0u128),
@@ -136435,8 +136436,8 @@ static T2416: [Op; 7] = [
     Op::Set(regs::FSW, 12),
 ];
 
-/// Table 2417.
-static T2417: [Op; 8] = [
+/// Table 2419.
+static T2419: [Op; 8] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Extract(3, 0, 2, Width::new(2)),
     Op::Extract(4, 0, 0, Width::new(2)),
@@ -136447,18 +136448,18 @@ static T2417: [Op; 8] = [
     Op::Not(9, 8),
 ];
 
-/// Table 2418.
-static T2418: [Op; 2] = [Op::Set(regs::PF, 10), Op::Get(12, regs::AF)];
+/// Table 2420.
+static T2420: [Op; 2] = [Op::Set(regs::PF, 10), Op::Get(12, regs::AF)];
 
-/// Table 2419.
-static T2419: [Op; 3] = [
+/// Table 2421.
+static T2421: [Op; 3] = [
     Op::Set(regs::AF, 14),
     Op::Concat(15, 16, 16),
     Op::Concat(17, 18, 15),
 ];
 
-/// Table 2420.
-static T2420: [Op; 20] = [
+/// Table 2422.
+static T2422: [Op; 20] = [
     Op::Extract(0, 1, 7, Width::new(1)),
     Op::Get(2, regs::CF),
     Op::Konst(3, Width::new(1), 0x0u128),
@@ -136481,8 +136482,8 @@ static T2420: [Op; 20] = [
     Op::Select(16, 0, 15, 14),
 ];
 
-/// Table 2421.
-static T2421: [Op; 20] = [
+/// Table 2423.
+static T2423: [Op; 20] = [
     Op::Extract(0, 1, 4, Width::new(4)),
     Op::Extract(2, 1, 0, Width::new(4)),
     Op::Bin(3, BinOp::Xor, 0, 2),
@@ -136505,15 +136506,15 @@ static T2421: [Op; 20] = [
     Op::Extract(23, 21, 0, Width::new(16)),
 ];
 
-/// Table 2422.
-static T2422: [Op; 3] = [
+/// Table 2424.
+static T2424: [Op; 3] = [
     Op::Not(21, 4),
     Op::Extract(22, 23, 1, Width::new(1)),
     Op::Konst(24, Width::new(1), 0x1u128),
 ];
 
-/// Table 2423.
-static T2423: [Op; 20] = [
+/// Table 2425.
+static T2425: [Op; 20] = [
     Op::Sext(0, 1, Width::new(64)),
     Op::Sext(2, 0, Width::W128),
     Op::Sext(3, 4, Width::new(64)),
@@ -136536,8 +136537,8 @@ static T2423: [Op; 20] = [
     Op::Get(17, regs::AF),
 ];
 
-/// Table 2424.
-static T2424: [Op; 20] = [
+/// Table 2426.
+static T2426: [Op; 20] = [
     Op::Sext(0, 1, Width::new(64)),
     Op::Sext(2, 0, Width::W128),
     Op::Sext(3, 4, Width::new(64)),
@@ -136560,19 +136561,19 @@ static T2424: [Op; 20] = [
     Op::Get(17, regs::AF),
 ];
 
-/// Table 2425.
-static T2425: [Op; 2] = [Op::Bin(1, BinOp::And, 2, 0), Op::Zext(3, 4, Width::new(64))];
+/// Table 2427.
+static T2427: [Op; 2] = [Op::Bin(1, BinOp::And, 2, 0), Op::Zext(3, 4, Width::new(64))];
 
-/// Table 2426.
-static T2426: [Op; 4] = [
+/// Table 2428.
+static T2428: [Op; 4] = [
     Op::Bin(6, BinOp::Shl, 3, 5),
     Op::Bin(7, BinOp::Or, 1, 6),
     Op::Konst(8, Width::new(16), 0xffffu128),
     Op::Concat(9, 8, 7),
 ];
 
-/// Table 2427.
-static T2427: [Op; 9] = [
+/// Table 2429.
+static T2429: [Op; 9] = [
     Op::Get(10, regs::FSW),
     Op::Extract(11, 10, 14, Width::new(2)),
     Op::Konst(12, Width::new(3), 0x0u128),
@@ -136584,8 +136585,8 @@ static T2427: [Op; 9] = [
     Op::Set(regs::FTW, 16),
 ];
 
-/// Table 2428.
-static T2428: [Op; 16] = [
+/// Table 2430.
+static T2430: [Op; 16] = [
     Op::Bin(4, BinOp::Add, 5, 3),
     Op::Extract(6, 4, 0, Width::new(32)),
     Op::Zext(7, 6, Width::new(64)),
@@ -136604,8 +136605,8 @@ static T2428: [Op; 16] = [
     Op::Extract(20, 11, 2, Width::new(62)),
 ];
 
-/// Table 2429.
-static T2429: [Op; 7] = [
+/// Table 2431.
+static T2431: [Op; 7] = [
     Op::Extract(8, 7, 0, Width::new(64)),
     Op::Konst(9, Width::new(128), 64u128),
     Op::Cmp(10, CmpOp::Slt, 9, 6),
@@ -136615,8 +136616,8 @@ static T2429: [Op; 7] = [
     Op::Bin(14, BinOp::LShr, 8, 13),
 ];
 
-/// Table 2430.
-static T2430: [Op; 13] = [
+/// Table 2432.
+static T2432: [Op; 13] = [
     Op::Konst(4, Width::new(128), 64u128),
     Op::Cmp(5, CmpOp::Slt, 4, 2),
     Op::Konst(6, Width::new(128), 64u128),
@@ -136632,8 +136633,8 @@ static T2430: [Op; 13] = [
     Op::Extract(16, 15, 0, Width::new(64)),
 ];
 
-/// Table 2431.
-static T2431: [Op; 9] = [
+/// Table 2433.
+static T2433: [Op; 9] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Sext(2, 3, Width::W128),
     Op::Sext(4, 0, Width::W128),
@@ -136645,8 +136646,8 @@ static T2431: [Op; 9] = [
     Op::Concat(11, 10, 9),
 ];
 
-/// Table 2432.
-static T2432: [Op; 10] = [
+/// Table 2434.
+static T2434: [Op; 10] = [
     Op::Get(12, regs::FSW),
     Op::Extract(13, 12, 14, Width::new(2)),
     Op::Konst(14, Width::new(3), 0x0u128),
@@ -136659,8 +136660,8 @@ static T2432: [Op; 10] = [
     Op::Konst(19, Width::new(1), 0x1u128),
 ];
 
-/// Table 2433.
-static T2433: [Op; 11] = [
+/// Table 2435.
+static T2435: [Op; 11] = [
     Op::Get(0, regs::FSW),
     Op::Extract(1, 0, 14, Width::new(2)),
     Op::Konst(2, Width::new(3), 0x0u128),
@@ -136674,21 +136675,21 @@ static T2433: [Op; 11] = [
     Op::Set(regs::MMX_LAST, 7),
 ];
 
-/// Table 2434.
-static T2434: [Op; 2] = [
+/// Table 2436.
+static T2436: [Op; 2] = [
     Op::Extract(9, 8, 0, Width::new(64)),
     Op::Zext(10, 9, Width::new(128)),
 ];
 
-/// Table 2435.
-static T2435: [Op; 3] = [
+/// Table 2437.
+static T2437: [Op; 3] = [
     Op::Bin(6, BinOp::And, 7, 5),
     Op::Konst(8, Width::new(16), 0xffffu128),
     Op::Concat(9, 8, 6),
 ];
 
-/// Table 2436.
-static T2436: [Op; 9] = [
+/// Table 2438.
+static T2438: [Op; 9] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Zext(2, 3, Width::W128),
     Op::Zext(4, 0, Width::W128),
@@ -136700,8 +136701,8 @@ static T2436: [Op; 9] = [
     Op::Concat(11, 10, 9),
 ];
 
-/// Table 2437.
-static T2437: [Op; 9] = [
+/// Table 2439.
+static T2439: [Op; 9] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Sext(2, 3, Width::W128),
     Op::Sext(4, 0, Width::W128),
@@ -136713,8 +136714,8 @@ static T2437: [Op; 9] = [
     Op::Concat(11, 10, 9),
 ];
 
-/// Table 2438.
-static T2438: [Op; 13] = [
+/// Table 2440.
+static T2440: [Op; 13] = [
     Op::Konst(4, Width::new(128), 64u128),
     Op::Cmp(5, CmpOp::Slt, 4, 2),
     Op::Konst(6, Width::new(128), 64u128),
@@ -136730,8 +136731,8 @@ static T2438: [Op; 13] = [
     Op::Extract(16, 15, 0, Width::new(64)),
 ];
 
-/// Table 2439.
-static T2439: [Op; 12] = [
+/// Table 2441.
+static T2441: [Op; 12] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Konst(3, Width::new(128), 0u128),
@@ -136746,8 +136747,8 @@ static T2439: [Op; 12] = [
     Op::Concat(13, 12, 11),
 ];
 
-/// Table 2440.
-static T2440: [Op; 7] = [
+/// Table 2442.
+static T2442: [Op; 7] = [
     Op::Get(14, regs::FSW),
     Op::Extract(15, 14, 14, Width::new(2)),
     Op::Konst(16, Width::new(3), 0x0u128),
@@ -136757,8 +136758,8 @@ static T2440: [Op; 7] = [
     Op::Set(regs::FSW, 19),
 ];
 
-/// Table 2441.
-static T2441: [Op; 20] = [
+/// Table 2443.
+static T2443: [Op; 20] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Konst(2, Width::new(128), 0u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -136781,8 +136782,8 @@ static T2441: [Op; 20] = [
     Op::Zext(22, 21, Width::W128),
 ];
 
-/// Table 2442.
-static T2442: [Op; 10] = [
+/// Table 2444.
+static T2444: [Op; 10] = [
     Op::Bin(0, BinOp::And, 1, 2),
     Op::Extract(3, 4, 0, Width::new(8)),
     Op::Bin(5, BinOp::And, 3, 6),
@@ -136795,8 +136796,8 @@ static T2442: [Op; 10] = [
     Op::Concat(14, 13, 12),
 ];
 
-/// Table 2443.
-static T2443: [Op; 9] = [
+/// Table 2445.
+static T2445: [Op; 9] = [
     Op::Get(15, regs::FSW),
     Op::Extract(16, 15, 14, Width::new(2)),
     Op::Konst(17, Width::new(3), 0x0u128),
@@ -136808,33 +136809,33 @@ static T2443: [Op; 9] = [
     Op::Set(regs::FTW, 21),
 ];
 
-/// Table 2444.
-static T2444: [Op; 3] = [
+/// Table 2446.
+static T2446: [Op; 3] = [
     Op::Extract(7, 8, 127, Width::new(1)),
     Op::Konst(9, Width::new(1), 0x1u128),
     Op::Cmp(10, CmpOp::Eq, 7, 9),
 ];
 
-/// Table 2445.
-static T2445: [Op; 2] = [
+/// Table 2447.
+static T2447: [Op; 2] = [
     Op::Konst(12, Width::new(64), 0xfu128),
     Op::Bin(13, BinOp::Add, 11, 12),
 ];
 
-/// Table 2446.
-static T2446: [Op; 2] = [
+/// Table 2448.
+static T2448: [Op; 2] = [
     Op::Extract(14, 13, 0, Width::new(16)),
     Op::Zext(15, 14, Width::new(64)),
 ];
 
-/// Table 2447.
-static T2447: [Op; 2] = [
+/// Table 2449.
+static T2449: [Op; 2] = [
     Op::Extract(16, 13, 0, Width::new(32)),
     Op::Zext(17, 16, Width::new(64)),
 ];
 
-/// Table 2448.
-static T2448: [Op; 14] = [
+/// Table 2450.
+static T2450: [Op; 14] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Concat(2, 3, 1),
     Op::Extract(4, 2, 0, Width::new(32)),
@@ -136851,16 +136852,16 @@ static T2448: [Op; 14] = [
     Op::Concat(15, 14, 13),
 ];
 
-/// Table 2449.
-static T2449: [Op; 4] = [
+/// Table 2451.
+static T2451: [Op; 4] = [
     Op::Get(16, regs::FSW),
     Op::Extract(17, 16, 14, Width::new(2)),
     Op::Konst(18, Width::new(3), 0x0u128),
     Op::Concat(19, 17, 18),
 ];
 
-/// Table 2450.
-static T2450: [Op; 14] = [
+/// Table 2452.
+static T2452: [Op; 14] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Concat(2, 3, 1),
     Op::Extract(4, 2, 0, Width::new(32)),
@@ -136877,8 +136878,8 @@ static T2450: [Op; 14] = [
     Op::Concat(15, 14, 13),
 ];
 
-/// Table 2451.
-static T2451: [Op; 19] = [
+/// Table 2453.
+static T2453: [Op; 19] = [
     Op::Bin(1, BinOp::And, 0, 2),
     Op::Konst(3, Width::new(128), 0x0u128),
     Op::Cmp(4, CmpOp::Ne, 1, 3),
@@ -136900,8 +136901,8 @@ static T2451: [Op; 19] = [
     Op::Set(regs::SF, 14),
 ];
 
-/// Table 2452.
-static T2452: [Op; 20] = [
+/// Table 2454.
+static T2454: [Op; 20] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -136924,8 +136925,8 @@ static T2452: [Op; 20] = [
     Op::Extract(22, 19, 0, Width::new(32)),
 ];
 
-/// Table 2453.
-static T2453: [Op; 19] = [
+/// Table 2455.
+static T2455: [Op; 19] = [
     Op::Extract(0, 1, 0, Width::new(1)),
     Op::Sext(2, 0, Width::new(32)),
     Op::Konst(3, Width::new(32), 0x82f63b78u128),
@@ -136947,19 +136948,19 @@ static T2453: [Op; 19] = [
     Op::Bin(20, BinOp::Xor, 15, 19),
 ];
 
-/// Table 2454.
-static T2454: [Op; 2] = [Op::Extract(1, 0, 0, Width::new(64)), Op::Concat(2, 1, 3)];
+/// Table 2456.
+static T2456: [Op; 2] = [Op::Extract(1, 0, 0, Width::new(64)), Op::Concat(2, 1, 3)];
 
-/// Table 2455.
-static T2455: [Op; 4] = [
+/// Table 2457.
+static T2457: [Op; 4] = [
     Op::Bin(5, BinOp::LShr, 2, 4),
     Op::Extract(6, 5, 0, Width::new(64)),
     Op::Konst(7, Width::new(16), 0xffffu128),
     Op::Concat(8, 7, 6),
 ];
 
-/// Table 2456.
-static T2456: [Op; 9] = [
+/// Table 2458.
+static T2458: [Op; 9] = [
     Op::Get(9, regs::FSW),
     Op::Extract(10, 9, 14, Width::new(2)),
     Op::Konst(11, Width::new(3), 0x0u128),
@@ -136971,36 +136972,36 @@ static T2456: [Op; 9] = [
     Op::Set(regs::FTW, 15),
 ];
 
-/// Table 2457.
-static T2457: [Op; 2] = [Op::Bin(7, BinOp::Shl, 0, 6), Op::Bin(8, BinOp::Or, 4, 7)];
+/// Table 2459.
+static T2459: [Op; 2] = [Op::Bin(7, BinOp::Shl, 0, 6), Op::Bin(8, BinOp::Or, 4, 7)];
 
-/// Table 2458.
-static T2458: [Op; 2] = [
+/// Table 2460.
+static T2460: [Op; 2] = [
     Op::Bin(3, BinOp::LShr, 1, 2),
     Op::Extract(4, 3, 0, Width::new(32)),
 ];
 
-/// Table 2459.
-static T2459: [Op; 3] = [
+/// Table 2461.
+static T2461: [Op; 3] = [
     Op::Bin(6, BinOp::Add, 0, 5),
     Op::Extract(7, 6, 0, Width::new(32)),
     Op::Zext(8, 7, Width::new(64)),
 ];
 
-/// Table 2460.
-static T2460: [Op; 2] = [
+/// Table 2462.
+static T2462: [Op; 2] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
 ];
 
-/// Table 2461.
-static T2461: [Op; 2] = [
+/// Table 2463.
+static T2463: [Op; 2] = [
     Op::Extract(7, 0, 64, Width::new(64)),
     Op::Extract(8, 3, 64, Width::new(64)),
 ];
 
-/// Table 2462.
-static T2462: [Op; 13] = [
+/// Table 2464.
+static T2464: [Op; 13] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -137016,16 +137017,16 @@ static T2462: [Op; 13] = [
     Op::Konst(13, Width::new(128), 0x0u128),
 ];
 
-/// Table 2463.
-static T2463: [Op; 4] = [
+/// Table 2465.
+static T2465: [Op; 4] = [
     Op::Extract(2, 0, 64, Width::new(64)),
     Op::Extract(3, 1, 64, Width::new(64)),
     Op::Concat(4, 2, 3),
     Op::Konst(5, Width::new(128), 0x0u128),
 ];
 
-/// Table 2464.
-static T2464: [Op; 19] = [
+/// Table 2466.
+static T2466: [Op; 19] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Extract(2, 1, 64, Width::new(64)),
     Op::Extract(3, 2, 0, Width::new(32)),
@@ -137047,8 +137048,8 @@ static T2464: [Op; 19] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2465.
-static T2465: [Op; 10] = [
+/// Table 2467.
+static T2467: [Op; 10] = [
     Op::Extract(2, 0, 0, Width::new(32)),
     Op::Konst(3, Width::new(96), 0x0u128),
     Op::Concat(4, 3, 2),
@@ -137061,8 +137062,8 @@ static T2465: [Op; 10] = [
     Op::Extract(11, 9, 96, Width::new(32)),
 ];
 
-/// Table 2466.
-static T2466: [Op; 7] = [
+/// Table 2468.
+static T2468: [Op; 7] = [
     Op::Extract(7, 1, 0, Width::new(64)),
     Op::Konst(8, Width::new(64), 0x0u128),
     Op::Concat(9, 8, 7),
@@ -137072,15 +137073,15 @@ static T2466: [Op; 7] = [
     Op::Konst(13, Width::new(128), 0x0u128),
 ];
 
-/// Table 2467.
-static T2467: [Op; 3] = [
+/// Table 2469.
+static T2469: [Op; 3] = [
     Op::Extract(11, 1, 0, Width::new(64)),
     Op::Extract(12, 7, 0, Width::new(64)),
     Op::Extract(13, 2, 0, Width::new(64)),
 ];
 
-/// Table 2468.
-static T2468: [Op; 8] = [
+/// Table 2470.
+static T2470: [Op; 8] = [
     Op::Extract(4, 0, 0, Width::new(64)),
     Op::Extract(5, 2, 0, Width::new(64)),
     Op::Extract(6, 1, 0, Width::new(64)),
@@ -137091,8 +137092,8 @@ static T2468: [Op; 8] = [
     Op::Extract(11, 8, 0, Width::new(64)),
 ];
 
-/// Table 2469.
-static T2469: [Op; 10] = [
+/// Table 2471.
+static T2471: [Op; 10] = [
     Op::Extract(2, 0, 64, Width::new(32)),
     Op::Konst(3, Width::new(96), 0x0u128),
     Op::Concat(4, 3, 2),
@@ -137105,8 +137106,8 @@ static T2469: [Op; 10] = [
     Op::Extract(11, 9, 96, Width::new(32)),
 ];
 
-/// Table 2470.
-static T2470: [Op; 7] = [
+/// Table 2472.
+static T2472: [Op; 7] = [
     Op::Extract(7, 1, 64, Width::new(64)),
     Op::Konst(8, Width::new(64), 0x0u128),
     Op::Concat(9, 8, 7),
@@ -137116,14 +137117,14 @@ static T2470: [Op; 7] = [
     Op::Konst(13, Width::new(128), 0x0u128),
 ];
 
-/// Table 2471.
-static T2471: [Op; 2] = [
+/// Table 2473.
+static T2473: [Op; 2] = [
     Op::Extract(11, 1, 64, Width::new(64)),
     Op::Extract(12, 7, 64, Width::new(64)),
 ];
 
-/// Table 2472.
-static T2472: [Op; 8] = [
+/// Table 2474.
+static T2474: [Op; 8] = [
     Op::Extract(4, 0, 64, Width::new(64)),
     Op::Extract(5, 2, 64, Width::new(64)),
     Op::Extract(6, 1, 64, Width::new(64)),
@@ -137134,16 +137135,16 @@ static T2472: [Op; 8] = [
     Op::Extract(11, 8, 0, Width::new(64)),
 ];
 
-/// Table 2473.
-static T2473: [Op; 4] = [
+/// Table 2475.
+static T2475: [Op; 4] = [
     Op::Extract(2, 1, 0, Width::new(64)),
     Op::Extract(3, 0, 0, Width::new(64)),
     Op::Concat(4, 2, 3),
     Op::Konst(5, Width::new(128), 0x0u128),
 ];
 
-/// Table 2474.
-static T2474: [Op; 19] = [
+/// Table 2476.
+static T2476: [Op; 19] = [
     Op::Extract(0, 1, 32, Width::new(96)),
     Op::Extract(2, 0, 0, Width::new(32)),
     Op::Extract(3, 1, 96, Width::new(32)),
@@ -137165,28 +137166,28 @@ static T2474: [Op; 19] = [
     Op::Concat(20, 18, 19),
 ];
 
-/// Table 2475.
-static T2475: [Op; 4] = [
+/// Table 2477.
+static T2477: [Op; 4] = [
     Op::Konst(7, Width::new(64), 0x0u128),
     Op::Concat(8, 7, 6),
     Op::Concat(9, 4, 2),
     Op::Extract(10, 1, 96, Width::new(32)),
 ];
 
-/// Table 2476.
-static T2476: [Op; 2] = [
+/// Table 2478.
+static T2478: [Op; 2] = [
     Op::Extract(12, 8, 0, Width::new(64)),
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2477.
-static T2477: [Op; 2] = [
+/// Table 2479.
+static T2479: [Op; 2] = [
     Op::Konst(6, Width::new(64), 16u128),
     Op::Bin(7, BinOp::Add, 4, 6),
 ];
 
-/// Table 2478.
-static T2478: [Op; 5] = [
+/// Table 2480.
+static T2480: [Op; 5] = [
     Op::Extract(3, 4, 64, Width::new(64)),
     Op::Concat(5, 3, 2),
     Op::Extract(6, 4, 0, Width::new(32)),
@@ -137194,24 +137195,24 @@ static T2478: [Op; 5] = [
     Op::Extract(9, 7, 0, Width::new(32)),
 ];
 
-/// Table 2479.
-static T2479: [Op; 4] = [
+/// Table 2481.
+static T2481: [Op; 4] = [
     Op::Extract(11, 5, 64, Width::new(32)),
     Op::Concat(12, 11, 10),
     Op::Extract(13, 5, 0, Width::new(32)),
     Op::Extract(14, 8, 96, Width::new(32)),
 ];
 
-/// Table 2480.
-static T2480: [Op; 4] = [
+/// Table 2482.
+static T2482: [Op; 4] = [
     Op::Extract(16, 12, 0, Width::new(32)),
     Op::Concat(17, 13, 6),
     Op::Concat(18, 16, 17),
     Op::Concat(19, 15, 18),
 ];
 
-/// Table 2481.
-static T2481: [Op; 19] = [
+/// Table 2483.
+static T2483: [Op; 19] = [
     Op::Sext(0, 1, Width::new(16)),
     Op::Extract(2, 3, 32, Width::new(16)),
     Op::Concat(4, 2, 0),
@@ -137233,8 +137234,8 @@ static T2481: [Op; 19] = [
     Op::Concat(27, 14, 26),
 ];
 
-/// Table 2482.
-static T2482: [Op; 19] = [
+/// Table 2484.
+static T2484: [Op; 19] = [
     Op::Sext(0, 1, Width::new(16)),
     Op::Extract(2, 3, 32, Width::new(16)),
     Op::Concat(4, 2, 0),
@@ -137256,8 +137257,8 @@ static T2482: [Op; 19] = [
     Op::Concat(27, 14, 26),
 ];
 
-/// Table 2483.
-static T2483: [Op; 6] = [
+/// Table 2485.
+static T2485: [Op; 6] = [
     Op::Konst(7, Width::new(128), 0u128),
     Op::Bin(8, BinOp::LShr, 1, 7),
     Op::Konst(9, Width::new(128), 0u128),
@@ -137266,8 +137267,8 @@ static T2483: [Op; 6] = [
     Op::Extract(12, 10, 64, Width::new(64)),
 ];
 
-/// Table 2484.
-static T2484: [Op; 6] = [
+/// Table 2486.
+static T2486: [Op; 6] = [
     Op::Konst(7, Width::new(128), 0u128),
     Op::Bin(8, BinOp::LShr, 1, 7),
     Op::Konst(9, Width::new(128), 0u128),
@@ -137276,52 +137277,52 @@ static T2484: [Op; 6] = [
     Op::Extract(12, 10, 32, Width::new(32)),
 ];
 
-/// Table 2485.
-static T2485: [Op; 4] = [
+/// Table 2487.
+static T2487: [Op; 4] = [
     Op::Konst(3, Width::new(32), 0x0u128),
     Op::Concat(4, 3, 0),
     Op::Extract(5, 6, 64, Width::new(32)),
     Op::Extract(7, 6, 96, Width::new(32)),
 ];
 
-/// Table 2486.
-static T2486: [Op; 4] = [
+/// Table 2488.
+static T2488: [Op; 4] = [
     Op::Extract(9, 4, 0, Width::new(32)),
     Op::Concat(10, 8, 9),
     Op::Extract(11, 12, 0, Width::new(32)),
     Op::Extract(13, 12, 32, Width::new(32)),
 ];
 
-/// Table 2487.
-static T2487: [Op; 4] = [
+/// Table 2489.
+static T2489: [Op; 4] = [
     Op::Extract(20, 16, 0, Width::new(32)),
     Op::Concat(21, 19, 20),
     Op::Concat(22, 10, 21),
     Op::Konst(23, Width::new(128), 0x0u128),
 ];
 
-/// Table 2488.
-static T2488: [Op; 2] = [
+/// Table 2490.
+static T2490: [Op; 2] = [
     Op::Extract(11, 7, 0, Width::new(64)),
     Op::Extract(12, 7, 64, Width::new(64)),
 ];
 
-/// Table 2489.
-static T2489: [Op; 4] = [
+/// Table 2491.
+static T2491: [Op; 4] = [
     Op::Sext(25, 23, Width::new(32)),
     Op::Extract(26, 27, 0, Width::new(96)),
     Op::Concat(28, 25, 26),
     Op::Konst(29, Width::new(128), 0x0u128),
 ];
 
-/// Table 2490.
-static T2490: [Op; 2] = [Op::Not(0, 1), Op::And(2, 3, 0)];
-
-/// Table 2491.
-static T2491: [Op; 3] = [Op::Not(4, 5), Op::Not(6, 1), Op::And(7, 4, 6)];
-
 /// Table 2492.
-static T2492: [Op; 5] = [
+static T2492: [Op; 2] = [Op::Not(0, 1), Op::And(2, 3, 0)];
+
+/// Table 2493.
+static T2493: [Op; 3] = [Op::Not(4, 5), Op::Not(6, 1), Op::And(7, 4, 6)];
+
+/// Table 2494.
+static T2494: [Op; 5] = [
     Op::Sext(21, 19, Width::new(32)),
     Op::Extract(22, 23, 0, Width::new(32)),
     Op::Concat(24, 25, 26),
@@ -137329,8 +137330,8 @@ static T2492: [Op; 5] = [
     Op::Concat(28, 21, 27),
 ];
 
-/// Table 2493.
-static T2493: [Op; 6] = [
+/// Table 2495.
+static T2495: [Op; 6] = [
     Op::Bin(12, BinOp::LShr, 9, 11),
     Op::Extract(13, 12, 0, Width::new(32)),
     Op::Concat(14, 6, 3),
@@ -137339,32 +137340,32 @@ static T2493: [Op; 6] = [
     Op::Konst(17, Width::new(128), 0x0u128),
 ];
 
-/// Table 2494.
-static T2494: [Op; 2] = [
+/// Table 2496.
+static T2496: [Op; 2] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 1, 64, Width::new(64)),
 ];
 
-/// Table 2495.
-static T2495: [Op; 2] = [
+/// Table 2497.
+static T2497: [Op; 2] = [
     Op::Extract(4, 5, 0, Width::new(64)),
     Op::Extract(6, 5, 64, Width::new(64)),
 ];
 
-/// Table 2496.
-static T2496: [Op; 2] = [
+/// Table 2498.
+static T2498: [Op; 2] = [
     Op::Extract(8, 9, 0, Width::new(64)),
     Op::Extract(10, 9, 64, Width::new(64)),
 ];
 
-/// Table 2497.
-static T2497: [Op; 2] = [
+/// Table 2499.
+static T2499: [Op; 2] = [
     Op::Extract(12, 13, 0, Width::new(64)),
     Op::Extract(14, 13, 64, Width::new(64)),
 ];
 
-/// Table 2498.
-static T2498: [Op; 6] = [
+/// Table 2500.
+static T2500: [Op; 6] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Konst(3, Width::new(128), 0u128),
@@ -137373,34 +137374,34 @@ static T2498: [Op; 6] = [
     Op::Extract(7, 4, 96, Width::new(32)),
 ];
 
-/// Table 2499.
-static T2499: [Op; 2] = [
+/// Table 2501.
+static T2501: [Op; 2] = [
     Op::Extract(9, 1, 64, Width::new(32)),
     Op::Extract(10, 4, 64, Width::new(32)),
 ];
 
-/// Table 2500.
-static T2500: [Op; 2] = [
+/// Table 2502.
+static T2502: [Op; 2] = [
     Op::Extract(12, 1, 32, Width::new(32)),
     Op::Extract(13, 4, 32, Width::new(32)),
 ];
 
-/// Table 2501.
-static T2501: [Op; 2] = [
+/// Table 2503.
+static T2503: [Op; 2] = [
     Op::Extract(15, 1, 0, Width::new(32)),
     Op::Extract(16, 4, 0, Width::new(32)),
 ];
 
-/// Table 2502.
-static T2502: [Op; 4] = [
+/// Table 2504.
+static T2504: [Op; 4] = [
     Op::Concat(18, 14, 17),
     Op::Concat(19, 11, 18),
     Op::Concat(20, 8, 19),
     Op::Konst(21, Width::new(128), 0x0u128),
 ];
 
-/// Table 2503.
-static T2503: [Op; 19] = [
+/// Table 2505.
+static T2505: [Op; 19] = [
     Op::Extract(0, 1, 32, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(16)),
@@ -137422,8 +137423,8 @@ static T2503: [Op; 19] = [
     Op::Concat(26, 14, 25),
 ];
 
-/// Table 2504.
-static T2504: [Op; 5] = [
+/// Table 2506.
+static T2506: [Op; 5] = [
     Op::Konst(9, Width::new(128), 64u128),
     Op::Cmp(10, CmpOp::Slt, 9, 7),
     Op::Konst(11, Width::new(128), 64u128),
@@ -137431,16 +137432,16 @@ static T2504: [Op; 5] = [
     Op::Konst(13, Width::new(128), 0u128),
 ];
 
-/// Table 2505.
-static T2505: [Op; 4] = [
+/// Table 2507.
+static T2507: [Op; 4] = [
     Op::Konst(10, Width::new(128), 64u128),
     Op::Cmp(11, CmpOp::Slt, 10, 7),
     Op::Konst(12, Width::new(128), 64u128),
     Op::Select(13, 11, 12, 7),
 ];
 
-/// Table 2506.
-static T2506: [Op; 19] = [
+/// Table 2508.
+static T2508: [Op; 19] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -137462,8 +137463,8 @@ static T2506: [Op; 19] = [
     Op::Konst(20, Width::new(128), 0x0u128),
 ];
 
-/// Table 2507.
-static T2507: [Op; 20] = [
+/// Table 2509.
+static T2509: [Op; 20] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Extract(2, 0, 31, Width::new(1)),
     Op::Sext(3, 2, Width::new(32)),
@@ -137486,14 +137487,14 @@ static T2507: [Op; 20] = [
     Op::Extract(23, 12, 0, Width::new(32)),
 ];
 
-/// Table 2508.
-static T2508: [Op; 2] = [
+/// Table 2510.
+static T2510: [Op; 2] = [
     Op::Extract(20, 17, 0, Width::new(96)),
     Op::Concat(21, 19, 20),
 ];
 
-/// Table 2509.
-static T2509: [Op; 19] = [
+/// Table 2511.
+static T2511: [Op; 19] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 5, 32, Width::new(16)),
     Op::Concat(6, 4, 0),
@@ -137515,8 +137516,8 @@ static T2509: [Op; 19] = [
     Op::Concat(29, 16, 28),
 ];
 
-/// Table 2510.
-static T2510: [Op; 19] = [
+/// Table 2512.
+static T2512: [Op; 19] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 5, 32, Width::new(16)),
     Op::Concat(6, 4, 0),
@@ -137538,8 +137539,8 @@ static T2510: [Op; 19] = [
     Op::Concat(29, 16, 28),
 ];
 
-/// Table 2511.
-static T2511: [Op; 19] = [
+/// Table 2513.
+static T2513: [Op; 19] = [
     Op::Extract(0, 1, 32, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(16)),
@@ -137561,8 +137562,8 @@ static T2511: [Op; 19] = [
     Op::Concat(26, 14, 25),
 ];
 
-/// Table 2512.
-static T2512: [Op; 19] = [
+/// Table 2514.
+static T2514: [Op; 19] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(64)),
@@ -137584,8 +137585,8 @@ static T2512: [Op; 19] = [
     Op::Konst(20, Width::new(128), 0x0u128),
 ];
 
-/// Table 2513.
-static T2513: [Op; 20] = [
+/// Table 2515.
+static T2515: [Op; 20] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Extract(2, 3, 7, Width::new(1)),
     Op::Not(4, 2),
@@ -137608,8 +137609,8 @@ static T2513: [Op; 20] = [
     Op::Not(24, 23),
 ];
 
-/// Table 2514.
-static T2514: [Op; 8] = [
+/// Table 2516.
+static T2516: [Op; 8] = [
     Op::Konst(6, Width::new(96), 0x0u128),
     Op::Concat(7, 6, 5),
     Op::Extract(8, 7, 64, Width::new(64)),
@@ -137620,8 +137621,8 @@ static T2514: [Op; 8] = [
     Op::Concat(13, 12, 5),
 ];
 
-/// Table 2515.
-static T2515: [Op; 11] = [
+/// Table 2517.
+static T2517: [Op; 11] = [
     Op::Extract(1, 0, 0, Width::new(32)),
     Op::Konst(2, Width::new(96), 0x0u128),
     Op::Concat(3, 2, 1),
@@ -137635,8 +137636,8 @@ static T2515: [Op; 11] = [
     Op::Concat(11, 9, 10),
 ];
 
-/// Table 2516.
-static T2516: [Op; 8] = [
+/// Table 2518.
+static T2518: [Op; 8] = [
     Op::Concat(6, 5, 5),
     Op::Concat(7, 5, 6),
     Op::Konst(8, Width::new(96), 0x0u128),
@@ -137647,8 +137648,8 @@ static T2516: [Op; 8] = [
     Op::Extract(13, 9, 0, Width::new(32)),
 ];
 
-/// Table 2517.
-static T2517: [Op; 11] = [
+/// Table 2519.
+static T2519: [Op; 11] = [
     Op::Extract(1, 0, 0, Width::new(32)),
     Op::Concat(2, 1, 1),
     Op::Concat(3, 1, 2),
@@ -137662,8 +137663,8 @@ static T2517: [Op; 11] = [
     Op::Concat(11, 10, 1),
 ];
 
-/// Table 2518.
-static T2518: [Op; 20] = [
+/// Table 2520.
+static T2520: [Op; 20] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Bin(3, BinOp::Sub, 0, 2),
     Op::Extract(4, 5, 32, Width::new(32)),
@@ -137686,8 +137687,8 @@ static T2518: [Op; 20] = [
     Op::Extract(23, 16, 0, Width::new(16)),
 ];
 
-/// Table 2519.
-static T2519: [Op; 19] = [
+/// Table 2521.
+static T2521: [Op; 19] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 5, 32, Width::new(16)),
     Op::Concat(6, 4, 0),
@@ -137709,8 +137710,8 @@ static T2519: [Op; 19] = [
     Op::Concat(29, 16, 28),
 ];
 
-/// Table 2520.
-static T2520: [Op; 19] = [
+/// Table 2522.
+static T2522: [Op; 19] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 5, 32, Width::new(16)),
     Op::Concat(6, 4, 0),
@@ -137732,8 +137733,8 @@ static T2520: [Op; 19] = [
     Op::Concat(29, 16, 28),
 ];
 
-/// Table 2521.
-static T2521: [Op; 20] = [
+/// Table 2523.
+static T2523: [Op; 20] = [
     Op::Extract(0, 1, 96, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(64)),
@@ -137756,8 +137757,8 @@ static T2521: [Op; 20] = [
     Op::Konst(23, Width::new(128), 0x0u128),
 ];
 
-/// Table 2522.
-static T2522: [Op; 20] = [
+/// Table 2524.
+static T2524: [Op; 20] = [
     Op::Extract(0, 1, 64, Width::new(64)),
     Op::Extract(2, 0, 0, Width::new(32)),
     Op::Extract(3, 4, 64, Width::new(64)),
@@ -137780,8 +137781,8 @@ static T2522: [Op; 20] = [
     Op::Zext(22, 18, Width::W128),
 ];
 
-/// Table 2523.
-static T2523: [Op; 20] = [
+/// Table 2525.
+static T2525: [Op; 20] = [
     Op::Extract(0, 1, 96, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(64)),
@@ -137804,8 +137805,8 @@ static T2523: [Op; 20] = [
     Op::Konst(23, Width::new(128), 0x0u128),
 ];
 
-/// Table 2524.
-static T2524: [Op; 20] = [
+/// Table 2526.
+static T2526: [Op; 20] = [
     Op::Extract(0, 1, 64, Width::new(64)),
     Op::Extract(2, 0, 0, Width::new(32)),
     Op::Extract(3, 4, 64, Width::new(64)),
@@ -137828,8 +137829,8 @@ static T2524: [Op; 20] = [
     Op::Zext(22, 18, Width::W128),
 ];
 
-/// Table 2525.
-static T2525: [Op; 6] = [
+/// Table 2527.
+static T2527: [Op; 6] = [
     Op::Extract(0, 1, 31, Width::new(1)),
     Op::Konst(2, Width::new(1), 0x1u128),
     Op::Cmp(3, CmpOp::Eq, 0, 2),
@@ -137838,8 +137839,8 @@ static T2525: [Op; 6] = [
     Op::Extract(7, 8, 0, Width::new(32)),
 ];
 
-/// Table 2526.
-static T2526: [Op; 6] = [
+/// Table 2528.
+static T2528: [Op; 6] = [
     Op::Extract(9, 1, 63, Width::new(1)),
     Op::Konst(10, Width::new(1), 0x1u128),
     Op::Cmp(11, CmpOp::Eq, 9, 10),
@@ -137848,8 +137849,8 @@ static T2526: [Op; 6] = [
     Op::Extract(14, 8, 32, Width::new(32)),
 ];
 
-/// Table 2527.
-static T2527: [Op; 6] = [
+/// Table 2529.
+static T2529: [Op; 6] = [
     Op::Extract(15, 1, 95, Width::new(1)),
     Op::Konst(16, Width::new(1), 0x1u128),
     Op::Cmp(17, CmpOp::Eq, 15, 16),
@@ -137858,11 +137859,11 @@ static T2527: [Op; 6] = [
     Op::Extract(20, 8, 64, Width::new(32)),
 ];
 
-/// Table 2528.
-static T2528: [Op; 2] = [Op::Not(1, 0), Op::Bin(2, BinOp::And, 1, 3)];
+/// Table 2530.
+static T2530: [Op; 2] = [Op::Not(1, 0), Op::Bin(2, BinOp::And, 1, 3)];
 
-/// Table 2529.
-static T2529: [Op; 15] = [
+/// Table 2531.
+static T2531: [Op; 15] = [
     Op::Extract(4, 2, 31, Width::new(1)),
     Op::Set(regs::SF, 4),
     Op::Konst(5, Width::new(32), 0x0u128),
@@ -137880,20 +137881,20 @@ static T2529: [Op; 15] = [
     Op::Extract(13, 11, 0, Width::new(4)),
 ];
 
-/// Table 2530.
-static T2530: [Op; 2] = [
+/// Table 2532.
+static T2532: [Op; 2] = [
     Op::Extract(5, 1, 64, Width::new(64)),
     Op::Extract(6, 3, 64, Width::new(64)),
 ];
 
-/// Table 2531.
-static T2531: [Op; 2] = [
+/// Table 2533.
+static T2533: [Op; 2] = [
     Op::Extract(8, 9, 0, Width::new(64)),
     Op::Extract(10, 11, 0, Width::new(64)),
 ];
 
-/// Table 2532.
-static T2532: [Op; 5] = [
+/// Table 2534.
+static T2534: [Op; 5] = [
     Op::Konst(13, Width::new(64), 0x0u128),
     Op::Concat(14, 13, 12),
     Op::Concat(15, 7, 4),
@@ -137901,16 +137902,16 @@ static T2532: [Op; 5] = [
     Op::Extract(17, 11, 64, Width::new(64)),
 ];
 
-/// Table 2533.
-static T2533: [Op; 4] = [
+/// Table 2535.
+static T2535: [Op; 4] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Konst(3, Width::new(128), 0u128),
     Op::Bin(4, BinOp::LShr, 5, 3),
 ];
 
-/// Table 2534.
-static T2534: [Op; 13] = [
+/// Table 2536.
+static T2536: [Op; 13] = [
     Op::Konst(7, Width::new(128), 0x0u128),
     Op::Bin(8, BinOp::Sub, 6, 7),
     Op::Bin(9, BinOp::Sub, 7, 6),
@@ -137926,8 +137927,8 @@ static T2534: [Op; 13] = [
     Op::Bin(19, BinOp::Or, 12, 18),
 ];
 
-/// Table 2535.
-static T2535: [Op; 18] = [
+/// Table 2537.
+static T2537: [Op; 18] = [
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Extract(4, 5, 0, Width::new(64)),
     Op::Extract(6, 0, 63, Width::new(1)),
@@ -137948,8 +137949,8 @@ static T2535: [Op; 18] = [
     Op::Extract(23, 1, 127, Width::new(1)),
 ];
 
-/// Table 2536.
-static T2536: [Op; 14] = [
+/// Table 2538.
+static T2538: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
@@ -137966,14 +137967,14 @@ static T2536: [Op; 14] = [
     Op::Concat(27, 28, 25),
 ];
 
-/// Table 2537.
-static T2537: [Op; 2] = [
+/// Table 2539.
+static T2539: [Op; 2] = [
     Op::Konst(0, Width::new(16), 0xffffu128),
     Op::Concat(1, 0, 2),
 ];
 
-/// Table 2538.
-static T2538: [Op; 11] = [
+/// Table 2540.
+static T2540: [Op; 11] = [
     Op::Get(3, regs::FSW),
     Op::Extract(4, 3, 14, Width::new(2)),
     Op::Konst(5, Width::new(3), 0x0u128),
@@ -137987,8 +137988,8 @@ static T2538: [Op; 11] = [
     Op::Set(regs::MMX_LAST, 10),
 ];
 
-/// Table 2539.
-static T2539: [Op; 14] = [
+/// Table 2541.
+static T2541: [Op; 14] = [
     Op::Set(regs::ZF, 0),
     Op::Extract(1, 2, 4, Width::new(4)),
     Op::Extract(3, 2, 0, Width::new(4)),
@@ -138005,15 +138006,15 @@ static T2539: [Op; 14] = [
     Op::Bin(13, BinOp::Sub, 12, 14),
 ];
 
-/// Table 2540.
-static T2540: [Op; 3] = [
+/// Table 2542.
+static T2542: [Op; 3] = [
     Op::Bin(3, BinOp::Add, 4, 2),
     Op::Extract(5, 3, 0, Width::new(32)),
     Op::Zext(6, 5, Width::new(64)),
 ];
 
-/// Table 2541.
-static T2541: [Op; 7] = [
+/// Table 2543.
+static T2543: [Op; 7] = [
     Op::Extract(8, 7, 0, Width::new(32)),
     Op::Sext(9, 8, Width::W128),
     Op::Cmp(10, CmpOp::Slt, 0, 9),
@@ -138023,8 +138024,8 @@ static T2541: [Op; 7] = [
     Op::Or(14, 10, 13),
 ];
 
-/// Table 2542.
-static T2542: [Op; 7] = [
+/// Table 2544.
+static T2544: [Op; 7] = [
     Op::Extract(8, 7, 0, Width::new(16)),
     Op::Sext(9, 8, Width::W128),
     Op::Cmp(10, CmpOp::Slt, 0, 9),
@@ -138034,30 +138035,30 @@ static T2542: [Op; 7] = [
     Op::Or(14, 10, 13),
 ];
 
-/// Table 2543.
-static T2543: [Op; 2] = [
+/// Table 2545.
+static T2545: [Op; 2] = [
     Op::Extract(3, 0, 0, Width::new(16)),
     Op::Zext(4, 3, Width::new(64)),
 ];
 
-/// Table 2544.
-static T2544: [Op; 2] = [
+/// Table 2546.
+static T2546: [Op; 2] = [
     Op::Extract(5, 0, 0, Width::new(32)),
     Op::Zext(6, 5, Width::new(64)),
 ];
 
-/// Table 2545.
-static T2545: [Op; 2] = [Op::Bin(0, BinOp::Shl, 1, 2), Op::Bin(3, BinOp::Or, 4, 0)];
+/// Table 2547.
+static T2547: [Op; 2] = [Op::Bin(0, BinOp::Shl, 1, 2), Op::Bin(3, BinOp::Or, 4, 0)];
 
-/// Table 2546.
-static T2546: [Op; 3] = [
+/// Table 2548.
+static T2548: [Op; 3] = [
     Op::Bin(6, BinOp::Add, 7, 5),
     Op::Extract(8, 6, 0, Width::new(32)),
     Op::Zext(9, 8, Width::new(64)),
 ];
 
-/// Table 2547.
-static T2547: [Op; 7] = [
+/// Table 2549.
+static T2549: [Op; 7] = [
     Op::Get(10, regs::OF),
     Op::Set(regs::OF, 10),
     Op::Get(11, regs::SF),
@@ -138067,16 +138068,16 @@ static T2547: [Op; 7] = [
     Op::Get(13, regs::PF),
 ];
 
-/// Table 2548.
-static T2548: [Op; 4] = [
+/// Table 2550.
+static T2550: [Op; 4] = [
     Op::Konst(2, Width::new(128), 0u128),
     Op::Bin(3, BinOp::LShr, 0, 2),
     Op::Konst(4, Width::new(128), 0u128),
     Op::Bin(5, BinOp::LShr, 1, 4),
 ];
 
-/// Table 2549.
-static T2549: [Op; 9] = [
+/// Table 2551.
+static T2551: [Op; 9] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Extract(3, 0, 2, Width::new(2)),
     Op::Extract(4, 0, 0, Width::new(2)),
@@ -138088,22 +138089,22 @@ static T2549: [Op; 9] = [
     Op::Set(regs::PF, 9),
 ];
 
-/// Table 2550.
-static T2550: [Op; 3] = [
+/// Table 2552.
+static T2552: [Op; 3] = [
     Op::Bin(11, BinOp::Add, 12, 10),
     Op::Extract(13, 11, 0, Width::new(32)),
     Op::Zext(14, 13, Width::new(64)),
 ];
 
-/// Table 2551.
-static T2551: [Op; 3] = [
+/// Table 2553.
+static T2553: [Op; 3] = [
     Op::Set(regs::FOP, 0),
     Op::Extract(1, 2, 0, Width::new(32)),
     Op::Set(regs::FDP, 1),
 ];
 
-/// Table 2552.
-static T2552: [Op; 14] = [
+/// Table 2554.
+static T2554: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(14)),
     Op::Concat(5, 0, 3),
@@ -138120,14 +138121,14 @@ static T2552: [Op; 14] = [
     Op::Not(16, 17),
 ];
 
-/// Table 2553.
-static T2553: [Op; 2] = [
+/// Table 2555.
+static T2555: [Op; 2] = [
     Op::Bin(2, BinOp::Add, 0, 1),
     Op::Extract(3, 2, 0, Width::new(32)),
 ];
 
-/// Table 2554.
-static T2554: [Op; 14] = [
+/// Table 2556.
+static T2556: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -138144,8 +138145,8 @@ static T2554: [Op; 14] = [
     Op::Sext(18, 17, Width::new(16)),
 ];
 
-/// Table 2555.
-static T2555: [Op; 14] = [
+/// Table 2557.
+static T2557: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -138162,8 +138163,8 @@ static T2555: [Op; 14] = [
     Op::Sext(18, 17, Width::new(16)),
 ];
 
-/// Table 2556.
-static T2556: [Op; 14] = [
+/// Table 2558.
+static T2558: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -138180,8 +138181,8 @@ static T2556: [Op; 14] = [
     Op::Extract(18, 5, 0, Width::new(112)),
 ];
 
-/// Table 2557.
-static T2557: [Op; 14] = [
+/// Table 2559.
+static T2559: [Op; 14] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Concat(2, 3, 0),
     Op::Konst(4, Width::new(128), 96u128),
@@ -138198,8 +138199,8 @@ static T2557: [Op; 14] = [
     Op::Concat(17, 15, 16),
 ];
 
-/// Table 2558.
-static T2558: [Op; 14] = [
+/// Table 2560.
+static T2560: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -138216,8 +138217,8 @@ static T2558: [Op; 14] = [
     Op::Select(18, 17, 13, 9),
 ];
 
-/// Table 2559.
-static T2559: [Op; 14] = [
+/// Table 2561.
+static T2561: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -138234,8 +138235,8 @@ static T2559: [Op; 14] = [
     Op::Select(18, 17, 13, 9),
 ];
 
-/// Table 2560.
-static T2560: [Op; 14] = [
+/// Table 2562.
+static T2562: [Op; 14] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(32)),
     Op::Extract(4, 5, 0, Width::new(16)),
@@ -138252,8 +138253,8 @@ static T2560: [Op; 14] = [
     Op::Extract(16, 15, 0, Width::new(32)),
 ];
 
-/// Table 2561.
-static T2561: [Op; 14] = [
+/// Table 2563.
+static T2563: [Op; 14] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(16)),
     Op::Bin(4, BinOp::Sub, 5, 3),
@@ -138270,8 +138271,8 @@ static T2561: [Op; 14] = [
     Op::Bin(18, BinOp::Sub, 14, 17),
 ];
 
-/// Table 2562.
-static T2562: [Op; 14] = [
+/// Table 2564.
+static T2564: [Op; 14] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(16)),
     Op::Bin(4, BinOp::Add, 5, 3),
@@ -138288,8 +138289,8 @@ static T2562: [Op; 14] = [
     Op::Bin(18, BinOp::Add, 14, 17),
 ];
 
-/// Table 2563.
-static T2563: [Op; 14] = [
+/// Table 2565.
+static T2565: [Op; 14] = [
     Op::Sext(0, 1, Width::new(16)),
     Op::Bin(2, BinOp::Xor, 3, 0),
     Op::Bin(4, BinOp::Sub, 2, 0),
@@ -138306,20 +138307,20 @@ static T2563: [Op; 14] = [
     Op::Bin(17, BinOp::Sub, 16, 15),
 ];
 
-/// Table 2564.
-static T2564: [Op; 2] = [
+/// Table 2566.
+static T2566: [Op; 2] = [
     Op::Zext(6, 5, Width::new(128)),
     Op::Extract(7, 6, 0, Width::new(32)),
 ];
 
-/// Table 2565.
-static T2565: [Op; 2] = [
+/// Table 2567.
+static T2567: [Op; 2] = [
     Op::Zext(6, 5, Width::new(128)),
     Op::Extract(7, 6, 0, Width::new(64)),
 ];
 
-/// Table 2566.
-static T2566: [Op; 14] = [
+/// Table 2568.
+static T2568: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -138336,8 +138337,8 @@ static T2566: [Op; 14] = [
     Op::Select(18, 17, 13, 9),
 ];
 
-/// Table 2567.
-static T2567: [Op; 14] = [
+/// Table 2569.
+static T2569: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -138354,8 +138355,8 @@ static T2567: [Op; 14] = [
     Op::Select(18, 17, 13, 9),
 ];
 
-/// Table 2568.
-static T2568: [Op; 5] = [
+/// Table 2570.
+static T2570: [Op; 5] = [
     Op::Konst(6, Width::new(64), 0x0u128),
     Op::Concat(7, 6, 5),
     Op::Konst(8, Width::new(128), 64u128),
@@ -138363,14 +138364,14 @@ static T2568: [Op; 5] = [
     Op::Extract(10, 9, 0, Width::new(64)),
 ];
 
-/// Table 2569.
-static T2569: [Op; 2] = [
+/// Table 2571.
+static T2571: [Op; 2] = [
     Op::Extract(13, 7, 0, Width::new(64)),
     Op::Concat(14, 12, 13),
 ];
 
-/// Table 2570.
-static T2570: [Op; 6] = [
+/// Table 2572.
+static T2572: [Op; 6] = [
     Op::Bin(2, BinOp::Add, 0, 1),
     Op::Extract(3, 2, 0, Width::new(32)),
     Op::Zext(4, 3, Width::new(64)),
@@ -138379,8 +138380,8 @@ static T2570: [Op; 6] = [
     Op::Bin(7, BinOp::SRem, 5, 6),
 ];
 
-/// Table 2571.
-static T2571: [Op; 13] = [
+/// Table 2573.
+static T2573: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Extract(2, 1, 16, Width::new(1)),
     Op::Extract(3, 0, 15, Width::new(1)),
@@ -138396,22 +138397,22 @@ static T2571: [Op; 13] = [
     Op::Concat(14, 15, 13),
 ];
 
-/// Table 2572.
-static T2572: [Op; 3] = [
+/// Table 2574.
+static T2574: [Op; 3] = [
     Op::Bin(2, BinOp::Add, 1, 0),
     Op::Extract(3, 2, 0, Width::new(32)),
     Op::Zext(4, 3, Width::new(64)),
 ];
 
-/// Table 2573.
-static T2573: [Op; 3] = [
+/// Table 2575.
+static T2575: [Op; 3] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(9)),
     Op::Concat(5, 0, 3),
 ];
 
-/// Table 2574.
-static T2574: [Op; 8] = [
+/// Table 2576.
+static T2576: [Op; 8] = [
     Op::Bin(1, BinOp::Add, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
     Op::Zext(4, 3, Width::new(64)),
@@ -138422,14 +138423,14 @@ static T2574: [Op; 8] = [
     Op::Cmp(9, CmpOp::Ne, 7, 8),
 ];
 
-/// Table 2575.
-static T2575: [Op; 2] = [
+/// Table 2577.
+static T2577: [Op; 2] = [
     Op::Bin(12, BinOp::Add, 2, 11),
     Op::Extract(13, 12, 0, Width::new(32)),
 ];
 
-/// Table 2576.
-static T2576: [Op; 5] = [
+/// Table 2578.
+static T2578: [Op; 5] = [
     Op::And(0, 1, 2),
     Op::Konst(3, Width::new(128), 2u128),
     Op::Cmp(4, CmpOp::Eq, 5, 3),
@@ -138437,19 +138438,19 @@ static T2576: [Op; 5] = [
     Op::Konst(7, Width::new(1), 0x1u128),
 ];
 
-/// Table 2577.
-static T2577: [Op; 4] = [
+/// Table 2579.
+static T2579: [Op; 4] = [
     Op::Or(10, 11, 6),
     Op::Or(12, 13, 10),
     Op::Or(14, 15, 12),
     Op::Konst(16, Width::new(1), 0x0u128),
 ];
 
-/// Table 2578.
-static T2578: [Op; 2] = [Op::Konst(6, Width::new(64), 0x0u128), Op::Concat(7, 6, 5)];
+/// Table 2580.
+static T2580: [Op; 2] = [Op::Konst(6, Width::new(64), 0x0u128), Op::Concat(7, 6, 5)];
 
-/// Table 2579.
-static T2579: [Op; 14] = [
+/// Table 2581.
+static T2581: [Op; 14] = [
     Op::Extract(0, 1, 96, Width::new(32)),
     Op::Extract(2, 3, 127, Width::new(1)),
     Op::Sext(4, 2, Width::new(32)),
@@ -138466,14 +138467,14 @@ static T2579: [Op; 14] = [
     Op::Extract(15, 3, 31, Width::new(1)),
 ];
 
-/// Table 2580.
-static T2580: [Op; 2] = [
+/// Table 2582.
+static T2582: [Op; 2] = [
     Op::Bin(3, BinOp::Add, 0, 2),
     Op::Extract(4, 3, 0, Width::new(32)),
 ];
 
-/// Table 2581.
-static T2581: [Op; 14] = [
+/// Table 2583.
+static T2583: [Op; 14] = [
     Op::Extract(0, 1, 7, Width::new(1)),
     Op::Set(regs::SF, 0),
     Op::Konst(2, Width::new(1), 0x0u128),
@@ -138490,8 +138491,8 @@ static T2581: [Op; 14] = [
     Op::Bin(12, BinOp::Xor, 10, 11),
 ];
 
-/// Table 2582.
-static T2582: [Op; 14] = [
+/// Table 2584.
+static T2584: [Op; 14] = [
     Op::Get(0, regs::FTW),
     Op::Get(1, regs::FSW),
     Op::Extract(2, 1, 11, Width::new(3)),
@@ -138508,8 +138509,8 @@ static T2582: [Op; 14] = [
     Op::Cmp(13, CmpOp::Eq, 11, 12),
 ];
 
-/// Table 2583.
-static T2583: [Op; 14] = [
+/// Table 2585.
+static T2585: [Op; 14] = [
     Op::Select(0, 1, 2, 3),
     Op::Zext(4, 0, Width::new(16)),
     Op::Konst(5, Width::new(128), 14u128),
@@ -138526,16 +138527,16 @@ static T2583: [Op; 14] = [
     Op::Concat(22, 23, 20),
 ];
 
-/// Table 2584.
-static T2584: [Op; 4] = [
+/// Table 2586.
+static T2586: [Op; 4] = [
     Op::Konst(0, Width::new(1), 0x1u128),
     Op::Concat(1, 2, 0),
     Op::Extract(3, 4, 0, Width::new(6)),
     Op::Concat(5, 1, 3),
 ];
 
-/// Table 2585.
-static T2585: [Op; 8] = [
+/// Table 2587.
+static T2587: [Op; 8] = [
     Op::Not(7, 8),
     Op::And(9, 6, 7),
     Op::Get(10, regs::FSW),
@@ -138546,8 +138547,8 @@ static T2585: [Op; 8] = [
     Op::Concat(15, 13, 14),
 ];
 
-/// Table 2586.
-static T2586: [Op; 14] = [
+/// Table 2588.
+static T2588: [Op; 14] = [
     Op::Extract(0, 1, 15, Width::new(1)),
     Op::Konst(2, Width::new(1), 0x1u128),
     Op::Concat(3, 0, 2),
@@ -138564,8 +138565,8 @@ static T2586: [Op; 14] = [
     Op::Extract(14, 10, 0, Width::new(8)),
 ];
 
-/// Table 2587.
-static T2587: [Op; 7] = [
+/// Table 2589.
+static T2589: [Op; 7] = [
     Op::Konst(5, Width::new(128), 2u128),
     Op::Bin(6, BinOp::Mul, 5, 7),
     Op::Konst(8, Width::new(16), 0x3u128),
@@ -138575,15 +138576,15 @@ static T2587: [Op; 7] = [
     Op::Bin(12, BinOp::And, 11, 10),
 ];
 
-/// Table 2588.
-static T2588: [Op; 3] = [
+/// Table 2590.
+static T2590: [Op; 3] = [
     Op::Konst(13, Width::new(1), 1u128),
     Op::Konst(14, Width::new(1), 0u128),
     Op::Select(15, 16, 13, 14),
 ];
 
-/// Table 2589.
-static T2589: [Op; 6] = [
+/// Table 2591.
+static T2591: [Op; 6] = [
     Op::Konst(14, Width::new(80), 0xffffc000000000000000u128),
     Op::Select(15, 7, 14, 12),
     Op::Get(16, regs::FSW),
@@ -138592,8 +138593,8 @@ static T2589: [Op; 6] = [
     Op::Konst(19, Width::new(128), 0u128),
 ];
 
-/// Table 2590.
-static T2590: [Op; 5] = [
+/// Table 2592.
+static T2592: [Op; 5] = [
     Op::Konst(14, Width::new(80), 0xffffc000000000000000u128),
     Op::Select(15, 7, 14, 12),
     Op::Get(16, regs::FSW),
@@ -138601,15 +138602,15 @@ static T2590: [Op; 5] = [
     Op::Zext(18, 17, Width::W128),
 ];
 
-/// Table 2591.
-static T2591: [Op; 3] = [
+/// Table 2593.
+static T2593: [Op; 3] = [
     Op::Get(0, regs::FSW),
     Op::Extract(1, 0, 11, Width::new(3)),
     Op::Zext(2, 1, Width::W128),
 ];
 
-/// Table 2592.
-static T2592: [Op; 8] = [
+/// Table 2594.
+static T2594: [Op; 8] = [
     Op::Bin(4, BinOp::Add, 2, 3),
     Op::Extract(5, 4, 0, Width::new(3)),
     Op::Zext(6, 5, Width::W128),
@@ -138620,32 +138621,15 @@ static T2592: [Op; 8] = [
     Op::Get(11, regs::FTW),
 ];
 
-/// Table 2593.
-static T2593: [Op; 2] = [
-    Op::Konst(1, Width::new(32), 0x1u128),
-    Op::Bin(2, BinOp::Sub, 0, 1),
-];
-
-/// Table 2594.
-static T2594: [Op; 7] = [
-    Op::Konst(4, Width::new(32), 0x0u128),
-    Op::Cmp(5, CmpOp::Ne, 3, 4),
-    Op::Get(6, regs::ZF),
-    Op::Konst(7, Width::new(1), 0x0u128),
-    Op::Cmp(8, CmpOp::Eq, 6, 7),
-    Op::Konst(9, Width::new(1), 0u128),
-    Op::Select(10, 5, 8, 9),
-];
-
 /// Table 2595.
 static T2595: [Op; 2] = [
-    Op::Konst(1, Width::new(16), 0x1u128),
+    Op::Konst(1, Width::new(32), 0x1u128),
     Op::Bin(2, BinOp::Sub, 0, 1),
 ];
 
 /// Table 2596.
 static T2596: [Op; 7] = [
-    Op::Konst(4, Width::new(16), 0x0u128),
+    Op::Konst(4, Width::new(32), 0x0u128),
     Op::Cmp(5, CmpOp::Ne, 3, 4),
     Op::Get(6, regs::ZF),
     Op::Konst(7, Width::new(1), 0x0u128),
@@ -138655,7 +138639,24 @@ static T2596: [Op; 7] = [
 ];
 
 /// Table 2597.
-static T2597: [Op; 7] = [
+static T2597: [Op; 2] = [
+    Op::Konst(1, Width::new(16), 0x1u128),
+    Op::Bin(2, BinOp::Sub, 0, 1),
+];
+
+/// Table 2598.
+static T2598: [Op; 7] = [
+    Op::Konst(4, Width::new(16), 0x0u128),
+    Op::Cmp(5, CmpOp::Ne, 3, 4),
+    Op::Get(6, regs::ZF),
+    Op::Konst(7, Width::new(1), 0x0u128),
+    Op::Cmp(8, CmpOp::Eq, 6, 7),
+    Op::Konst(9, Width::new(1), 0u128),
+    Op::Select(10, 5, 8, 9),
+];
+
+/// Table 2599.
+static T2599: [Op; 7] = [
     Op::Konst(4, Width::new(32), 0x0u128),
     Op::Cmp(5, CmpOp::Ne, 3, 4),
     Op::Get(6, regs::ZF),
@@ -138665,8 +138666,8 @@ static T2597: [Op; 7] = [
     Op::Select(10, 5, 8, 9),
 ];
 
-/// Table 2598.
-static T2598: [Op; 7] = [
+/// Table 2600.
+static T2600: [Op; 7] = [
     Op::Konst(4, Width::new(16), 0x0u128),
     Op::Cmp(5, CmpOp::Ne, 3, 4),
     Op::Get(6, regs::ZF),
@@ -138676,37 +138677,37 @@ static T2598: [Op; 7] = [
     Op::Select(10, 5, 8, 9),
 ];
 
-/// Table 2599.
-static T2599: [Op; 3] = [
+/// Table 2601.
+static T2601: [Op; 3] = [
     Op::Bin(4, BinOp::Add, 5, 3),
     Op::Extract(6, 4, 0, Width::new(32)),
     Op::Zext(7, 6, Width::new(64)),
 ];
 
-/// Table 2600.
-static T2600: [Op; 3] = [
+/// Table 2602.
+static T2602: [Op; 3] = [
     Op::Bin(9, BinOp::Add, 5, 8),
     Op::Extract(10, 9, 0, Width::new(32)),
     Op::Zext(11, 10, Width::new(64)),
 ];
 
-/// Table 2601.
-static T2601: [Op; 2] = [
+/// Table 2603.
+static T2603: [Op; 2] = [
     Op::Konst(3, Width::new(32), 0x4u128),
     Op::Bin(4, BinOp::Sub, 2, 3),
 ];
 
-/// Table 2602.
-static T2602: [Op; 2] = [Op::Zext(7, 4, Width::new(64)), Op::Bin(8, BinOp::Add, 6, 7)];
+/// Table 2604.
+static T2604: [Op; 2] = [Op::Zext(6, 4, Width::new(64)), Op::Bin(7, BinOp::Add, 5, 6)];
 
-/// Table 2603.
-static T2603: [Op; 2] = [
+/// Table 2605.
+static T2605: [Op; 2] = [
     Op::Konst(3, Width::new(32), 0x2u128),
     Op::Bin(4, BinOp::Sub, 2, 3),
 ];
 
-/// Table 2604.
-static T2604: [Op; 7] = [
+/// Table 2606.
+static T2606: [Op; 7] = [
     Op::Extract(0, 1, 64, Width::new(32)),
     Op::Extract(2, 1, 64, Width::new(32)),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -138716,8 +138717,8 @@ static T2604: [Op; 7] = [
     Op::Concat(7, 0, 6),
 ];
 
-/// Table 2605.
-static T2605: [Op; 6] = [
+/// Table 2607.
+static T2607: [Op; 6] = [
     Op::Get(0, regs::FSW),
     Op::Extract(1, 0, 14, Width::new(2)),
     Op::Konst(2, Width::new(3), 0x0u128),
@@ -138726,8 +138727,8 @@ static T2605: [Op; 6] = [
     Op::Concat(5, 3, 4),
 ];
 
-/// Table 2606.
-static T2606: [Op; 11] = [
+/// Table 2608.
+static T2608: [Op; 11] = [
     Op::Konst(0, Width::new(16), 0xff80u128),
     Op::Select(1, 2, 0, 3),
     Op::Sext(4, 1, Width::new(17)),
@@ -138741,8 +138742,8 @@ static T2606: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2607.
-static T2607: [Op; 11] = [
+/// Table 2609.
+static T2609: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -138756,8 +138757,8 @@ static T2607: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2608.
-static T2608: [Op; 11] = [
+/// Table 2610.
+static T2610: [Op; 11] = [
     Op::Konst(0, Width::new(16), 0x0u128),
     Op::Select(1, 2, 0, 3),
     Op::Sext(4, 1, Width::new(17)),
@@ -138771,8 +138772,8 @@ static T2608: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2609.
-static T2609: [Op; 12] = [
+/// Table 2611.
+static T2611: [Op; 12] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Extract(3, 4, 96, Width::new(32)),
     Op::Concat(5, 3, 0),
@@ -138787,8 +138788,8 @@ static T2609: [Op; 12] = [
     Op::Zext(15, 14, Width::new(96)),
 ];
 
-/// Table 2610.
-static T2610: [Op; 6] = [
+/// Table 2612.
+static T2612: [Op; 6] = [
     Op::Bin(5, BinOp::LShr, 3, 4),
     Op::Konst(6, Width::new(64), 0x0u128),
     Op::Concat(7, 6, 5),
@@ -138797,8 +138798,8 @@ static T2610: [Op; 6] = [
     Op::Extract(10, 9, 0, Width::new(64)),
 ];
 
-/// Table 2611.
-static T2611: [Op; 11] = [
+/// Table 2613.
+static T2613: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -138812,24 +138813,24 @@ static T2611: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2612.
-static T2612: [Op; 2] = [Op::Set(regs::PF, 0), Op::Get(1, regs::AF)];
+/// Table 2614.
+static T2614: [Op; 2] = [Op::Set(regs::PF, 0), Op::Get(1, regs::AF)];
 
-/// Table 2613.
-static T2613: [Op; 3] = [
+/// Table 2615.
+static T2615: [Op; 3] = [
     Op::Bin(8, BinOp::Add, 9, 7),
     Op::Extract(10, 8, 0, Width::new(32)),
     Op::Zext(11, 10, Width::new(64)),
 ];
 
-/// Table 2614.
-static T2614: [Op; 2] = [
+/// Table 2616.
+static T2616: [Op; 2] = [
     Op::Bin(11, BinOp::Add, 2, 10),
     Op::Extract(12, 11, 0, Width::new(32)),
 ];
 
-/// Table 2615.
-static T2615: [Op; 7] = [
+/// Table 2617.
+static T2617: [Op; 7] = [
     Op::Bin(4, BinOp::Add, 5, 3),
     Op::Extract(6, 4, 0, Width::new(32)),
     Op::Zext(7, 6, Width::new(64)),
@@ -138839,14 +138840,14 @@ static T2615: [Op; 7] = [
     Op::Bin(11, BinOp::Add, 7, 10),
 ];
 
-/// Table 2616.
-static T2616: [Op; 2] = [
+/// Table 2618.
+static T2618: [Op; 2] = [
     Op::Konst(13, Width::new(64), 0x208u128),
     Op::Bin(14, BinOp::Add, 7, 13),
 ];
 
-/// Table 2617.
-static T2617: [Op; 14] = [
+/// Table 2619.
+static T2619: [Op; 14] = [
     Op::Set(regs::OF, 0),
     Op::Konst(1, Width::new(1), 0x0u128),
     Op::Set(regs::SF, 1),
@@ -138863,8 +138864,8 @@ static T2617: [Op; 14] = [
     Op::Extract(9, 10, 0, Width::new(64)),
 ];
 
-/// Table 2618.
-static T2618: [Op; 14] = [
+/// Table 2620.
+static T2620: [Op; 14] = [
     Op::Set(regs::OF, 0),
     Op::Konst(1, Width::new(1), 0x0u128),
     Op::Set(regs::SF, 1),
@@ -138881,29 +138882,29 @@ static T2618: [Op; 14] = [
     Op::Extract(9, 10, 0, Width::new(64)),
 ];
 
-/// Table 2619.
-static T2619: [Op; 3] = [
+/// Table 2621.
+static T2621: [Op; 3] = [
     Op::Bin(4, BinOp::LShr, 0, 3),
     Op::Extract(5, 4, 0, Width::new(1)),
     Op::Set(regs::CF, 5),
 ];
 
-/// Table 2620.
-static T2620: [Op; 3] = [
+/// Table 2622.
+static T2622: [Op; 3] = [
     Op::Bin(9, BinOp::LShr, 10, 8),
     Op::Extract(11, 9, 0, Width::new(1)),
     Op::Not(12, 11),
 ];
 
-/// Table 2621.
-static T2621: [Op; 3] = [
+/// Table 2623.
+static T2623: [Op; 3] = [
     Op::Zext(0, 1, Width::W128),
     Op::Extract(2, 0, 0, Width::new(64)),
     Op::Extract(3, 2, 0, Width::new(32)),
 ];
 
-/// Table 2622.
-static T2622: [Op; 10] = [
+/// Table 2624.
+static T2624: [Op; 10] = [
     Op::Konst(4, Width::new(32), 0x0u128),
     Op::Cmp(5, CmpOp::Ne, 6, 4),
     Op::Not(7, 5),
@@ -138916,15 +138917,15 @@ static T2622: [Op; 10] = [
     Op::Set(regs::SF, 10),
 ];
 
-/// Table 2623.
-static T2623: [Op; 3] = [
+/// Table 2625.
+static T2625: [Op; 3] = [
     Op::Zext(0, 1, Width::W128),
     Op::Extract(2, 0, 0, Width::new(64)),
     Op::Extract(3, 2, 0, Width::new(16)),
 ];
 
-/// Table 2624.
-static T2624: [Op; 10] = [
+/// Table 2626.
+static T2626: [Op; 10] = [
     Op::Konst(4, Width::new(16), 0x0u128),
     Op::Cmp(5, CmpOp::Ne, 6, 4),
     Op::Not(7, 5),
@@ -138937,42 +138938,42 @@ static T2624: [Op; 10] = [
     Op::Set(regs::SF, 10),
 ];
 
-/// Table 2625.
-static T2625: [Op; 2] = [Op::Sext(25, 23, Width::new(64)), Op::Concat(26, 27, 25)];
+/// Table 2627.
+static T2627: [Op; 2] = [Op::Sext(25, 23, Width::new(64)), Op::Concat(26, 27, 25)];
 
-/// Table 2626.
-static T2626: [Op; 2] = [
+/// Table 2628.
+static T2628: [Op; 2] = [
     Op::Bin(2, BinOp::And, 0, 1),
     Op::Zext(3, 4, Width::new(128)),
 ];
 
-/// Table 2627.
-static T2627: [Op; 2] = [Op::Bin(6, BinOp::Shl, 3, 5), Op::Bin(7, BinOp::Or, 2, 6)];
+/// Table 2629.
+static T2629: [Op; 2] = [Op::Bin(6, BinOp::Shl, 3, 5), Op::Bin(7, BinOp::Or, 2, 6)];
 
-/// Table 2628.
-static T2628: [Op; 4] = [
+/// Table 2630.
+static T2630: [Op; 4] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 4, 64, Width::new(64)),
     Op::Extract(5, 1, 64, Width::new(64)),
 ];
 
-/// Table 2629.
-static T2629: [Op; 2] = [
+/// Table 2631.
+static T2631: [Op; 2] = [
     Op::Extract(7, 4, 0, Width::new(64)),
     Op::Extract(8, 1, 0, Width::new(64)),
 ];
 
-/// Table 2630.
-static T2630: [Op; 4] = [
+/// Table 2632.
+static T2632: [Op; 4] = [
     Op::Extract(4, 3, 0, Width::new(64)),
     Op::Konst(5, Width::new(128), 64u128),
     Op::Cmp(6, CmpOp::Slt, 5, 2),
     Op::Konst(7, Width::new(128), 64u128),
 ];
 
-/// Table 2631.
-static T2631: [Op; 5] = [
+/// Table 2633.
+static T2633: [Op; 5] = [
     Op::Extract(3, 2, 0, Width::new(64)),
     Op::Konst(4, Width::new(128), 0u128),
     Op::Bin(5, BinOp::LShr, 1, 4),
@@ -138980,8 +138981,8 @@ static T2631: [Op; 5] = [
     Op::Bin(7, BinOp::LShr, 3, 6),
 ];
 
-/// Table 2632.
-static T2632: [Op; 14] = [
+/// Table 2634.
+static T2634: [Op; 14] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Konst(2, Width::new(128), 0u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -138998,8 +138999,8 @@ static T2632: [Op; 14] = [
     Op::Bin(16, BinOp::Add, 12, 15),
 ];
 
-/// Table 2633.
-static T2633: [Op; 11] = [
+/// Table 2635.
+static T2635: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Zext(2, 3, Width::new(9)),
     Op::Zext(4, 0, Width::new(9)),
@@ -139013,15 +139014,15 @@ static T2633: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2634.
-static T2634: [Op; 3] = [
+/// Table 2636.
+static T2636: [Op; 3] = [
     Op::Concat(5, 2, 4),
     Op::Konst(6, Width::new(64), 0x0u128),
     Op::Concat(7, 6, 5),
 ];
 
-/// Table 2635.
-static T2635: [Op; 14] = [
+/// Table 2637.
+static T2637: [Op; 14] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Konst(2, Width::new(128), 0u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139038,8 +139039,8 @@ static T2635: [Op; 14] = [
     Op::Bin(16, BinOp::Sub, 12, 15),
 ];
 
-/// Table 2636.
-static T2636: [Op; 11] = [
+/// Table 2638.
+static T2638: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Extract(2, 0, 7, Width::new(1)),
     Op::Sext(3, 2, Width::new(8)),
@@ -139053,14 +139054,14 @@ static T2636: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2637.
-static T2637: [Op; 2] = [
+/// Table 2639.
+static T2639: [Op; 2] = [
     Op::Zext(6, 5, Width::new(128)),
     Op::Extract(7, 6, 0, Width::new(16)),
 ];
 
-/// Table 2638.
-static T2638: [Op; 11] = [
+/// Table 2640.
+static T2640: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139074,8 +139075,8 @@ static T2638: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2639.
-static T2639: [Op; 11] = [
+/// Table 2641.
+static T2641: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139089,8 +139090,8 @@ static T2639: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2640.
-static T2640: [Op; 11] = [
+/// Table 2642.
+static T2642: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139104,8 +139105,8 @@ static T2640: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2641.
-static T2641: [Op; 11] = [
+/// Table 2643.
+static T2643: [Op; 11] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139119,8 +139120,8 @@ static T2641: [Op; 11] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2642.
-static T2642: [Op; 13] = [
+/// Table 2644.
+static T2644: [Op; 13] = [
     Op::Extract(1, 0, 96, Width::new(32)),
     Op::Konst(2, Width::new(128), 30u128),
     Op::Bin(3, BinOp::Shl, 1, 2),
@@ -139136,8 +139137,8 @@ static T2642: [Op; 13] = [
     Op::Concat(14, 10, 13),
 ];
 
-/// Table 2643.
-static T2643: [Op; 13] = [
+/// Table 2645.
+static T2645: [Op; 13] = [
     Op::Extract(1, 0, 96, Width::new(32)),
     Op::Extract(2, 0, 64, Width::new(32)),
     Op::Extract(3, 0, 32, Width::new(32)),
@@ -139153,8 +139154,8 @@ static T2643: [Op; 13] = [
     Op::Concat(14, 8, 13),
 ];
 
-/// Table 2644.
-static T2644: [Op; 13] = [
+/// Table 2646.
+static T2646: [Op; 13] = [
     Op::Bin(0, BinOp::Or, 1, 2),
     Op::Konst(3, Width::new(128), 22u128),
     Op::Bin(4, BinOp::LShr, 5, 3),
@@ -139170,40 +139171,40 @@ static T2644: [Op; 13] = [
     Op::Concat(20, 12, 19),
 ];
 
-/// Table 2645.
-static T2645: [Op; 2] = [
+/// Table 2647.
+static T2647: [Op; 2] = [
     Op::Bin(1, BinOp::And, 2, 0),
     Op::Zext(3, 4, Width::new(128)),
 ];
 
-/// Table 2646.
-static T2646: [Op; 2] = [Op::Bin(6, BinOp::Shl, 3, 5), Op::Bin(7, BinOp::Or, 1, 6)];
+/// Table 2648.
+static T2648: [Op; 2] = [Op::Bin(6, BinOp::Shl, 3, 5), Op::Bin(7, BinOp::Or, 1, 6)];
 
-/// Table 2647.
-static T2647: [Op; 3] = [
+/// Table 2649.
+static T2649: [Op; 3] = [
     Op::Konst(6, Width::new(96), 0x0u128),
     Op::Concat(7, 6, 5),
     Op::Konst(8, Width::new(128), 0x0u128),
 ];
 
-/// Table 2648.
-static T2648: [Op; 4] = [
+/// Table 2650.
+static T2650: [Op; 4] = [
     Op::Extract(2, 0, 0, Width::new(64)),
     Op::Konst(3, Width::new(64), 0x0u128),
     Op::Concat(4, 3, 2),
     Op::Extract(5, 1, 0, Width::new(64)),
 ];
 
-/// Table 2649.
-static T2649: [Op; 4] = [
+/// Table 2651.
+static T2651: [Op; 4] = [
     Op::Extract(2, 0, 64, Width::new(64)),
     Op::Konst(3, Width::new(64), 0x0u128),
     Op::Concat(4, 3, 2),
     Op::Extract(5, 1, 64, Width::new(64)),
 ];
 
-/// Table 2650.
-static T2650: [Op; 13] = [
+/// Table 2652.
+static T2652: [Op; 13] = [
     Op::Konst(0, Width::new(128), 32u128),
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
@@ -139219,8 +139220,8 @@ static T2650: [Op; 13] = [
     Op::Konst(13, Width::new(128), 0x0u128),
 ];
 
-/// Table 2651.
-static T2651: [Op; 12] = [
+/// Table 2653.
+static T2653: [Op; 12] = [
     Op::Konst(0, Width::new(16), 0xff80u128),
     Op::Select(1, 2, 0, 3),
     Op::Sext(4, 1, Width::new(17)),
@@ -139235,8 +139236,8 @@ static T2651: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2652.
-static T2652: [Op; 12] = [
+/// Table 2654.
+static T2654: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139251,8 +139252,8 @@ static T2652: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2653.
-static T2653: [Op; 12] = [
+/// Table 2655.
+static T2655: [Op; 12] = [
     Op::Konst(0, Width::new(16), 0x0u128),
     Op::Select(1, 2, 0, 3),
     Op::Sext(4, 1, Width::new(17)),
@@ -139267,8 +139268,8 @@ static T2653: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2654.
-static T2654: [Op; 12] = [
+/// Table 2656.
+static T2656: [Op; 12] = [
     Op::Sext(0, 1, Width::new(33)),
     Op::Konst(2, Width::new(33), 0x7fffu128),
     Op::Bin(3, BinOp::Sub, 2, 0),
@@ -139283,8 +139284,8 @@ static T2654: [Op; 12] = [
     Op::Concat(16, 7, 15),
 ];
 
-/// Table 2655.
-static T2655: [Op; 5] = [
+/// Table 2657.
+static T2657: [Op; 5] = [
     Op::Bin(2, BinOp::Add, 0, 1),
     Op::Extract(3, 2, 0, Width::new(32)),
     Op::Zext(4, 3, Width::new(64)),
@@ -139292,8 +139293,8 @@ static T2655: [Op; 5] = [
     Op::Konst(6, Width::new(128), 32u128),
 ];
 
-/// Table 2656.
-static T2656: [Op; 12] = [
+/// Table 2658.
+static T2658: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139308,72 +139309,72 @@ static T2656: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2657.
-static T2657: [Op; 2] = [
+/// Table 2659.
+static T2659: [Op; 2] = [
     Op::Extract(3, 4, 0, Width::new(64)),
     Op::Extract(5, 4, 64, Width::new(64)),
 ];
 
-/// Table 2658.
-static T2658: [Op; 3] = [
+/// Table 2660.
+static T2660: [Op; 3] = [
     Op::Concat(7, 0, 6),
     Op::Extract(8, 9, 0, Width::new(64)),
     Op::Extract(10, 9, 64, Width::new(64)),
 ];
 
-/// Table 2659.
-static T2659: [Op; 3] = [
+/// Table 2661.
+static T2661: [Op; 3] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(32)),
     Op::Extract(5, 4, 32, Width::new(32)),
 ];
 
-/// Table 2660.
-static T2660: [Op; 4] = [
+/// Table 2662.
+static T2662: [Op; 4] = [
     Op::Konst(7, Width::new(32), 0x0u128),
     Op::Concat(8, 7, 6),
     Op::Extract(9, 4, 64, Width::new(32)),
     Op::Extract(10, 4, 96, Width::new(32)),
 ];
 
-/// Table 2661.
-static T2661: [Op; 3] = [
+/// Table 2663.
+static T2663: [Op; 3] = [
     Op::Extract(12, 8, 0, Width::new(32)),
     Op::Concat(13, 11, 12),
     Op::Concat(14, 0, 13),
 ];
 
-/// Table 2662.
-static T2662: [Op; 3] = [
+/// Table 2664.
+static T2664: [Op; 3] = [
     Op::Bin(6, BinOp::Shl, 3, 5),
     Op::Bin(7, BinOp::Or, 1, 6),
     Op::Konst(8, Width::new(128), 0x0u128),
 ];
 
-/// Table 2663.
-static T2663: [Op; 2] = [Op::Concat(8, 7, 3), Op::Konst(9, Width::new(128), 0x0u128)];
+/// Table 2665.
+static T2665: [Op; 2] = [Op::Concat(8, 7, 3), Op::Konst(9, Width::new(128), 0x0u128)];
 
-/// Table 2664.
-static T2664: [Op; 2] = [
+/// Table 2666.
+static T2666: [Op; 2] = [
     Op::Extract(3, 4, 0, Width::new(64)),
     Op::Extract(5, 6, 0, Width::new(64)),
 ];
 
-/// Table 2665.
-static T2665: [Op; 3] = [
+/// Table 2667.
+static T2667: [Op; 3] = [
     Op::Concat(8, 0, 7),
     Op::Extract(9, 10, 64, Width::new(64)),
     Op::Extract(11, 12, 64, Width::new(64)),
 ];
 
-/// Table 2666.
-static T2666: [Op; 2] = [
+/// Table 2668.
+static T2668: [Op; 2] = [
     Op::Extract(14, 10, 0, Width::new(64)),
     Op::Extract(15, 12, 0, Width::new(64)),
 ];
 
-/// Table 2667.
-static T2667: [Op; 13] = [
+/// Table 2669.
+static T2669: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Bin(2, BinOp::LShr, 0, 3),
     Op::Extract(4, 1, 64, Width::new(64)),
@@ -139389,8 +139390,8 @@ static T2667: [Op; 13] = [
     Op::Concat(15, 13, 14),
 ];
 
-/// Table 2668.
-static T2668: [Op; 14] = [
+/// Table 2670.
+static T2670: [Op; 14] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Bin(4, BinOp::Add, 0, 2),
@@ -139407,8 +139408,8 @@ static T2668: [Op; 14] = [
     Op::Extract(17, 11, 64, Width::new(64)),
 ];
 
-/// Table 2669.
-static T2669: [Op; 12] = [
+/// Table 2671.
+static T2671: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Zext(2, 3, Width::new(9)),
     Op::Zext(4, 0, Width::new(9)),
@@ -139423,19 +139424,19 @@ static T2669: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2670.
-static T2670: [Op; 4] = [
+/// Table 2672.
+static T2672: [Op; 4] = [
     Op::Konst(3, Width::new(64), 0x0u128),
     Op::Concat(4, 3, 2),
     Op::Concat(5, 6, 7),
     Op::Extract(8, 1, 96, Width::new(32)),
 ];
 
-/// Table 2671.
-static T2671: [Op; 2] = [Op::Extract(10, 4, 0, Width::new(64)), Op::Concat(11, 9, 10)];
+/// Table 2673.
+static T2673: [Op; 2] = [Op::Extract(10, 4, 0, Width::new(64)), Op::Concat(11, 9, 10)];
 
-/// Table 2672.
-static T2672: [Op; 13] = [
+/// Table 2674.
+static T2674: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Bin(2, BinOp::Shl, 0, 3),
     Op::Extract(4, 1, 64, Width::new(64)),
@@ -139451,8 +139452,8 @@ static T2672: [Op; 13] = [
     Op::Concat(15, 13, 14),
 ];
 
-/// Table 2673.
-static T2673: [Op; 14] = [
+/// Table 2675.
+static T2675: [Op; 14] = [
     Op::Extract(0, 1, 0, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Bin(4, BinOp::Sub, 0, 2),
@@ -139469,8 +139470,8 @@ static T2673: [Op; 14] = [
     Op::Extract(17, 11, 64, Width::new(64)),
 ];
 
-/// Table 2674.
-static T2674: [Op; 12] = [
+/// Table 2676.
+static T2676: [Op; 12] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(32)),
     Op::Extract(5, 4, 32, Width::new(32)),
@@ -139485,8 +139486,8 @@ static T2674: [Op; 12] = [
     Op::Concat(14, 0, 13),
 ];
 
-/// Table 2675.
-static T2675: [Op; 12] = [
+/// Table 2677.
+static T2677: [Op; 12] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(32)),
     Op::Extract(5, 4, 32, Width::new(32)),
@@ -139501,8 +139502,8 @@ static T2675: [Op; 12] = [
     Op::Concat(14, 0, 13),
 ];
 
-/// Table 2676.
-static T2676: [Op; 12] = [
+/// Table 2678.
+static T2678: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Extract(2, 0, 7, Width::new(1)),
     Op::Sext(3, 2, Width::new(8)),
@@ -139517,8 +139518,8 @@ static T2676: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2677.
-static T2677: [Op; 14] = [
+/// Table 2679.
+static T2679: [Op; 14] = [
     Op::Bin(0, BinOp::And, 1, 2),
     Op::Konst(3, Width::new(128), 0x0u128),
     Op::Cmp(4, CmpOp::Ne, 0, 3),
@@ -139535,8 +139536,8 @@ static T2677: [Op; 14] = [
     Op::Konst(12, Width::new(1), 0x0u128),
 ];
 
-/// Table 2678.
-static T2678: [Op; 5] = [
+/// Table 2680.
+static T2680: [Op; 5] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Konst(2, Width::new(64), 0x0u128),
     Op::Concat(3, 2, 1),
@@ -139544,8 +139545,8 @@ static T2678: [Op; 5] = [
     Op::Extract(5, 3, 0, Width::new(64)),
 ];
 
-/// Table 2679.
-static T2679: [Op; 14] = [
+/// Table 2681.
+static T2681: [Op; 14] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Bin(3, BinOp::Sub, 0, 2),
     Op::Extract(4, 5, 64, Width::new(32)),
@@ -139562,8 +139563,8 @@ static T2679: [Op; 14] = [
     Op::Concat(18, 13, 17),
 ];
 
-/// Table 2680.
-static T2680: [Op; 13] = [
+/// Table 2682.
+static T2682: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Sext(2, 0, Width::new(64)),
     Op::Extract(3, 1, 8, Width::new(8)),
@@ -139579,8 +139580,8 @@ static T2680: [Op; 13] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2681.
-static T2681: [Op; 13] = [
+/// Table 2683.
+static T2683: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Sext(2, 0, Width::new(64)),
     Op::Extract(3, 1, 16, Width::new(16)),
@@ -139596,8 +139597,8 @@ static T2681: [Op; 13] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2682.
-static T2682: [Op; 13] = [
+/// Table 2684.
+static T2684: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Sext(2, 0, Width::new(64)),
     Op::Extract(3, 1, 32, Width::new(32)),
@@ -139613,8 +139614,8 @@ static T2682: [Op; 13] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2683.
-static T2683: [Op; 12] = [
+/// Table 2685.
+static T2685: [Op; 12] = [
     Op::Sext(0, 1, Width::new(33)),
     Op::Konst(2, Width::new(33), 0xffffu128),
     Op::Bin(3, BinOp::Sub, 2, 0),
@@ -139629,16 +139630,16 @@ static T2683: [Op; 12] = [
     Op::Concat(16, 7, 15),
 ];
 
-/// Table 2684.
-static T2684: [Op; 4] = [
+/// Table 2686.
+static T2686: [Op; 4] = [
     Op::Bin(4, BinOp::Add, 0, 3),
     Op::Extract(5, 4, 0, Width::new(32)),
     Op::Zext(6, 5, Width::new(64)),
     Op::Konst(7, Width::new(64), 0x10u128),
 ];
 
-/// Table 2685.
-static T2685: [Op; 13] = [
+/// Table 2687.
+static T2687: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Zext(2, 0, Width::new(64)),
     Op::Extract(3, 1, 8, Width::new(8)),
@@ -139654,8 +139655,8 @@ static T2685: [Op; 13] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2686.
-static T2686: [Op; 13] = [
+/// Table 2688.
+static T2688: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Zext(2, 0, Width::new(64)),
     Op::Extract(3, 1, 16, Width::new(16)),
@@ -139671,8 +139672,8 @@ static T2686: [Op; 13] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2687.
-static T2687: [Op; 13] = [
+/// Table 2689.
+static T2689: [Op; 13] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Zext(2, 0, Width::new(64)),
     Op::Extract(3, 1, 32, Width::new(32)),
@@ -139688,8 +139689,8 @@ static T2687: [Op; 13] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2688.
-static T2688: [Op; 12] = [
+/// Table 2690.
+static T2690: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139704,8 +139705,8 @@ static T2688: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2689.
-static T2689: [Op; 12] = [
+/// Table 2691.
+static T2691: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139720,8 +139721,8 @@ static T2689: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2690.
-static T2690: [Op; 12] = [
+/// Table 2692.
+static T2692: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139736,8 +139737,8 @@ static T2690: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2691.
-static T2691: [Op; 12] = [
+/// Table 2693.
+static T2693: [Op; 12] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Konst(2, Width::new(128), 96u128),
     Op::Bin(3, BinOp::LShr, 4, 2),
@@ -139752,8 +139753,8 @@ static T2691: [Op; 12] = [
     Op::Konst(14, Width::new(128), 0x0u128),
 ];
 
-/// Table 2692.
-static T2692: [Op; 14] = [
+/// Table 2694.
+static T2694: [Op; 14] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 0, 104, Width::new(24)),
     Op::Concat(4, 3, 5),
@@ -139770,8 +139771,8 @@ static T2692: [Op; 14] = [
     Op::Extract(16, 15, 0, Width::new(120)),
 ];
 
-/// Table 2693.
-static T2693: [Op; 6] = [
+/// Table 2695.
+static T2695: [Op; 6] = [
     Op::Extract(0, 1, 63, Width::new(1)),
     Op::Konst(2, Width::new(1), 0x1u128),
     Op::Cmp(3, CmpOp::Eq, 0, 2),
@@ -139780,8 +139781,8 @@ static T2693: [Op; 6] = [
     Op::Extract(7, 8, 0, Width::new(64)),
 ];
 
-/// Table 2694.
-static T2694: [Op; 6] = [
+/// Table 2696.
+static T2696: [Op; 6] = [
     Op::Extract(9, 1, 127, Width::new(1)),
     Op::Konst(10, Width::new(1), 0x1u128),
     Op::Cmp(11, CmpOp::Eq, 9, 10),
@@ -139790,8 +139791,8 @@ static T2694: [Op; 6] = [
     Op::Extract(14, 8, 64, Width::new(64)),
 ];
 
-/// Table 2695.
-static T2695: [Op; 9] = [
+/// Table 2697.
+static T2697: [Op; 9] = [
     Op::Extract(1, 0, 0, Width::new(5)),
     Op::Zext(2, 1, Width::W128),
     Op::Extract(3, 4, 31, Width::new(1)),
@@ -139803,8 +139804,8 @@ static T2695: [Op; 9] = [
     Op::Bin(10, BinOp::Xor, 9, 5),
 ];
 
-/// Table 2696.
-static T2696: [Op; 5] = [
+/// Table 2698.
+static T2698: [Op; 5] = [
     Op::Extract(3, 4, 64, Width::new(32)),
     Op::Concat(5, 3, 0),
     Op::Extract(6, 4, 0, Width::new(32)),
@@ -139812,24 +139813,24 @@ static T2696: [Op; 5] = [
     Op::Extract(9, 10, 96, Width::new(32)),
 ];
 
-/// Table 2697.
-static T2697: [Op; 4] = [
+/// Table 2699.
+static T2699: [Op; 4] = [
     Op::Extract(12, 5, 0, Width::new(32)),
     Op::Concat(13, 6, 14),
     Op::Concat(15, 12, 13),
     Op::Concat(16, 11, 15),
 ];
 
-/// Table 2698.
-static T2698: [Op; 4] = [
+/// Table 2700.
+static T2700: [Op; 4] = [
     Op::Konst(11, Width::new(64), 0x0u128),
     Op::Concat(12, 11, 10),
     Op::Concat(13, 6, 3),
     Op::Extract(14, 8, 64, Width::new(64)),
 ];
 
-/// Table 2699.
-static T2699: [Op; 12] = [
+/// Table 2701.
+static T2701: [Op; 12] = [
     Op::Select(0, 1, 2, 3),
     Op::Extract(4, 5, 64, Width::new(32)),
     Op::Concat(6, 4, 0),
@@ -139844,8 +139845,8 @@ static T2699: [Op; 12] = [
     Op::Concat(19, 14, 18),
 ];
 
-/// Table 2700.
-static T2700: [Op; 10] = [
+/// Table 2702.
+static T2702: [Op; 10] = [
     Op::Extract(0, 1, 14, Width::new(2)),
     Op::Konst(2, Width::new(3), 0x0u128),
     Op::Concat(3, 0, 2),
@@ -139858,17 +139859,17 @@ static T2700: [Op; 10] = [
     Op::Set(regs::MMX_LAST, 7),
 ];
 
-/// Table 2701.
-static T2701: [Op; 2] = [
+/// Table 2703.
+static T2703: [Op; 2] = [
     Op::Konst(1, Width::new(32), 0x2u128),
     Op::Bin(2, BinOp::Sub, 0, 1),
 ];
 
-/// Table 2702.
-static T2702: [Op; 2] = [Op::Zext(5, 2, Width::new(64)), Op::Bin(6, BinOp::Add, 4, 5)];
+/// Table 2704.
+static T2704: [Op; 2] = [Op::Zext(4, 2, Width::new(64)), Op::Bin(5, BinOp::Add, 3, 4)];
 
-/// Table 2703.
-static T2703: [Op; 10] = [
+/// Table 2705.
+static T2705: [Op; 10] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
@@ -139881,14 +139882,14 @@ static T2703: [Op; 10] = [
     Op::Concat(19, 20, 17),
 ];
 
-/// Table 2704.
-static T2704: [Op; 2] = [
+/// Table 2706.
+static T2706: [Op; 2] = [
     Op::Konst(1, Width::new(32), 0x4u128),
     Op::Bin(2, BinOp::Sub, 0, 1),
 ];
 
-/// Table 2705.
-static T2705: [Op; 10] = [
+/// Table 2707.
+static T2707: [Op; 10] = [
     Op::Extract(0, 1, 2, Width::new(2)),
     Op::Extract(2, 1, 0, Width::new(2)),
     Op::Bin(3, BinOp::Xor, 0, 2),
@@ -139901,8 +139902,8 @@ static T2705: [Op; 10] = [
     Op::Bin(9, BinOp::Add, 10, 8),
 ];
 
-/// Table 2706.
-static T2706: [Op; 10] = [
+/// Table 2708.
+static T2708: [Op; 10] = [
     Op::Extract(0, 1, 2, Width::new(2)),
     Op::Extract(2, 1, 0, Width::new(2)),
     Op::Bin(3, BinOp::Xor, 0, 2),
@@ -139915,14 +139916,14 @@ static T2706: [Op; 10] = [
     Op::Bin(9, BinOp::Add, 10, 8),
 ];
 
-/// Table 2707.
-static T2707: [Op; 2] = [
+/// Table 2709.
+static T2709: [Op; 2] = [
     Op::Extract(1, 0, 0, Width::new(64)),
     Op::Zext(2, 1, Width::new(128)),
 ];
 
-/// Table 2708.
-static T2708: [Op; 7] = [
+/// Table 2710.
+static T2710: [Op; 7] = [
     Op::Get(5, regs::OF),
     Op::Set(regs::OF, 5),
     Op::Get(6, regs::SF),
@@ -139932,8 +139933,8 @@ static T2708: [Op; 7] = [
     Op::Get(8, regs::PF),
 ];
 
-/// Table 2709.
-static T2709: [Op; 10] = [
+/// Table 2711.
+static T2711: [Op; 10] = [
     Op::Extract(0, 1, 64, Width::new(64)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(32)),
@@ -139946,8 +139947,8 @@ static T2709: [Op; 10] = [
     Op::Extract(13, 11, 0, Width::new(32)),
 ];
 
-/// Table 2710.
-static T2710: [Op; 10] = [
+/// Table 2712.
+static T2712: [Op; 10] = [
     Op::Extract(0, 1, 96, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(64)),
@@ -139960,8 +139961,8 @@ static T2710: [Op; 10] = [
     Op::Extract(13, 11, 0, Width::new(32)),
 ];
 
-/// Table 2711.
-static T2711: [Op; 5] = [
+/// Table 2713.
+static T2713: [Op; 5] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Extract(2, 0, 15, Width::new(1)),
     Op::Sext(3, 2, Width::new(16)),
@@ -139969,16 +139970,16 @@ static T2711: [Op; 5] = [
     Op::Zext(5, 4, Width::new(80)),
 ];
 
-/// Table 2712.
-static T2712: [Op; 4] = [
+/// Table 2714.
+static T2714: [Op; 4] = [
     Op::Bin(7, BinOp::LShr, 5, 6),
     Op::Extract(8, 7, 0, Width::new(16)),
     Op::Bin(9, BinOp::Xor, 8, 3),
     Op::Concat(10, 11, 12),
 ];
 
-/// Table 2713.
-static T2713: [Op; 10] = [
+/// Table 2715.
+static T2715: [Op; 10] = [
     Op::Extract(0, 1, 4, Width::new(4)),
     Op::Extract(2, 1, 0, Width::new(4)),
     Op::Bin(3, BinOp::Xor, 0, 2),
@@ -139991,11 +139992,11 @@ static T2713: [Op; 10] = [
     Op::Not(10, 9),
 ];
 
-/// Table 2714.
-static T2714: [Op; 2] = [Op::Zext(5, 0, Width::new(64)), Op::Bin(6, BinOp::Add, 4, 5)];
+/// Table 2716.
+static T2716: [Op; 2] = [Op::Zext(4, 0, Width::new(64)), Op::Bin(5, BinOp::Add, 3, 4)];
 
-/// Table 2715.
-static T2715: [Op; 10] = [
+/// Table 2717.
+static T2717: [Op; 10] = [
     Op::Select(0, 1, 2, 3),
     Op::Sext(4, 0, Width::new(33)),
     Op::Konst(5, Width::new(33), 0x7fffu128),
@@ -140008,8 +140009,8 @@ static T2715: [Op; 10] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2716.
-static T2716: [Op; 6] = [
+/// Table 2718.
+static T2718: [Op; 6] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(16)),
     Op::Extract(4, 3, 15, Width::new(1)),
@@ -140018,15 +140019,15 @@ static T2716: [Op; 6] = [
     Op::Zext(7, 6, Width::new(80)),
 ];
 
-/// Table 2717.
-static T2717: [Op; 3] = [
+/// Table 2719.
+static T2719: [Op; 3] = [
     Op::Bin(9, BinOp::LShr, 7, 8),
     Op::Extract(10, 9, 0, Width::new(16)),
     Op::Bin(11, BinOp::Xor, 10, 5),
 ];
 
-/// Table 2718.
-static T2718: [Op; 10] = [
+/// Table 2720.
+static T2720: [Op; 10] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(1)),
     Op::Set(regs::CF, 3),
@@ -140039,8 +140040,8 @@ static T2718: [Op; 10] = [
     Op::Get(7, regs::PF),
 ];
 
-/// Table 2719.
-static T2719: [Op; 10] = [
+/// Table 2721.
+static T2721: [Op; 10] = [
     Op::Zext(0, 1, Width::new(17)),
     Op::Zext(2, 3, Width::new(17)),
     Op::Bin(4, BinOp::Sub, 0, 2),
@@ -140053,8 +140054,8 @@ static T2719: [Op; 10] = [
     Op::Concat(12, 9, 10),
 ];
 
-/// Table 2720.
-static T2720: [Op; 10] = [
+/// Table 2722.
+static T2722: [Op; 10] = [
     Op::Concat(0, 1, 2),
     Op::Konst(3, Width::new(128), 96u128),
     Op::Bin(4, BinOp::LShr, 5, 3),
@@ -140067,8 +140068,8 @@ static T2720: [Op; 10] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2721.
-static T2721: [Op; 10] = [
+/// Table 2723.
+static T2723: [Op; 10] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Zext(2, 3, Width::new(9)),
     Op::Zext(4, 0, Width::new(9)),
@@ -140081,34 +140082,6 @@ static T2721: [Op; 10] = [
     Op::Concat(12, 9, 10),
 ];
 
-/// Table 2722.
-static T2722: [Op; 10] = [
-    Op::Concat(0, 1, 2),
-    Op::Konst(3, Width::new(128), 96u128),
-    Op::Bin(4, BinOp::LShr, 5, 3),
-    Op::Extract(6, 4, 0, Width::new(32)),
-    Op::Konst(7, Width::new(128), 96u128),
-    Op::Bin(8, BinOp::LShr, 9, 7),
-    Op::Extract(10, 8, 0, Width::new(32)),
-    Op::Bin(11, BinOp::Or, 6, 10),
-    Op::Extract(12, 0, 0, Width::new(96)),
-    Op::Concat(13, 11, 12),
-];
-
-/// Table 2723.
-static T2723: [Op; 10] = [
-    Op::Concat(0, 1, 2),
-    Op::Konst(3, Width::new(128), 96u128),
-    Op::Bin(4, BinOp::LShr, 5, 3),
-    Op::Extract(6, 4, 0, Width::new(32)),
-    Op::Konst(7, Width::new(128), 96u128),
-    Op::Bin(8, BinOp::LShr, 9, 7),
-    Op::Extract(10, 8, 0, Width::new(32)),
-    Op::Bin(11, BinOp::Xor, 6, 10),
-    Op::Extract(12, 0, 0, Width::new(96)),
-    Op::Concat(13, 11, 12),
-];
-
 /// Table 2724.
 static T2724: [Op; 10] = [
     Op::Concat(0, 1, 2),
@@ -140118,7 +140091,7 @@ static T2724: [Op; 10] = [
     Op::Konst(7, Width::new(128), 96u128),
     Op::Bin(8, BinOp::LShr, 9, 7),
     Op::Extract(10, 8, 0, Width::new(32)),
-    Op::Bin(11, BinOp::Sub, 6, 10),
+    Op::Bin(11, BinOp::Or, 6, 10),
     Op::Extract(12, 0, 0, Width::new(96)),
     Op::Concat(13, 11, 12),
 ];
@@ -140132,13 +140105,41 @@ static T2725: [Op; 10] = [
     Op::Konst(7, Width::new(128), 96u128),
     Op::Bin(8, BinOp::LShr, 9, 7),
     Op::Extract(10, 8, 0, Width::new(32)),
-    Op::Bin(11, BinOp::Add, 6, 10),
+    Op::Bin(11, BinOp::Xor, 6, 10),
     Op::Extract(12, 0, 0, Width::new(96)),
     Op::Concat(13, 11, 12),
 ];
 
 /// Table 2726.
 static T2726: [Op; 10] = [
+    Op::Concat(0, 1, 2),
+    Op::Konst(3, Width::new(128), 96u128),
+    Op::Bin(4, BinOp::LShr, 5, 3),
+    Op::Extract(6, 4, 0, Width::new(32)),
+    Op::Konst(7, Width::new(128), 96u128),
+    Op::Bin(8, BinOp::LShr, 9, 7),
+    Op::Extract(10, 8, 0, Width::new(32)),
+    Op::Bin(11, BinOp::Sub, 6, 10),
+    Op::Extract(12, 0, 0, Width::new(96)),
+    Op::Concat(13, 11, 12),
+];
+
+/// Table 2727.
+static T2727: [Op; 10] = [
+    Op::Concat(0, 1, 2),
+    Op::Konst(3, Width::new(128), 96u128),
+    Op::Bin(4, BinOp::LShr, 5, 3),
+    Op::Extract(6, 4, 0, Width::new(32)),
+    Op::Konst(7, Width::new(128), 96u128),
+    Op::Bin(8, BinOp::LShr, 9, 7),
+    Op::Extract(10, 8, 0, Width::new(32)),
+    Op::Bin(11, BinOp::Add, 6, 10),
+    Op::Extract(12, 0, 0, Width::new(96)),
+    Op::Concat(13, 11, 12),
+];
+
+/// Table 2728.
+static T2728: [Op; 10] = [
     Op::Konst(0, Width::new(128), 8u128),
     Op::Bin(1, BinOp::Mul, 2, 0),
     Op::Bin(3, BinOp::LShr, 4, 1),
@@ -140151,8 +140152,8 @@ static T2726: [Op; 10] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2727.
-static T2727: [Op; 10] = [
+/// Table 2729.
+static T2729: [Op; 10] = [
     Op::Sext(0, 1, Width::new(16)),
     Op::Konst(2, Width::new(16), 0x7fffu128),
     Op::Bin(3, BinOp::Xor, 0, 2),
@@ -140165,8 +140166,8 @@ static T2727: [Op; 10] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2728.
-static T2728: [Op; 10] = [
+/// Table 2730.
+static T2730: [Op; 10] = [
     Op::Extract(0, 1, 15, Width::new(1)),
     Op::Sext(2, 0, Width::new(16)),
     Op::Bin(3, BinOp::Xor, 4, 2),
@@ -140179,8 +140180,8 @@ static T2728: [Op; 10] = [
     Op::Concat(12, 9, 10),
 ];
 
-/// Table 2729.
-static T2729: [Op; 10] = [
+/// Table 2731.
+static T2731: [Op; 10] = [
     Op::Select(0, 1, 2, 3),
     Op::Sext(4, 0, Width::new(33)),
     Op::Konst(5, Width::new(33), 0xffffu128),
@@ -140193,8 +140194,8 @@ static T2729: [Op; 10] = [
     Op::Concat(13, 10, 11),
 ];
 
-/// Table 2730.
-static T2730: [Op; 9] = [
+/// Table 2732.
+static T2732: [Op; 9] = [
     Op::Bin(0, BinOp::And, 1, 2),
     Op::Bin(3, BinOp::Xor, 4, 0),
     Op::Konst(5, Width::new(128), 1u128),
@@ -140206,8 +140207,8 @@ static T2730: [Op; 9] = [
     Op::Bin(11, BinOp::Xor, 6, 10),
 ];
 
-/// Table 2731.
-static T2731: [Op; 10] = [
+/// Table 2733.
+static T2733: [Op; 10] = [
     Op::And(0, 1, 2),
     Op::Set(regs::CF, 0),
     Op::Konst(3, Width::new(1), 0x0u128),
@@ -140220,8 +140221,8 @@ static T2731: [Op; 10] = [
     Op::Set(regs::SF, 6),
 ];
 
-/// Table 2732.
-static T2732: [Op; 6] = [
+/// Table 2734.
+static T2734: [Op; 6] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::And(3, 4, 0),
     Op::Set(regs::OF, 3),
@@ -140230,8 +140231,8 @@ static T2732: [Op; 6] = [
     Op::Concat(8, 7, 5),
 ];
 
-/// Table 2733.
-static T2733: [Op; 5] = [
+/// Table 2735.
+static T2735: [Op; 5] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Set(regs::OF, 0),
     Op::Extract(3, 4, 0, Width::new(4)),
@@ -140239,28 +140240,28 @@ static T2733: [Op; 5] = [
     Op::Concat(6, 5, 3),
 ];
 
-/// Table 2734.
-static T2734: [Op; 2] = [Op::Bin(8, BinOp::Add, 6, 7), Op::Zext(9, 10, Width::new(5))];
-
-/// Table 2735.
-static T2735: [Op; 2] = [Op::Bin(8, BinOp::Sub, 6, 7), Op::Zext(9, 10, Width::new(5))];
-
 /// Table 2736.
-static T2736: [Op; 3] = [
+static T2736: [Op; 2] = [Op::Bin(8, BinOp::Add, 6, 7), Op::Zext(9, 10, Width::new(5))];
+
+/// Table 2737.
+static T2737: [Op; 2] = [Op::Bin(8, BinOp::Sub, 6, 7), Op::Zext(9, 10, Width::new(5))];
+
+/// Table 2738.
+static T2738: [Op; 3] = [
     Op::Bin(7, BinOp::Add, 2, 6),
     Op::Extract(8, 7, 0, Width::new(32)),
     Op::Zext(9, 8, Width::new(64)),
 ];
 
-/// Table 2737.
-static T2737: [Op; 3] = [
+/// Table 2739.
+static T2739: [Op; 3] = [
     Op::And(0, 1, 2),
     Op::Konst(3, Width::new(64), 0x18u128),
     Op::Bin(4, BinOp::Add, 5, 3),
 ];
 
-/// Table 2738.
-static T2738: [Op; 5] = [
+/// Table 2740.
+static T2740: [Op; 5] = [
     Op::Konst(7, Width::new(32), 0xfffd0000u128),
     Op::Bin(8, BinOp::And, 6, 7),
     Op::Konst(9, Width::new(32), 0x0u128),
@@ -140268,31 +140269,31 @@ static T2738: [Op; 5] = [
     Op::And(11, 0, 10),
 ];
 
-/// Table 2739.
-static T2739: [Op; 2] = [Op::Get(0, regs::ZF), Op::Select(1, 0, 2, 3)];
+/// Table 2741.
+static T2741: [Op; 2] = [Op::Get(0, regs::ZF), Op::Select(1, 0, 2, 3)];
 
-/// Table 2740.
-static T2740: [Op; 3] = [
+/// Table 2742.
+static T2742: [Op; 3] = [
     Op::Bin(5, BinOp::Add, 6, 4),
     Op::Extract(7, 5, 0, Width::new(32)),
     Op::Zext(8, 7, Width::new(64)),
 ];
 
-/// Table 2741.
-static T2741: [Op; 3] = [
+/// Table 2743.
+static T2743: [Op; 3] = [
     Op::Get(9, regs::ZF),
     Op::Konst(10, Width::new(1), 0x0u128),
     Op::Cmp(11, CmpOp::Eq, 9, 10),
 ];
 
-/// Table 2742.
-static T2742: [Op; 2] = [
+/// Table 2744.
+static T2744: [Op; 2] = [
     Op::Konst(7, Width::new(64), 16u128),
     Op::Bin(8, BinOp::Add, 6, 7),
 ];
 
-/// Table 2743.
-static T2743: [Op; 8] = [
+/// Table 2745.
+static T2745: [Op; 8] = [
     Op::Extract(0, 1, 0, Width::new(16)),
     Op::Concat(2, 3, 4),
     Op::Concat(5, 6, 2),
@@ -140303,8 +140304,8 @@ static T2743: [Op; 8] = [
     Op::Concat(14, 15, 13),
 ];
 
-/// Table 2744.
-static T2744: [Op; 8] = [
+/// Table 2746.
+static T2746: [Op; 8] = [
     Op::Extract(0, 1, 2, Width::new(2)),
     Op::Extract(2, 1, 0, Width::new(2)),
     Op::Bin(3, BinOp::Xor, 0, 2),
@@ -140315,8 +140316,8 @@ static T2744: [Op; 8] = [
     Op::Set(regs::PF, 7),
 ];
 
-/// Table 2745.
-static T2745: [Op; 9] = [
+/// Table 2747.
+static T2747: [Op; 9] = [
     Op::Get(1, regs::CF),
     Op::Extract(2, 0, 0, Width::new(4)),
     Op::Extract(3, 2, 3, Width::new(1)),
@@ -140328,8 +140329,8 @@ static T2745: [Op; 9] = [
     Op::Or(9, 7, 8),
 ];
 
-/// Table 2746.
-static T2746: [Op; 10] = [
+/// Table 2748.
+static T2748: [Op; 10] = [
     Op::Set(regs::AF, 0),
     Op::Konst(1, Width::new(1), 0x0u128),
     Op::Concat(2, 1, 3),
@@ -140342,8 +140343,8 @@ static T2746: [Op; 10] = [
     Op::Konst(11, Width::new(8), 0x60u128),
 ];
 
-/// Table 2747.
-static T2747: [Op; 8] = [
+/// Table 2749.
+static T2749: [Op; 8] = [
     Op::Extract(1, 0, 0, Width::new(4)),
     Op::Extract(2, 1, 3, Width::new(1)),
     Op::Extract(3, 1, 2, Width::new(1)),
@@ -140354,8 +140355,8 @@ static T2747: [Op; 8] = [
     Op::Or(8, 6, 7),
 ];
 
-/// Table 2748.
-static T2748: [Op; 6] = [
+/// Table 2750.
+static T2750: [Op; 6] = [
     Op::Extract(1, 2, 0, Width::new(2)),
     Op::Zext(3, 1, Width::W128),
     Op::Extract(4, 0, 0, Width::new(2)),
@@ -140364,30 +140365,10 @@ static T2748: [Op; 6] = [
     Op::Konst(7, Width::new(1), 0x1u128),
 ];
 
-/// Table 2749.
-static T2749: [Op; 2] = [
+/// Table 2751.
+static T2751: [Op; 2] = [
     Op::Extract(8, 2, 2, Width::new(14)),
     Op::Extract(9, 0, 0, Width::new(2)),
-];
-
-/// Table 2750.
-static T2750: [Op; 6] = [
-    Op::Concat(0, 1, 2),
-    Op::Concat(3, 4, 0),
-    Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 0, Width::new(1)),
-    Op::Konst(8, Width::new(1), 0x1u128),
-    Op::Cmp(9, CmpOp::Eq, 7, 8),
-];
-
-/// Table 2751.
-static T2751: [Op; 6] = [
-    Op::Concat(0, 1, 2),
-    Op::Concat(3, 4, 0),
-    Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 1, Width::new(1)),
-    Op::Konst(8, Width::new(1), 0x1u128),
-    Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
 
 /// Table 2752.
@@ -140395,7 +140376,7 @@ static T2752: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 2, Width::new(1)),
+    Op::Extract(7, 5, 0, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140405,7 +140386,7 @@ static T2753: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 3, Width::new(1)),
+    Op::Extract(7, 5, 1, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140415,7 +140396,7 @@ static T2754: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 4, Width::new(1)),
+    Op::Extract(7, 5, 2, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140425,7 +140406,7 @@ static T2755: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 5, Width::new(1)),
+    Op::Extract(7, 5, 3, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140435,7 +140416,7 @@ static T2756: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 6, Width::new(1)),
+    Op::Extract(7, 5, 4, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140445,7 +140426,7 @@ static T2757: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 7, Width::new(1)),
+    Op::Extract(7, 5, 5, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140455,7 +140436,7 @@ static T2758: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 8, Width::new(1)),
+    Op::Extract(7, 5, 6, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140465,7 +140446,7 @@ static T2759: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 9, Width::new(1)),
+    Op::Extract(7, 5, 7, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140475,7 +140456,7 @@ static T2760: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 10, Width::new(1)),
+    Op::Extract(7, 5, 8, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140485,7 +140466,7 @@ static T2761: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 11, Width::new(1)),
+    Op::Extract(7, 5, 9, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140495,7 +140476,7 @@ static T2762: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 12, Width::new(1)),
+    Op::Extract(7, 5, 10, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140505,7 +140486,7 @@ static T2763: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 13, Width::new(1)),
+    Op::Extract(7, 5, 11, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140515,7 +140496,7 @@ static T2764: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 14, Width::new(1)),
+    Op::Extract(7, 5, 12, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
@@ -140525,19 +140506,39 @@ static T2765: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 15, Width::new(1)),
+    Op::Extract(7, 5, 13, Width::new(1)),
     Op::Konst(8, Width::new(1), 0x1u128),
     Op::Cmp(9, CmpOp::Eq, 7, 8),
 ];
 
 /// Table 2766.
-static T2766: [Op; 2] = [
+static T2766: [Op; 6] = [
+    Op::Concat(0, 1, 2),
+    Op::Concat(3, 4, 0),
+    Op::Concat(5, 6, 3),
+    Op::Extract(7, 5, 14, Width::new(1)),
+    Op::Konst(8, Width::new(1), 0x1u128),
+    Op::Cmp(9, CmpOp::Eq, 7, 8),
+];
+
+/// Table 2767.
+static T2767: [Op; 6] = [
+    Op::Concat(0, 1, 2),
+    Op::Concat(3, 4, 0),
+    Op::Concat(5, 6, 3),
+    Op::Extract(7, 5, 15, Width::new(1)),
+    Op::Konst(8, Width::new(1), 0x1u128),
+    Op::Cmp(9, CmpOp::Eq, 7, 8),
+];
+
+/// Table 2768.
+static T2768: [Op; 2] = [
     Op::Bin(7, BinOp::Add, 2, 6),
     Op::Extract(8, 7, 0, Width::new(32)),
 ];
 
-/// Table 2767.
-static T2767: [Op; 10] = [
+/// Table 2769.
+static T2769: [Op; 10] = [
     Op::Get(0, regs::FTW),
     Op::Get(1, regs::FSW),
     Op::Extract(2, 1, 11, Width::new(3)),
@@ -140550,8 +140551,8 @@ static T2767: [Op; 10] = [
     Op::Bin(9, BinOp::Mul, 8, 7),
 ];
 
-/// Table 2768.
-static T2768: [Op; 10] = [
+/// Table 2770.
+static T2770: [Op; 10] = [
     Op::Cmp(0, CmpOp::Eq, 1, 2),
     Op::And(3, 4, 0),
     Op::Extract(5, 6, 15, Width::new(1)),
@@ -140564,8 +140565,8 @@ static T2768: [Op; 10] = [
     Op::Concat(13, 11, 12),
 ];
 
-/// Table 2769.
-static T2769: [Op; 7] = [
+/// Table 2771.
+static T2771: [Op; 7] = [
     Op::Konst(2, Width::new(128), 2u128),
     Op::Bin(3, BinOp::Mul, 2, 4),
     Op::Konst(5, Width::new(16), 0x3u128),
@@ -140575,8 +140576,8 @@ static T2769: [Op; 7] = [
     Op::Bin(9, BinOp::And, 8, 7),
 ];
 
-/// Table 2770.
-static T2770: [Op; 7] = [
+/// Table 2772.
+static T2772: [Op; 7] = [
     Op::Konst(4, Width::new(128), 2u128),
     Op::Bin(5, BinOp::Mul, 4, 6),
     Op::Konst(7, Width::new(16), 0x3u128),
@@ -140586,8 +140587,8 @@ static T2770: [Op; 7] = [
     Op::Bin(11, BinOp::And, 10, 9),
 ];
 
-/// Table 2771.
-static T2771: [Op; 7] = [
+/// Table 2773.
+static T2773: [Op; 7] = [
     Op::Zext(0, 1, Width::W128),
     Op::Extract(2, 0, 0, Width::new(3)),
     Op::Get(3, regs::FSW),
@@ -140597,20 +140598,20 @@ static T2771: [Op; 7] = [
     Op::Concat(7, 5, 6),
 ];
 
-/// Table 2772.
-static T2772: [Op; 2] = [
+/// Table 2774.
+static T2774: [Op; 2] = [
     Op::Konst(4, Width::new(32), 0x0u128),
     Op::Cmp(5, CmpOp::Ne, 3, 4),
 ];
 
-/// Table 2773.
-static T2773: [Op; 2] = [
+/// Table 2775.
+static T2775: [Op; 2] = [
     Op::Konst(4, Width::new(16), 0x0u128),
     Op::Cmp(5, CmpOp::Ne, 3, 4),
 ];
 
-/// Table 2774.
-static T2774: [Op; 7] = [
+/// Table 2776.
+static T2776: [Op; 7] = [
     Op::Extract(0, 1, 96, Width::new(32)),
     Op::Extract(2, 1, 96, Width::new(32)),
     Op::Extract(3, 1, 32, Width::new(32)),
@@ -140620,22 +140621,22 @@ static T2774: [Op; 7] = [
     Op::Concat(7, 0, 6),
 ];
 
-/// Table 2775.
-static T2775: [Op; 2] = [Op::Extract(4, 2, 32, Width::new(96)), Op::Concat(5, 4, 0)];
-
-/// Table 2776.
-static T2776: [Op; 2] = [Op::Extract(4, 2, 64, Width::new(64)), Op::Concat(5, 4, 0)];
-
 /// Table 2777.
-static T2777: [Op; 4] = [
+static T2777: [Op; 2] = [Op::Extract(4, 2, 32, Width::new(96)), Op::Concat(5, 4, 0)];
+
+/// Table 2778.
+static T2778: [Op; 2] = [Op::Extract(4, 2, 64, Width::new(64)), Op::Concat(5, 4, 0)];
+
+/// Table 2779.
+static T2779: [Op; 4] = [
     Op::Konst(0, Width::new(3), 0x0u128),
     Op::Concat(1, 2, 0),
     Op::Extract(3, 4, 0, Width::new(11)),
     Op::Concat(5, 1, 3),
 ];
 
-/// Table 2778.
-static T2778: [Op; 8] = [
+/// Table 2780.
+static T2780: [Op; 8] = [
     Op::Extract(0, 1, 56, Width::new(8)),
     Op::Extract(2, 3, 120, Width::new(8)),
     Op::Concat(4, 2, 0),
@@ -140646,8 +140647,8 @@ static T2778: [Op; 8] = [
     Op::Concat(10, 7, 9),
 ];
 
-/// Table 2779.
-static T2779: [Op; 8] = [
+/// Table 2781.
+static T2781: [Op; 8] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Sext(2, 0, Width::new(9)),
     Op::Sext(3, 4, Width::new(9)),
@@ -140658,8 +140659,8 @@ static T2779: [Op; 8] = [
     Op::Concat(10, 7, 8),
 ];
 
-/// Table 2780.
-static T2780: [Op; 8] = [
+/// Table 2782.
+static T2782: [Op; 8] = [
     Op::Extract(0, 1, 120, Width::new(8)),
     Op::Extract(2, 3, 120, Width::new(8)),
     Op::Concat(4, 2, 0),
@@ -140670,16 +140671,16 @@ static T2780: [Op; 8] = [
     Op::Concat(10, 7, 9),
 ];
 
-/// Table 2781.
-static T2781: [Op; 4] = [
+/// Table 2783.
+static T2783: [Op; 4] = [
     Op::Bin(1, BinOp::LShr, 2, 0),
     Op::Extract(3, 1, 0, Width::new(32)),
     Op::Extract(4, 5, 0, Width::new(96)),
     Op::Concat(6, 3, 4),
 ];
 
-/// Table 2782.
-static T2782: [Op; 6] = [
+/// Table 2784.
+static T2784: [Op; 6] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(32)),
     Op::Extract(4, 3, 31, Width::new(1)),
@@ -140688,15 +140689,15 @@ static T2782: [Op; 6] = [
     Op::Zext(7, 6, Width::new(96)),
 ];
 
-/// Table 2783.
-static T2783: [Op; 3] = [
+/// Table 2785.
+static T2785: [Op; 3] = [
     Op::Bin(9, BinOp::LShr, 7, 8),
     Op::Extract(10, 9, 0, Width::new(32)),
     Op::Bin(11, BinOp::Xor, 10, 5),
 ];
 
-/// Table 2784.
-static T2784: [Op; 8] = [
+/// Table 2786.
+static T2786: [Op; 8] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Bin(2, BinOp::Xor, 3, 0),
     Op::Konst(4, Width::new(8), 0x0u128),
@@ -140705,15 +140706,6 @@ static T2784: [Op; 8] = [
     Op::Sext(7, 6, Width::new(8)),
     Op::Extract(8, 9, 0, Width::new(120)),
     Op::Concat(10, 7, 8),
-];
-
-/// Table 2785.
-static T2785: [Op; 2] = [Op::Zext(1, 2, Width::new(64)), Op::Bin(3, BinOp::Add, 0, 1)];
-
-/// Table 2786.
-static T2786: [Op; 2] = [
-    Op::Konst(5, Width::new(32), 0x8u128),
-    Op::Bin(6, BinOp::Add, 2, 5),
 ];
 
 /// Table 2787.
@@ -142260,7 +142252,13 @@ static T2934: [Op; 6] = [
 ];
 
 /// Table 2935.
-static T2935: [Op; 7] = [
+static T2935: [Op; 2] = [
+    Op::Konst(2, Width::new(32), 0x8u128),
+    Op::Bin(3, BinOp::Add, 4, 2),
+];
+
+/// Table 2936.
+static T2936: [Op; 7] = [
     Op::Set(regs::PF, 0),
     Op::Get(1, regs::AF),
     Op::Konst(2, Width::new(1), 0x1u128),
@@ -142270,8 +142268,8 @@ static T2935: [Op; 7] = [
     Op::Select(6, 4, 5, 7),
 ];
 
-/// Table 2936.
-static T2936: [Op; 8] = [
+/// Table 2937.
+static T2937: [Op; 8] = [
     Op::Konst(0, Width::new(1), 0x1u128),
     Op::Select(1, 2, 0, 3),
     Op::Set(regs::AF, 1),
@@ -142282,30 +142280,30 @@ static T2936: [Op; 8] = [
     Op::Select(11, 2, 10, 12),
 ];
 
-/// Table 2937.
-static T2937: [Op; 3] = [
+/// Table 2938.
+static T2938: [Op; 3] = [
     Op::Get(0, regs::ZF),
     Op::Konst(1, Width::new(1), 0x1u128),
     Op::Cmp(2, CmpOp::Eq, 0, 1),
 ];
 
-/// Table 2938.
-static T2938: [Op; 3] = [
+/// Table 2939.
+static T2939: [Op; 3] = [
     Op::Get(4, regs::ZF),
     Op::Konst(5, Width::new(1), 0x0u128),
     Op::Cmp(6, CmpOp::Eq, 4, 5),
 ];
 
-/// Table 2939.
-static T2939: [Op; 4] = [
+/// Table 2940.
+static T2940: [Op; 4] = [
     Op::Konst(2, Width::new(64), 0x208u128),
     Op::Bin(3, BinOp::Add, 4, 2),
     Op::Konst(5, Width::new(64), 0x8000000000000000u128),
     Op::Bin(6, BinOp::Or, 7, 5),
 ];
 
-/// Table 2940.
-static T2940: [Op; 5] = [
+/// Table 2941.
+static T2941: [Op; 5] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(32)),
     Op::Bin(4, BinOp::LShr, 3, 5),
@@ -142313,8 +142311,8 @@ static T2940: [Op; 5] = [
     Op::Concat(8, 4, 6),
 ];
 
-/// Table 2941.
-static T2941: [Op; 5] = [
+/// Table 2942.
+static T2942: [Op; 5] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(32)),
     Op::Bin(4, BinOp::Shl, 3, 5),
@@ -142322,8 +142320,8 @@ static T2941: [Op; 5] = [
     Op::Concat(8, 4, 6),
 ];
 
-/// Table 2942.
-static T2942: [Op; 6] = [
+/// Table 2943.
+static T2943: [Op; 6] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Zext(2, 0, Width::W128),
     Op::Bin(3, BinOp::Mul, 4, 2),
@@ -142332,8 +142330,8 @@ static T2942: [Op; 6] = [
     Op::Concat(8, 5, 6),
 ];
 
-/// Table 2943.
-static T2943: [Op; 6] = [
+/// Table 2944.
+static T2944: [Op; 6] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(8)),
     Op::Extract(4, 5, 127, Width::new(1)),
@@ -142342,8 +142340,8 @@ static T2943: [Op; 6] = [
     Op::Concat(10, 6, 8),
 ];
 
-/// Table 2944.
-static T2944: [Op; 5] = [
+/// Table 2945.
+static T2945: [Op; 5] = [
     Op::Sext(0, 1, Width::W128),
     Op::Bin(2, BinOp::Mul, 3, 0),
     Op::Extract(4, 2, 0, Width::new(64)),
@@ -142351,8 +142349,8 @@ static T2944: [Op; 5] = [
     Op::Concat(7, 4, 5),
 ];
 
-/// Table 2945.
-static T2945: [Op; 5] = [
+/// Table 2946.
+static T2946: [Op; 5] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Bin(3, BinOp::Or, 4, 0),
     Op::Concat(5, 6, 3),
@@ -142360,30 +142358,30 @@ static T2945: [Op; 5] = [
     Op::Concat(9, 10, 7),
 ];
 
-/// Table 2946.
-static T2946: [Op; 4] = [
+/// Table 2947.
+static T2947: [Op; 4] = [
     Op::Get(0, regs::OF),
     Op::Zext(1, 0, Width::new(33)),
     Op::Bin(2, BinOp::Add, 3, 1),
     Op::Extract(4, 2, 32, Width::new(1)),
 ];
 
-/// Table 2947.
-static T2947: [Op; 2] = [Op::Extract(4, 0, 64, Width::new(64)), Op::Concat(5, 4, 2)];
-
 /// Table 2948.
-static T2948: [Op; 4] = [
+static T2948: [Op; 2] = [Op::Extract(4, 0, 64, Width::new(64)), Op::Concat(5, 4, 2)];
+
+/// Table 2949.
+static T2949: [Op; 4] = [
     Op::Bin(1, BinOp::And, 2, 0),
     Op::Concat(3, 4, 1),
     Op::Concat(5, 6, 3),
     Op::Concat(7, 8, 5),
 ];
 
-/// Table 2949.
-static T2949: [Op; 2] = [Op::Bin(1, BinOp::And, 2, 0), Op::Concat(3, 4, 1)];
-
 /// Table 2950.
-static T2950: [Op; 7] = [
+static T2950: [Op; 2] = [Op::Bin(1, BinOp::And, 2, 0), Op::Concat(3, 4, 1)];
+
+/// Table 2951.
+static T2951: [Op; 7] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(64)),
     Op::Concat(5, 0, 3),
@@ -142393,8 +142391,8 @@ static T2950: [Op; 7] = [
     Op::Konst(10, Width::new(128), 0x0u128),
 ];
 
-/// Table 2951.
-static T2951: [Op; 6] = [
+/// Table 2952.
+static T2952: [Op; 6] = [
     Op::Konst(0, Width::new(64), 0x0u128),
     Op::Concat(1, 0, 2),
     Op::Concat(3, 4, 5),
@@ -142403,8 +142401,8 @@ static T2951: [Op; 6] = [
     Op::Concat(9, 6, 8),
 ];
 
-/// Table 2952.
-static T2952: [Op; 7] = [
+/// Table 2953.
+static T2953: [Op; 7] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(64)),
     Op::Concat(5, 0, 3),
@@ -142414,8 +142412,8 @@ static T2952: [Op; 7] = [
     Op::Konst(10, Width::new(128), 0x0u128),
 ];
 
-/// Table 2953.
-static T2953: [Op; 7] = [
+/// Table 2954.
+static T2954: [Op; 7] = [
     Op::Extract(0, 1, 64, Width::new(64)),
     Op::Konst(2, Width::new(64), 0x0u128),
     Op::Concat(3, 2, 0),
@@ -142425,19 +142423,19 @@ static T2953: [Op; 7] = [
     Op::Concat(10, 7, 9),
 ];
 
-/// Table 2954.
-static T2954: [Op; 2] = [Op::Concat(4, 0, 2), Op::Konst(5, Width::new(128), 0x0u128)];
-
 /// Table 2955.
-static T2955: [Op; 4] = [
+static T2955: [Op; 2] = [Op::Concat(4, 0, 2), Op::Konst(5, Width::new(128), 0x0u128)];
+
+/// Table 2956.
+static T2956: [Op; 4] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
     Op::Zext(7, 5, Width::new(32)),
 ];
 
-/// Table 2956.
-static T2956: [Op; 7] = [
+/// Table 2957.
+static T2957: [Op; 7] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -142447,8 +142445,8 @@ static T2956: [Op; 7] = [
     Op::Konst(10, Width::new(128), 0x0u128),
 ];
 
-/// Table 2957.
-static T2957: [Op; 7] = [
+/// Table 2958.
+static T2958: [Op; 7] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
@@ -142458,26 +142456,26 @@ static T2957: [Op; 7] = [
     Op::Konst(10, Width::new(128), 0x0u128),
 ];
 
-/// Table 2958.
-static T2958: [Op; 4] = [
+/// Table 2959.
+static T2959: [Op; 4] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Concat(2, 3, 4),
     Op::Concat(5, 0, 2),
     Op::Concat(6, 7, 5),
 ];
 
-/// Table 2959.
-static T2959: [Op; 2] = [Op::Concat(7, 0, 6), Op::Konst(8, Width::new(128), 0x0u128)];
-
 /// Table 2960.
-static T2960: [Op; 3] = [
+static T2960: [Op; 2] = [Op::Concat(7, 0, 6), Op::Konst(8, Width::new(128), 0x0u128)];
+
+/// Table 2961.
+static T2961: [Op; 3] = [
     Op::Sext(9, 7, Width::new(64)),
     Op::Concat(10, 11, 9),
     Op::Konst(12, Width::new(128), 0x0u128),
 ];
 
-/// Table 2961.
-static T2961: [Op; 6] = [
+/// Table 2962.
+static T2962: [Op; 6] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(32)),
     Op::Bin(4, BinOp::LShr, 3, 5),
@@ -142486,8 +142484,8 @@ static T2961: [Op; 6] = [
     Op::Konst(9, Width::new(128), 0x0u128),
 ];
 
-/// Table 2962.
-static T2962: [Op; 6] = [
+/// Table 2963.
+static T2963: [Op; 6] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(32)),
     Op::Bin(4, BinOp::Shl, 3, 5),
@@ -142496,8 +142494,8 @@ static T2962: [Op; 6] = [
     Op::Konst(9, Width::new(128), 0x0u128),
 ];
 
-/// Table 2963.
-static T2963: [Op; 7] = [
+/// Table 2964.
+static T2964: [Op; 7] = [
     Op::Zext(0, 1, Width::W128),
     Op::Extract(2, 3, 0, Width::new(32)),
     Op::Zext(4, 2, Width::W128),
@@ -142507,8 +142505,8 @@ static T2963: [Op; 7] = [
     Op::Concat(9, 6, 7),
 ];
 
-/// Table 2964.
-static T2964: [Op; 5] = [
+/// Table 2965.
+static T2965: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Extract(3, 4, 0, Width::new(32)),
     Op::Concat(5, 6, 7),
@@ -142516,8 +142514,8 @@ static T2964: [Op; 5] = [
     Op::Concat(9, 0, 8),
 ];
 
-/// Table 2965.
-static T2965: [Op; 7] = [
+/// Table 2966.
+static T2966: [Op; 7] = [
     Op::Extract(0, 1, 64, Width::new(32)),
     Op::Concat(2, 0, 3),
     Op::Extract(4, 1, 0, Width::new(32)),
@@ -142527,8 +142525,8 @@ static T2965: [Op; 7] = [
     Op::Concat(9, 3, 8),
 ];
 
-/// Table 2966.
-static T2966: [Op; 7] = [
+/// Table 2967.
+static T2967: [Op; 7] = [
     Op::Sext(0, 1, Width::W128),
     Op::Extract(2, 3, 0, Width::new(32)),
     Op::Sext(4, 2, Width::W128),
@@ -142538,8 +142536,8 @@ static T2966: [Op; 7] = [
     Op::Concat(9, 6, 7),
 ];
 
-/// Table 2967.
-static T2967: [Op; 6] = [
+/// Table 2968.
+static T2968: [Op; 6] = [
     Op::Extract(3, 4, 127, Width::new(1)),
     Op::Konst(5, Width::new(1), 0x1u128),
     Op::Cmp(6, CmpOp::Eq, 3, 5),
@@ -142548,8 +142546,8 @@ static T2967: [Op; 6] = [
     Op::Extract(10, 11, 96, Width::new(32)),
 ];
 
-/// Table 2968.
-static T2968: [Op; 5] = [
+/// Table 2969.
+static T2969: [Op; 5] = [
     Op::Zext(0, 1, Width::W128),
     Op::Zext(2, 3, Width::W128),
     Op::Bin(4, BinOp::Mul, 0, 2),
@@ -142557,8 +142555,8 @@ static T2968: [Op; 5] = [
     Op::Extract(6, 5, 0, Width::new(32)),
 ];
 
-/// Table 2969.
-static T2969: [Op; 7] = [
+/// Table 2970.
+static T2970: [Op; 7] = [
     Op::Bin(0, BinOp::LShr, 1, 2),
     Op::Extract(3, 0, 0, Width::new(8)),
     Op::Extract(4, 5, 127, Width::new(1)),
@@ -142568,8 +142566,8 @@ static T2969: [Op; 7] = [
     Op::Konst(11, Width::new(128), 0x0u128),
 ];
 
-/// Table 2970.
-static T2970: [Op; 6] = [
+/// Table 2971.
+static T2971: [Op; 6] = [
     Op::Bin(0, BinOp::And, 1, 2),
     Op::Konst(3, Width::new(1), 0x0u128),
     Op::Set(regs::CF, 3),
@@ -142578,8 +142576,8 @@ static T2970: [Op; 6] = [
     Op::Konst(5, Width::new(1), 0x0u128),
 ];
 
-/// Table 2971.
-static T2971: [Op; 6] = [
+/// Table 2972.
+static T2972: [Op; 6] = [
     Op::Get(0, regs::ZF),
     Op::Set(regs::ZF, 0),
     Op::Get(1, regs::AF),
@@ -142588,8 +142586,8 @@ static T2971: [Op; 6] = [
     Op::Set(regs::PF, 2),
 ];
 
-/// Table 2972.
-static T2972: [Op; 6] = [
+/// Table 2973.
+static T2973: [Op; 6] = [
     Op::Concat(0, 1, 2),
     Op::Set(regs::FSW, 0),
     Op::Konst(3, Width::new(16), 0x0u128),
@@ -142598,16 +142596,16 @@ static T2972: [Op; 6] = [
     Op::Set(regs::MMX_LAST, 4),
 ];
 
-/// Table 2973.
-static T2973: [Op; 4] = [
+/// Table 2974.
+static T2974: [Op; 4] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
     Op::Concat(7, 8, 5),
 ];
 
-/// Table 2974.
-static T2974: [Op; 6] = [
+/// Table 2975.
+static T2975: [Op; 6] = [
     Op::Extract(0, 1, 0, Width::new(8)),
     Op::Extract(2, 1, 8, Width::new(8)),
     Op::Extract(3, 1, 16, Width::new(8)),
@@ -142616,19 +142614,9 @@ static T2974: [Op; 6] = [
     Op::Concat(6, 2, 5),
 ];
 
-/// Table 2975.
-static T2975: [Op; 6] = [
-    Op::Bin(0, BinOp::Or, 1, 2),
-    Op::Konst(3, Width::new(1), 0x0u128),
-    Op::Set(regs::CF, 3),
-    Op::Konst(4, Width::new(1), 0x0u128),
-    Op::Set(regs::OF, 4),
-    Op::Konst(5, Width::new(1), 0x0u128),
-];
-
 /// Table 2976.
 static T2976: [Op; 6] = [
-    Op::Bin(0, BinOp::Xor, 1, 2),
+    Op::Bin(0, BinOp::Or, 1, 2),
     Op::Konst(3, Width::new(1), 0x0u128),
     Op::Set(regs::CF, 3),
     Op::Konst(4, Width::new(1), 0x0u128),
@@ -142638,6 +142626,16 @@ static T2976: [Op; 6] = [
 
 /// Table 2977.
 static T2977: [Op; 6] = [
+    Op::Bin(0, BinOp::Xor, 1, 2),
+    Op::Konst(3, Width::new(1), 0x0u128),
+    Op::Set(regs::CF, 3),
+    Op::Konst(4, Width::new(1), 0x0u128),
+    Op::Set(regs::OF, 4),
+    Op::Konst(5, Width::new(1), 0x0u128),
+];
+
+/// Table 2978.
+static T2978: [Op; 6] = [
     Op::Cmp(0, CmpOp::Eq, 1, 2),
     Op::Select(3, 0, 4, 5),
     Op::Konst(6, Width::new(1), 1u128),
@@ -142646,8 +142644,8 @@ static T2977: [Op; 6] = [
     Op::Konst(10, Width::new(80), 0xffffc000000000000000u128),
 ];
 
-/// Table 2978.
-static T2978: [Op; 6] = [
+/// Table 2979.
+static T2979: [Op; 6] = [
     Op::Konst(0, Width::new(128), 0u128),
     Op::Cmp(1, CmpOp::Eq, 2, 0),
     Op::Select(3, 1, 4, 5),
@@ -142656,8 +142654,8 @@ static T2978: [Op; 6] = [
     Op::Konst(10, Width::new(80), 0xffffc000000000000000u128),
 ];
 
-/// Table 2979.
-static T2979: [Op; 6] = [
+/// Table 2980.
+static T2980: [Op; 6] = [
     Op::Select(0, 1, 2, 3),
     Op::Konst(4, Width::new(128), 0u128),
     Op::Cmp(5, CmpOp::Eq, 6, 4),
@@ -142666,8 +142664,8 @@ static T2979: [Op; 6] = [
     Op::Bin(10, BinOp::Add, 11, 9),
 ];
 
-/// Table 2980.
-static T2980: [Op; 6] = [
+/// Table 2981.
+static T2981: [Op; 6] = [
     Op::Konst(0, Width::new(80), 0xffffc000000000000000u128),
     Op::Select(1, 2, 0, 3),
     Op::Get(4, regs::FSW),
@@ -142676,22 +142674,13 @@ static T2980: [Op; 6] = [
     Op::Konst(7, Width::new(128), 0u128),
 ];
 
-/// Table 2981.
-static T2981: [Op; 2] = [Op::Extract(2, 0, 64, Width::new(64)), Op::Concat(3, 2, 4)];
-
 /// Table 2982.
-static T2982: [Op; 2] = [
-    Op::Konst(4, Width::new(64), 0x0u128),
-    Op::Cmp(5, CmpOp::Ne, 3, 4),
-];
+static T2982: [Op; 2] = [Op::Extract(2, 0, 64, Width::new(64)), Op::Concat(3, 2, 4)];
 
 /// Table 2983.
-static T2983: [Op; 5] = [
-    Op::Concat(0, 1, 2),
-    Op::Concat(3, 4, 0),
-    Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 0, Width::new(1)),
-    Op::Select(8, 7, 9, 10),
+static T2983: [Op; 2] = [
+    Op::Konst(4, Width::new(64), 0x0u128),
+    Op::Cmp(5, CmpOp::Ne, 3, 4),
 ];
 
 /// Table 2984.
@@ -142699,7 +142688,7 @@ static T2984: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 1, Width::new(1)),
+    Op::Extract(7, 5, 0, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142708,7 +142697,7 @@ static T2985: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 2, Width::new(1)),
+    Op::Extract(7, 5, 1, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142717,7 +142706,7 @@ static T2986: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 3, Width::new(1)),
+    Op::Extract(7, 5, 2, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142726,7 +142715,7 @@ static T2987: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 4, Width::new(1)),
+    Op::Extract(7, 5, 3, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142735,7 +142724,7 @@ static T2988: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 5, Width::new(1)),
+    Op::Extract(7, 5, 4, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142744,7 +142733,7 @@ static T2989: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 6, Width::new(1)),
+    Op::Extract(7, 5, 5, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142753,7 +142742,7 @@ static T2990: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 7, Width::new(1)),
+    Op::Extract(7, 5, 6, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142762,7 +142751,7 @@ static T2991: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 8, Width::new(1)),
+    Op::Extract(7, 5, 7, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142771,7 +142760,7 @@ static T2992: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 9, Width::new(1)),
+    Op::Extract(7, 5, 8, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142780,7 +142769,7 @@ static T2993: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 10, Width::new(1)),
+    Op::Extract(7, 5, 9, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142789,7 +142778,7 @@ static T2994: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 11, Width::new(1)),
+    Op::Extract(7, 5, 10, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142798,7 +142787,7 @@ static T2995: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 12, Width::new(1)),
+    Op::Extract(7, 5, 11, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142807,7 +142796,7 @@ static T2996: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 13, Width::new(1)),
+    Op::Extract(7, 5, 12, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142816,7 +142805,7 @@ static T2997: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 14, Width::new(1)),
+    Op::Extract(7, 5, 13, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
@@ -142825,51 +142814,60 @@ static T2998: [Op; 5] = [
     Op::Concat(0, 1, 2),
     Op::Concat(3, 4, 0),
     Op::Concat(5, 6, 3),
-    Op::Extract(7, 5, 15, Width::new(1)),
+    Op::Extract(7, 5, 14, Width::new(1)),
     Op::Select(8, 7, 9, 10),
 ];
 
 /// Table 2999.
-static T2999: [Op; 4] = [
+static T2999: [Op; 5] = [
+    Op::Concat(0, 1, 2),
+    Op::Concat(3, 4, 0),
+    Op::Concat(5, 6, 3),
+    Op::Extract(7, 5, 15, Width::new(1)),
+    Op::Select(8, 7, 9, 10),
+];
+
+/// Table 3000.
+static T3000: [Op; 4] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Select(3, 4, 0, 5),
     Op::Extract(6, 7, 0, Width::new(120)),
     Op::Concat(8, 3, 6),
 ];
 
-/// Table 3000.
-static T3000: [Op; 3] = [
+/// Table 3001.
+static T3001: [Op; 3] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Concat(2, 3, 0),
     Op::Concat(4, 5, 2),
 ];
 
-/// Table 3001.
-static T3001: [Op; 3] = [
+/// Table 3002.
+static T3002: [Op; 3] = [
     Op::Sext(0, 1, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Concat(4, 0, 2),
 ];
 
-/// Table 3002.
-static T3002: [Op; 4] = [
+/// Table 3003.
+static T3003: [Op; 4] = [
     Op::Extract(0, 1, 64, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Concat(4, 0, 2),
     Op::Konst(5, Width::new(128), 0x0u128),
 ];
 
-/// Table 3003.
-static T3003: [Op; 2] = [
+/// Table 3004.
+static T3004: [Op; 2] = [
     Op::Extract(0, 1, 64, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
 ];
 
-/// Table 3004.
-static T3004: [Op; 2] = [Op::Concat(5, 0, 4), Op::Konst(6, Width::new(128), 0x0u128)];
-
 /// Table 3005.
-static T3005: [Op; 5] = [
+static T3005: [Op; 2] = [Op::Concat(5, 0, 4), Op::Konst(6, Width::new(128), 0x0u128)];
+
+/// Table 3006.
+static T3006: [Op; 5] = [
     Op::Bin(0, BinOp::Xor, 1, 2),
     Op::Select(3, 4, 0, 5),
     Op::Extract(6, 7, 0, Width::new(120)),
@@ -142877,45 +142875,35 @@ static T3005: [Op; 5] = [
     Op::Konst(9, Width::new(128), 0x0u128),
 ];
 
-/// Table 3006.
-static T3006: [Op; 4] = [
+/// Table 3007.
+static T3007: [Op; 4] = [
     Op::Extract(0, 1, 0, Width::new(32)),
     Op::Concat(2, 3, 0),
     Op::Concat(4, 5, 2),
     Op::Konst(6, Width::new(128), 0x0u128),
 ];
 
-/// Table 3007.
-static T3007: [Op; 4] = [
+/// Table 3008.
+static T3008: [Op; 4] = [
     Op::Sext(0, 1, Width::new(64)),
     Op::Extract(2, 3, 0, Width::new(64)),
     Op::Concat(4, 0, 2),
     Op::Konst(5, Width::new(128), 0x0u128),
 ];
 
-/// Table 3008.
-static T3008: [Op; 3] = [
+/// Table 3009.
+static T3009: [Op; 3] = [
     Op::Extract(3, 4, 0, Width::new(96)),
     Op::Concat(5, 0, 3),
     Op::Konst(6, Width::new(128), 0x0u128),
 ];
 
-/// Table 3009.
-static T3009: [Op; 4] = [
+/// Table 3010.
+static T3010: [Op; 4] = [
     Op::Bin(0, BinOp::Shl, 1, 2),
     Op::Not(3, 0),
     Op::Get(4, regs::FTW),
     Op::Bin(5, BinOp::And, 4, 3),
-];
-
-/// Table 3010.
-static T3010: [Op; 6] = [
-    Op::Get(0, regs::FSW),
-    Op::Extract(1, 0, 11, Width::new(3)),
-    Op::Zext(2, 1, Width::W128),
-    Op::Konst(3, Width::new(128), 2u128),
-    Op::Bin(4, BinOp::Add, 2, 3),
-    Op::Extract(5, 4, 0, Width::new(3)),
 ];
 
 /// Table 3011.
@@ -142923,7 +142911,7 @@ static T3011: [Op; 6] = [
     Op::Get(0, regs::FSW),
     Op::Extract(1, 0, 11, Width::new(3)),
     Op::Zext(2, 1, Width::W128),
-    Op::Konst(3, Width::new(128), 4u128),
+    Op::Konst(3, Width::new(128), 2u128),
     Op::Bin(4, BinOp::Add, 2, 3),
     Op::Extract(5, 4, 0, Width::new(3)),
 ];
@@ -142933,13 +142921,23 @@ static T3012: [Op; 6] = [
     Op::Get(0, regs::FSW),
     Op::Extract(1, 0, 11, Width::new(3)),
     Op::Zext(2, 1, Width::W128),
-    Op::Konst(3, Width::new(128), 5u128),
+    Op::Konst(3, Width::new(128), 4u128),
     Op::Bin(4, BinOp::Add, 2, 3),
     Op::Extract(5, 4, 0, Width::new(3)),
 ];
 
 /// Table 3013.
 static T3013: [Op; 6] = [
+    Op::Get(0, regs::FSW),
+    Op::Extract(1, 0, 11, Width::new(3)),
+    Op::Zext(2, 1, Width::W128),
+    Op::Konst(3, Width::new(128), 5u128),
+    Op::Bin(4, BinOp::Add, 2, 3),
+    Op::Extract(5, 4, 0, Width::new(3)),
+];
+
+/// Table 3014.
+static T3014: [Op; 6] = [
     Op::Get(0, regs::FSW),
     Op::Extract(1, 0, 11, Width::new(3)),
     Op::Zext(2, 1, Width::W128),
