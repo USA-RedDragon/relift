@@ -424,6 +424,13 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Where: whatever adds signal delivery or preemption to `runtime/guests/macos`; read the ranges with `mac_rr_get`.
 - Verify: `macos_tests` `restartable_ranges_are_kept_and_read_back` stays green; add a test that a signal delivered inside a range resumes at `location + recovery_offs`.
 
+#### The guest's file namespace is the host's (medium, owed by a shared design for all guests)
+
+- Missing: a macOS program opens any host path (`runtime/guests/macos/bsd.c`, `do_open` and `mac_host_path`: only the shared cache's Preboot path is redirected). The Linux and Windows guests do the same. Which files a program may see needs one design shared by every guest, not a macOS-only filter.
+- Disagreement until then: `getfsstat64` and `getattrlist` (`runtime/guests/macos/fs.c`) describe relift's view, the host's mounts plus the cache's Preboot volume, while `open()` can still reach any host path. A program that compares the two (a path's volume against the mount list) can see them disagree.
+- Where: the shared guest file-namespace design; then `mac_host_path`, `do_open`, `do_stat` and `volumes()` in `fs.c` follow it.
+- Verify: a macOS test that a path outside the namespace fails to open with ENOENT and that `getfsstat64` lists only the namespace's volumes.
+
 ### A64: forms outside the generated set (small to medium)
 
 - Missing: `cpus/arm64/gen/forms.txt` lists 1,518 encodings; FMULX and FRECPX are absent. A form joins the list only after `relift-check forms` passes it and its mutation control on an oracle that implements the feature. Other forms of the Armv8.0 profile may be missing; compare the decoder's encoding names with the list.
