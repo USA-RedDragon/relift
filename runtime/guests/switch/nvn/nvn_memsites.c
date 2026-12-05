@@ -9,7 +9,11 @@
  */
 #include "nvn_vk.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,9 +161,16 @@ void nvn_memsites_wrap(void)
     memcpy(&g.fns.f[VKG_vkAllocateMemory], &a, sizeof a);
     memcpy(&g.fns.f[VKG_vkFreeMemory], &f, sizeof f);
     memcpy(&g.fns.f[VKG_vkGetDeviceProcAddr], &p, sizeof p);
+#ifdef _WIN32
+    HMODULE m;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)(void *)&nvn_memsites_wrap, &m))
+        S.base = (uintptr_t)m;
+#else
     Dl_info di;
     if (dladdr((void *)&nvn_memsites_wrap, &di))
         S.base = (uintptr_t)di.dli_fbase;
+#endif
 }
 
 void nvn_memsites_totals(uint64_t *local, uint64_t *other)
