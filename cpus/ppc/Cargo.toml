@@ -1,0 +1,17 @@
+[package]
+name = "relift-cpu-ppc"
+description = "PowerPC decoder and lifter to `relift-ir` over templates generated from the Sail POWER model (integer, branch, condition register, load and store) for the Xenon, Gekko and Broadway profiles; no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

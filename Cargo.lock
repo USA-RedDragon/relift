@@ -1248,6 +1248,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-ppc"
+version = "0.1.0"
+dependencies = [
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-ppc-gen"
+version = "0.1.0"
+dependencies = [
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-rsp"
 version = "0.1.0"
 dependencies = [

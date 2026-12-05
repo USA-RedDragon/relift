@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "override/*", "relift", "testguest"]
+members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "override/*", "relift", "testguest", "cpus/ppc/gen"]
 exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/xlate"]
 
 [workspace.package]
@@ -22,6 +22,7 @@ relift-cpu-arm32 = { path = "cpus/arm32" }
 relift-cpu-arm32-analyze = { path = "cpus/arm32/analyze" }
 relift-cpu-mips = { path = "cpus/mips" }
 relift-cpu-spu = { path = "cpus/spu" }
+relift-cpu-ppc = { path = "cpus/ppc" }
 relift-cpu-rsp = { path = "cpus/rsp" }
 relift-cpu-sm83 = { path = "cpus/sm83" }
 relift-gpu-nv = { path = "gpus/nv" }
