@@ -3,7 +3,8 @@
  * @brief The BSD system calls a command-line program and dyld make: files (with Darwin's open flags, struct stat and
  * errno values), memory (mmap and friends over the guest space), the process's identity and time, and the calls dyld
  * asks the kernel about the shared region and code signing. Guest paths are host paths, except the executable's own
- * path, which opens the program file held in the build.
+ * path, which opens the program file held in the build. shared_region_check_np follows xnu's vm_unix.c: the address
+ * -1 (DYLD_VM_END_MWL) only closes map-with-linking and writes nothing; any other bad address gives EFAULT.
  */
 #include "mac_priv.h"
 
@@ -541,6 +542,10 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         r[0] = 0x1000 + (uint64_t)getpid();
         return 0;
     case 294:
+        if (a[0] == UINT64_MAX)
+            return 0;
+        if (!a[0] || !rl_vm_contains(&mac.vm, a[0], 8))
+            return D_EFAULT;
         rl_vm_kernel_write(&mac.vm, a[0], &mac.cache_base, 8);
         return 0;
     case 169:
