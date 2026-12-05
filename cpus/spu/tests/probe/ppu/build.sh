@@ -40,4 +40,18 @@ ppu-strip "$out/spu_fp_probe.elf" -o "$out/spu_fp_probe.stripped.elf"
 sprxlinker "$out/spu_fp_probe.stripped.elf"
 make_self "$out/spu_fp_probe.stripped.elf" "$out/spu_fp_probe.self"
 fself "$out/spu_fp_probe.stripped.elf" "$out/spu_fp_probe.fake.self"
-sha256sum "$out/spu_fp_probe.self" "$out/spu_fp_probe.fake.self"
+
+# Installable package, as PSL1GHT's ppu_rules build one: an NPDRM EBOOT.BIN,
+# PARAM.SFO and ICON0.PNG, as a debug pkg and a finalized (gnpdrm) pkg for
+# retail-mode CFW.
+appid=RLFT00001
+contentid=UP0001-${appid}_00-0000000000000000
+rm -rf "$out/pkg"
+mkdir -p "$out/pkg/USRDIR"
+cp "$PS3DEV/bin/ICON0.PNG" "$out/pkg/ICON0.PNG"
+make_self_npdrm "$out/spu_fp_probe.stripped.elf" "$out/pkg/USRDIR/EBOOT.BIN" "$contentid" >/dev/null
+sfo --title "relift SPU FP probe" --appid "$appid" -f "$PS3DEV/bin/sfo.xml" "$out/pkg/PARAM.SFO"
+pkg --contentid "$contentid" "$out/pkg/" "$out/spu_fp_probe.pkg" >/dev/null
+cp "$out/spu_fp_probe.pkg" "$out/spu_fp_probe.gnpdrm.pkg"
+package_finalize "$out/spu_fp_probe.gnpdrm.pkg"
+sha256sum "$out/spu_fp_probe.self" "$out/spu_fp_probe.fake.self" "$out/spu_fp_probe.pkg" "$out/spu_fp_probe.gnpdrm.pkg"
