@@ -901,6 +901,14 @@ impl Op {
         matches!(self, Op::Intrinsic(call) if PREFIXES.iter().any(|p| call.name.starts_with(p)))
     }
 
+    /// Whether the operation is a call of a conditional load intrinsic
+    /// (`x86.load_if`: a load when its condition is 1, else nothing). Like a
+    /// plain load, its only effect is a possible fault, so a guard may follow
+    /// it: the slow path that restarts the instruction loads again.
+    pub fn is_conditional_load(&self) -> bool {
+        matches!(self, Op::Intrinsic(call) if call.name == "x86.load_if")
+    }
+
     /// Whether the operation has an effect besides its result: state, memory,
     /// the monitor, the guest clock, devices, or an intrinsic the IR cannot
     /// see into (one that is not pure).
