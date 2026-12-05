@@ -20,7 +20,7 @@ const SWITCH: &[u32] = &[0x01, 0x27];
 
 fn clang() -> bool {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return false;
     }
     true
@@ -122,6 +122,6 @@ fn a_corrupted_signed_return_address_crashes() {
 fn the_program_binaries_are_what_their_source_builds_to() {
     match tiny::pac_matches_source() {
         Some(same) => assert!(same, "run `sh relift/tests/tiny/pac.sh`"),
-        None => eprintln!("skipped: no clang, ld.lld or llvm-objcopy on PATH"),
+        None => relift_build::skip_test("no clang, ld.lld or llvm-objcopy on PATH"),
     }
 }

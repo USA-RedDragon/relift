@@ -11,7 +11,7 @@ fn tools() -> bool {
     let found =
         relift_build::find_tool("clang").is_some() && relift_build::find_tool("ninja").is_some();
     if !found {
-        eprintln!("skipped: no clang or ninja on PATH");
+        relift_build::skip_test("no clang or ninja on PATH");
     }
     found
 }
@@ -304,13 +304,13 @@ fn blob_dependencies(embed: bool) -> Option<String> {
 #[test]
 fn an_embedded_blob_is_recorded_by_a_path_relative_to_the_build() {
     if blob_dependencies(true).is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
     }
 }
 
 #[test]
 fn an_included_blob_is_recorded_by_a_path_relative_to_the_build() {
     if blob_dependencies(false).is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
     }
 }

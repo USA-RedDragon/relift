@@ -177,7 +177,17 @@ ci_tree_fresh() {
 # left over from before the job reads (by the target dir's dep-info files).
 # A changed file such a build reads keeps its new time next run, so that
 # build is redone then.
+# ci_skips_print: the tests that could not run in this job (relift_build::
+# skip_test writes them to RELIFT_SKIP_LOG), printed where the job log shows
+# them; cargo test hides a passing test's own output.
+ci_skips_print() {
+  [ -n "${RELIFT_SKIP_LOG:-}" ] && [ -s "$RELIFT_SKIP_LOG" ] || return 0
+  echo "::group::tests that could not run here ($(wc -l <"$RELIFT_SKIP_LOG" | tr -d ' '))"
+  sort "$RELIFT_SKIP_LOG" | uniq -c
+  echo "::endgroup::"
+}
 ci_tree_record() {
+  ci_skips_print
   if [ "$1" -eq 0 ] && [ -f "$CI_TREE_RECORD.built" ]; then
     local target=${CI_TREE_RECORD%/*}
     # The sources of every build this job did not redo (its dep-info file

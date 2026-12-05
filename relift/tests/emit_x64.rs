@@ -146,7 +146,7 @@ struct Vector {
 #[test]
 fn emitted_c_matches_the_native_cpu() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

@@ -14,6 +14,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Every test that cannot run here (relift_build::skip_test) names itself in
+  # this file; scripts/ci/lib.sh prints it when the job's script ends.
+  RELIFT_SKIP_LOG: ${{ github.workspace }}/../skipped-tests.txt
   # The AppImage type 2 runtime relift packages with: the tag and x86_64 hash
   # of relift/src/appimage_runtime.rs, the cache key; scripts/ci/appimage.sh
   # checks the tag.
@@ -386,6 +389,12 @@ jobs:
           scripts/ci/apt-install.sh mesa-vulkan-drivers libvulkan1
           echo "RELIFT_VK_REQUIRE=1" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
+
+      - name: Install clang, lld, LLVM's tools and gdb for e2e_diff and the NDS timing cartridges
+        if: matrix.part == 'rest'
+        run: |
+          scripts/ci/apt-install.sh clang lld llvm gdb python3
+          echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Install the arm64 Linux cross compiler for the dynamic program
         if: matrix.part == 'linux'

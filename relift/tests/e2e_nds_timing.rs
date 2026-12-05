@@ -191,7 +191,7 @@ fn lift_and_run(root: &Path, rom: &Path, end: &str) -> PathBuf {
 #[test]
 fn every_timing_case_runs_as_on_the_consoles() {
     if relift_build::find_tool("python3").is_none() {
-        eprintln!("skipped: python3 is not on PATH");
+        relift_build::skip_test("python3 is not on PATH");
         return;
     }
     let check = Path::new(env!("CARGO_MANIFEST_DIR")).join("../check/nds-timing");
@@ -202,8 +202,8 @@ fn every_timing_case_runs_as_on_the_consoles() {
         None => match clang_rom(&check, &root, false) {
             Some(r) => (r, Some("--clang")),
             None => {
-                eprintln!(
-                    "skipped: neither devkitPro (DEVKITARM) nor clang, ld.lld and llvm-objcopy"
+                relift_build::skip_test(
+                    "neither devkitPro (DEVKITARM) nor clang, ld.lld and llvm-objcopy",
                 );
                 return;
             }
@@ -215,13 +215,13 @@ fn every_timing_case_runs_as_on_the_consoles() {
 #[test]
 fn bios_calls_cartridge_and_wakes_take_the_consoles_time() {
     if relift_build::find_tool("python3").is_none() {
-        eprintln!("skipped: python3 is not on PATH");
+        relift_build::skip_test("python3 is not on PATH");
         return;
     }
     let check = Path::new(env!("CARGO_MANIFEST_DIR")).join("../check/nds-timing");
     let root = tiny::scratch("e2e-nds-timing-calls");
     let Some(rom) = clang_rom(&check, &root, true) else {
-        eprintln!("skipped: clang, ld.lld or llvm-objcopy is not on PATH");
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
         return;
     };
     run_and_compare(&check, &root, &rom, Some("--calls"));
@@ -230,7 +230,7 @@ fn bios_calls_cartridge_and_wakes_take_the_consoles_time() {
 #[test]
 fn main_ram_waits_for_the_other_cpus_stream_to_end_as_on_the_consoles() {
     if relift_build::find_tool("python3").is_none() {
-        eprintln!("skipped: python3 is not on PATH");
+        relift_build::skip_test("python3 is not on PATH");
         return;
     }
     let check = Path::new(env!("CARGO_MANIFEST_DIR")).join("../check/nds-timing");
@@ -243,7 +243,7 @@ fn main_ram_waits_for_the_other_cpus_stream_to_end_as_on_the_consoles() {
             &["ARB=1", "ARB_SPINS=16384u", "ARB_WAIT9=4194304u"],
         )
     }) else {
-        eprintln!("skipped: devkitPro (DEVKITARM) is not set");
+        relift_build::skip_test("devkitPro (DEVKITARM) is not set");
         return;
     };
     let run = lift_and_run(&root, &rom, "# end 7001");

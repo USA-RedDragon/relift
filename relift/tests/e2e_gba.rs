@@ -41,7 +41,7 @@ fn rom() -> Vec<u8> {
 #[test]
 fn code_copied_to_iwram_builds_and_runs() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gba-iwram");
@@ -97,7 +97,7 @@ fn code_copied_to_iwram_builds_and_runs() {
 #[test]
 fn the_runtime_builds_with_dav1d() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gba-dav1d");
@@ -110,7 +110,7 @@ fn the_runtime_builds_with_dav1d() {
             std::env::var_os("RELIFT_DAV1D_REQUIRE").is_none(),
             "no dav1d source and RELIFT_DAV1D_REQUIRE is set"
         );
-        eprintln!("skipped: no dav1d source (set RELIFT_DAV1D_DIR or allow the download)");
+        relift_build::skip_test("no dav1d source (set RELIFT_DAV1D_DIR or allow the download)");
         return;
     };
     let project = root.join("sample");
@@ -168,7 +168,7 @@ fn missing_rom_at(top: u32) -> Vec<u8> {
 #[test]
 fn a_jump_no_analysis_follows_stops_with_a_report_naming_its_site() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gba-miss");
@@ -274,7 +274,7 @@ fn a_jump_no_analysis_follows_stops_with_a_report_naming_its_site() {
 #[test]
 fn a_miss_into_a_rom_mirror_is_named_by_its_rom_offset() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gba-mirror");

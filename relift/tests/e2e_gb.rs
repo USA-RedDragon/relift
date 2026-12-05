@@ -26,7 +26,7 @@ fn rom() -> Vec<u8> {
 #[test]
 fn a_release_build_stops_at_unlifted_code_with_a_report_naming_the_jump() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gb-miss");
@@ -128,7 +128,7 @@ fn banked_rom() -> Vec<u8> {
 #[test]
 fn a_miss_from_a_switchable_bank_names_the_site_in_its_bank() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gb-bank-miss");
@@ -193,7 +193,7 @@ fn pad_rom() -> Vec<u8> {
 #[test]
 fn an_input_script_holds_a_button_in_a_headless_run() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gb-script");
@@ -266,7 +266,7 @@ fn written_rom() -> Vec<u8> {
 #[test]
 fn a_release_build_runs_code_written_at_run_time_on_the_interpreter() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gb-written");
@@ -338,7 +338,7 @@ fn chosen_bank_rom() -> Vec<u8> {
 #[test]
 fn a_release_build_runs_code_copied_from_a_bank_the_program_chooses() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-gb-chosen");

@@ -106,7 +106,7 @@ fn syntax(cc: &Path, dir: &Path, files: &[(String, String)]) {
 #[test]
 fn an_indirect_branch_checks_its_target_before_it_transfers() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-bti");
@@ -142,7 +142,7 @@ fn an_indirect_branch_checks_its_target_before_it_transfers() {
 #[test]
 fn a_return_and_a_cpu_without_bti_emit_no_check() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-bti-none");

@@ -61,7 +61,7 @@ fn declared(
     sources: &[&str],
 ) -> Option<Vec<serde_json::Value>> {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return None;
     };
     let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");

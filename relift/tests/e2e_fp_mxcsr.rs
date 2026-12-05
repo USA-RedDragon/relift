@@ -150,7 +150,7 @@ const EXPECTED: &str = "flushed\nstill flushed\ndenormal\n";
 #[test]
 fn with_the_setting_fz_flushes_until_fpcr_clears_it() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, prog, ninja) = build_and_run("e2e-mxcsr-on", true);
@@ -162,7 +162,7 @@ fn with_the_setting_fz_flushes_until_fpcr_clears_it() {
 #[test]
 fn without_the_setting_the_program_prints_the_same() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, prog, ninja) = build_and_run("e2e-mxcsr-off", false);
