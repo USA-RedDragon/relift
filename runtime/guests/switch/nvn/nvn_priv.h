@@ -144,9 +144,11 @@ uint64_t nvn_vk_finished(void);
 /** @brief Tests only: submits one empty batch on the host device and returns its sequence number (0 with no device). */
 uint64_t nvn_vk_test_submit_batch(void);
 /**
- * @brief Whether nvnSyncWait may wait for the device alone (RELIFT_NVN_SYNC_DIRECT): the sync's sequence number seq
- * names batches already handed to the device (at most submitted). A sync a queued job is still to fence never gets
- * here: nvnSyncWait first drains the render thread's queue for it.
+ * @brief Whether nvnSyncWait may wait for the device alone: the sync's sequence number seq
+ * names batches already handed to the device (at most submitted). Then the wait is for the device through those
+ * batches, not for the render thread to run the jobs posted before it (a later frame's submits), which cannot change
+ * what the sync waits for and which the console's wait does not wait for. A sync a queued job is still to fence never
+ * gets here: nvnSyncWait first drains the render thread's queue for it.
  */
 bool nvn_sync_wait_direct(uint64_t seq, uint64_t submitted);
 /**
