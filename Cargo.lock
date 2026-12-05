@@ -1277,6 +1277,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-spu"
+version = "0.1.0"
+dependencies = [
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-spu-gen"
+version = "0.1.0"
+dependencies = [
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-x86"
 version = "0.1.0"
 dependencies = [

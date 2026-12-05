@@ -1,0 +1,17 @@
+[package]
+name = "relift-cpu-spu"
+description = "Cell SPU decoder and lifter to `relift-ir` over templates generated from relift's Sail model of the SPU ISA (memory, constant, integer, logical, shift and rotate classes); no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
