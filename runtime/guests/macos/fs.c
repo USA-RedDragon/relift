@@ -9,6 +9,7 @@
 #include "mac_priv.h"
 
 #include <dirent.h>
+#include <sys/syscall.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -372,4 +373,176 @@ int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2])
         return mac_errno(errno);
     hp[n] = 0;
     return attr_reply(f->path, hp, a[1], a[2], a[3], a[4], r);
+}
+
+/** @brief The volume holding host path host (the longest mount point that prefixes its real path), or the cache's
+ * Preboot volume; false when none does. */
+static bool volume_of(const char *host, bool cache, volume *out)
+{
+    enum { MAX_VOLUMES = 256 };
+    volume *v = calloc(MAX_VOLUMES, sizeof *v);
+    if (!v)
+        return false;
+    size_t n = volumes(v, MAX_VOLUMES), best = 0;
+    bool found = false;
+    char real[PATH_MAX];
+    if (!cache && !realpath(host, real)) {
+        free(v);
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) {
+        bool preboot = !strcmp(v[i].on, "/System/Volumes/Preboot") && !strcmp(v[i].from, "relift");
+        if (cache) {
+            if (preboot) {
+                *out = v[i];
+                found = true;
+            }
+            continue;
+        }
+        size_t k = strlen(v[i].on);
+        bool under = !preboot && !strncmp(real, v[i].on, k) && (real[k] == '/' || real[k] == 0 || !strcmp(v[i].on, "/"));
+        if (under && k >= best) {
+            best = k;
+            *out = v[i];
+            found = true;
+        }
+    }
+    free(v);
+    return found;
+}
+
+/** @brief The host path behind guest descriptor fd, and whether it is the shared cache. */
+static bool fd_host_path(uint64_t fd, char *hp, size_t n, bool *cache)
+{
+    if (fd >= MAC_FDS || !mac.fds[fd].used)
+        return false;
+    const mac_fd *f = &mac.fds[fd];
+    *cache = !strcmp(f->path, MAC_CACHE_GUEST_PATH);
+    if (f->mem) {
+        snprintf(hp, n, "%s", mac.prog->exec_path);
+        return true;
+    }
+    char link[64];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", f->host);
+    ssize_t k = readlink(link, hp, n - 1);
+    if (k < 0)
+        return false;
+    hp[k] = 0;
+    return true;
+}
+
+int mac_fstatfs(uint64_t fd, uint64_t buf)
+{
+    char hp[PATH_MAX];
+    bool cache = false;
+    if (!fd_host_path(fd, hp, sizeof hp, &cache))
+        return 9;
+    volume v;
+    if (!volume_of(hp, cache, &v))
+        return 2;
+    uint8_t rec[STATFS_SIZE];
+    statfs_record(&v, rec);
+    if (!rl_vm_contains(&mac.vm, buf, STATFS_SIZE))
+        return MAC_EFAULT;
+    rl_vm_kernel_write(&mac.vm, buf, rec, STATFS_SIZE);
+    return 0;
+}
+
+/**
+ * @brief getdirentries64 (BSD 344) in the Mac's layout (runtime/tools/macos/dircap.c, dircap.txt): records of
+ * d_ino, d_seekoff, d_reclen, d_namlen, d_type and the name with its NUL, each (25 + namlen + 7) & ~7 bytes; *basep the
+ * position the read started at, 0x7fffffff once the end is reached; with a buffer of at least 1024 bytes its last 4
+ * bytes hold 1 when this read reached the end (GETDIRENTRIES64_EOF) and are not used for records. The entries are the
+ * host directory's, in its order, with the host's seek cookies.
+ */
+int mac_getdirentries64(uint64_t fd, uint64_t buf, uint64_t size, uint64_t basep, uint64_t r[2])
+{
+    if (fd >= MAC_FDS || !mac.fds[fd].used)
+        return 9;
+    int h = mac.fds[fd].host;
+    if (h < 0)
+        return 20;
+    bool flag = size >= 1024;
+    uint64_t room = flag ? size - 4 : size;
+    if (room > (1u << 20) || !rl_vm_contains(&mac.vm, buf, size))
+        return MAC_EFAULT;
+    off_t start = lseek(h, 0, SEEK_CUR);
+    if (start < 0)
+        return mac_errno(errno);
+    uint8_t *out = calloc(1, room ? room : 1);
+    uint8_t in[32768];
+    if (!out)
+        return 12;
+    uint64_t used = 0;
+    bool eof = false, full = false;
+    off_t resume = start;
+    while (!full) {
+        long n = syscall(SYS_getdents64, h, in, sizeof in);
+        if (n < 0) {
+            int e = errno;
+            free(out);
+            return mac_errno(e);
+        }
+        if (n == 0) {
+            eof = true;
+            break;
+        }
+        for (long at = 0; at < n;) {
+            uint64_t ino;
+            int64_t off;
+            uint16_t len;
+            memcpy(&ino, in + at, 8);
+            memcpy(&off, in + at + 8, 8);
+            memcpy(&len, in + at + 16, 2);
+            uint8_t type = in[at + 18];
+            const char *name = (const char *)in + at + 19;
+            uint16_t namlen = (uint16_t)strlen(name);
+            uint16_t rec = (uint16_t)((25 + namlen + 7) & ~7);
+            if (used + rec > room) {
+                full = true;
+                break;
+            }
+            uint8_t *d = out + used;
+            uint64_t seek = (uint64_t)off;
+            memcpy(d, &ino, 8);
+            memcpy(d + 8, &seek, 8);
+            memcpy(d + 16, &rec, 2);
+            memcpy(d + 18, &namlen, 2);
+            d[20] = type;
+            memcpy(d + 21, name, namlen + 1u);
+            used += rec;
+            resume = off;
+            at += len;
+        }
+    }
+    if (full && used == 0) {
+        free(out);
+        return MAC_EINVAL;
+    }
+    lseek(h, resume, SEEK_SET);
+    int64_t base = eof && used == 0 ? 0x7fffffff : (int64_t)start;
+    rl_vm_kernel_write(&mac.vm, buf, out, used);
+    free(out);
+    if (flag) {
+        uint32_t f = eof ? 1u : 0u;
+        rl_vm_kernel_write(&mac.vm, buf + size - 4, &f, 4);
+    }
+    if (basep)
+        rl_vm_kernel_write(&mac.vm, basep, &base, 8);
+    r[0] = used;
+    return 0;
+}
+
+int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2])
+{
+    (void)r;
+    uint8_t al[24] = { 0 };
+    rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
+    uint32_t w[5];
+    memcpy(w, al + 4, sizeof w);
+    rl_report_unknown(0x42554c4b00000000ull ^ w[0] ^ ((uint64_t)w[3] << 32), "macos",
+                      "getattrlistbulk common 0x%x volume 0x%x dir 0x%x file 0x%x fork 0x%x options 0x%llx is not "
+                      "answered (ENOSYS)",
+                      w[0], w[1], w[2], w[3], w[4], (unsigned long long)a[4]);
+    return 78;
 }

@@ -145,6 +145,15 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2]);
 /** @brief fgetattrlist (BSD 228): getattrlist for the object open at a descriptor (fs.c). */
 int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2]);
 
+/** @brief fstatfs64 (BSD 346): the struct statfs of the volume holding the descriptor's file (fs.c). */
+int mac_fstatfs(uint64_t fd, uint64_t buf);
+
+/** @brief getdirentries64 (BSD 344) in the Mac's record layout (fs.c). */
+int mac_getdirentries64(uint64_t fd, uint64_t buf, uint64_t size, uint64_t basep, uint64_t r[2]);
+
+/** @brief getattrlistbulk (BSD 461): not answered yet; names the attribute list it was asked for. */
+int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2]);
+
 /** @brief The name of the one POSIX shared memory object the layer serves: the Mac's feature flags, read-only, from
  * the copy the import stored (rl_macos_program.feature_flags_path). */
 #define MAC_FEATURE_FLAGS_SHM "com.apple.featureflags.shm"
