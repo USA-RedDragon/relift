@@ -895,6 +895,25 @@ pub(super) fn PACIBZ_HI_hints(word: u32, b: &mut Builder, st: &mut St) -> Result
     Ok(())
 }
 
+/// `SB_only_barriers`.
+///
+/// Cut: IsFeatureImplemented, SpeculationBarrier.
+pub(super) fn SB_only_barriers(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::SB_only_barriers;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: bool = st.has(Feature::SB);
+    let s2: bool = !s1;
+    if s2 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let s3: bool = !s2;
+    if s3 {
+        b.fence(Order::SeqCst);
+    }
+    Ok(())
+}
+
 /// `SEVL_HI_hints`.
 ///
 /// Cut: .
@@ -998,6 +1017,7 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::PACIB1716_HI_hints => PACIB1716_HI_hints,
         Encoding::PACIBSP_HI_hints => PACIBSP_HI_hints,
         Encoding::PACIBZ_HI_hints => PACIBZ_HI_hints,
+        Encoding::SB_only_barriers => SB_only_barriers,
         Encoding::SEVL_HI_hints => SEVL_HI_hints,
         Encoding::XAFLAG_M_pstate => XAFLAG_M_pstate,
         Encoding::XPACLRI_HI_hints => XPACLRI_HI_hints,
