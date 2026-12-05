@@ -20,6 +20,11 @@ The cut (`cpus/spu/gen/src/cut.rs`):
   already masked by LSLR and aligned (`LSAddr`), so it never leaves the
   256 KiB store.
 - `CIA`: the instruction's local store address, known when lifting.
+- `BranchTo`, `Halt`, `Stop`: the next PC; a halt that stops the SPU at
+  the instruction; a stop after it, with its signal.
+- `RdCh`, `WrCh`, `RchCnt`, `ExtCond`, `SetInterrupts`, `Sync`: the
+  channel interface and the SPU's other links to the runtime.
+- `SRR0`: the interrupt return address, a guest state slot.
 */
 
 default Order dec
@@ -37,6 +42,18 @@ val rGPR : bits(7) -> bits(128)
 val wGPR : (bits(7), bits(128)) -> unit
 val LSr : bits(32) -> bits(128)
 val LSw : (bits(32), bits(128)) -> unit
+val BranchTo : bits(32) -> unit
+val Halt : unit -> unit
+val Stop : bits(15) -> unit
+val RdCh : bits(7) -> bits(128)
+val WrCh : (bits(7), bits(128)) -> unit
+val RchCnt : bits(7) -> bits(32)
+val ExtCond : unit -> bits(1)
+val SetInterrupts : bits(1) -> unit
+val Sync : unit -> unit
+
+/* The interrupt return address (SRR0), set when an interrupt is taken. */
+register SRR0 : bits(32)
 
 val EXTS : forall 'n 'm, 'm >= 'n. (implicit('m), bits('n)) -> bits('m)
 function EXTS(m, x) = sail_sign_extend(x, m)

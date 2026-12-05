@@ -6,10 +6,21 @@ use relift_ir::{Builder, Endian, Order, Reg, Value, Width};
 
 use crate::regs;
 
+/// Where a branch goes.
+#[derive(Clone, Copy, Debug)]
+pub enum Target {
+    /// A known local store address.
+    Const(u32),
+    /// An address computed in the block (32 bits).
+    Dynamic(Value),
+}
+
 /// The guest state of one instruction while its template runs.
 pub struct St {
     pc: u32,
     cur: Vec<Option<Value>>,
+    pub(super) branch: Option<(Target, Option<Value>)>,
+    pub(super) stop: Option<u32>,
     pub(super) bad: Option<&'static str>,
 }
 
@@ -19,6 +30,8 @@ impl St {
         St {
             pc,
             cur: Vec::new(),
+            branch: None,
+            stop: None,
             bad: None,
         }
     }
@@ -28,14 +41,16 @@ impl St {
         u128::from(self.pc)
     }
 
-    fn get(&mut self, b: &mut Builder, r: Reg) -> Value {
+    /// The current value of slot `r`.
+    pub fn get(&mut self, b: &mut Builder, r: Reg) -> Value {
         if let Some(Some(v)) = self.cur.get(r.index()) {
             return *v;
         }
         b.get(r)
     }
 
-    fn set(&mut self, b: &mut Builder, r: Reg, v: Value, g: Option<Value>) {
+    /// Writes `v` to slot `r`, under the condition `g` when given.
+    pub fn set(&mut self, b: &mut Builder, r: Reg, v: Value, g: Option<Value>) {
         let v = match g {
             None => v,
             Some(g) => {
@@ -80,7 +95,87 @@ impl St {
         let a = b.zext(addr, Width::W64);
         b.store(a, v, Endian::Big, Order::Plain);
     }
+
+    /// A write of the next PC: a branch to `t`, taken when `g` is 1.
+    pub fn branch(&mut self, _b: &mut Builder, t: Target, g: Option<Value>) {
+        self.branch = Some((t, g));
+    }
+
+    /// A halt whose condition holds (`g`, or always): the SPU stops at the
+    /// instruction, a guard to the runtime with [`super::HALT`].
+    pub fn halt(&mut self, b: &mut Builder, g: Option<Value>) {
+        let c = match g {
+            Some(g) => g,
+            None => b.konst(Width::W1, 1),
+        };
+        b.guard(c, super::HALT);
+    }
+
+    /// `stop` and `stopd`: the SPU stops after the instruction with the
+    /// signal `sig`.
+    pub fn stop(&mut self, _b: &mut Builder, sig: u32, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a stop under a run-time condition");
+        }
+        self.stop = Some(sig);
+    }
+
+    /// `rdch`: the runtime's channel `ca` (it may wait).
+    pub fn rdch(&mut self, b: &mut Builder, ca: u8, g: Option<Value>) -> Value {
+        if g.is_some() {
+            self.bad = Some("a channel read under a run-time condition");
+        }
+        let k = b.konst(Width::W8, u128::from(ca));
+        b.intrinsic(super::RDCH, &[k], Some(Width::W128))
+    }
+
+    /// `wrch`: writes `v` to the runtime's channel `ca` (it may wait).
+    pub fn wrch(&mut self, b: &mut Builder, ca: u8, v: Value, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a channel write under a run-time condition");
+        }
+        let k = b.konst(Width::W8, u128::from(ca));
+        b.intrinsic(super::WRCH, &[k, v], None);
+    }
+
+    /// `rchcnt`: the count of channel `ca`.
+    pub fn rchcnt(&mut self, b: &mut Builder, ca: u8, g: Option<Value>) -> Value {
+        if g.is_some() {
+            self.bad = Some("a channel count under a run-time condition");
+        }
+        let k = b.konst(Width::W8, u128::from(ca));
+        b.intrinsic(super::RCHCNT, &[k], Some(Width::W32))
+    }
+
+    /// `bisled`'s external condition: 1 when an SPU event is pending.
+    pub fn ext_cond(&mut self, b: &mut Builder, g: Option<Value>) -> Value {
+        if g.is_some() {
+            self.bad = Some("an external condition under a run-time condition");
+        }
+        b.intrinsic(super::EXT_COND, &[], Some(Width::W1))
+    }
+
+    /// An indirect branch's E (`enable`) or D bit, applied when the branch
+    /// is taken (`g`, or always).
+    pub fn set_interrupts(&mut self, b: &mut Builder, enable: bool, g: Option<Value>) {
+        let c = match g {
+            Some(g) => b.zext(g, Width::W8),
+            None => b.konst(Width::W8, 1),
+        };
+        let e = b.konst(Width::W8, u128::from(enable));
+        b.intrinsic(super::SET_INTERRUPTS, &[c, e], None);
+    }
+
+    /// `sync` and `dsync`.
+    pub fn sync(&mut self, b: &mut Builder, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a sync under a run-time condition");
+            return;
+        }
+        b.fence(Order::SeqCst);
+    }
 }
+
 /// The low `w` bits of `x` sign-extended to `n` bits.
 pub fn sext(x: u128, w: u32, n: u32) -> u128 {
     let s = 128 - w;
