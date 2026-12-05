@@ -12,6 +12,20 @@
 
 #include <relift/gc/run.h>
 
+/**
+ * @brief Code the program writes at run time that the build lifted ahead
+ * (docs/abi.md section 6.1): the bytes the boot trace found at guest
+ * address addr (the exception vectors, by physical address).
+ */
+typedef struct rl_gc_code_region {
+    /** @brief Guest address. */
+    uint32_t addr;
+    /** @brief Size in bytes. */
+    uint32_t len;
+    /** @brief The bytes the code was lifted from. */
+    const uint8_t *bytes;
+} rl_gc_code_region;
+
 /** @brief What a built program gives rl_gc_main. */
 typedef struct rl_gc_program {
     /** @brief The lifted units. */
@@ -22,6 +36,10 @@ typedef struct rl_gc_program {
     const uint8_t *dol;
     /** @brief Its size. */
     size_t dol_len;
+    /** @brief The code the DOL's start-up writes, found by the build's boot trace (lifted at its destination). */
+    const rl_gc_code_region *traced;
+    /** @brief How many regions. */
+    uint32_t traced_count;
 } rl_gc_program;
 
 /**
@@ -38,12 +56,16 @@ rl_gc *rl_gc_run_machine(void);
 void rl_gc_run_attach(rl_gc *m);
 
 /**
- * @brief Records the lifted functions of units with the hash of the MEM1
- * bytes each was lifted from (call after the boot, before the guest runs),
- * so icbi can unbind them and a later entry binds them again only over the
- * same bytes. Returns 0 or -1.
+ * @brief Records the lifted functions of units with the hash of the bytes
+ * each was lifted from (call after the boot, before the guest runs), so
+ * icbi can unbind them and a later entry binds them again only over the
+ * same bytes. A function inside one of the traced regions was lifted from
+ * the region's bytes, which the program writes later: it is unbound until
+ * then, and every entry to it checks the bytes in MEM1 again (it is never
+ * left bound), so it runs only over exactly those bytes and otherwise stops
+ * as missed code. Returns 0 or -1.
  */
-int rl_gc_code_init(const rl_unit *const *units, uint32_t count);
+int rl_gc_code_init(const rl_unit *const *units, uint32_t count, const rl_gc_code_region *traced, uint32_t traced_count);
 
 /**
  * @brief Gives c the CPU state the IPL leaves when it jumps to a DOL on a

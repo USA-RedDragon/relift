@@ -117,7 +117,7 @@ TEST(gc_run_icbi_unbinds_code_and_rebinds_it_only_over_the_same_bytes)
     uint8_t *mem1 = rl_gc_mem1(m);
     mem1[0x3200] = 0x38; /* the bytes the function was lifted from */
     rl_gc_run_attach(m);
-    CHECK_EQ(rl_gc_code_init(list, 1), 0);
+    CHECK_EQ(rl_gc_code_init(list, 1, NULL, 0), 0);
     rl_ctx *c = t->ctx;
     CHECK(rl_dispatch_find(0x80003200u) == leaf);
     /* icbi of a line in the function's extent unbinds it ... */
@@ -138,6 +138,64 @@ TEST(gc_run_icbi_unbinds_code_and_rebinds_it_only_over_the_same_bytes)
     c->r[3] = 0;
     CHECK(rl_call_guest(c, g_space, 0x80003200u) != RL_OK);
     CHECK_EQ(c->r[3], 0);
+    rl_gc_destroy(m);
+}
+
+/* 0x00000C00 (physical, as the vectors run): adds 2 to r3, returns to LR. */
+static uint64_t vec(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->r[3] += 2;
+    return c->lr;
+}
+
+static const rl_fn_entry vec_fns[] = {{0x00000C00u, 8, 0, vec}};
+
+TEST(gc_run_traced_code_runs_only_over_the_bytes_it_was_lifted_from)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_units_reset();
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = 1;
+    u.fns = vec_fns;
+    u.name = "gc-test-traced";
+    const rl_unit *list[] = {&u};
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_thread_bind(t);
+    rl_gc *m = rl_gc_create();
+    uint8_t *mem1 = rl_gc_mem1(m);
+    /* The bytes the boot trace found at 0xC00: li r11,12 at +4. */
+    static const uint8_t bytes[] = {0x7D, 0x70, 0x43, 0xA6, 0x39, 0x60, 0x00, 0x0C};
+    const rl_gc_code_region traced[] = {{0x00000C00u, sizeof bytes, bytes}};
+    rl_gc_run_attach(m);
+    CHECK_EQ(rl_gc_code_init(list, 1, traced, 1), 0);
+    rl_ctx *c = t->ctx;
+    /* Before the program writes the vector, the function is unbound and an
+     * entry stops as missed code. */
+    CHECK(rl_dispatch_find(0x00000C00u) == NULL);
+    c->lr = 0x9000;
+    c->r[3] = 0;
+    CHECK(rl_call_guest(c, g_space, 0x00000C00u) != RL_OK);
+    CHECK_EQ(c->r[3], 0);
+    /* Once the bytes are there (written through the cached window), it runs,
+     * and stays unbound: each entry checks the bytes again. */
+    memcpy(mem1 + 0xC00, bytes, sizeof bytes);
+    CHECK_EQ(rl_call_guest(c, g_space, 0x00000C00u), RL_OK);
+    CHECK_EQ(c->r[3], 2);
+    CHECK(rl_dispatch_find(0x00000C00u) == NULL);
+    /* A write that changes them, with no icbi, never runs the old code. */
+    mem1[0xC07] = 0x0D;
+    c->r[3] = 0;
+    CHECK(rl_call_guest(c, g_space, 0x00000C00u) != RL_OK);
+    CHECK_EQ(c->r[3], 0);
+    /* The physical window is MEM1. */
+    CHECK_EQ(rl_gc_mem1_offset(0x00000C00u, 4), 0xC00);
+    CHECK_EQ(rl_gc_mem1_offset(RL_GC_MEM1_SIZE - 2, 4), -1);
     rl_gc_destroy(m);
 }
 

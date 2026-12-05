@@ -1,7 +1,9 @@
 #!/bin/sh
-# Builds the freestanding GameCube test programs with devkitPPC (no
-# libogc): uart.dol (text through the debug UART) and ps.dol (paired
-# singles, quantized loads and stores, scalar floating point). Run from
+# Builds the GameCube test programs with devkitPPC: the freestanding ones
+# (no libogc): uart.dol (text through the debug UART), ps.dol (paired
+# singles, quantized loads and stores, scalar floating point) and sup.dol
+# (the supervisor instructions); and hello.dol, linked with libogc (its
+# start-up, exception vectors and threads; SYS_STDIO_Report). Run from
 # anywhere; writes beside this script.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,3 +18,8 @@ for p in uart ps sup; do
 	"$elf2dol" "$p.elf" "$p.dol"
 	rm "$p.elf"
 done
+ogc=$dkp/libogc
+"$cc" -DGEKKO -mogc -mcpu=750 -meabi -mhard-float -O2 -I"$ogc/include" \
+	-o hello.elf hello.c -L"$ogc/lib/cube" -logc -lm
+"$elf2dol" hello.elf hello.dol
+rm hello.elf

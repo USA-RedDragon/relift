@@ -495,6 +495,13 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Read first: the IBM PowerPC 750CL User's Manual, chapter 3 (the L1 data cache) and the `dcbi` page; Dolphin's optional data cache emulation (facts only).
 - Verify: a test DOL that stores, runs `dcbi` on the line and reads it back, run on a console and on relift.
 
+### GameCube: code written at run time beyond the boot trace (medium)
+
+- Missing: GameCube code written at run time is lifted ahead only when the build's boot trace finds it (`guests/gc/guest/src/trace.rs`): the start-up runs with fixed answers (hardware registers other than the EXI channels read 0 and ignore writes, a time base that advances 1000 ticks per read, no input, no interrupts) until the first instruction that sets MSR[EE]. A program whose start-up depends on device answers relift does not give (it waits for a register to change, or branches on a value read) fails the trace, and so does code written after that point.
+- Why: such code falls back to the dev-run capture (docs/abi.md section 6.1): it stops as missed code with a report, and a dev build captures the bytes for the next build. Nintendo SDK games are untested; libogc 3.x's start-up needs no answer (it only writes four registers before `KIrqInit`).
+- Where: `guests/gc/guest/src/trace.rs`, `core/analyze/src/trace.rs`, `runtime/guests/gc/run/run.c` (`rl_gc_code_init`).
+- Verify: `cargo test -p relift-gc --test trace`; a DOL whose start-up polls a device register before enabling interrupts gets a fixed answer from that device and a test.
+
 ### Sync points per straight-line run on hardware guests (measured; not worth it now)
 
 - Missing: the frontends of the hardware guests end each lifted instruction in `Op::Sync`, so every instruction keeps a budget check (`budget -= n; if (budget <= 0) goto rl_syncN;`). Since the sync slow paths are shared per function (`core/emit/src/state.rs`, `Plan::shared_sync`) the check is all that is left inline; the stores, `rl_sync` and the reloads are out of line once per function.

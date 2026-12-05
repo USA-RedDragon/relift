@@ -58,7 +58,7 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     }
     rl_gc_set_uart(m, to_file, out);
     rl_gc_run_attach(m);
-    if (rl_gc_code_init(p->units, p->unit_count) != 0)
+    if (rl_gc_code_init(p->units, p->unit_count, p->traced, p->traced_count) != 0)
         return 1;
     struct rl_thread *t = rl_thread_alloc();
     if (!t)

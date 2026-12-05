@@ -1076,10 +1076,37 @@ miss is a host call from the lifted caller.
 
 ## 6.1 Code written at run time
 
-Code a program writes while it runs (JIT output, self-modifying code,
-unpacked code) is not missed code: it runs through the IR interpreter, and
-later an in-process code generator on desktop and Android. Code present in
-the binary that discovery missed still takes the paths above. Design:
+No instruction whose bytes are present in the binary is interpreted at
+run time, for every guest: that includes code a program copies or patches
+while it runs (exception vectors copied to fixed addresses, routines
+copied to RAM). Such code is lifted ahead of time wherever the build can
+find it, at its destination:
+
+- **Boot trace** (`core/analyze/src/trace.rs`): the build runs the
+  program's own start-up on the IR interpreter, with fixed, documented
+  device answers (no host time, no input), until an architectural event
+  the guest layer names (on the GameCube the first instruction that sets
+  MSR[EE], or a halt), and lifts the bytes it wrote to the watched code
+  ranges as they are at that point. A step bound guards against a start-up
+  that never reaches the event; reaching it is a failure, never a stop.
+  The same image always gives the same code. The program ships those
+  functions with the bytes they were lifted from; the runtime runs one only
+  while guest memory holds exactly those bytes, checked at every entry
+  (GameCube: `rl_gc_code_init`). [verified: relift-gc tests/trace.rs,
+  gc_run_traced_code_runs_only_over_the_bytes_it_was_lifted_from]
+- **Prediction**: an analyzer that knows where a program copies code
+  (the N64's PI DMA fixed point, the Game Boy's RAM-code prediction,
+  `lift_ram`) lifts it at the destination the same way; such analyzers
+  can feed the boot trace their watched ranges instead of a guest-specific
+  copy model.
+
+Code the build cannot find (written after the trace's stop, or by a
+start-up that needs device answers the trace does not give) stops as
+missed code with a report; a dev build captures the bytes at the miss so
+the next build lifts them (hot-loaded in dev builds, never interpreted in a
+shipped program). Code that is not in the binary at all (a JIT's output) is
+the one case that runs through the IR interpreter, and later an in-process
+code generator on desktop and Android: design
 `.work/design/016-x86-runtime-code.md`. [decided]
 
 - **Code pages** (`runtime/core/codewatch.c`, `rl_cw_*`). One entry per guest

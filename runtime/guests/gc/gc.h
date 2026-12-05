@@ -70,8 +70,9 @@ void rl_gc_destroy(rl_gc *m);
 uint8_t *rl_gc_mem1(rl_gc *m);
 
 /**
- * @brief The physical offset in MEM1 of the virtual address a when all n
- * bytes from it are in MEM1's cached or uncached window; -1 otherwise.
+ * @brief The physical offset in MEM1 of address a when all n bytes from it
+ * are in MEM1's cached or uncached window, or its physical window at 0
+ * (where code running with translation off reaches it); -1 otherwise.
  */
 int64_t rl_gc_mem1_offset(uint32_t a, uint32_t n);
 

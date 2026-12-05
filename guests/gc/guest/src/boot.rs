@@ -62,11 +62,14 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The physical offset in MEM1 of virtual `addr`, when all `len` bytes
-/// from it are in MEM1's cached (0x80000000) or uncached (0xC0000000)
-/// window.
+/// The physical offset in MEM1 of `addr`, when all `len` bytes from it are
+/// in MEM1's cached (0x80000000) or uncached (0xC0000000) window, or its
+/// physical window at 0, where code running with translation off (the
+/// exception vectors, MSR[IR] and MSR[DR] clear) reaches it. relift does not
+/// model translation, so the physical window is memory in every mode.
 pub fn mem1_offset(addr: u32, len: u32) -> Option<usize> {
     let phys = match addr >> 28 {
+        0x0 => addr,
         0x8 => addr - 0x8000_0000,
         0xC => addr - 0xC000_0000,
         _ => return None,
