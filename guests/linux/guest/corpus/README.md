@@ -73,3 +73,34 @@ bases, and the rt signal frame with the FP state). `sh record_x64.sh
 writes `expected.x86_64.stdout` and `expected.x86_64.exit`; `check.sh` with
 the same `TARGET` compares against those. The other architectures' expected
 files are never touched.
+
+## 32-bit PowerPC
+
+`TARGET=powerpc-linux-musleabihf sh build.sh <out-dir>` builds the C and C++
+programs for big-endian 32-bit PowerPC: a `.static`, the `pie` variants as
+static PIE, and a `.dyn` of each (zig has no libc for `powerpc-linux-musl`;
+the `musleabihf` triple is the same musl ABI). Go has no 32-bit PowerPC port.
+`SYSROOT=<root> sh record_ppc.sh <out-dir>` runs each build once under
+`qemu-ppc` (its default CPU is the 750 the lifter targets), the `.dyn` ones
+through the loader of `<root>`, a musl 1.2.6 built with zig, and writes
+`expected.ppc.stdout` and `expected.ppc.exit`, plus `expected.ppc.dyn.stdout`
+where a `.dyn` prints something else. `check.sh` with the same `TARGET`
+compares against those and never runs qemu.
+
+A `ppc_no_dyn` file keeps a program out of the `.dyn` builds, with the
+reason in it:
+
+- `iconv_plugins` and `nss_files` test glibc's gconv modules and NSS files,
+  which a musl root does not have.
+- `cxx_throw_lib` throws across a library and the program, which needs one
+  shared C++ runtime. zig 0.17.1 builds libc++, libc++abi and libunwind only
+  as static archives compiled with hidden visibility (every defined global
+  in its ppc32 libc++abi.a and libunwind.a is hidden but twelve weak ones),
+  so a shared runtime cannot be made from them: each module gets its own,
+  and the throw ends in std::terminate even under qemu. It needs libc++
+  built from source with default visibility.
+
+`processes.dyn` is checked against the static build's recording: qemu drops
+its `QEMU_*` variables from the guest's environment, so the children the
+program `exec`s cannot find the loader under qemu without a system-wide
+`/lib/ld-musl-powerpc.so.1`.

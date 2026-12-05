@@ -19,7 +19,9 @@
 # expected.x86_64.* (record_x64.sh); a `.dyn` build whose libc prints
 # something else than musl does has its own expected.x86_64.dyn.stdout. For
 # x86-64 SYSROOT is the amd64 root file system the `.dyn` programs load
-# their libraries from. Exit status 1 when any differs.
+# their libraries from; TARGET=powerpc-linux-* checks the ppc32 builds
+# against expected.ppc.* (record_ppc.sh) and SYSROOT is the ppc32 musl root.
+# Exit status 1 when any differs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: check.sh OUT_DIR WORK_DIR [NAME[.VARIANT]...]}
@@ -129,6 +131,7 @@ for b in $list; do
     fi
     want=$dir/expected$sfx.stdout
     [ "$sfx" = .x86_64 ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.x86_64.dyn.stdout" ] && want=$dir/expected.x86_64.dyn.stdout
+    [ "$sfx" = .ppc ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.ppc.dyn.stdout" ] && want=$dir/expected.ppc.dyn.stdout
     if cmp -s "$proj/stdout" "$want" && [ "$code" = "$(cat "$dir/expected$sfx.exit")" ]; then
         echo "ok   $tag"
     else
