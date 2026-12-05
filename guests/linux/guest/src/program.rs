@@ -343,6 +343,18 @@ pub fn place_with(
         }
         preload.push(thunks::stub_paths(&lib.stub_soname()).remove(0));
     }
+    for (soname, name) in wrapped.iter().flat_map(|l| &l.guest_calls) {
+        let Some(m) = out.iter().find(|m| &m.name == soname) else {
+            continue;
+        };
+        if let Some(sym) = m.object.exports().find(|e| &e.name == name) {
+            lifted.push(LiftedSym {
+                soname: soname.clone(),
+                name: name.clone(),
+                addr: sym.value,
+            });
+        }
+    }
     let thunk_base = windows;
     let vdso = out.iter().find(|m| m.role == Role::Vdso);
     let vdso_base = match arch {
@@ -938,6 +950,7 @@ mod tests {
             soname: "libz.so.1".into(),
             functions: ["adler32", "crc32"].map(String::from).into(),
             lifted: Vec::new(),
+            guest_calls: Vec::new(),
         }
     }
 
@@ -1010,6 +1023,7 @@ mod tests {
             soname: "libbig.so.1".into(),
             functions: (0..=THUNK_SLOTS).map(|i| format!("f{i}")).collect(),
             lifted: Vec::new(),
+            guest_calls: Vec::new(),
         };
         let e = place_with(vec![input("tiny", Role::Main, TINY32)], Vec::new(), &[big])
             .expect_err("too many");
@@ -1022,6 +1036,7 @@ mod tests {
             soname: "dso32.so".into(),
             functions: vec!["wrapped_fn".into()],
             lifted: vec!["api".into()],
+            guest_calls: Vec::new(),
         }
     }
 
@@ -1066,6 +1081,50 @@ mod tests {
         assert_eq!(p.lifted.len(), 1);
         assert_eq!(p.lifted[0].name, "api");
         assert_eq!(p.lifted[0].addr, api.value);
+    }
+
+    #[test]
+    fn a_guest_function_the_thunks_call_is_in_the_symbol_table_when_its_library_is_there() {
+        let dso = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dso32.so");
+        let w = Wrapped {
+            name: "w".into(),
+            soname: "libw.so.1".into(),
+            functions: vec!["wrapped_fn".into()],
+            lifted: Vec::new(),
+            guest_calls: vec![
+                ("dso32.so".into(), "api".into()),
+                ("libnone.so.1".into(), "gone".into()),
+            ],
+        };
+        let p = place_with(
+            vec![
+                input("tiny", Role::Main, TINY32),
+                input("dso32.so", Role::Library, dso),
+            ],
+            Vec::new(),
+            &[w],
+        )
+        .expect("places");
+        let dso_m = p
+            .modules
+            .iter()
+            .find(|m| m.name == "dso32.so")
+            .expect("dso");
+        let api = dso_m
+            .object
+            .exports()
+            .find(|e| e.name == "api")
+            .expect("exported");
+        assert_eq!(p.lifted.len(), 1, "the missing library's call is skipped");
+        assert_eq!(
+            (p.lifted[0].soname.as_str(), p.lifted[0].name.as_str()),
+            ("dso32.so", "api")
+        );
+        assert_eq!(p.lifted[0].addr, api.value);
+        assert!(
+            p.preload.is_empty(),
+            "a guest call does not split the library"
+        );
     }
 
     #[test]

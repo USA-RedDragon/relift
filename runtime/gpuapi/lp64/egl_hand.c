@@ -156,8 +156,12 @@ static void tg64_x_window_size(tg64_call *k, uint64_t xwin, uint32_t *w, uint32_
 {
     uint64_t dpy = __atomic_load_n(&tg64_x_display, __ATOMIC_ACQUIRE);
     uint64_t fn = tg64_guest_symbol("libX11.so.6", "XGetWindowAttributes");
-    if (!dpy || !xwin || !fn)
+    if (!dpy || !xwin || !fn) {
+        fprintf(stderr, "relift: eglCreateWindowSurface: the size of X window 0x%llx is not known (display %s, "
+                        "XGetWindowAttributes %s)\n",
+                (unsigned long long)xwin, dpy ? "given" : "not given", fn ? "found" : "not found");
         return;
+    }
     uint64_t at = tg64_guest_alloc(TG64_XWA_SIZE);
     if (!at)
         return;
