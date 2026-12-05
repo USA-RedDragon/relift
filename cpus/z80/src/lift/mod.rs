@@ -24,6 +24,7 @@
 
 mod generated;
 mod rt;
+mod tab;
 
 use core::fmt;
 
@@ -162,9 +163,6 @@ impl From<DecodeError> for LiftError {
     }
 }
 
-/// A generated template: emits the instruction's operations.
-type GenFn = fn(u32, &mut Builder, &mut St) -> Result<(), rt::LiftError>;
-
 /// One lifted block with what the template recorded.
 pub struct Lifted {
     /// The block.
@@ -203,7 +201,7 @@ fn run(
         let mut probe = Builder::new(regs::regs(), Width::W16, u64::from(pc));
         let mut st = St::new(bytes, pc, false, 0);
         st.set_opcodes(opcodes);
-        let Ok(()) = template(u32::from(code), &mut probe, &mut st);
+        tab::run(template, &mut probe, &mut st);
         st.finish(&mut probe)
             .map_err(LiftError::Unsupported)?
             .elapsed
@@ -212,7 +210,7 @@ fn run(
     };
     let mut st = St::new(bytes, pc, taken, elapsed);
     st.set_opcodes(opcodes);
-    let Ok(()) = template(u32::from(code), &mut b, &mut st);
+    tab::run(template, &mut b, &mut st);
     let fetches = st.fetches.clone();
     let fin = st.finish(&mut b).map_err(LiftError::Unsupported)?;
     let len = if taken || group == Group::Accept {

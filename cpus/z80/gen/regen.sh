@@ -11,3 +11,6 @@ cargo build --locked -q -p relift-cpu-z80-gen
 "$target/debug/relift-cpu-z80-gen" gen "$1" cpus/z80/sail/z80.sail > "$out.new"
 mv "$out.new" "$out"
 cargo fmt -p relift-cpu-z80
+# The templates as data the lifter runs (gen/src/tables.rs).
+"$target/debug/relift-cpu-z80-gen" tables "$out"
+cargo fmt -p relift-cpu-z80

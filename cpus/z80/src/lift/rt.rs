@@ -8,9 +8,6 @@ use relift_ir::{Builder, Endian, Flow, IoKind, Next, Reg, Value, Width};
 use super::{HALF, HALT, PORT_IN, PORT_OUT};
 use crate::regs;
 
-/// Why a template did not lift: never.
-pub type LiftError = core::convert::Infallible;
-
 /// Where a branch goes.
 #[derive(Clone, Copy, Debug)]
 pub enum Target {

@@ -1626,6 +1626,7 @@ dependencies = [
 name = "relift-cpu-z80-gen"
 version = "0.1.0"
 dependencies = [
+ "relift-cache",
  "relift-cpu-z80",
  "relift-sail",
 ]

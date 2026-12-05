@@ -837,8 +837,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-z80-gen",
-        why: "the Z80 template generator over the lifter's template groups and the Sail frontend, run by hand; nothing links it",
-        normal: &["relift-cpu-z80", "relift-sail"],
+        why: "the Z80 template generator over the lifter's template groups and the Sail frontend, run by hand, writing the templates' tables through relift-cache; nothing links it",
+        normal: &["relift-cache", "relift-cpu-z80", "relift-sail"],
         dev: NONE,
         build: NONE,
     },
