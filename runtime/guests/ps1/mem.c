@@ -1,0 +1,227 @@
+/**
+ * @file mem.c
+ * @brief The PlayStation physical memory map and segment translation (ps1.h).
+ */
+#include "ps1.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+struct rl_ps1 {
+    uint8_t ram[RL_PS1_RAM_SIZE];
+    uint8_t scratch[RL_PS1_SCRATCH_SIZE];
+    uint8_t bios[RL_PS1_BIOS_SIZE];
+    uint32_t mc1[9];
+    uint32_t ram_size;
+    uint32_t cache_ctrl;
+    bool isolated;
+    rl_ps1_io io;
+    rl_ps1_stats stats;
+};
+
+/** @brief The reset values of the memory control registers at 0x1F801000 to 0x1F801020 (psx-spx). */
+static const uint32_t mc1_reset[9] = {
+    0x1F000000u, 0x1F802000u, 0x0013243Fu, 0x00003022u, 0x0013243Fu,
+    0x200931E1u, 0x00020843u, 0x00070777u, 0x00031125u,
+};
+
+rl_ps1_xlat rl_ps1_translate(uint32_t vaddr, bool user, uint32_t *paddr)
+{
+    if (vaddr < 0x80000000u) {
+        if (vaddr >= 0x20000000u)
+            return RL_PS1_XLAT_BUS;
+        *paddr = vaddr;
+        return RL_PS1_XLAT_OK;
+    }
+    if (user)
+        return RL_PS1_XLAT_ADDRESS;
+    if (vaddr < 0xA0000000u) {
+        *paddr = vaddr & 0x1FFFFFFFu;
+        return RL_PS1_XLAT_OK;
+    }
+    if (vaddr < 0xC0000000u) {
+        uint32_t p = vaddr & 0x1FFFFFFFu;
+        if (p >= RL_PS1_SCRATCH_BASE && p < RL_PS1_SCRATCH_BASE + RL_PS1_SCRATCH_SIZE)
+            return RL_PS1_XLAT_BUS;
+        *paddr = p;
+        return RL_PS1_XLAT_OK;
+    }
+    if (vaddr == RL_PS1_CACHE_CTRL) {
+        *paddr = vaddr;
+        return RL_PS1_XLAT_OK;
+    }
+    return RL_PS1_XLAT_BUS;
+}
+
+rl_ps1 *rl_ps1_create(void)
+{
+    rl_ps1 *m = calloc(1, sizeof *m);
+    if (!m)
+        return NULL;
+    memset(m->bios, 0xFF, sizeof m->bios);
+    memcpy(m->mc1, mc1_reset, sizeof m->mc1);
+    m->ram_size = 0x00000B88u;
+    return m;
+}
+
+void rl_ps1_destroy(rl_ps1 *m)
+{
+    free(m);
+}
+
+uint8_t *rl_ps1_ram(rl_ps1 *m)
+{
+    return m->ram;
+}
+
+uint8_t *rl_ps1_scratch(rl_ps1 *m)
+{
+    return m->scratch;
+}
+
+void rl_ps1_set_bios(rl_ps1 *m, const uint8_t *bytes, size_t len)
+{
+    if (len > RL_PS1_BIOS_SIZE)
+        len = RL_PS1_BIOS_SIZE;
+    memcpy(m->bios, bytes, len);
+}
+
+void rl_ps1_set_io(rl_ps1 *m, const rl_ps1_io *io)
+{
+    m->io = io ? *io : (rl_ps1_io){0};
+}
+
+void rl_ps1_set_isolated(rl_ps1 *m, bool isolated)
+{
+    m->isolated = isolated;
+}
+
+uint32_t rl_ps1_cache_control(const rl_ps1 *m)
+{
+    return m->cache_ctrl;
+}
+
+const rl_ps1_stats *rl_ps1_get_stats(const rl_ps1 *m)
+{
+    return &m->stats;
+}
+
+static uint32_t get_le(const uint8_t *p, uint32_t size)
+{
+    uint32_t v = 0;
+    for (uint32_t i = 0; i < size; i++)
+        v |= (uint32_t)p[i] << (8 * i);
+    return v;
+}
+
+static void put_le(uint8_t *p, uint32_t size, uint32_t v)
+{
+    for (uint32_t i = 0; i < size; i++)
+        p[i] = (uint8_t)(v >> (8 * i));
+}
+
+/** @brief The word register at paddr (a 4-byte aligned address of a table of words) read as size bytes at paddr's byte lane. */
+static uint32_t reg_read(uint32_t word, uint32_t paddr, uint32_t size)
+{
+    uint32_t shift = 8 * (paddr & 3u);
+    uint32_t v = word >> shift;
+    return size == 4 ? v : v & ((1u << (8 * size)) - 1u);
+}
+
+static uint32_t reg_write(uint32_t word, uint32_t paddr, uint32_t size, uint32_t value)
+{
+    if (size == 4)
+        return value;
+    uint32_t shift = 8 * (paddr & 3u);
+    uint32_t mask = ((1u << (8 * size)) - 1u) << shift;
+    return (word & ~mask) | ((value << shift) & mask);
+}
+
+bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
+{
+    if (paddr == RL_PS1_CACHE_CTRL && size == 4) {
+        *value = m->cache_ctrl;
+        return true;
+    }
+    if (m->isolated) {
+        *value = 0;
+        return paddr < 0x20000000u;
+    }
+    if (paddr < RL_PS1_RAM_WINDOW) {
+        *value = get_le(m->ram + (paddr & (RL_PS1_RAM_SIZE - 1u)), size);
+        return true;
+    }
+    if (paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END) {
+        *value = size == 4 ? 0xFFFFFFFFu : (1u << (8 * size)) - 1u;
+        return true;
+    }
+    if (paddr >= RL_PS1_SCRATCH_BASE && paddr < RL_PS1_SCRATCH_BASE + RL_PS1_SCRATCH_SIZE) {
+        *value = get_le(m->scratch + (paddr - RL_PS1_SCRATCH_BASE), size);
+        return true;
+    }
+    if (paddr >= RL_PS1_IO_BASE && paddr < RL_PS1_EXP2_END) {
+        if (paddr >= RL_PS1_MC1_FIRST && paddr < RL_PS1_MC1_FIRST + 4u * 9u) {
+            *value = reg_read(m->mc1[(paddr - RL_PS1_MC1_FIRST) >> 2], paddr, size);
+            return true;
+        }
+        if (paddr >= RL_PS1_RAM_SIZE_REG && paddr < RL_PS1_RAM_SIZE_REG + 4u) {
+            *value = reg_read(m->ram_size, paddr, size);
+            return true;
+        }
+        if (m->io.read) {
+            *value = m->io.read(m->io.user, paddr, size);
+        } else {
+            m->stats.io_unhandled++;
+            *value = 0;
+        }
+        return true;
+    }
+    if (paddr >= RL_PS1_BIOS_BASE && paddr < RL_PS1_BIOS_END) {
+        *value = get_le(m->bios + (paddr - RL_PS1_BIOS_BASE), size);
+        return true;
+    }
+    return false;
+}
+
+bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
+{
+    if (paddr == RL_PS1_CACHE_CTRL && size == 4) {
+        m->cache_ctrl = value;
+        return true;
+    }
+    if (m->isolated) {
+        m->stats.isolated_stores++;
+        return paddr < 0x20000000u;
+    }
+    if (paddr < RL_PS1_RAM_WINDOW) {
+        put_le(m->ram + (paddr & (RL_PS1_RAM_SIZE - 1u)), size, value);
+        return true;
+    }
+    if (paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END)
+        return true;
+    if (paddr >= RL_PS1_SCRATCH_BASE && paddr < RL_PS1_SCRATCH_BASE + RL_PS1_SCRATCH_SIZE) {
+        put_le(m->scratch + (paddr - RL_PS1_SCRATCH_BASE), size, value);
+        return true;
+    }
+    if (paddr >= RL_PS1_IO_BASE && paddr < RL_PS1_EXP2_END) {
+        if (paddr >= RL_PS1_MC1_FIRST && paddr < RL_PS1_MC1_FIRST + 4u * 9u) {
+            uint32_t *w = &m->mc1[(paddr - RL_PS1_MC1_FIRST) >> 2];
+            *w = reg_write(*w, paddr, size, value);
+            return true;
+        }
+        if (paddr >= RL_PS1_RAM_SIZE_REG && paddr < RL_PS1_RAM_SIZE_REG + 4u) {
+            m->ram_size = reg_write(m->ram_size, paddr, size, value);
+            return true;
+        }
+        if (m->io.write)
+            m->io.write(m->io.user, paddr, size, value);
+        else
+            m->stats.io_unhandled++;
+        return true;
+    }
+    if (paddr >= RL_PS1_BIOS_BASE && paddr < RL_PS1_BIOS_END) {
+        m->stats.rom_stores++;
+        return true;
+    }
+    return false;
+}
