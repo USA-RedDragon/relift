@@ -45,8 +45,5 @@ relift-cpu-x86-t64-v0f38-0 = { path = "templates/64-v0f38-0" }
 relift-cpu-x86-t64-v0f38-1 = { path = "templates/64-v0f38-1" }
 relift-cpu-x86-t64-v0f3a-0 = { path = "templates/64-v0f3a-0" }
 
-[dev-dependencies]
-relift-analyze = { workspace = true }
-
 [lints]
 workspace = true
