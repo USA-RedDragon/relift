@@ -72,6 +72,10 @@ jobs:
       - name: fmt, clippy, charter, generated docs and Vulkan forwarding, deny
         run: scripts/ci/lint.sh
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   tests-workspace:
     name: tests of every crate but relift and the GB devices, SPIR-V validation
     runs-on: ubuntu-latest
@@ -137,6 +141,10 @@ jobs:
 
       - name: tests of every crate but relift and the GB devices, SPIR-V validation
         run: scripts/ci/tests-workspace.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-x86:
     name: the x86 lifter's tests and its emitted C against the native CPU
@@ -204,6 +212,10 @@ jobs:
       - name: the x86 lifter's tests and its emitted C against the native CPU
         run: scripts/ci/tests-x86.sh
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   tests-gb-devices:
     name: Game Boy devices tests, release profile
     runs-on: ubuntu-latest
@@ -235,6 +247,10 @@ jobs:
 
       - name: Game Boy devices tests, release profile
         run: scripts/ci/tests-gb-devices.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-gpu-xlate:
     name: on-device shader translator, C ABI against the Rust tables
@@ -268,6 +284,10 @@ jobs:
 
       - name: on-device shader translator, C ABI against the Rust tables
         run: scripts/ci/tests-gpu-xlate.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-gpuapi:
     name: i386 GPU-API forwarding against native i386 GL, GLX and Vulkan
@@ -347,6 +367,10 @@ jobs:
 
       - name: tests of relift, without the end-to-end targets
         run: scripts/ci/tests-relift.sh ${{ matrix.part }}
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-relift-e2e:
     name: end-to-end tests of relift (${{ matrix.part }})
@@ -443,6 +467,10 @@ jobs:
       - name: end-to-end tests of relift
         run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   tests-i386-corpus:
     name: i386 Linux corpus through relift (part ${{ matrix.part }} of 24)
     runs-on: ubuntu-latest
@@ -482,6 +510,10 @@ jobs:
       - name: Lift, build and run the i386 corpus programs of this part
         run: scripts/ci/tests-i386-corpus.sh ${{ matrix.part }} 24
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   nds-timing-sdk:
     name: Nintendo DS timing test ROM, devkitPro build (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -517,6 +549,10 @@ jobs:
 
       - name: Build the ROM in the devkitPro image, run it through relift and compare
         run: scripts/ci/nds-timing-sdk.sh ${{ matrix.part }}
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   docs:
     name: docs facts are current and the site builds
@@ -565,6 +601,10 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: artifacts/docs-site
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   pages:
     name: publish the docs site to GitHub Pages
@@ -615,6 +655,10 @@ jobs:
 
       - name: Replay the recorded known answers
         run: scripts/ci/a64-kat.sh ${{ matrix.part }}
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   mesh-kat:
     name: task, mesh, compute and transform feedback known answers on lavapipe
@@ -691,6 +735,10 @@ jobs:
             gdb -batch -ex "thread apply all bt 25" "$exe" "$c" 2>&1 | grep -v "^\[New LWP" | head -n 150
           done
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   gb-corpus:
     name: Game Boy corpus subset through relift (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -749,6 +797,10 @@ jobs:
       - name: Import, build and run the cases of runtime/guests/gb/devtests/ci_cases.toml, or stop programs with gdb
         run: scripts/ci/gb-corpus.sh "${{ matrix.part }}"
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   gb-cdev:
     name: Game Boy devices against the rustyboi oracle
     runs-on: ubuntu-latest
@@ -774,6 +826,10 @@ jobs:
 
       - name: Compare the device path with the oracle on the ROMs of runtime/guests/gb/devtests/ci_cases.toml
         run: scripts/ci/gb-cdev.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   z80-sst:
     name: Z80 templates against SingleStepTests
@@ -805,6 +861,10 @@ jobs:
       - name: Run the SingleStepTests z80 v1 set and the mutation control
         run: scripts/ci/z80-sst.sh
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   z80-zexdoc:
     name: ZEXDOC as emitted C
     runs-on: ubuntu-latest
@@ -834,6 +894,10 @@ jobs:
 
       - name: Lift, emit, compile and run ZEXDOC
         run: scripts/ci/z80-zexdoc.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   appimage:
     name: AppImage packaging
@@ -871,6 +935,10 @@ jobs:
       - name: Package four programs at once
         run: scripts/ci/appimage.sh
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   generated:
     name: generated templates are current
     runs-on: ubuntu-latest
@@ -899,6 +967,10 @@ jobs:
 
       - name: regenerate the Sail templates and compare
         run: scripts/ci/generated.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-workspace:
     name: tests of every crate but relift (macOS, ${{ matrix.part }})
@@ -938,6 +1010,10 @@ jobs:
       - name: tests of every crate but relift (macOS, ${{ matrix.part }})
         run: scripts/ci/tests.sh workspace ${{ matrix.part }}
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   macos-relift:
     name: tests of relift, without the end-to-end targets (macOS)
     runs-on: macos-latest
@@ -969,6 +1045,10 @@ jobs:
 
       - name: tests of relift, without the end-to-end targets (macOS)
         run: scripts/ci/tests.sh relift
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-slow:
     name: the slowest end-to-end tests of relift (macOS)
@@ -1007,6 +1087,10 @@ jobs:
         env:
           RELIFT_CI: "1"
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   macos-relift-e2e-gb:
     name: the Game Boy end-to-end tests of relift (macOS)
     runs-on: macos-latest
@@ -1040,6 +1124,10 @@ jobs:
         run: scripts/ci/tests.sh e2e-gb
         env:
           RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-rest:
     name: the other end-to-end tests of relift (macOS)
@@ -1077,6 +1165,10 @@ jobs:
         run: scripts/ci/tests.sh e2e-rest
         env:
           RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-linux:
     name: the Linux corpus, mods and tools end-to-end tests of relift (macOS)
@@ -1120,6 +1212,10 @@ jobs:
         run: scripts/ci/tests.sh e2e-linux
         env:
           RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   cross:
     name: cross ${{ matrix.target }}
