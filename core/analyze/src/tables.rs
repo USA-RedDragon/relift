@@ -24,8 +24,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use relift_guest::{Frontend, Module};
-use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, State};
-use relift_ir::{Block, Flow, Next, Op, Reg, Value};
+use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, NoIntrinsics, State};
+use relift_ir::{Block, Flow, IoKind, Next, Op, Reg, Value};
 
 use crate::consts;
 
@@ -95,8 +95,10 @@ fn has_memory(b: &Block) -> bool {
 
 /// Where the run puts a 64-bit frame register of [`frame_base`], so its
 /// slots read from [`Image::frame`]: far from any module. A narrower one
-/// sits at the middle of its range ([`frame_at`]).
-const FRAME: u64 = 1 << 62;
+/// sits at the middle of its range ([`frame_at`]). Its low 32 bits are
+/// 0xE0000000, where a 32-bit guest lifted with 64-bit registers (PowerPC)
+/// truncates its frame addresses to, with room below for the frame.
+const FRAME: u64 = 1 << 62 | 0xE000_0000;
 
 /// Where [`slot_index`] puts a 64-bit frame register: a canonical address
 /// (bits 63 to 47 equal), so x86-64's canonical-address check on the bound
@@ -135,13 +137,20 @@ impl GuestMemory for Image<'_> {
             write: false,
         };
         let at = addr.wrapping_sub(self.frame_at) & self.mask;
-        if let Some((&off, slot)) = self.frame.range(..=at).next_back()
-            && let Some(src) = usize::try_from(at - off)
-                .ok()
-                .and_then(|k| slot.get(k..k.checked_add(buf.len())?))
-        {
-            buf.copy_from_slice(src);
-            return Ok(());
+        // A guest that truncates its addresses to 32 bits (PowerPC's are
+        // 64-bit registers) reaches the frame at its low 32 bits.
+        // The 32-bit difference, sign-extended as the slots' offsets are.
+        let at32 = (addr <= u64::from(u32::MAX))
+            .then(|| i64::from(addr.wrapping_sub(self.frame_at) as u32 as i32) as u64);
+        for at in std::iter::once(at).chain(at32) {
+            if let Some((&off, slot)) = self.frame.range(..=at).next_back()
+                && let Some(src) = usize::try_from(at - off)
+                    .ok()
+                    .and_then(|k| slot.get(k..k.checked_add(buf.len())?))
+            {
+                buf.copy_from_slice(src);
+                return Ok(());
+            }
         }
         let off = self
             .fe
@@ -353,7 +362,13 @@ pub(crate) struct Known<'a> {
     /// ones the entry and pads reach, without the unreachable marker at a
     /// dead return ([`crate::dead_returns`]) falling through.
     pub(crate) preds: &'a dyn Fn(u64) -> Vec<(u64, Arc<Block>)>,
+    /// Only the slots [`consts::stack_frames`] proves on the model stack, for
+    /// I/O loads of kind Any (which may otherwise reach a device).
+    pub(crate) stack: &'a dyn Fn(Reg, u64) -> BTreeMap<u64, Vec<u8>>,
 }
+
+/// The constant frame slots of a register at an address.
+type SlotsOf<'a> = dyn Fn(Reg, u64) -> BTreeMap<u64, Vec<u8>> + 'a;
 
 /// The register the kept body loads a constant frame slot through (a table
 /// address the compiler spilled to the frame and reloads), with the slots
@@ -363,17 +378,28 @@ fn frame_base(
     body: &[Arc<Block>],
     seeds: &HashMap<Reg, u128>,
     frame: &dyn Fn(Reg, u64) -> BTreeMap<u64, Vec<u8>>,
+    stack: &dyn Fn(Reg, u64) -> BTreeMap<u64, Vec<u8>>,
 ) -> Option<(Reg, BTreeMap<u64, Vec<u8>>)> {
     let at = body.first()?.pc;
     let mut written = BTreeSet::new();
     for b in body {
         for i in &b.insts {
-            if let Op::Load { addr, .. } = i.op
-                && let Some((r, off)) = consts::base_offset(b, addr)
+            // An I/O load of kind Any counts only through slots the stack
+            // propagation proved on the model stack.
+            let (addr, slots_of): (_, &SlotsOf<'_>) = match i.op {
+                Op::Load { addr, .. } => (addr, frame),
+                Op::IoLoad {
+                    addr,
+                    kind: IoKind::Any,
+                    ..
+                } => (addr, stack),
+                _ => continue,
+            };
+            if let Some((r, off)) = consts::base_offset(b, addr)
                 && !written.contains(&r)
                 && !seeds.contains_key(&r)
             {
-                let slots = frame(r, at);
+                let slots = slots_of(r, at);
                 if slots.contains_key(&off) {
                     return Some((r, slots));
                 }
@@ -421,6 +447,7 @@ fn resolve_with(
     let all = known;
     let fe = known.fe;
     let frame = known.frame;
+    let stack = known.stack;
     let bounds = known.bounds;
     let known = known.regs;
     if !matches!(
@@ -562,7 +589,7 @@ fn resolve_with(
         };
         let mut slots = BTreeMap::new();
         let (mut frame_at_, mut mask) = frame_at(64);
-        if let Some((r, s)) = frame_base(&body, &seeds, frame) {
+        if let Some((r, s)) = frame_base(&body, &seeds, frame, stack) {
             (frame_at_, mask) = frame_at(body[0].regs.width(r).bits());
             seeds.insert(r, u128::from(frame_at_));
             slots = s;

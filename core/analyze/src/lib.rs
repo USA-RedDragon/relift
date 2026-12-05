@@ -586,6 +586,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                 pred_map.entry(t).or_default().push((a, b.clone()));
             }
         }
+        let stack_slots = |r: Reg, at: u64| frames().slots(r, at);
         let mut found = false;
         let mut resolved = Vec::new();
         for (pc, b) in jumps {
@@ -610,6 +611,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                 frame: &frame,
                 fe,
                 preds: &preds,
+                stack: &stack_slots,
             };
             let mut at = |next: u64| {
                 if granule != 1 {
