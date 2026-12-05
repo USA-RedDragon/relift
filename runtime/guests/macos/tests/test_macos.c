@@ -5,6 +5,7 @@
  * semaphore's destruction).
  */
 #include "mac_priv.h"
+#include "relift/arm64/pac.h"
 #include "runner.h"
 
 #include <pthread.h>
@@ -211,4 +212,26 @@ TEST(restartable_ranges_are_kept_and_read_back)
     CHECK_EQ(ln[0], 0x78);
     CHECK_EQ(rc[1], 0x60);
     CHECK_EQ(mac_rr_register_at(buf), 46);
+}
+
+TEST(loader_pac_signing_matches_the_lifted_templates)
+{
+    static const uint64_t keys[10] = { 0x2eb2b0d2211b2edfull, 0x4c784dc6d2cffebaull, 0x38ea6ed4fec13473ull,
+                                       0xaec0a83517b149adull, 0xfd9c03e50d7dbd1bull, 0xbf4f98672ac72be8ull,
+                                       0x5403f1228efd5e06ull, 0x0ed7a156a4b6fb36ull, 0x0b90a9ee150d85bfull,
+                                       0x08740121ed5065d6ull };
+    static const uint64_t golden[3][4] = {
+        { 0x0000000180123450ull, 0x0000000000001234ull, 0x8124000180123450ull, 0x001a000180123450ull },
+        { 0x000000016fffd8f0ull, 0x9e3779b97f4a7c15ull, 0xa44880016fffd8f0ull, 0x002280016fffd8f0ull },
+        { 0x00000003000a4030ull, 0x00000001ec2f99a0ull, 0x5a468003000a4030ull, 0x003e0003000a4030ull },
+    };
+    uint64_t saved[10];
+    rl_pac_cipher mode = rl_pac_mode;
+    memcpy(saved, rl_pac_keys, sizeof saved);
+    rl_pac_setup(RL_PAC_QARMA5, keys);
+    for (int i = 0; i < 3; i++)
+        CHECK_EQ(mac_pac_sign(golden[i][0], golden[i][1], 2), golden[i][3]);
+    for (int i = 0; i < 3; i++)
+        CHECK_EQ(mac_pac_sign(golden[i][0], golden[i][1], 0), golden[i][2]);
+    rl_pac_setup(mode, saved);
 }

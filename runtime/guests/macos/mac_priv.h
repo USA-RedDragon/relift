@@ -17,6 +17,13 @@
 
 /** @brief Where the commpage sits (the read-write one; the read-only copy is at MAC_COMMPAGE_RO). */
 #define MAC_COMMPAGE 0xFFFFFC000ull
+
+/**
+ * @brief The address bits of a macOS process on Apple silicon (T0SZ 17), with top-byte ignore for data only; the
+ * guest memory reservation stays 39 bits (MAC_RESERVE_BITS): everything the layer maps lies below 2^39.
+ */
+#define MAC_VA_BITS 47
+#define MAC_RESERVE_BITS 39
 #define MAC_COMMPAGE_RO 0xFFFFF4000ull
 
 /** @brief The top of the main thread's stack and its size. */
@@ -183,6 +190,9 @@ uint32_t mac_rr_get(uint64_t *location, uint16_t *length, uint16_t *recovery, ui
 /** @brief task_restartable_ranges_register's request in guest memory at buf (count at 32, ranges from 36): the
  * kern_return_t (mig.c). */
 int32_t mac_rr_register_at(uint64_t buf);
+
+/** @brief AddPAC of the macOS layout with key (0 IA, 1 IB, 2 DA, 3 DB) and the process's keys (start.c). */
+uint64_t mac_pac_sign(uint64_t ptr, uint64_t modifier, unsigned key);
 
 /** @brief Fills the commpage. */
 void mac_commpage(void);

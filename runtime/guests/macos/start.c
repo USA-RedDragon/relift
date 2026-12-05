@@ -36,7 +36,7 @@ extern char **environ;
 static const rl_guest_desc g_guest = {
     .name = "macos",
     .page_size = MAC_PAGE,
-    .address_bits = 39,
+    .address_bits = MAC_RESERVE_BITS,
     .tick_hz = 24000000,
 };
 
@@ -103,17 +103,21 @@ uint64_t mac_alloc(uint64_t size, uint32_t prot)
 }
 
 /**
- * @brief AddPAC of an A64 CPU with a 39-bit address space, no top-byte ignore and PAuth2 (the layout and cipher the
- * lifted PAC instructions use): the code goes into bits 63:56 and 54:39, bit 55 copies bit 63.
+ * @brief AddPAC with PAuth2 on the macOS layout (47 address bits, top-byte ignore for data only), as the lifted PAC
+ * templates compute it (cpus/arm64 `_va47d`, sail-arm's AddPAC): key 0 and 1 (IA, IB) put the code in bits 63:56 and
+ * 54:47, key 2 and 3 (DA, DB) in bits 54:47 only and keep the top byte; bit 55 keeps the sign. Tested against the
+ * templates' golden values (tests/test_macos.c, cpus/arm64/tests/pac_macos.rs).
  */
-static uint64_t pac_sign(uint64_t ptr, uint64_t modifier, unsigned key)
+uint64_t mac_pac_sign(uint64_t ptr, uint64_t modifier, unsigned key)
 {
-    const uint64_t low = (1ull << 39) - 1;
-    uint64_t top = ptr >> 63;
-    uint64_t canon = top ? (ptr | ~low) : (ptr & low);
-    uint64_t pac = rl_pac(canon, modifier, rl_pac_keys[2 * key], rl_pac_keys[2 * key + 1]);
-    uint64_t mask = (0xffull << 56) | (0xffffull << 39);
-    return ((ptr ^ pac) & mask) | (top << 55) | (ptr & low);
+    const uint64_t low = (1ull << MAC_VA_BITS) - 1, top8 = 0xffull << 56;
+    const uint64_t field = ((1ull << 55) - 1) & ~low;
+    int data = key >= 2;
+    uint64_t sel = data ? ptr >> 55 & 1 : ptr >> 63;
+    uint64_t ext = data ? (ptr & top8) | (sel ? field | (1ull << 55) : 0) | (ptr & low) : (sel ? ptr | ~low : ptr & low);
+    uint64_t pac = rl_pac(ext, modifier, rl_pac_keys[2 * key], rl_pac_keys[2 * key + 1]);
+    uint64_t mask = data ? field : field | top8;
+    return ((ptr ^ pac) & mask) | (sel << 55) | (data ? ptr & top8 : 0) | (ptr & low);
 }
 
 /** @brief Applies a version 5 slide info at file offset info of fd to the mapping [addr, addr + size). */
@@ -143,7 +147,7 @@ static int apply_slide(int fd, uint64_t info, uint64_t info_size, uint64_t addr,
             if (w >> 63) {
                 uint64_t div = (w >> 34) & 0xffff;
                 uint64_t mod = ((w >> 50) & 1) ? ((at & 0x0000ffffffffffffull) | (div << 48)) : div;
-                v = pac_sign(target, mod, ((w >> 51) & 1) ? 2 : 0);
+                v = mac_pac_sign(target, mod, ((w >> 51) & 1) ? 2 : 0);
             } else {
                 v = target | (((w >> 34) & 0xff) << 56);
             }
@@ -403,9 +407,9 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
         rl_config_load();
     if (rl_core_init(&g_guest, rl_arm64_cpu()) != 0)
         return fail("%s", "cannot start the runtime core");
-    if (rl_vm_init(&mac.vm, 39, 0) != 0)
+    if (rl_vm_init(&mac.vm, MAC_RESERVE_BITS, 0) != 0)
         return fail("%s", "cannot reserve the 39-bit guest address space");
-    rl_arm64_set_va_bits(39);
+    rl_arm64_set_va_bits(MAC_VA_BITS);
     rl_set_mem_base(mac.vm.base);
     rl_fault_install(&mac.vm);
     rl_pac_seed(rand64());
