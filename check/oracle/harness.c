@@ -269,8 +269,19 @@ static int run(void)
     }
 }
 
-/* SVC, HVC and SMC would reach the host kernel. */
-static int refused(uint32_t w) { return (w & 0xffe0001cu) == 0xd4000000u && (w & 3u) != 0; }
+/* SVC, HVC and SMC would reach the host kernel. On macOS so would BRK #0xB000 to #0xBFFF, the range xnu reserves for
+ * system libraries' fatal traps (osfmk/arm64/sleh.c, user_brk_descriptors): the kernel kills the process instead of
+ * delivering SIGTRAP. */
+static int refused(uint32_t w)
+{
+    if ((w & 0xffe0001cu) == 0xd4000000u && (w & 3u) != 0)
+        return 1;
+#if defined(__APPLE__)
+    if ((w & 0xffe0001fu) == 0xd4200000u && ((w >> 5) & 0xf000u) == 0xb000u)
+        return 1;
+#endif
+    return 0;
+}
 
 int main(void)
 {
