@@ -351,7 +351,8 @@ void ps1_spu_voices_step(rl_ps1 *m)
             key_on(m, v);
     }
     noise(s);
-    int32_t left = 0, right = 0, prev = 0;
+    int32_t left = 0, right = 0, prev = 0, rl = 0, rr = 0;
+    uint32_t eon = (uint32_t)s->regs[0x198 >> 1] | (uint32_t)s->regs[0x19A >> 1] << 16;
     for (uint32_t v = 0; v < 24; v++) {
         ps1_voice *x = &s->voice[v];
         int32_t out = voice_step(m, v, prev);
@@ -359,8 +360,13 @@ void ps1_spu_voices_step(rl_ps1 *m)
         adsr(s, v);
         volume(&x->vol_env[0], &x->vol[0], vreg(s, v, 0x0));
         volume(&x->vol_env[1], &x->vol[1], vreg(s, v, 0x2));
-        left += (out * x->vol[0]) >> 15;
-        right += (out * x->vol[1]) >> 15;
+        int32_t vl = (out * x->vol[0]) >> 15, vr = (out * x->vol[1]) >> 15;
+        left += vl;
+        right += vr;
+        if (eon & (1u << v)) {
+            rl += vl;
+            rr += vr;
+        }
         s->regs[(v * 0x10u + 0xC) >> 1] = (uint16_t)x->env;
         s->regs[(0x200u + v * 4u) >> 1] = (uint16_t)x->vol[0];
         s->regs[(0x202u + v * 4u) >> 1] = (uint16_t)x->vol[1];
@@ -372,6 +378,10 @@ void ps1_spu_voices_step(rl_ps1 *m)
     s->regs[0x19C >> 1] = (uint16_t)s->endx;
     s->regs[0x19E >> 1] = (uint16_t)(s->endx >> 16);
     uint16_t attr = s->regs[0x1AA >> 1];
+    int32_t el = 0, er = 0;
+    ps1_spu_reverb_step(m, rl, rr, &el, &er);
+    left = clamp16(left) + el;
+    right = clamp16(right) + er;
     int32_t l = (clamp16(left) * s->main_vol[0]) >> 15;
     int32_t r = (clamp16(right) * s->main_vol[1]) >> 15;
     if (!(attr & 0x8000u) || !(attr & 0x4000u))

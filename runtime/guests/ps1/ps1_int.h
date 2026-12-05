@@ -101,6 +101,9 @@ typedef struct ps1_spu {
     uint32_t out_head;
     uint32_t out_n;
     uint64_t out_dropped;
+    uint32_t rev_addr;
+    int32_t rev_in[2][39];
+    int32_t rev_out[2][39];
     rl_event event;
 } ps1_spu;
 
@@ -221,6 +224,14 @@ void ps1_spu_attach(rl_ps1 *m);
 uint16_t ps1_spu_read16(rl_ps1 *m, uint32_t paddr);
 /** @brief A halfword write of the SPU's registers. */
 void ps1_spu_write16(rl_ps1 *m, uint32_t paddr, uint16_t value);
+/** @brief An SPU access to sound RAM at byte address a: IRQ9 when it is at the IRQ address. */
+void ps1_spu_touch(rl_ps1 *m, uint32_t a);
+/** @brief A write to ESA: the reverb buffer address moves to the start of the work area. */
+void ps1_spu_reverb_esa(ps1_spu *s);
+/** @brief One reverb side (0 left, 1 right) on input sample input; returns the side's output after EVOL. */
+int32_t ps1_spu_reverb_side(rl_ps1 *m, uint32_t side, int32_t input);
+/** @brief One 44100 Hz step of reverb: takes the reverb inputs, runs this step's side, gives the resampled outputs. */
+void ps1_spu_reverb_step(rl_ps1 *m, int32_t in_l, int32_t in_r, int32_t *out_l, int32_t *out_r);
 /** @brief Raises IRQ9 when it is enabled and not already flagged. */
 void ps1_spu_irq(rl_ps1 *m);
 /** @brief Appends a stereo frame to the output stream. */
