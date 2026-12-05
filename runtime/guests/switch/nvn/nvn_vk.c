@@ -3667,8 +3667,11 @@ static staging done_buf;
 /** @brief Records the write of batch number seq into slot s's word of done_buf, after all the batch's work. */
 static void done_mark(uint32_t s, uint64_t seq)
 {
-    if (!done_buf.buf && !nvn_vk_readback_new(&done_buf, 4 * NVN_SLOTS))
-        return;
+    if (!done_buf.buf) {
+        if (!nvn_vk_readback_new(&done_buf, 4 * NVN_SLOTS))
+            return;
+        memset(done_buf.map, 0, 4 * NVN_SLOTS);
+    }
     VkMemoryBarrier all = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                             .srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                             .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT };
@@ -5628,6 +5631,13 @@ int nvn_vk_chunk_idle_check(void)
     if (!g.ok || !g.timeline_ok)
         return -1;
     nvn_lock();
+    if (!done_buf.buf) {
+        staging old;
+        if (nvn_vk_readback_new(&old, 4 * NVN_SLOTS)) {
+            memset(old.map, 0x40, 4 * NVN_SLOTS);
+            nvn_vk_staging_free(&old);
+        }
+    }
     int rc = nvn_vk_settle() ? 0 : 1;
     if (!rc && device_busy_now())
         rc = 2;
