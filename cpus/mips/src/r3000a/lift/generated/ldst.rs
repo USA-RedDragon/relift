@@ -14,7 +14,7 @@ use crate::r3000a::lift::{GenFn, LiftError};
 
 /// `Lb`.
 ///
-/// Cut: MEMr_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR, wGPR_load.
+/// Cut: MEMr_wrapper, TLBTranslate, rGPR, wGPR_load.
 pub(super) fn Lb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Lb;
     let w = u128::from(word);
@@ -26,29 +26,16 @@ pub(super) fn Lb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
-    let v8 = b.zext(v7, Width::W128);
-    let v10 = b.konst(Width::new(128), 4u128);
-    let v11 = b.bin(BinOp::AShr, v8, v10);
-    let v12 = b.konst(Width::new(128), 1u128);
-    let v13 = b.bin(BinOp::Add, v8, v12);
-    let v14 = b.konst(Width::new(128), 1u128);
-    let v15 = b.bin(BinOp::Sub, v13, v14);
-    let v17 = b.konst(Width::new(128), 4u128);
-    let v18 = b.bin(BinOp::AShr, v15, v17);
-    let v19 = b.cmp(CmpOp::Eq, v11, v18);
-    let v20 = b.not(v19);
-    st.exception(b, Exc::AdEL, Some(v7), Some(v20));
-    let v21 = b.not(v20);
-    let v22 = st.translate(b, v7, Access::LoadData, Some(v21));
-    let v23 = st.load(b, v22, 1, false, Some(v21));
-    let v24 = b.sext(v23, Width::new(64));
-    st.set_gpr_load(b, (s2) as u8, v24, Some(v21));
+    let v8 = st.translate(b, v7, Access::LoadData, None);
+    let v9 = st.load(b, v8, 1, false, None);
+    let v10 = b.sext(v9, Width::new(64));
+    st.set_gpr_load(b, (s2) as u8, v10, None);
     Ok(())
 }
 
 /// `Lbu`.
 ///
-/// Cut: MEMr_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR, wGPR_load.
+/// Cut: MEMr_wrapper, TLBTranslate, rGPR, wGPR_load.
 pub(super) fn Lbu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Lbu;
     let w = u128::from(word);
@@ -60,23 +47,10 @@ pub(super) fn Lbu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
-    let v8 = b.zext(v7, Width::W128);
-    let v10 = b.konst(Width::new(128), 4u128);
-    let v11 = b.bin(BinOp::AShr, v8, v10);
-    let v12 = b.konst(Width::new(128), 1u128);
-    let v13 = b.bin(BinOp::Add, v8, v12);
-    let v14 = b.konst(Width::new(128), 1u128);
-    let v15 = b.bin(BinOp::Sub, v13, v14);
-    let v17 = b.konst(Width::new(128), 4u128);
-    let v18 = b.bin(BinOp::AShr, v15, v17);
-    let v19 = b.cmp(CmpOp::Eq, v11, v18);
-    let v20 = b.not(v19);
-    st.exception(b, Exc::AdEL, Some(v7), Some(v20));
-    let v21 = b.not(v20);
-    let v22 = st.translate(b, v7, Access::LoadData, Some(v21));
-    let v23 = st.load(b, v22, 1, false, Some(v21));
-    let v24 = b.zext(v23, Width::new(64));
-    st.set_gpr_load(b, (s2) as u8, v24, Some(v21));
+    let v8 = st.translate(b, v7, Access::LoadData, None);
+    let v9 = st.load(b, v8, 1, false, None);
+    let v10 = b.zext(v9, Width::new(64));
+    st.set_gpr_load(b, (s2) as u8, v10, None);
     Ok(())
 }
 
@@ -94,23 +68,16 @@ pub(super) fn Lh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
-    let v8 = b.zext(v7, Width::W128);
-    let v10 = b.konst(Width::new(128), 4u128);
-    let v11 = b.bin(BinOp::AShr, v8, v10);
-    let v12 = b.konst(Width::new(128), 2u128);
-    let v13 = b.bin(BinOp::Add, v8, v12);
-    let v14 = b.konst(Width::new(128), 1u128);
-    let v15 = b.bin(BinOp::Sub, v13, v14);
-    let v17 = b.konst(Width::new(128), 4u128);
-    let v18 = b.bin(BinOp::AShr, v15, v17);
-    let v19 = b.cmp(CmpOp::Eq, v11, v18);
-    let v20 = b.not(v19);
-    st.exception(b, Exc::AdEL, Some(v7), Some(v20));
-    let v21 = b.not(v20);
-    let v22 = st.translate(b, v7, Access::LoadData, Some(v21));
-    let v23 = st.load(b, v22, 2, false, Some(v21));
-    let v24 = b.sext(v23, Width::new(64));
-    st.set_gpr_load(b, (s2) as u8, v24, Some(v21));
+    let v8 = b.extract(v7, 0, Width::new(1));
+    let v9 = b.konst(Width::new(1), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    let v11 = b.not(v10);
+    st.exception(b, Exc::AdEL, Some(v7), Some(v11));
+    let v12 = b.not(v11);
+    let v13 = st.translate(b, v7, Access::LoadData, Some(v12));
+    let v14 = st.load(b, v13, 2, false, Some(v12));
+    let v15 = b.sext(v14, Width::new(64));
+    st.set_gpr_load(b, (s2) as u8, v15, Some(v12));
     Ok(())
 }
 
@@ -128,23 +95,16 @@ pub(super) fn Lhu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
-    let v8 = b.zext(v7, Width::W128);
-    let v10 = b.konst(Width::new(128), 4u128);
-    let v11 = b.bin(BinOp::AShr, v8, v10);
-    let v12 = b.konst(Width::new(128), 2u128);
-    let v13 = b.bin(BinOp::Add, v8, v12);
-    let v14 = b.konst(Width::new(128), 1u128);
-    let v15 = b.bin(BinOp::Sub, v13, v14);
-    let v17 = b.konst(Width::new(128), 4u128);
-    let v18 = b.bin(BinOp::AShr, v15, v17);
-    let v19 = b.cmp(CmpOp::Eq, v11, v18);
-    let v20 = b.not(v19);
-    st.exception(b, Exc::AdEL, Some(v7), Some(v20));
-    let v21 = b.not(v20);
-    let v22 = st.translate(b, v7, Access::LoadData, Some(v21));
-    let v23 = st.load(b, v22, 2, false, Some(v21));
-    let v24 = b.zext(v23, Width::new(64));
-    st.set_gpr_load(b, (s2) as u8, v24, Some(v21));
+    let v8 = b.extract(v7, 0, Width::new(1));
+    let v9 = b.konst(Width::new(1), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    let v11 = b.not(v10);
+    st.exception(b, Exc::AdEL, Some(v7), Some(v11));
+    let v12 = b.not(v11);
+    let v13 = st.translate(b, v7, Access::LoadData, Some(v12));
+    let v14 = st.load(b, v13, 2, false, Some(v12));
+    let v15 = b.zext(v14, Width::new(64));
+    st.set_gpr_load(b, (s2) as u8, v15, Some(v12));
     Ok(())
 }
 
@@ -162,29 +122,22 @@ pub(super) fn Lw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
-    let v8 = b.zext(v7, Width::W128);
-    let v10 = b.konst(Width::new(128), 4u128);
-    let v11 = b.bin(BinOp::AShr, v8, v10);
-    let v12 = b.konst(Width::new(128), 4u128);
-    let v13 = b.bin(BinOp::Add, v8, v12);
-    let v14 = b.konst(Width::new(128), 1u128);
-    let v15 = b.bin(BinOp::Sub, v13, v14);
-    let v17 = b.konst(Width::new(128), 4u128);
-    let v18 = b.bin(BinOp::AShr, v15, v17);
-    let v19 = b.cmp(CmpOp::Eq, v11, v18);
-    let v20 = b.not(v19);
-    st.exception(b, Exc::AdEL, Some(v7), Some(v20));
-    let v21 = b.not(v20);
-    let v22 = st.translate(b, v7, Access::LoadData, Some(v21));
-    let v23 = st.load(b, v22, 4, false, Some(v21));
-    let v24 = b.sext(v23, Width::new(64));
-    st.set_gpr_load(b, (s2) as u8, v24, Some(v21));
+    let v8 = b.extract(v7, 0, Width::new(2));
+    let v9 = b.konst(Width::new(2), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    let v11 = b.not(v10);
+    st.exception(b, Exc::AdEL, Some(v7), Some(v11));
+    let v12 = b.not(v11);
+    let v13 = st.translate(b, v7, Access::LoadData, Some(v12));
+    let v14 = st.load(b, v13, 4, false, Some(v12));
+    let v15 = b.sext(v14, Width::new(64));
+    st.set_gpr_load(b, (s2) as u8, v15, Some(v12));
     Ok(())
 }
 
 /// `Sb`.
 ///
-/// Cut: MEMw_wrapper, SignalExceptionBadAddr, TLBTranslate, rGPR.
+/// Cut: MEMw_wrapper, TLBTranslate, rGPR.
 pub(super) fn Sb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Sb;
     let w = u128::from(word);
@@ -197,22 +150,9 @@ pub(super) fn Sb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
     let v8 = st.gpr(b, (s2) as u8);
-    let v9 = b.zext(v7, Width::W128);
-    let v11 = b.konst(Width::new(128), 4u128);
-    let v12 = b.bin(BinOp::AShr, v9, v11);
-    let v13 = b.konst(Width::new(128), 1u128);
-    let v14 = b.bin(BinOp::Add, v9, v13);
-    let v15 = b.konst(Width::new(128), 1u128);
-    let v16 = b.bin(BinOp::Sub, v14, v15);
-    let v18 = b.konst(Width::new(128), 4u128);
-    let v19 = b.bin(BinOp::AShr, v16, v18);
-    let v20 = b.cmp(CmpOp::Eq, v12, v19);
-    let v21 = b.not(v20);
-    st.exception(b, Exc::AdES, Some(v7), Some(v21));
-    let v22 = b.not(v21);
-    let v23 = st.translate(b, v7, Access::StoreData, Some(v22));
-    let v24 = b.extract(v8, 0, Width::new(8));
-    st.store(b, v23, 1, v24, Some(v22));
+    let v9 = st.translate(b, v7, Access::StoreData, None);
+    let v10 = b.extract(v8, 0, Width::new(8));
+    st.store(b, v9, 1, v10, None);
     Ok(())
 }
 
@@ -231,22 +171,15 @@ pub(super) fn Sh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
     let v8 = st.gpr(b, (s2) as u8);
-    let v9 = b.zext(v7, Width::W128);
-    let v11 = b.konst(Width::new(128), 4u128);
-    let v12 = b.bin(BinOp::AShr, v9, v11);
-    let v13 = b.konst(Width::new(128), 2u128);
-    let v14 = b.bin(BinOp::Add, v9, v13);
-    let v15 = b.konst(Width::new(128), 1u128);
-    let v16 = b.bin(BinOp::Sub, v14, v15);
-    let v18 = b.konst(Width::new(128), 4u128);
-    let v19 = b.bin(BinOp::AShr, v16, v18);
-    let v20 = b.cmp(CmpOp::Eq, v12, v19);
-    let v21 = b.not(v20);
-    st.exception(b, Exc::AdES, Some(v7), Some(v21));
-    let v22 = b.not(v21);
-    let v23 = st.translate(b, v7, Access::StoreData, Some(v22));
-    let v24 = b.extract(v8, 0, Width::new(16));
-    st.store(b, v23, 2, v24, Some(v22));
+    let v9 = b.extract(v7, 0, Width::new(1));
+    let v10 = b.konst(Width::new(1), 0x0);
+    let v11 = b.cmp(CmpOp::Eq, v9, v10);
+    let v12 = b.not(v11);
+    st.exception(b, Exc::AdES, Some(v7), Some(v12));
+    let v13 = b.not(v12);
+    let v14 = st.translate(b, v7, Access::StoreData, Some(v13));
+    let v15 = b.extract(v8, 0, Width::new(16));
+    st.store(b, v14, 2, v15, Some(v13));
     Ok(())
 }
 
@@ -265,22 +198,15 @@ pub(super) fn Sw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v6 = b.konst(Width::new(64), s4);
     let v7 = b.bin(BinOp::Add, v6, v5);
     let v8 = st.gpr(b, (s2) as u8);
-    let v9 = b.zext(v7, Width::W128);
-    let v11 = b.konst(Width::new(128), 4u128);
-    let v12 = b.bin(BinOp::AShr, v9, v11);
-    let v13 = b.konst(Width::new(128), 4u128);
-    let v14 = b.bin(BinOp::Add, v9, v13);
-    let v15 = b.konst(Width::new(128), 1u128);
-    let v16 = b.bin(BinOp::Sub, v14, v15);
-    let v18 = b.konst(Width::new(128), 4u128);
-    let v19 = b.bin(BinOp::AShr, v16, v18);
-    let v20 = b.cmp(CmpOp::Eq, v12, v19);
-    let v21 = b.not(v20);
-    st.exception(b, Exc::AdES, Some(v7), Some(v21));
-    let v22 = b.not(v21);
-    let v23 = st.translate(b, v7, Access::StoreData, Some(v22));
-    let v24 = b.extract(v8, 0, Width::new(32));
-    st.store(b, v23, 4, v24, Some(v22));
+    let v9 = b.extract(v7, 0, Width::new(2));
+    let v10 = b.konst(Width::new(2), 0x0);
+    let v11 = b.cmp(CmpOp::Eq, v9, v10);
+    let v12 = b.not(v11);
+    st.exception(b, Exc::AdES, Some(v7), Some(v12));
+    let v13 = b.not(v12);
+    let v14 = st.translate(b, v7, Access::StoreData, Some(v13));
+    let v15 = b.extract(v8, 0, Width::new(32));
+    st.store(b, v14, 4, v15, Some(v13));
     Ok(())
 }
 

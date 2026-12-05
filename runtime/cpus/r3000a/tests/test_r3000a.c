@@ -276,3 +276,14 @@ TEST(r3000a_a_masked_interrupt_is_not_taken)
     CHECK_EQ(hs.handler_runs, 0);
     CHECK_EQ(hs.after, 1);
 }
+
+TEST(r3000a_bad_vaddr_is_base_plus_the_signed_offset)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->r[4] = 0x80001000u;
+    CHECK_EQ(rl_r3000a_bad_vaddr(c, 0x8C830003u), 0x80001003u);
+    CHECK_EQ(rl_r3000a_bad_vaddr(c, 0x8C83FFFFu), 0x80000FFFu);
+    c->r[0] = 0;
+    CHECK_EQ(rl_r3000a_bad_vaddr(c, 0x8C000005u), 5u);
+}

@@ -148,6 +148,7 @@ fn module(exe: &Exe, twins: &Twins, roots: Vec<Root>) -> Module {
     let mut image = Vec::new();
     for _ in 0..=twins.regs.len() {
         image.extend_from_slice(&exe.text);
+        image.extend_from_slice(&[0; 4]);
     }
     let size = image.len() as u64;
     Module {

@@ -52,7 +52,14 @@ void rl_ps1_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint
 int rl_ps1_exception(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32_t insn)
 {
     (void)mem;
-    uint32_t v = rl_r3000a_guard(c, code, (uint32_t)pc, insn, 0);
+    uint32_t addr = 0;
+    uint32_t phys = (uint32_t)pc & 0x1FFFFFFFu;
+    if (phys < RL_PS1_RAM_SIZE) {
+        uint32_t w = le32(rl_ps1_ram(machine(c)) + phys);
+        addr = rl_r3000a_bad_vaddr(c, w);
+    }
+    (void)insn;
+    uint32_t v = rl_r3000a_guard(c, code, (uint32_t)pc, insn, addr);
     return rl_r3000a_redirect(c, v);
 }
 

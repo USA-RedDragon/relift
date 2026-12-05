@@ -96,6 +96,14 @@ function execute_branch(pc) = MIPS_Branch(pc)
 /* a load's value reaches its register one instruction late */
 $relift patch execute wGPR(rt) = memResult ==> wGPR_load(rt, memResult)
 
+/* natural alignment: the R3000A raises an address error for any access that is not aligned to its size (the model's BERI rule allows some) */
+function isAddressAligned (addr, wordType) = match wordType {
+  B => true,
+  H => addr[0] == bitzero,
+  W => addr[1 .. 0] == 0b00,
+  D => addr[2 .. 0] == 0b000
+}
+
 /* the registers are always sign-extended 32-bit values */
 function NotWordVal (word) = false
 
