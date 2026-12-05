@@ -78,7 +78,7 @@ int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     (void)mem;
-    uint64_t pc = rl_r3000a_irq_enter(c, next, 0);
+    uint64_t pc = rl_r3000a_irq_enter(c, next, rl_ps1_irq_line(machine(c)) ? 1u << RL_PS1_LINE_IRQ : 0u);
     if (pc != RL_NO_IRQ)
         c->pc = pc;
     return pc;
@@ -105,6 +105,7 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     rl_thread_bind(r->t);
     r->c = r->t->ctx;
     r->c->machine = m;
+    rl_ps1_attach(m, r->s);
     g_run = r;
     rl_sched_set_irq(r->k, irq_enter);
     rl_sched_set_irq_return(r->k, irq_return);

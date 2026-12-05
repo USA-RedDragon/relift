@@ -4,11 +4,16 @@
  */
 #include "ps1.h"
 
+#include <relift/sched.h>
+
 #include <stdlib.h>
 #include <string.h>
 
 struct rl_ps1 {
     uint8_t ram[RL_PS1_RAM_SIZE];
+    uint32_t i_stat;
+    uint32_t i_mask;
+    rl_sched *s;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
     uint8_t bios[RL_PS1_BIOS_SIZE];
     uint32_t mc1[9];
@@ -106,6 +111,39 @@ const rl_ps1_stats *rl_ps1_get_stats(const rl_ps1 *m)
     return &m->stats;
 }
 
+/** @brief Brings the CPU's interrupt line (IP2) to (I_STAT & I_MASK) != 0. */
+static void irq_update(rl_ps1 *m)
+{
+    if (!m->s)
+        return;
+    if (m->i_stat & m->i_mask)
+        rl_sched_raise(m->s, RL_PS1_LINE_IRQ);
+    else
+        rl_sched_lower(m->s, RL_PS1_LINE_IRQ);
+}
+
+void rl_ps1_attach(rl_ps1 *m, rl_sched *s)
+{
+    m->s = s;
+    irq_update(m);
+}
+
+void rl_ps1_irq_raise(rl_ps1 *m, uint32_t bits)
+{
+    m->i_stat |= bits & RL_PS1_IRQ_ALL;
+    irq_update(m);
+}
+
+bool rl_ps1_irq_line(const rl_ps1 *m)
+{
+    return (m->i_stat & m->i_mask) != 0;
+}
+
+uint32_t rl_ps1_irq_stat(const rl_ps1 *m)
+{
+    return m->i_stat;
+}
+
 static uint32_t get_le(const uint8_t *p, uint32_t size)
 {
     uint32_t v = 0;
@@ -168,6 +206,14 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = reg_read(m->ram_size, paddr, size);
             return true;
         }
+        if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
+            *value = reg_read(m->i_stat, paddr, size);
+            return true;
+        }
+        if (paddr >= RL_PS1_I_MASK && paddr < RL_PS1_I_MASK + 4u) {
+            *value = reg_read(m->i_mask, paddr, size);
+            return true;
+        }
         if (m->io.read) {
             *value = m->io.read(m->io.user, paddr, size);
         } else {
@@ -211,6 +257,16 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
         }
         if (paddr >= RL_PS1_RAM_SIZE_REG && paddr < RL_PS1_RAM_SIZE_REG + 4u) {
             m->ram_size = reg_write(m->ram_size, paddr, size, value);
+            return true;
+        }
+        if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
+            m->i_stat &= reg_write(0xFFFFFFFFu, paddr, size, value);
+            irq_update(m);
+            return true;
+        }
+        if (paddr >= RL_PS1_I_MASK && paddr < RL_PS1_I_MASK + 4u) {
+            m->i_mask = reg_write(m->i_mask, paddr, size, value) & RL_PS1_IRQ_ALL;
+            irq_update(m);
             return true;
         }
         if (m->io.write)

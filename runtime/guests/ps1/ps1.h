@@ -13,12 +13,17 @@
  * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
  * into the I/O window through rl_ps1_set_io. Memory is little-endian.
  *
- * Facts: psx-spx "Memory Map", "Memory Control" and "Cache Control".
+ * The interrupt controller (I_STAT and I_MASK) is the machine's too: its
+ * output drives the CPU's IP2 through a scheduler line (rl_ps1_attach).
+ *
+ * Facts: psx-spx "Memory Map", "Memory Control", "Cache Control" and
+ * "Interrupts".
  */
 #ifndef RELIFT_PS1_H
 #define RELIFT_PS1_H
 
 #include <relift/abi_core.h>
+#include <relift/sched.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -51,7 +56,31 @@ enum {
     RL_PS1_MC1_LAST = 0x1F801023u,
     /** @brief RAM_SIZE, memory control 2. */
     RL_PS1_RAM_SIZE_REG = 0x1F801060u,
+    /** @brief I_STAT, the interrupt controller's pending bits. */
+    RL_PS1_I_STAT = 0x1F801070u,
+    /** @brief I_MASK, the interrupt controller's enable bits. */
+    RL_PS1_I_MASK = 0x1F801074u,
 };
+
+/** @brief The interrupt sources, as bits of I_STAT and I_MASK (psx-spx "Interrupts"). */
+enum {
+    RL_PS1_IRQ_VBLANK = 1u << 0,
+    RL_PS1_IRQ_GPU = 1u << 1,
+    RL_PS1_IRQ_CDROM = 1u << 2,
+    RL_PS1_IRQ_DMA = 1u << 3,
+    RL_PS1_IRQ_TMR0 = 1u << 4,
+    RL_PS1_IRQ_TMR1 = 1u << 5,
+    RL_PS1_IRQ_TMR2 = 1u << 6,
+    RL_PS1_IRQ_PAD = 1u << 7,
+    RL_PS1_IRQ_SIO = 1u << 8,
+    RL_PS1_IRQ_SPU = 1u << 9,
+    RL_PS1_IRQ_LIGHTPEN = 1u << 10,
+    /** @brief Every source; the other bits of I_STAT and I_MASK read 0 here. */
+    RL_PS1_IRQ_ALL = 0x7FFu,
+};
+
+/** @brief The scheduler line of the interrupt controller's output, which is the CPU's IP2. */
+#define RL_PS1_LINE_IRQ 2u
 
 /** @brief The outcome of a translation. */
 typedef enum rl_ps1_xlat {
@@ -122,6 +151,19 @@ RL_RUNTIME_API bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint3
 
 /** @brief The cache control register (0xFFFE0130). */
 RL_RUNTIME_API uint32_t rl_ps1_cache_control(const rl_ps1 *m);
+
+/** @brief Attaches the machine to scheduler s: the interrupt controller's output drives line RL_PS1_LINE_IRQ. */
+RL_RUNTIME_API void rl_ps1_attach(rl_ps1 *m, rl_sched *s);
+/**
+ * @brief A device raises interrupt bits (RL_PS1_IRQ_*): they are set in
+ * I_STAT, which keeps them until the CPU acknowledges them by writing 0 to
+ * them; writing 1 to an I_STAT bit changes nothing.
+ */
+RL_RUNTIME_API void rl_ps1_irq_raise(rl_ps1 *m, uint32_t bits);
+/** @brief The controller's output: I_STAT & I_MASK nonzero. */
+RL_RUNTIME_API bool rl_ps1_irq_line(const rl_ps1 *m);
+/** @brief I_STAT. */
+RL_RUNTIME_API uint32_t rl_ps1_irq_stat(const rl_ps1 *m);
 
 /** @brief Counters for tests and --stats. */
 typedef struct rl_ps1_stats {
