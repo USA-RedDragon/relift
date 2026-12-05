@@ -115,7 +115,7 @@ fn run_cc(cc: &(PathBuf, Vec<String>), args: &[String]) {
 /// Writes the program's C into `dir/c` and links `dir/prog`.
 fn build(dir: &Path, rom: &[u8], lifted: &program::Lifted) -> Option<PathBuf> {
     let cc = compiler().or_else(|| {
-        eprintln!("skipped: no clang or zig on PATH");
+        relift_build::skip_test("no clang or zig on PATH");
         None
     })?;
     let c = dir.join("c");

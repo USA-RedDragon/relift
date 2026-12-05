@@ -50,7 +50,7 @@ fn hints_free(toml: &str) -> String {
 #[test]
 fn a_missed_call_is_hot_loaded_and_lifted_by_the_next_build() {
     if relift_build::find_tool("clang").is_none() && relift_build::find_tool("zig").is_none() {
-        eprintln!("skipped: no clang or zig on PATH");
+        relift_build::skip_test("no clang or zig on PATH");
         return;
     }
     let root = tiny::scratch("e2e-hotload");
@@ -192,7 +192,7 @@ fn a_missed_call_is_hot_loaded_and_lifted_by_the_next_build() {
 #[test]
 fn a_missed_call_runs_from_the_cold_copy() {
     if relift_build::find_tool("clang").is_none() && relift_build::find_tool("zig").is_none() {
-        eprintln!("skipped: no clang or zig on PATH");
+        relift_build::skip_test("no clang or zig on PATH");
         return;
     }
     let root = tiny::scratch("e2e-cold");
@@ -240,7 +240,7 @@ fn a_missed_call_runs_from_the_cold_copy() {
 #[test]
 fn a_shipped_build_reports_the_site_of_a_computed_jump_that_missed() {
     if relift_build::find_tool("clang").is_none() && relift_build::find_tool("zig").is_none() {
-        eprintln!("skipped: no clang or zig on PATH");
+        relift_build::skip_test("no clang or zig on PATH");
         return;
     }
     let root = tiny::scratch("e2e-miss-jump");

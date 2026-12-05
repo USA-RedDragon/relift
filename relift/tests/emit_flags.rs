@@ -247,7 +247,7 @@ fn other_intrinsic(b: &Block) -> bool {
 #[test]
 fn host_flags_match_the_exact_layer_on_every_fp_form() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

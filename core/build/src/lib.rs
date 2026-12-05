@@ -750,6 +750,32 @@ pub fn build_with(
     Ok(())
 }
 
+/// Reports that a test cannot run here, saying `why` (a missing tool or
+/// device). Where tests must all run (`RELIFT_CI` set, as every CI job
+/// sets it) it panics, so a missing tool fails the job instead of passing it
+/// with nothing checked; elsewhere it prints the reason, and appends it to
+/// the file `RELIFT_SKIP_LOG` names, if any, since cargo hides a passing
+/// test's output. The test returns after it.
+pub fn skip_test(why: &str) {
+    let log = std::env::var_os("RELIFT_SKIP_LOG").map(PathBuf::from);
+    skip_with(why, std::env::var_os("RELIFT_CI").is_some(), log.as_deref());
+}
+
+/// [`skip_test`] with the environment it reads given: `ci` (RELIFT_CI set)
+/// and the log file.
+fn skip_with(why: &str, ci: bool, log: Option<&Path>) {
+    assert!(!ci, "RELIFT_CI is set, and this test cannot run: {why}");
+    eprintln!("skipped: {why}");
+    if let Some(log) = log {
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let exe = std::env::args().next().unwrap_or_default();
+        let line = format!("{exe} {test}: {why}\n");
+        let mut old = std::fs::read(log).unwrap_or_default();
+        old.extend_from_slice(line.as_bytes());
+        let _ = relift_cache::write_if_changed(log, &old);
+    }
+}
+
 /// Finds `name` on `PATH`, with the host's executable suffix when it has
 /// one (`.exe` on Windows).
 pub fn find_tool(name: &str) -> Option<PathBuf> {
@@ -762,6 +788,20 @@ pub fn find_tool(name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_skip_fails_where_every_test_must_run_and_is_logged_elsewhere() {
+        let log = std::env::temp_dir().join(format!("relift-skip-log-{}", std::process::id()));
+        let _ = std::fs::remove_file(&log);
+        super::skip_with("no frobnicator on PATH", false, Some(&log));
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let _ = std::fs::remove_file(&log);
+        assert!(text.contains("no frobnicator on PATH"), "{text}");
+        let failed =
+            std::panic::catch_unwind(|| super::skip_with("no frobnicator on PATH", true, None))
+                .is_err();
+        assert!(failed, "with RELIFT_CI set a skip fails the test");
+    }
+
     use super::*;
 
     #[test]

@@ -657,7 +657,7 @@ fn variants() -> Vec<(&'static str, bool, Vec<&'static str>)> {
 #[test]
 fn lane_operations_match_the_interpreter() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let mut r = Rng(0x1a9e_5eed);

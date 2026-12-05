@@ -50,8 +50,12 @@ fn compile_lines<'a>(ninja: &'a str, src: &str) -> Vec<&'a str> {
 
 #[test]
 fn the_cpu_choice_reaches_the_compile_lines_the_document_and_the_start_check() {
-    if relift_build::find_tool("clang").is_none() || !cfg!(target_arch = "x86_64") {
-        eprintln!("skipped: needs clang on an x86-64 host");
+    if !cfg!(target_arch = "x86_64") {
+        eprintln!("not run: needs an x86-64 host");
+        return;
+    }
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("cpu-e2e");
@@ -127,8 +131,12 @@ fn the_cpu_choice_reaches_the_compile_lines_the_document_and_the_start_check() {
 
 #[test]
 fn a_build_for_this_computer_names_it_and_runs() {
-    if relift_build::find_tool("clang").is_none() || !cfg!(target_arch = "x86_64") {
-        eprintln!("skipped: needs clang on an x86-64 host");
+    if !cfg!(target_arch = "x86_64") {
+        eprintln!("not run: needs an x86-64 host");
+        return;
+    }
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("cpu-e2e-native");

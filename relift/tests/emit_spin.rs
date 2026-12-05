@@ -210,11 +210,11 @@ fn clang(cc: &Path, args: &[String]) {
 #[test]
 fn a_lifted_spin_wait_sees_another_threads_store() {
     if !cfg!(unix) {
-        eprintln!("skipped: the harness needs POSIX threads");
+        eprintln!("not run: the harness needs POSIX threads");
         return;
     }
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let fe = Arm64 {

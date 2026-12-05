@@ -491,7 +491,7 @@ fn check(
 #[test]
 fn emitted_functions_match_the_interpreter() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let seed = std::env::var("RELIFT_EMIT_INTERP_SEED")

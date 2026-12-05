@@ -816,7 +816,7 @@ fn start(r: &mut Rng) -> Start {
 #[test]
 fn section_13_blocks_match_the_interpreter() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let mut r = Rng(0x5eed_1313);

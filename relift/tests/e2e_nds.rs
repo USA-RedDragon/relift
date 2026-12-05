@@ -186,7 +186,7 @@ fn tools() -> bool {
 #[test]
 fn two_cpus_trade_words_over_the_fifo_lifted_end_to_end() {
     if !tools() {
-        eprintln!("skipped: clang, ld.lld or llvm-objcopy is not on PATH");
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
         return;
     }
     let root = tiny::scratch("e2e-nds-fifo");

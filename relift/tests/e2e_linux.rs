@@ -167,7 +167,7 @@ fn check_program(root: &Path, corpus: &Path, programs: &Path, name: &str, trampo
 #[test]
 fn a_hand_assembled_program_builds_and_exits_with_its_status() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-linux");
@@ -188,7 +188,7 @@ fn a_hand_assembled_program_builds_and_exits_with_its_status() {
 #[test]
 fn the_program_is_named_after_the_project() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-linux-name");
@@ -247,7 +247,7 @@ fn corpus_programs_print_what_they_printed_on_arm64_linux() {
             std::env::var_os("RELIFT_LINUX_REQUIRE").is_none(),
             "RELIFT_LINUX_REQUIRE is set and clang or zig is missing"
         );
-        eprintln!("skipped: no clang or zig on PATH");
+        relift_build::skip_test("no clang or zig on PATH");
         return;
     }
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../guests/linux/guest/corpus");
@@ -351,7 +351,7 @@ fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
             std::env::var_os("RELIFT_LINUX_REQUIRE").is_none(),
             "RELIFT_LINUX_REQUIRE is set and clang or aarch64-linux-gnu-gcc is missing"
         );
-        eprintln!("skipped: no clang or aarch64-linux-gnu-gcc on PATH");
+        relift_build::skip_test("no clang or aarch64-linux-gnu-gcc on PATH");
         return;
     }
     let sysroot = cross_sysroot();

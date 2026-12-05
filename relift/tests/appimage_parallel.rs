@@ -36,14 +36,14 @@ fn parallel_builds_package_with_the_pinned_runtime() {
         || relift_build::find_tool("clang").is_none()
         || relift_build::find_tool("appimagetool").is_none()
     {
-        eprintln!("skipped: needs Linux, clang and appimagetool on PATH");
+        relift_build::skip_test("needs Linux, clang and appimagetool on PATH");
         return;
     }
     let arch = std::env::consts::ARCH;
     let runtime = match relift::appimage_runtime::ensure(&default_cache(), arch) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("skipped: {e}");
+            relift_build::skip_test(&format!("{e}"));
             return;
         }
     };

@@ -51,7 +51,10 @@ for name in "${all[@]}"; do
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
 
-cargo test -p relift --locked "${args[@]}"
+# The devkitPro build of the NDS arbitration cartridge runs in its own job
+# (nds-timing-sdk.sh arb, which builds the ROM in the devkitPro image); here
+# it is left out by name, not skipped, so RELIFT_CI can fail every skip.
+cargo test -p relift --locked "${args[@]}" -- --skip main_ram_waits_for_the_other_cpus_stream_to_end_as_on_the_consoles
 
 # The targets whose programs exercise control flow that trampoline mode changes (unwinding,
 # returns to rewritten addresses, missed calls, the tiny program) run again with every return

@@ -57,7 +57,7 @@ fn compile_all(units: Vec<Compile>) {
 #[test]
 fn the_av1_backend_decodes_a_generated_stream_to_the_reference_frames() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -68,7 +68,7 @@ fn the_av1_backend_decodes_a_generated_stream_to_the_reference_frames() {
             std::env::var_os("RELIFT_DAV1D_REQUIRE").is_none(),
             "no dav1d source and RELIFT_DAV1D_REQUIRE is set"
         );
-        eprintln!("skipped: no dav1d source (set RELIFT_DAV1D_DIR or allow the download)");
+        relift_build::skip_test("no dav1d source (set RELIFT_DAV1D_DIR or allow the download)");
         return;
     };
     let rt = workspace.join("runtime");

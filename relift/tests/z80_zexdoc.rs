@@ -231,7 +231,7 @@ fn c_array(name: &str, bytes: &[u8]) -> String {
 #[test]
 fn zexdoc_passes_as_emitted_c() {
     let Some(path) = com_path() else {
-        eprintln!("skipped: no zexdoc.com (set RELIFT_ZEXDOC)");
+        relift_build::skip_test("no zexdoc.com (set RELIFT_ZEXDOC)");
         return;
     };
     let com = std::fs::read(&path).expect("reads the .com");

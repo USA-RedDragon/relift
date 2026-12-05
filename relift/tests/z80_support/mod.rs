@@ -238,7 +238,7 @@ pub fn scratch(name: &str) -> PathBuf {
 /// `opt` and links `dir/prog`. `None` when no C compiler is on `PATH`.
 pub fn build(dir: &Path, out: &Output, machine: &str, opt: &str) -> Option<PathBuf> {
     let Some(cc) = compiler() else {
-        eprintln!("skipped: no clang or zig on PATH");
+        relift_build::skip_test("no clang or zig on PATH");
         return None;
     };
     let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");

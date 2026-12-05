@@ -18,7 +18,7 @@ struct Run {
 fn tools() -> bool {
     for t in ["clang", "gdb"] {
         if relift_build::find_tool(t).is_none() {
-            eprintln!("skipped: no {t} on PATH");
+            relift_build::skip_test(&format!("no {t} on PATH"));
             return false;
         }
     }

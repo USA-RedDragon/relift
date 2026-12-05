@@ -104,7 +104,7 @@ fn build(
     env: &[(&str, &str)],
 ) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return None;
     }
     let root = tiny::scratch(name);
@@ -401,7 +401,7 @@ fn the_rdp_and_vi_draw_the_picture_ares_draws() {
             std::env::var_os("RELIFT_VK_REQUIRE").is_none(),
             "RELIFT_VK_REQUIRE is set but parallel-rdp did not start: {err}"
         );
-        eprintln!("skipped: no Vulkan device for parallel-rdp ({err})");
+        relift_build::skip_test(&format!("no Vulkan device for parallel-rdp ({err})"));
         return;
     }
     assert!(err.contains("misses 0"), "{err}");

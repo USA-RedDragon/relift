@@ -54,7 +54,7 @@ fn steps(plan: &Plan, dir: &Path, ninja: Option<&Path>) -> (Vec<(usize, usize)>,
 #[test]
 fn ninja_counts_are_ninjas_own() {
     let (Some(clang), Some(ninja)) = (find_tool("clang"), find_tool("ninja")) else {
-        eprintln!("skipped: no clang or ninja on PATH");
+        relift_build::skip_test("no clang or ninja on PATH");
         return;
     };
     let dir = scratch("steps-ninja");
@@ -77,7 +77,7 @@ fn ninja_counts_are_ninjas_own() {
 #[test]
 fn the_direct_path_counts_compiled_objects_and_the_link() {
     let Some(clang) = find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let dir = scratch("steps-direct");
@@ -91,7 +91,7 @@ fn the_direct_path_counts_compiled_objects_and_the_link() {
 #[test]
 fn a_failing_compile_keeps_the_compiler_output() {
     let Some(clang) = find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     for use_ninja in [false, true] {

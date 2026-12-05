@@ -99,7 +99,7 @@ fn import_prints_one_plain_line_per_stage_when_not_a_terminal() {
 #[test]
 fn build_prints_plain_lines_that_match_the_snapshot() {
     if !has_clang_and_ninja() {
-        eprintln!("skipped: no clang or ninja on PATH");
+        relift_build::skip_test("no clang or ninja on PATH");
         return;
     }
     let root = tiny::scratch("progress-build");
@@ -167,7 +167,7 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
 #[test]
 fn quiet_prints_only_the_summary_and_verbose_adds_shards_and_unlifted_lists() {
     if !has_clang_and_ninja() {
-        eprintln!("skipped: no clang or ninja on PATH");
+        relift_build::skip_test("no clang or ninja on PATH");
         return;
     }
     let root = tiny::scratch("progress-verbosity");
@@ -218,7 +218,7 @@ fn quiet_prints_only_the_summary_and_verbose_adds_shards_and_unlifted_lists() {
 #[test]
 fn verbose_names_each_compiled_file() {
     if !has_clang_and_ninja() {
-        eprintln!("skipped: no clang or ninja on PATH");
+        relift_build::skip_test("no clang or ninja on PATH");
         return;
     }
     let root = tiny::scratch("progress-verbose-files");
@@ -341,7 +341,7 @@ fn a_terminal_gets_color_and_live_lines_unless_told_otherwise() {
         on_a_terminal(&project, env, &args)
     };
     let Some(plain) = go(&[], &[]) else {
-        eprintln!("skipped: no script(1) on PATH");
+        relift_build::skip_test("no script(1) on PATH");
         return;
     };
     assert!(sgr(&plain), "a terminal gets color: {plain:?}");

@@ -331,7 +331,7 @@ fn build_and_run_env(
 #[test]
 fn a_program_that_reads_fpsr_gets_host_flags_without_a_setting() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, prog) = build_and_run("e2e-fpsr-read", true);
@@ -346,7 +346,7 @@ fn a_program_that_reads_fpsr_gets_host_flags_without_a_setting() {
 #[test]
 fn a_program_that_never_reads_fpsr_stays_flag_free() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, prog) = build_and_run("e2e-fpsr-none", false);
@@ -358,7 +358,7 @@ fn a_program_that_never_reads_fpsr_stays_flag_free() {
 #[test]
 fn only_the_function_whose_fp_reaches_a_read_produces_flags() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let mut rodata = MSG.to_vec();
@@ -391,7 +391,7 @@ fn only_the_function_whose_fp_reaches_a_read_produces_flags() {
 #[test]
 fn a_flagged_function_split_into_pieces_is_all_in_part_1() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let mut rodata = MSG.to_vec();
@@ -455,7 +455,7 @@ fn a_flagged_function_split_into_pieces_is_all_in_part_1() {
 #[test]
 fn flags_raised_through_a_function_pointer_reach_the_read() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, prog) =
@@ -471,7 +471,7 @@ fn flags_raised_through_a_function_pointer_reach_the_read() {
 #[test]
 fn a_raise_by_read_modify_write_keeps_the_flags_before_it() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, _) = build_and_run_text("e2e-fpsr-raise", raise_between(), MSG.to_vec());
@@ -494,7 +494,7 @@ fn a_raise_by_read_modify_write_keeps_the_flags_before_it() {
 #[test]
 fn a_restored_environment_keeps_the_flags_before_its_save() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, prog) = build_and_run_env(
@@ -525,7 +525,7 @@ fn a_restored_environment_keeps_the_flags_before_its_save() {
 #[test]
 fn without_the_setting_a_saved_environment_is_a_read_as_before() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (stdout, stderr, prog) = build_and_run_text(

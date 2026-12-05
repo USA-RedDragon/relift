@@ -20,7 +20,7 @@ fn cache_root() -> PathBuf {
 #[test]
 fn every_word_of_the_settings_screen_draws_with_the_shipped_font() {
     let Some(_) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     if relift_proc::command("make")
@@ -28,7 +28,7 @@ fn every_word_of_the_settings_screen_draws_with_the_shipped_font() {
         .output()
         .is_err()
     {
-        eprintln!("skipped: no make on PATH");
+        relift_build::skip_test("no make on PATH");
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

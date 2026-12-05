@@ -45,7 +45,7 @@ impl Project {
 
     fn with(name: &str, dump: fn(&Path) -> std::path::PathBuf) -> Option<Project> {
         if relift_build::find_tool("clang").is_none() {
-            eprintln!("skipped: no clang on PATH");
+            relift_build::skip_test("no clang on PATH");
             return None;
         }
         let root = tiny::scratch(name);
@@ -446,7 +446,7 @@ RL_HOOK(main, 0x10, RL_REG(x1, uint64_t, len)) {
 #[test]
 fn a_hook_calls_guest_code_and_reads_the_frame_time_and_pad() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("mods-e2e-call");

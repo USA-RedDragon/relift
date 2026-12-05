@@ -67,7 +67,7 @@ fn steps(plan: &Plan, dir: &Path, ninja: &Path) -> usize {
 #[test]
 fn a_linked_copy_of_the_build_directory_builds_nothing() {
     let (Some(clang), Some(ninja)) = (find_tool("clang"), find_tool("ninja")) else {
-        eprintln!("skipped: no clang or ninja on PATH");
+        relift_build::skip_test("no clang or ninja on PATH");
         return;
     };
     let top = scratch("relocate");

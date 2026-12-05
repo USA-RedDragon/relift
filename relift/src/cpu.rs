@@ -918,7 +918,7 @@ mod tests {
             relift_build::find_tool("clang"),
             relift_build::find_tool("zig"),
         ) else {
-            eprintln!("skipped: needs clang and zig");
+            relift_build::skip_test("needs clang and zig");
             return;
         };
         let Some(arch) = Arch::host() else { return };
@@ -1075,11 +1075,11 @@ mod tests {
     #[test]
     fn the_flags_for_zen_4_compile_the_probe_with_this_computers_clang() {
         let Some(clang) = relift_build::find_tool("clang") else {
-            eprintln!("skipped: needs clang");
+            relift_build::skip_test("needs clang");
             return;
         };
         if Arch::host() != Some(Arch::X86_64) {
-            eprintln!("skipped: needs an x86-64 host");
+            eprintln!("not run: needs an x86-64 host");
             return;
         }
         let dir = scratch("probe-clang");

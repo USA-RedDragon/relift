@@ -67,7 +67,7 @@ fn trace() -> String {
 #[test]
 fn a_trace_builds_and_the_program_runs_with_sound() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-sms");

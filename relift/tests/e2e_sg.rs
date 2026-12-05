@@ -82,7 +82,7 @@ fn trace(rom: &[u8]) -> String {
 #[test]
 fn the_sg1000_test_rom_matches_ares_in_every_mode() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let rom = rom();

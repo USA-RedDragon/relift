@@ -27,7 +27,7 @@ fn imported(name: &str) -> (std::path::PathBuf, std::path::PathBuf, String) {
 #[test]
 fn a_misspelled_setting_key_fails_the_build() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (_root, project, cache) = imported("settings-typo");
@@ -50,7 +50,7 @@ fn a_misspelled_setting_key_fails_the_build() {
 #[test]
 fn a_program_with_declared_settings_builds_and_runs() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let (_root, project, cache) = imported("settings-run");

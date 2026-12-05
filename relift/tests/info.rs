@@ -9,7 +9,7 @@ use relift_info::{Info, section};
 #[test]
 fn the_section_and_the_flag_give_the_same_document() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("info-e2e");

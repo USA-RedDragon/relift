@@ -32,7 +32,7 @@ fn copy_tree(from: &Path, to: &Path) {
 #[test]
 fn a_switch_2_program_runs_from_a_moved_copy_of_its_build() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-shaders-moved");
