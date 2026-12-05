@@ -279,6 +279,7 @@ fn gte_sqr_known_answer() {
 #[test]
 fn gte_known_answers() {
     let Ok(root) = std::env::var("RELIFT_PS1_TESTS") else {
+        eprintln!("gte_known_answers: RELIFT_PS1_TESTS not set, skipped");
         return;
     };
     let text = std::fs::read_to_string(format!("{root}/gte/test-all/tests.c")).expect("tests.c");
@@ -372,5 +373,6 @@ fn gte_known_answers() {
         "{} of {n} failed by funct: {by:?}",
         bad.len()
     );
+    eprintln!("gte_known_answers: {n} cases, {} failed", bad.len());
     assert!(n > 1000, "{n} cases");
 }
