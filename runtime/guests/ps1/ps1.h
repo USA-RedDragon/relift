@@ -13,14 +13,14 @@
  * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
  * into the I/O window through rl_ps1_set_io. Memory is little-endian.
  *
- * The root counters (timers.c, system clock sources only: the dot clock
+ * The DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock sources only: the dot clock
  * and hblank sources and the timer 0 and 1 sync modes need the GPU) and
  * the interrupt controller (I_STAT and I_MASK) are the machine's too: its
  * output drives the CPU's IP2 through a scheduler line (rl_ps1_attach).
  *
  * Facts: psx-spx "Memory Map", "Memory Control", "Cache Control" and
- * "Interrupts" and
- * "Timers".
+ * "Interrupts", "Timers"
+ * and "DMA Channels".
  */
 #ifndef RELIFT_PS1_H
 #define RELIFT_PS1_H
@@ -63,6 +63,8 @@ enum {
     RL_PS1_I_STAT = 0x1F801070u,
     /** @brief I_MASK, the interrupt controller's enable bits. */
     RL_PS1_I_MASK = 0x1F801074u,
+    /** @brief Channel n's MADR, BCR and CHCR are at this plus 0x10 * n; DPCR at plus 0x70, DICR at plus 0x74. */
+    RL_PS1_DMA_BASE = 0x1F801080u,
     /** @brief Timer n's counter, mode and target are at this plus 0x10 * n, plus 0, 4 and 8. */
     RL_PS1_TIMER_BASE = 0x1F801100u,
 };
@@ -179,6 +181,15 @@ RL_RUNTIME_API bool rl_ps1_irq_line(const rl_ps1 *m);
 /** @brief I_STAT. */
 RL_RUNTIME_API uint32_t rl_ps1_irq_stat(const rl_ps1 *m);
 
+/** @brief The device side of a DMA channel: a word to the device (from RAM) and a word from it (to RAM). */
+typedef struct rl_ps1_dma_port {
+    void (*write)(void *user, uint32_t word);
+    uint32_t (*read)(void *user);
+    void *user;
+} rl_ps1_dma_port;
+/** @brief Installs the device side of DMA channel ch (0 MDEC in, 1 MDEC out, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO); NULL removes it. Channel 6 (OTC) needs none. */
+RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma_port *port);
+
 /** @brief Counters for tests and --stats. */
 typedef struct rl_ps1_stats {
     /** @brief Stores dropped by cache isolation. */
@@ -187,6 +198,8 @@ typedef struct rl_ps1_stats {
     uint64_t rom_stores;
     /** @brief Reads and writes of the I/O window no hook was installed for. */
     uint64_t io_unhandled;
+    /** @brief DMA transfers that could not start because their channel has no device port yet. */
+    uint64_t dma_no_device;
 } rl_ps1_stats;
 /** @brief The counters. */
 RL_RUNTIME_API const rl_ps1_stats *rl_ps1_get_stats(const rl_ps1 *m);

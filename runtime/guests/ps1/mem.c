@@ -50,6 +50,7 @@ rl_ps1 *rl_ps1_create(void)
     memset(m->bios, 0xFF, sizeof m->bios);
     memcpy(m->mc1, mc1_reset, sizeof m->mc1);
     ps1_timers_reset(m);
+    ps1_dma_reset(m);
     m->ram_size = 0x00000B88u;
     return m;
 }
@@ -204,6 +205,12 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
         }
         if (paddr >= RL_PS1_TIMER_BASE && paddr < RL_PS1_TIMER_BASE + 0x30u)
             return ps1_timers_read(m, paddr, size, value);
+        if (paddr >= RL_PS1_DMA_BASE && paddr < RL_PS1_DMA_BASE + 0x78u) {
+            uint32_t w = 0;
+            ps1_dma_read(m, paddr & ~3u, &w);
+            *value = reg_read(w, paddr, size);
+            return true;
+        }
         if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
             *value = reg_read(m->i_stat, paddr, size);
             return true;
@@ -259,6 +266,11 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
         }
         if (paddr >= RL_PS1_TIMER_BASE && paddr < RL_PS1_TIMER_BASE + 0x30u)
             return ps1_timers_write(m, paddr, size, value);
+        if (paddr >= RL_PS1_DMA_BASE && paddr < RL_PS1_DMA_BASE + 0x78u) {
+            uint32_t w = 0;
+            ps1_dma_read(m, paddr & ~3u, &w);
+            return ps1_dma_write(m, paddr & ~3u, reg_write(w, paddr, size, value));
+        }
         if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
             m->i_stat &= reg_write(0xFFFFFFFFu, paddr, size, value);
             irq_update(m);
