@@ -174,6 +174,16 @@ uint64_t mac_map_anon(uint64_t at, uint64_t size, uint64_t mask, int anywhere, u
  */
 bool mac_live_sysctl(const char *name, uint8_t out[16], uint32_t *size);
 
+/**
+ * @brief The restartable ranges the task registered (mig.c), sorted by location: up to max of them into the arrays;
+ * returns how many are registered. They are kept, not yet honored (GAPS.md, macOS guest).
+ */
+uint32_t mac_rr_get(uint64_t *location, uint16_t *length, uint16_t *recovery, uint32_t max);
+
+/** @brief task_restartable_ranges_register's request in guest memory at buf (count at 32, ranges from 36): the
+ * kern_return_t (mig.c). */
+int32_t mac_rr_register_at(uint64_t buf);
+
 /** @brief Fills the commpage. */
 void mac_commpage(void);
 

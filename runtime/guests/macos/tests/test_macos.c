@@ -181,3 +181,34 @@ TEST(boottime_is_the_hosts_and_usrstack_is_this_process)
     CHECK_EQ(top, MAC_STACK_TOP);
     CHECK(!mac_live_sysctl("hw.memsize", v, &n));
 }
+
+TEST(restartable_ranges_are_kept_and_read_back)
+{
+    static const rl_guest_desc guest = { .name = "macos", .page_size = MAC_PAGE, .address_bits = 39, .tick_hz = 24000000 };
+    if (!mac.vm.base) {
+        CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
+        CHECK_EQ(rl_vm_init(&mac.vm, 39, 0), 0);
+    }
+    uint64_t buf = 0x200000000ull;
+    CHECK_EQ(rl_vm_set(&mac.vm, buf, MAC_PAGE, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    uint8_t req[36 + 2 * 16] = { 0 };
+    uint32_t n = 2;
+    memcpy(req + 32, &n, 4);
+    uint64_t loc[2] = { 0x180095c88ull, 0x180095820ull };
+    uint16_t len = 0x78, rec = 0x60;
+    for (int i = 0; i < 2; i++) {
+        memcpy(req + 36 + 16 * i, &loc[i], 8);
+        memcpy(req + 44 + 16 * i, &len, 2);
+        memcpy(req + 46 + 16 * i, &rec, 2);
+    }
+    rl_vm_kernel_write(&mac.vm, buf, req, sizeof req);
+    CHECK_EQ(mac_rr_register_at(buf), 0);
+    uint64_t l[4];
+    uint16_t ln[4], rc[4];
+    CHECK_EQ(mac_rr_get(l, ln, rc, 4), 2u);
+    CHECK_EQ(l[0], 0x180095820ull);
+    CHECK_EQ(l[1], 0x180095c88ull);
+    CHECK_EQ(ln[0], 0x78);
+    CHECK_EQ(rc[1], 0x60);
+    CHECK_EQ(mac_rr_register_at(buf), 46);
+}
