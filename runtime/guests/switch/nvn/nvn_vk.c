@@ -1203,6 +1203,7 @@ static void bring_up(void)
     nvn_rec_wrap_ext();
     g.queue = (VkQueue)(uintptr_t)core->guest_queue;
     VK(vkGetPhysicalDeviceMemoryProperties)(g.phys, &g.memprops);
+    nvn_memsites_wrap();
     {
         VkPhysicalDeviceProperties dp;
         VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
@@ -12970,6 +12971,7 @@ static void present_rate(uint64_t total)
     nvn_drain_stats_report(frames);
     nvn_render_thread_report(frames);
     images_report();
+    nvn_memsites_report();
     up0 = up;
     down0 = down;
     syncs0 = syncs;
