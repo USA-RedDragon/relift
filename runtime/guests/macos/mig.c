@@ -130,9 +130,12 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
         }
         rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)id << 16) ^ (uint64_t)flavor, "macos",
                           "host_info flavor %d is not answered (MIG_BAD_ID)", flavor);
-    } else {
-        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)port << 32) ^ (uint64_t)(uint32_t)id, "macos",
-                          "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(port));
+    } else if (rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)port << 32) ^ (uint64_t)(uint32_t)id, "macos",
+                                 "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(port))) {
+        uint32_t w[16] = { 0 };
+        rl_vm_kernel_read(&mac.vm, w, buf, sizeof w);
+        rl_log(RL_LOG_WARN, "macos", "request %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x", w[0], w[1],
+               w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13]);
     }
     reply_head(buf, 36, local, id, MIG_BAD_ID);
     return 36;
