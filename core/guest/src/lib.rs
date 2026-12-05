@@ -140,6 +140,13 @@ pub trait Frontend {
         Vec::new()
     }
 
+    /// Whether a call pushes its return address on the stack (x86) instead
+    /// of setting a link register: a function's return address is then the
+    /// word at its entry stack pointer. Escape analysis reads it there.
+    fn return_on_stack(&self) -> bool {
+        false
+    }
+
     /// The registers a caller may keep in its C locals across a direct
     /// call to a lifted function the emitter proves returns them with
     /// their entry values (`docs/abi.md` section 5.3). Empty by default.

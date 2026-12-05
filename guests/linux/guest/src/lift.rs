@@ -676,6 +676,56 @@ fn emit_module(
 mod tests {
     use super::*;
 
+    /// x86-64 code at 0x1000: `a` calls `jmpsave` (which stores its return
+    /// address through rdi, as setjmp does), `b` calls `plain`.
+    fn calls_module() -> relift_guest::Module {
+        let code: Vec<u8> = [
+            &[0xe8, 0x05, 0, 0, 0, 0xc3, 0xcc, 0xcc, 0xcc, 0xcc][..], // a: call jmpsave; ret
+            &[0x48, 0x8b, 0x14, 0x24, 0x48, 0x89, 0x17, 0x31, 0xc0, 0xc3], // jmpsave
+            &[0xe8, 0x05, 0, 0, 0, 0xc3, 0xcc, 0xcc, 0xcc, 0xcc],     // b: call plain; ret
+            &[0x31, 0xc0, 0xc3],                                      // plain: xor eax, eax; ret
+        ]
+        .concat();
+        relift_guest::Module {
+            name: "calls".into(),
+            base: 0x1000,
+            sections: vec![relift_guest::Section {
+                addr: 0x1000,
+                size: code.len() as u64,
+                kind: relift_guest::SectionKind::Code,
+            }],
+            image: code,
+            roots: [0x1000, 0x1014]
+                .into_iter()
+                .map(|addr| Root {
+                    addr,
+                    kind: RootKind::Entry,
+                    name: None,
+                })
+                .collect(),
+            pads: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_x86_64_call_return_address_is_no_entry_unless_the_callee_saves_it() {
+        let fe = frontend_x64();
+        let m = calls_module();
+        let a = relift_analyze::discover(&fe, &m);
+        assert_eq!(
+            a.functions.keys().copied().collect::<Vec<_>>(),
+            [0x1000, 0x100a, 0x1014, 0x101e],
+            "the return address a call pushes is not an address-taken entry"
+        );
+        let e = relift_analyze::escape::return_escapes(&fe, &m, &a);
+        assert_eq!(
+            e.continuations,
+            BTreeSet::from([0x1005]),
+            "the code after a call to a function that saves its return address runs as a function"
+        );
+        assert!(e.resume_points.is_empty());
+    }
+
     #[test]
     fn a_partial_register_write_after_xor_is_a_constant() {
         use relift_cpu_x86::{lift::lift_bytes64, regs64::RAX};
