@@ -349,7 +349,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, n64, linux, mods, rest]
+        part: [slow, gb, n64, linux, mods, tools, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -390,11 +390,13 @@ jobs:
           echo "RELIFT_VK_REQUIRE=1" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
-      - name: Install clang, lld, LLVM's tools and gdb for e2e_diff and the NDS timing cartridges
-        if: matrix.part == 'rest'
-        run: |
-          scripts/ci/apt-install.sh clang lld llvm gdb python3
-          echo "RELIFT_CI=1" >> "$GITHUB_ENV"
+      - name: Install clang, lld, LLVM's tools and gdb for e2e_diff and the NDS timing test
+        if: matrix.part == 'tools'
+        run: scripts/ci/apt-install.sh clang lld llvm gdb python3
+
+      - name: Fail every test that cannot run instead of skipping it
+        if: matrix.part == 'tools' || matrix.part == 'rest'
+        run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Install the arm64 Linux cross compiler for the dynamic program
         if: matrix.part == 'linux'
@@ -407,13 +409,6 @@ jobs:
         with:
           path: ~/.cache/apt-debs
           key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-
-      - name: Restore the zig archive
-        if: matrix.part == 'linux'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
-          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
 
       - name: Restore the zig archive
         if: matrix.part == 'linux'
@@ -975,6 +970,37 @@ jobs:
       - name: the slowest end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-slow
 
+  macos-relift-e2e-gb:
+    name: the Game Boy end-to-end tests of relift (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: the Game Boy end-to-end tests of relift (macOS)
+        run: scripts/ci/tests.sh e2e-gb
+
   macos-relift-e2e-rest:
     name: the other end-to-end tests of relift (macOS)
     runs-on: macos-latest
@@ -1007,7 +1033,7 @@ jobs:
         run: scripts/ci/tests.sh e2e-rest
 
   macos-relift-e2e-linux:
-    name: the Linux corpus and mods end-to-end tests of relift (macOS)
+    name: the Linux corpus, mods and tools end-to-end tests of relift (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -1034,7 +1060,7 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
-      - name: the Linux corpus and mods end-to-end tests of relift (macOS)
+      - name: the Linux corpus, mods and tools end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-linux
 
   cross:
