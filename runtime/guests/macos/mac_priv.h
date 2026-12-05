@@ -86,6 +86,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
 /** @brief A Mach trap: number nr (positive), arguments a; the kern_return_t or the trap's own result. */
 uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
 
+/** @brief mach_msg2_trap with the arguments a (mig.c): the mach_msg_return_t. */
+uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8]);
+
 /** @brief The name of BSD system call nr, or NULL. */
 const char *mac_bsd_name(uint32_t nr);
 
