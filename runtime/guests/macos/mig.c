@@ -5,7 +5,9 @@
  * into it in the layout the Mac's kernel delivers (runtime/tools/macos/migcap.c on Mac14,3, macOS 26.4.1): bits
  * 0x1200, no remote port, the reply port as the local port, id request + 100, the NDR record and the return code,
  * then a format-0 trailer of 8 bytes. host_get_clock_service hands out a system and a calendar clock port, which answer
- * clock_get_time and clock_get_attributes. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
+ * clock_get_time and clock_get_attributes; task routine 3418 is semaphore_create on this macOS (libsystem_kernel's own
+ * stub sends that id; task.defs' conditional routines move the numbering) and hands out a semaphore port the
+ * semaphore traps act on. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
  * and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
@@ -20,6 +22,8 @@ enum {
     HOST_INFO = 200,
     HOST_GET_CLOCK_SERVICE = 206,
     HOST_PRIORITY_INFO = 5,
+    SEMAPHORE_CREATE = 3418,
+    SEMAPHORE_DESTROY = 3419,
     CLOCK_GET_TIME = 1000,
     CLOCK_GET_ATTRIBUTES = 1001,
     CLOCK_GET_TIME_RES = 1,
@@ -65,8 +69,8 @@ static const char *port_name(uint32_t port)
 }
 
 /**
- * @brief host_get_clock_service's reply on the Mac: a complex message, one port descriptor moving a send right
- * (disposition 0x11) to the clock's port, no NDR or return code.
+ * @brief A reply moving one send right to port (host_get_clock_service's and semaphore_create's on the Mac: a complex
+ * message with one port descriptor, disposition 0x11, no NDR or return code).
  */
 static uint32_t clock_service(uint64_t buf, uint32_t local, int32_t id, uint32_t clock_port)
 {
@@ -90,6 +94,15 @@ static uint32_t clock_time(uint64_t buf, uint32_t port, uint32_t local, int32_t 
 /** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
 static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
 {
+    if (port == 0x103 && id == SEMAPHORE_CREATE) {
+        int32_t pv[2] = { 0, 0 };
+        rl_vm_kernel_read(&mac.vm, pv, buf + 32, 8);
+        uint32_t sem = mac_sem_new(pv[1]);
+        if (sem)
+            return clock_service(buf, local, id, sem);
+        reply_head(buf, 36, local, id, 6);
+        return 36;
+    }
     if (port == 0x303 && id == HOST_GET_CLOCK_SERVICE) {
         int32_t clock = -1;
         rl_vm_kernel_read(&mac.vm, &clock, buf + 32, 4);
@@ -130,12 +143,15 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
         }
         rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)id << 16) ^ (uint64_t)flavor, "macos",
                           "host_info flavor %d is not answered (MIG_BAD_ID)", flavor);
-    } else if (rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)port << 32) ^ (uint64_t)(uint32_t)id, "macos",
-                                 "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(port))) {
-        uint32_t w[16] = { 0 };
-        rl_vm_kernel_read(&mac.vm, w, buf, sizeof w);
-        rl_log(RL_LOG_WARN, "macos", "request %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x", w[0], w[1],
-               w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13]);
+    } else {
+        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)port << 32) ^ (uint64_t)(uint32_t)id, "macos",
+                          "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(port));
+        if (rl_cfg()->trace_os) {
+            uint32_t w[16] = { 0 };
+            rl_vm_kernel_read(&mac.vm, w, buf, sizeof w);
+            rl_log(RL_LOG_INFO, "macos", "  request %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x", w[0],
+                   w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13]);
+        }
     }
     reply_head(buf, 36, local, id, MIG_BAD_ID);
     return 36;
