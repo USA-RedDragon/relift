@@ -497,11 +497,22 @@ static uint32_t gdb_threads(rl_gdb_thread *out, uint32_t max)
 static const rl_gdb_guest g_gdb_guest = { .threads = gdb_threads, .vm = &lx.vm };
 #endif
 
+void lx_main_thread_here(void)
+{
+    for (lx_thread *t = lx.threads; t; t = t->next)
+        if (t->main) {
+            rl_thread_bind(t->rt);
+            return;
+        }
+}
+
 /** @brief The guest's run, from its first instruction to its exit status. */
 static int run_guest(void *arg)
 {
     const rl_linux_program *p = lx.prog;
     rl_ctx *c = arg;
+    /* lx_start bound the main guest thread to the host thread it ran on; under the window backend this is another. */
+    lx_main_thread_here();
     const rl_linux_module *start = module_of(p, RL_LINUX_INTERPRETER);
     if (!start)
         start = module_of(p, RL_LINUX_MAIN);
