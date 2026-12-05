@@ -16,6 +16,12 @@ static bool narrow(void) { return lx_arch_word == 4; }
 /** @brief Whether the guest is x86-64, whose struct stat and packed epoll_event differ from the generic 64-bit forms. */
 static bool x64(void) { return strcmp(lx_arch_name, "x86_64") == 0; }
 
+/** @brief Whether the guest is 32-bit PowerPC, whose struct stat64 aligns its 64-bit fields (104 bytes). */
+static bool ppc32(void) { return strcmp(lx_arch_name, "ppc") == 0; }
+
+/** @brief Whether the guest's struct epoll_event is packed (12 bytes): i386 and x86-64 only. */
+static bool packed_epoll(void) { return x64() || strcmp(lx_arch_name, "i386") == 0; }
+
 /** @brief struct stat of x86-64 (asm/stat.h), 144 bytes. */
 static void pack_stat_x64(uint8_t *o, const l_stat *st)
 {
@@ -254,6 +260,31 @@ static void pack_stat64(uint8_t *o, const l_stat *st)
 #define STAT_GENERIC "2q4w3q2w7q2w"
 /** @brief The field layout of i386's packed struct stat64 (pack_stat64), 96 bytes. */
 #define STAT64_I386 "q4b5wq4bqwq6wq"
+/** @brief The field layout of 32-bit PowerPC's struct stat64 (pack_stat64_ppc), 104 bytes. */
+#define STAT64_PPC "2q4wqh6bqw4bq6w2w"
+
+/** @brief struct stat64 of 32-bit PowerPC (asm/stat.h), 104 bytes. */
+static void pack_stat64_ppc(uint8_t *o, const l_stat *st)
+{
+    memset(o, 0, 104);
+    uint32_t u;
+    uint64_t q;
+    memcpy(o + 0, &st->st_dev, 8);
+    memcpy(o + 8, &st->st_ino, 8);
+    memcpy(o + 16, &st->st_mode, 4);
+    memcpy(o + 20, &st->st_nlink, 4);
+    memcpy(o + 24, &st->st_uid, 4);
+    memcpy(o + 28, &st->st_gid, 4);
+    q = st->st_rdev;
+    memcpy(o + 32, &q, 8);
+    memcpy(o + 48, &st->st_size, 8);
+    u = (uint32_t)st->st_blksize;
+    memcpy(o + 56, &u, 4);
+    memcpy(o + 64, &st->st_blocks, 8);
+    int32_t t[6] = { (int32_t)st->st_atime_sec, (int32_t)st->st_atime_ns, (int32_t)st->st_mtime_sec,
+                     (int32_t)st->st_mtime_ns,  (int32_t)st->st_ctime_sec, (int32_t)st->st_ctime_ns };
+    memcpy(o + 72, t, 24);
+}
 
 bool lx_put_stat(uint64_t addr, const l_stat *st)
 {
@@ -264,6 +295,11 @@ bool lx_put_stat(uint64_t addr, const l_stat *st)
     }
     if (!narrow())
         return lx_put_as(addr, st, STAT_GENERIC);
+    if (ppc32()) {
+        uint8_t p[104];
+        pack_stat64_ppc(p, st);
+        return lx_put_as(addr, p, STAT64_PPC);
+    }
     uint8_t o[96];
     pack_stat64(o, st);
     return lx_put_as(addr, o, STAT64_I386);
@@ -303,15 +339,15 @@ bool lx_put_sysinfo(uint64_t addr, uint64_t uptime, uint64_t ram, uint16_t procs
     return lx_put_as(addr, b, "10w2h3w8b");
 }
 
-uint32_t lx_epoll_event_bytes(void) { return narrow() || x64() ? 12 : 16; }
+uint32_t lx_epoll_event_bytes(void) { return packed_epoll() ? 12 : 16; }
 
 bool lx_get_epoll_event(uint64_t addr, uint32_t *events, uint64_t *data)
 {
     uint8_t b[16] = { 0 };
-    if (!lx_get_as(b, addr, narrow() || x64() ? "wq" : "w4bq"))
+    if (!lx_get_as(b, addr, packed_epoll() ? "wq" : "w4bq"))
         return false;
     memcpy(events, b, 4);
-    memcpy(data, b + (narrow() || x64() ? 4 : 8), 8);
+    memcpy(data, b + (packed_epoll() ? 4 : 8), 8);
     return true;
 }
 
@@ -319,8 +355,8 @@ bool lx_put_epoll_event(uint64_t addr, uint64_t i, uint32_t events, uint64_t dat
 {
     uint8_t b[16] = { 0 };
     memcpy(b, &events, 4);
-    memcpy(b + (narrow() || x64() ? 4 : 8), &data, 8);
-    return lx_put_as(addr + i * lx_epoll_event_bytes(), b, narrow() || x64() ? "wq" : "w4bq");
+    memcpy(b + (packed_epoll() ? 4 : 8), &data, 8);
+    return lx_put_as(addr + i * lx_epoll_event_bytes(), b, packed_epoll() ? "wq" : "w4bq");
 }
 
 bool lx_get_sigaction(uint64_t addr, uint64_t k[4])

@@ -648,4 +648,9 @@ fn sc_is_a_trap() {
         (next, flow),
         (PC + 4, Flow::Trap(relift_cpu_ppc::lift::SC_TRAP))
     );
+    assert_eq!(
+        c.st.regs[regs::PC.index()],
+        u128::from(PC + 4),
+        "sc gives the runtime its resume address"
+    );
 }

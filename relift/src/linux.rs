@@ -53,6 +53,9 @@ const LAYERS_I386: [&str; 3] = ["core", "cpus/x86", "guests/linux"];
 /// The runtime directories an x86-64 program compiles.
 const LAYERS_X64: [&str; 3] = ["core", "cpus/x64", "guests/linux"];
 
+/// The runtime directories a 32-bit PowerPC program compiles.
+const LAYERS_PPC: [&str; 3] = ["core", "cpus/ppc", "guests/linux"];
+
 /// The optimization of lifted code in a dev build (`relift run`); a release
 /// build uses [`crate::build::RELEASE_LIFTED_OPT`].
 const LIFTED_OPT: &str = "-O0";
@@ -78,6 +81,7 @@ const LINUX_LAYERS: Layers = Layers {
         "guests/linux/vdso_i386.c",
         "guests/linux/arch_x64.c",
         "guests/linux/vdso_x64.c",
+        "guests/linux/arch_ppc.c",
     ],
     ..Layers::BASE
 };
@@ -112,6 +116,7 @@ const LINUX_LAYERS_I386: Layers = Layers {
         "guests/linux/arch_arm64.c",
         "guests/linux/arch_x64.c",
         "guests/linux/vdso_x64.c",
+        "guests/linux/arch_ppc.c",
     ],
     ..Layers::BASE
 };
@@ -134,6 +139,31 @@ const LINUX_LAYERS_X64: Layers = Layers {
         "guests/linux/arch_arm64.c",
         "guests/linux/arch_i386.c",
         "guests/linux/vdso_i386.c",
+        "guests/linux/arch_ppc.c",
+    ],
+    ..Layers::BASE
+};
+
+const LINUX_LAYERS_PPC: Layers = Layers {
+    dirs: &LAYERS_PPC,
+    lifted_inc: &["core/include", "cpus/ppc/include", "guests/linux"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/ppc/include",
+        "cpus/ppc",
+        "guests/linux",
+    ],
+    lifted_opt: LIFTED_OPT,
+    cache: "linux-runtime-ppc",
+    cx16: false,
+    share_lifted: true,
+    skip: &[
+        "guests/linux/arch_arm64.c",
+        "guests/linux/arch_i386.c",
+        "guests/linux/vdso_i386.c",
+        "guests/linux/arch_x64.c",
+        "guests/linux/vdso_x64.c",
     ],
     ..Layers::BASE
 };
@@ -144,6 +174,7 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
         relift_linux::cpu::Arch::Aarch64 => &LINUX_LAYERS,
         relift_linux::cpu::Arch::I386 => &LINUX_LAYERS_I386,
         relift_linux::cpu::Arch::X64 => &LINUX_LAYERS_X64,
+        relift_linux::cpu::Arch::Ppc => &LINUX_LAYERS_PPC,
     }
 }
 
@@ -163,7 +194,8 @@ pub fn reservation(machine: Machine) -> u64 {
     }
 }
 
-/// Whether `path` is an aarch64 or i386 ELF executable or shared object.
+/// Whether `path` is an aarch64, i386, x86-64 or 32-bit PowerPC ELF
+/// executable or shared object.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
     if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMAGE) {
@@ -172,7 +204,10 @@ pub fn is_executable(path: &Path) -> bool {
     std::fs::read(path).is_ok_and(|b| {
         elf::is_elf(&b)
             && elf::parse(&b).is_ok_and(|o| {
-                matches!(o.machine, Machine::Aarch64 | Machine::X86 | Machine::X86_64)
+                matches!(
+                    o.machine,
+                    Machine::Aarch64 | Machine::X86 | Machine::X86_64 | Machine::Ppc
+                )
             })
     })
 }
@@ -556,7 +591,8 @@ fn wrapped_libs(
 /// The C files the wrapped libraries `wrapped` need, in the runtime tree:
 /// the support code, the OpenGL hand-written part when GL is wrapped, and
 /// each library's generated thunks. They link with `-ldl -lpthread`, which
-/// every Linux build already does.
+/// every Linux build already does. The runtime wraps no library for
+/// PowerPC ([`manifests_of`]), so it has none.
 fn thunk_sources(
     rt: &Path,
     wrapped: &[relift_linux::thunks::Wrapped],
@@ -569,6 +605,7 @@ fn thunk_sources(
         relift_linux::cpu::Arch::I386 => None,
         relift_linux::cpu::Arch::X64 => Some(("x86_64", "arch_x64.c")),
         relift_linux::cpu::Arch::Aarch64 => Some(("aarch64", "arch_a64.c")),
+        relift_linux::cpu::Arch::Ppc => return Vec::new(),
     };
     if let Some((dir, arch_c)) = lp64 {
         let core = rt.join("gpuapi/lp64");
@@ -920,6 +957,13 @@ pub fn build(
                     (&cdir, &emit),
                     ui,
                 )?,
+                relift_linux::cpu::Arch::Ppc => emit_cold(
+                    &lift::frontend_ppc(),
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
             };
             files.extend(made.files);
             units.push(made.unit);
@@ -1138,6 +1182,7 @@ mod thunk_tests {
     fn the_thunk_sources_are_the_support_code_and_each_wrapped_librarys_table() {
         let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
         assert!(thunk_sources(&rt, &[], relift_linux::cpu::Arch::I386).is_empty());
+        assert!(thunk_sources(&rt, &[lib("gl")], relift_linux::cpu::Arch::Ppc).is_empty());
         let z = thunk_sources(&rt, &[lib("z")], relift_linux::cpu::Arch::I386);
         let names: Vec<_> = z
             .iter()

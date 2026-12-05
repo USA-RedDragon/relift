@@ -390,6 +390,61 @@ impl Target for relift_cpu_x86::X64 {
     }
 }
 
+/// `__NR_clone` on 32-bit PowerPC.
+const PPC_NR_CLONE: u128 = 120;
+
+/// `__NR_mmap`, `__NR_mmap2` and `__NR_mprotect` on 32-bit PowerPC.
+const PPC_NR_MAP: [u128; 3] = [90, 192, 125];
+
+/// The `sc` traps of the PowerPC code of `a` with the constants r0 and
+/// `arg` hold before them.
+fn ppc_syscalls(
+    a: &relift_analyze::Analysis,
+    arg: relift_ir::Reg,
+) -> Vec<(u64, Option<u128>, Option<u128>)> {
+    use relift_cpu_ppc::regs::gpr;
+    let mut out = Vec::new();
+    for f in a.functions.values() {
+        for (&pc, i) in &f.insts {
+            let Insn::Lifted(b) = i else { continue };
+            if b.exit.flow == Flow::Trap(relift_cpu_ppc::lift::SC_TRAP) {
+                out.push((
+                    pc,
+                    constant_before(f, pc, gpr(0)),
+                    constant_before(f, pc, arg),
+                ));
+            }
+        }
+    }
+    out
+}
+
+impl Target for relift_cpu_ppc::Ppc {
+    fn clone_continuations(&self, a: &relift_analyze::Analysis) -> BTreeSet<u64> {
+        ppc_syscalls(a, relift_cpu_ppc::regs::gpr(0))
+            .into_iter()
+            .filter(|&(_, nr, _)| nr == Some(PPC_NR_CLONE))
+            .map(|(pc, _, _)| pc + 4)
+            .collect()
+    }
+
+    fn maps_executable(&self, a: &relift_analyze::Analysis) -> Option<u64> {
+        ppc_syscalls(a, relift_cpu_ppc::regs::gpr(5))
+            .into_iter()
+            .find(|&(_, nr, prot)| {
+                nr.is_some_and(|n| PPC_NR_MAP.contains(&n))
+                    && prot.is_some_and(|p| p & PROT_EXEC != 0)
+            })
+            .map(|(pc, _, _)| pc)
+    }
+
+    fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
+        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
+            u64::from(u32::from_be_bytes([w[0], w[1], w[2], w[3]]))
+        })
+    }
+}
+
 /// Why the program needs trampoline mode (`docs/abi.md` section 5.5), or
 /// `None` when direct returns are proven safe: the build forces it, a
 /// segment is writable and executable, a system call maps executable memory,
@@ -443,6 +498,12 @@ pub fn frontend_x64() -> relift_cpu_x86::X64 {
     relift_cpu_x86::X64
 }
 
+/// The 32-bit PowerPC frontend of the `ppc` programs: the 750 (Gekko
+/// profile) in 32-bit mode.
+pub fn frontend_ppc() -> relift_cpu_ppc::Ppc {
+    relift_cpu_ppc::Ppc::new(relift_cpu_ppc::Profile::Gekko, false)
+}
+
 /// The IA-32 frontend of the i386 programs.
 pub fn frontend_i386() -> relift_cpu_x86::X86 {
     relift_cpu_x86::X86
@@ -483,6 +544,7 @@ pub fn lift_program(
         Arch::Aarch64 => lift_with(&frontend(cpu), placed, image_id, emit, sink),
         Arch::I386 => lift_with(&relift_cpu_x86::X86, placed, image_id, emit, sink),
         Arch::X64 => lift_with(&relift_cpu_x86::X64, placed, image_id, emit, sink),
+        Arch::Ppc => lift_with(&frontend_ppc(), placed, image_id, emit, sink),
     }
 }
 

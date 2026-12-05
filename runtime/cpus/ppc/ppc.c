@@ -20,6 +20,11 @@ static rl_ppc_timebase_hook *g_timebase;
 static uint64_t g_timebase_hz = 512000000u;
 static int (*g_safepoint)(rl_ctx *c, uint8_t *mem);
 static rl_ppc_stats g_stats;
+static int g_trampoline;
+
+void rl_ppc_set_trampoline(int on) { g_trampoline = on != 0; }
+
+bool rl_ppc_trampoline(void) { return g_trampoline != 0; }
 
 void rl_ppc_set_trap_hook(rl_ppc_trap_hook *hook) { g_trap = hook; }
 

@@ -582,6 +582,7 @@ pub fn program_c(
             Arch::Aarch64 => "#include \"arm64.h\"\n",
             Arch::I386 => "#include \"x86.h\"\n",
             Arch::X64 => "#include \"x64.h\"\n",
+            Arch::Ppc => "#include \"ppc.h\"\n",
         });
     }
     if !program.wrapped.is_empty() {
@@ -780,6 +781,7 @@ pub fn program_c(
             }
             (true, Arch::I386) => "    rl_x86_set_trampoline(1);\n",
             (true, Arch::X64) => "    rl_x64_set_trampoline(1);\n",
+            (true, Arch::Ppc) => "    rl_ppc_set_trampoline(1);\n",
         },
     );
     t

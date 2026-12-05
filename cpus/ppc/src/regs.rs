@@ -16,7 +16,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 273] = [
+pub static DECLS: [RegDecl; 274] = [
     decl("r0", Width::W64),
     decl("r1", Width::W64),
     decl("r2", Width::W64),
@@ -290,6 +290,7 @@ pub static DECLS: [RegDecl; 273] = [
     decl("v126", Width::W128),
     decl("v127", Width::W128),
     decl("vscr", Width::W32),
+    decl("pc", Width::W64),
 ];
 
 /// The register file.
@@ -354,3 +355,8 @@ pub fn vr(n: u8) -> Reg {
 
 /// Xenon's vector status and control register.
 pub const VSCR: Reg = Reg(272);
+
+/// The address the runtime resumes at after a trap: `sc` writes the address
+/// of the next instruction here (the context's `pc`), so the system call
+/// layer knows where the call came from. Nothing else reads or writes it.
+pub const PC: Reg = Reg(273);
