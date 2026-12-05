@@ -586,6 +586,7 @@ pub fn parse_from(header: &[u8], src: &(impl Source + ?Sized)) -> Result<MachO, 
     let mut m = MachO {
         object: Object {
             format: Format::MachO,
+            big_endian: false,
             machine,
             word_size: WordSize::Bits64,
             kind: if file_type == MH_EXECUTE && flags & MH_PIE == 0 {

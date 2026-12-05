@@ -1,4 +1,5 @@
-//! ELF: 32-bit and 64-bit little-endian files, read from program headers,
+//! ELF: 32-bit and 64-bit files of either byte order (big-endian ones
+//! static only: their dynamic section is refused), read from program headers,
 //! the dynamic section and, when the file has them, the section table
 //! and symbol table. One reader serves both classes: a [`Layout`] holds
 //! the field offsets and widths of the class.
@@ -74,6 +75,8 @@ const R_X86_64_TPOFF64: u32 = 18;
 const R_X86_64_TLSDESC: u32 = 36;
 const R_X86_64_IRELATIVE: u32 = 37;
 const EM_AARCH64: u16 = 183;
+const EM_PPC: u16 = 20;
+const EM_PPC64: u16 = 21;
 
 const R_AARCH64_COPY: u32 = 1024;
 const R_AARCH64_ABS64: u32 = 257;
@@ -102,22 +105,18 @@ const R_386_TLS_GOTDESC: u32 = 39;
 const R_386_TLS_DESC: u32 = 41;
 const R_386_IRELATIVE: u32 = 42;
 
-fn u16_at(b: &[u8], o: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(
-        b.get(o..o.checked_add(2)?)?.try_into().ok()?,
-    ))
+/// The `N` bytes at `o`, reversed for a big-endian file so that a
+/// little-endian read gives the value.
+fn bytes_at<const N: usize>(b: &[u8], o: usize, big: bool) -> Option<[u8; N]> {
+    let mut x: [u8; N] = b.get(o..o.checked_add(N)?)?.try_into().ok()?;
+    if big {
+        x.reverse();
+    }
+    Some(x)
 }
 
 fn u32_at(b: &[u8], o: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(
-        b.get(o..o.checked_add(4)?)?.try_into().ok()?,
-    ))
-}
-
-fn u64_at(b: &[u8], o: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(
-        b.get(o..o.checked_add(8)?)?.try_into().ok()?,
-    ))
+    bytes_at(b, o, false).map(u32::from_le_bytes)
 }
 
 fn cstr(table: &[u8], at: usize) -> Option<String> {
@@ -126,13 +125,26 @@ fn cstr(table: &[u8], at: usize) -> Option<String> {
     Some(String::from_utf8_lossy(&rest[..end]).into_owned())
 }
 
-/// The field offsets and widths of one ELF class.
+/// The field offsets and widths of one ELF class, and its byte order.
 #[derive(Clone, Copy)]
 struct Layout {
     wide: bool,
+    big: bool,
 }
 
 impl Layout {
+    fn u16(self, b: &[u8], o: usize) -> Option<u16> {
+        bytes_at(b, o, self.big).map(u16::from_le_bytes)
+    }
+
+    fn u32(self, b: &[u8], o: usize) -> Option<u32> {
+        bytes_at(b, o, self.big).map(u32::from_le_bytes)
+    }
+
+    fn u64(self, b: &[u8], o: usize) -> Option<u64> {
+        bytes_at(b, o, self.big).map(u64::from_le_bytes)
+    }
+
     fn word(self) -> u64 {
         if self.wide { 8 } else { 4 }
     }
@@ -140,9 +152,9 @@ impl Layout {
     /// The word at `o`, widened to 64 bits.
     fn at(self, b: &[u8], o: usize) -> Option<u64> {
         if self.wide {
-            u64_at(b, o)
+            self.u64(b, o)
         } else {
-            u32_at(b, o).map(u64::from)
+            self.u32(b, o).map(u64::from)
         }
     }
 
@@ -198,25 +210,27 @@ pub fn is_elf(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x7fELF")
 }
 
-/// Reads the 32-bit or 64-bit little-endian ELF file `file`.
+/// Reads the 32-bit or 64-bit ELF file `file`.
 ///
 /// # Errors
 ///
-/// The bytes are not a well-formed executable or shared library of a
-/// little-endian ELF file.
+/// The bytes are not a well-formed executable or shared library of an ELF
+/// file, or a big-endian file has a dynamic section.
 pub fn parse(file: &[u8]) -> Result<Object, Error> {
     if !is_elf(file) || file.len() < 52 {
         return err("not an ELF file");
     }
     let lay = match (file[4], file[5]) {
-        (1, 1) => Layout { wide: false },
-        (2, 1) => Layout { wide: true },
-        _ => return err("only little-endian ELF files of class 32 or 64 are read"),
+        (c @ (1 | 2), d @ (1 | 2)) => Layout {
+            wide: c == 2,
+            big: d == 2,
+        },
+        _ => return err("only ELF files of class 32 or 64, either byte order, are read"),
     };
     if file.len() < lay.ehdr_size() {
         return err("truncated ELF header");
     }
-    let kind = match u16_at(file, 16) {
+    let kind = match lay.u16(file, 16) {
         Some(2) => Kind::Fixed,
         Some(3) => Kind::Relocatable,
         Some(t) => {
@@ -226,10 +240,12 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
         }
         None => return err("truncated ELF header"),
     };
-    let machine = match u16_at(file, 18) {
+    let machine = match lay.u16(file, 18) {
         Some(EM_AARCH64) => Machine::Aarch64,
         Some(EM_386) => Machine::X86,
         Some(EM_X86_64) => Machine::X86_64,
+        Some(EM_PPC) => Machine::Ppc,
+        Some(EM_PPC64) => Machine::Ppc64,
         Some(m) => Machine::Other(u32::from(m)),
         None => return err("truncated ELF header"),
     };
@@ -241,11 +257,11 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
     let entry = h(16 + 8)?;
     let (phoff, shoff) = (h(24 + w)?, h(24 + 2 * w)?);
     let sizes = 24 + 3 * w + 4 + 2;
-    let phentsize = u64::from(u16_at(file, sizes).unwrap_or(0));
-    let phnum = u64::from(u16_at(file, sizes + 2).unwrap_or(0));
-    let shentsize = u64::from(u16_at(file, sizes + 4).unwrap_or(0));
-    let shnum = u64::from(u16_at(file, sizes + 6).unwrap_or(0));
-    let shstrndx = usize::from(u16_at(file, sizes + 8).unwrap_or(0));
+    let phentsize = u64::from(lay.u16(file, sizes).unwrap_or(0));
+    let phnum = u64::from(lay.u16(file, sizes + 2).unwrap_or(0));
+    let shentsize = u64::from(lay.u16(file, sizes + 4).unwrap_or(0));
+    let shnum = u64::from(lay.u16(file, sizes + 6).unwrap_or(0));
+    let shstrndx = usize::from(lay.u16(file, sizes + 8).unwrap_or(0));
     if phnum > 0 && phentsize < lay.phdr_size() {
         return err("program header entries are too small");
     }
@@ -256,14 +272,14 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
             .and_then(|o| usize::try_from(o).ok())
             .map_or_else(|| err("program header offset"), Ok)?;
         let get = |k: usize| lay.at(file, o + k);
-        let Some(kind) = u32_at(file, o) else {
+        let Some(kind) = lay.u32(file, o) else {
             return err("truncated program header table");
         };
         let fields = if lay.wide {
-            let flags = u32_at(file, o + 4);
+            let flags = lay.u32(file, o + 4);
             flags.zip(Some([get(8), get(16), get(32), get(40), get(48)]))
         } else {
-            let flags = u32_at(file, o + 24);
+            let flags = lay.u32(file, o + 24);
             flags.zip(Some([get(4), get(8), get(16), get(20), get(28)]))
         };
         let Some((
@@ -327,6 +343,7 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
         } else {
             WordSize::Bits32
         },
+        big_endian: lay.big,
         kind,
         entry,
         segments,
@@ -368,7 +385,7 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
             }
             PT_NOTE => {
                 if let Some(notes) = slice(file, p.offset, p.filesz) {
-                    o.bti |= notes_ask_bti(notes, lay.wide);
+                    o.bti |= !lay.big && notes_ask_bti(notes, lay.wide);
                 }
             }
             PT_GNU_EH_FRAME => o.unwind = Some((p.vaddr, p.memsz)),
@@ -502,7 +519,7 @@ fn read_sections(
             return Vec::new();
         };
         let at = |k: usize| lay.at(file, o + k);
-        let (Some(name), Some(kind)) = (u32_at(file, o), u32_at(file, o + 4)) else {
+        let (Some(name), Some(kind)) = (lay.u32(file, o), lay.u32(file, o + 4)) else {
             return Vec::new();
         };
         let w = lay.word() as usize;
@@ -511,7 +528,7 @@ fn read_sections(
             at(8 + w),
             at(8 + 2 * w),
             at(8 + 3 * w),
-            u32_at(file, o + 8 + 4 * w),
+            lay.u32(file, o + 8 + 4 * w),
             at(if lay.wide { 56 } else { 36 }),
         );
         let (Some(flags), Some(addr), Some(offset), Some(size), Some(link), Some(entsize)) = fields
@@ -545,6 +562,9 @@ fn read_sections(
 }
 
 fn read_dynamic(lay: Layout, o: &mut Object, p: &Phdr, dynsym: Option<&Shdr>) -> Result<(), Error> {
+    if lay.big {
+        return err("the dynamic section of a big-endian ELF file is not read yet");
+    }
     let mut tags: Vec<(u64, u64)> = Vec::new();
     let w = lay.word();
     for i in 0..p.filesz / lay.dyn_size() {
@@ -661,20 +681,20 @@ fn symbols(lay: Layout, table: &[u8], strs: &[u8], dynamic: bool) -> Vec<Symbol>
     let ent = lay.sym_size();
     for i in 0..table.len() / ent {
         let o = i * ent;
-        let name = u32_at(table, o);
+        let name = lay.u32(table, o);
         let (info, shndx, value, size) = if lay.wide {
             (
                 table.get(o + 4).copied(),
-                u16_at(table, o + 6),
-                u64_at(table, o + 8),
-                u64_at(table, o + 16),
+                lay.u16(table, o + 6),
+                lay.u64(table, o + 8),
+                lay.u64(table, o + 16),
             )
         } else {
             (
                 table.get(o + 12).copied(),
-                u16_at(table, o + 14),
-                u32_at(table, o + 4).map(u64::from),
-                u32_at(table, o + 8).map(u64::from),
+                lay.u16(table, o + 14),
+                lay.u32(table, o + 4).map(u64::from),
+                lay.u32(table, o + 8).map(u64::from),
             )
         };
         let (Some(name), Some(info), Some(shndx), Some(value), Some(size)) =
@@ -1439,5 +1459,29 @@ mod tests {
         file[at + 4] |= 1;
         let o = parse(&file).expect("parses");
         assert_eq!((o.gnu_stack, o.exec_stack), (Some(true), true));
+    }
+
+    #[test]
+    fn big_endian_powerpc_executables_read_in_their_byte_order() {
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cpus/ppc/tests/prog");
+        for (name, machine, word) in [
+            ("gpr-ppc32", Machine::Ppc, WordSize::Bits32),
+            ("gpr-ppc64", Machine::Ppc64, WordSize::Bits64),
+        ] {
+            let file = std::fs::read(root.join(name)).expect("the test program");
+            let o = parse(&file).expect("reads");
+            assert_eq!(o.machine, machine, "{name}");
+            assert_eq!(o.word_size, word, "{name}");
+            assert!(o.big_endian, "{name}");
+            assert_eq!(o.entry >> 24, 0x10, "{name}: entry {:#x}", o.entry);
+            let first = o.read(o.entry, 4).expect("code at the entry");
+            let insn = u32::from_be_bytes(first.try_into().expect("four bytes"));
+            assert_ne!(insn >> 26, 0, "{name}: a PowerPC opcode at the entry");
+            assert!(o.symbols.iter().any(|s| s.name == "_start_c"), "{name}");
+        }
+        let mut f = std::fs::read(root.join("gpr-ppc32")).expect("the test program");
+        f[5] = 3;
+        assert!(parse(&f).is_err(), "an unknown byte order");
     }
 }
