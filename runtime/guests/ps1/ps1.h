@@ -306,6 +306,24 @@ RL_RUNTIME_API void rl_ps1_set_gpu_sink(rl_ps1 *m, const rl_ps1_gpu_sink *sink);
 RL_RUNTIME_API void rl_ps1_gp0(rl_ps1 *m, uint32_t word);
 /** @brief A word written to GP1. */
 RL_RUNTIME_API void rl_ps1_gp1(rl_ps1 *m, uint32_t word);
+/**
+ * @brief The displayed picture as 8-bit RGB: the display area at GP1(05h)'s
+ * start, as wide as GP1(08h)'s horizontal resolution (256, 320, 368, 512
+ * or 640) and 240 lines (480 when interlaced at 480), 15-bit colors
+ * widened by repeating their top bits, or 24-bit pixels with GP1(08h) bit
+ * 4. Sets w and h; with rgb NULL only that. Returns false, with black, when
+ * the display is off (GP1(03h)).
+ *
+ * inferred: the picture is the display area's pixels with the
+ * horizontal and vertical display ranges (GP1(06h), GP1(07h)) not applied:
+ * no borders and no cropping of the TV picture.
+ */
+RL_RUNTIME_API bool rl_ps1_display(const rl_ps1 *m, uint8_t *rgb, uint32_t *w, uint32_t *h);
+struct rl_window;
+/** @brief Presents rl_ps1_display's picture on window w through the window layer (picture settings apply there). */
+RL_RUNTIME_API bool rl_ps1_present(struct rl_window *w, const rl_ps1 *m);
+/** @brief VRAM, 1024 x 512 halfwords (15-bit color and the mask bit), row by row. */
+RL_RUNTIME_API const uint16_t *rl_ps1_vram(const rl_ps1 *m);
 /** @brief GPUSTAT. */
 RL_RUNTIME_API uint32_t rl_ps1_gpustat(const rl_ps1 *m);
 /** @brief A read of GPUREAD. */

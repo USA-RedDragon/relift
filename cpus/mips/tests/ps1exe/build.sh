@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-for n in t cd; do
+for n in t cd gpu; do
 g=""
-[ "$n" = cd ] && g="-G0"
+[ "$n" != t ] && g="-G0"
 clang --target=mipsel-none-elf -march=mips1 -mno-abicalls -fno-pic $g -O1 -ffreestanding -nostdlib -msoft-float -c $n.c -o $n.o
 ld.lld -T l.ld $n.o -o $n.elf
 llvm-objcopy -O binary $n.elf $n.bin

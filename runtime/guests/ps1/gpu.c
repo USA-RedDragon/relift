@@ -112,10 +112,17 @@ static void gp0_command(rl_ps1 *m, const uint32_t *w, uint32_t n)
         g->stat = (g->stat & ~(3u << 11)) | ((w[0] & 3u) << 11);
     else if (op == 0x1F)
         g->stat |= 1u << 24;
-    if (op == 0xC0) {
-        g->read_left = ((w[2] & 0xFFFFu) * (w[2] >> 16) + 1u) / 2u;
+    if (op == 0xE1)
+        g->flip = (w[0] >> 12) & 3u;
+    if ((op >> 5) == 6) {
+        ps1_gpu_upload_begin(m, w);
+        g->read_left = (g->xfer_w * g->xfer_h + 1u) / 2u;
         g->stat |= STAT_READY_VRAM;
     }
+    if ((op >> 5) == 5)
+        ps1_gpu_upload_begin(m, w);
+    else
+        ps1_gpu_draw(m, w, n);
     m->stats.gpu_commands++;
     if (m->gpu_sink.command)
         m->gpu_sink.command(m->gpu_sink.user, w, n);
@@ -137,6 +144,7 @@ void rl_ps1_gp0(rl_ps1 *m, uint32_t word)
     ps1_gpu *g = &m->gpu;
     if (g->upload_left) {
         g->upload_left--;
+        ps1_gpu_upload(m, word);
         if (m->gpu_sink.data)
             m->gpu_sink.data(m->gpu_sink.user, word);
         return;
@@ -186,6 +194,16 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
     case 0x04:
         g->stat = (g->stat & ~(3u << STAT_DMA_DIR_SHIFT)) | ((word & 3u) << STAT_DMA_DIR_SHIFT);
         break;
+    case 0x05:
+        g->disp_x = word & 0x3FFu;
+        g->disp_y = (word >> 10) & 0x1FFu;
+        break;
+    case 0x06:
+        g->hrange = word & 0xFFFFFFu;
+        break;
+    case 0x07:
+        g->vrange = word & 0xFFFFFu;
+        break;
     case 0x08: {
         uint32_t s = g->stat & ~(0x7Fu << 16) & ~(1u << 14);
         s |= (word & 0x3Fu) << 17;
@@ -233,7 +251,7 @@ uint32_t rl_ps1_gpuread(rl_ps1 *m)
         g->read_left--;
         if (!g->read_left)
             g->stat &= ~STAT_READY_VRAM;
-        return m->gpu_sink.read ? m->gpu_sink.read(m->gpu_sink.user) : 0;
+        return ps1_gpu_download(m);
     }
     return g->gpuread;
 }

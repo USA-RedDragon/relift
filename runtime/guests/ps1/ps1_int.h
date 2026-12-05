@@ -37,6 +37,9 @@ typedef struct ps1_gpu {
     uint32_t gpuread;
     bool allow_texdisable;
     uint32_t env[4];
+    uint32_t flip;
+    uint32_t xfer_x, xfer_y, xfer_w, xfer_h, xfer_i;
+    uint32_t disp_x, disp_y, hrange, vrange;
 } ps1_gpu;
 
 /** @brief The drive's timed actions (ps1_cdrom.due). */
@@ -191,6 +194,7 @@ struct rl_ps1 {
     bool dma_slicing[7];
     bool dma_in_slice[7];
     ps1_gpu gpu;
+    uint16_t vram[1024 * 512];
     rl_ps1_gpu_sink gpu_sink;
     ps1_cdrom cd;
     ps1_spu spu;
@@ -230,6 +234,14 @@ bool ps1_dma_write(rl_ps1 *m, uint32_t paddr, uint32_t value);
 
 /** @brief The GPU at reset: GPUSTAT 0x14802000, no command gathered. */
 void ps1_gpu_reset(rl_ps1 *m);
+/** @brief Draws a whole GP0 command (polygon, line, rectangle, fill or VRAM copy) into VRAM. */
+void ps1_gpu_draw(rl_ps1 *m, const uint32_t *words, uint32_t n);
+/** @brief Starts a CPU-to-VRAM or VRAM-to-CPU transfer from its command's words. */
+void ps1_gpu_upload_begin(rl_ps1 *m, const uint32_t *words);
+/** @brief One data word of a CPU-to-VRAM transfer. */
+void ps1_gpu_upload(rl_ps1 *m, uint32_t word);
+/** @brief The next word of a VRAM-to-CPU transfer. */
+uint32_t ps1_gpu_download(rl_ps1 *m);
 /** @brief Makes the GPU DMA channel 2's device. */
 void ps1_gpu_attach(rl_ps1 *m);
 
