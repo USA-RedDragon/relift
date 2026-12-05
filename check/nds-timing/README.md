@@ -38,6 +38,12 @@ iterations, timed by the cascaded timers at 33.513982 MHz.
   the parts whose instructions are timed (callbacks, call loops, the
   ARM7's transfer loop, the wake sequences), so both builds time the same
   instructions.
+- `rom/timing.nds` and `rom/calls.nds` are those two clang builds, built
+  with clang and LLD 23.1.1 (`python3 -I build.py rom/timing.nds` and
+  `python3 -I build.py rom/calls.nds --calls`; `rom/SHA256SUMS`). The
+  test runs these bytes: another clang compiles the kernels to other
+  instructions, which take other times (LLVM 21's build misses 7 cases).
+  Rebuild and commit them with the sources when a kernel changes.
 - `hw.csv` holds the results of three consoles in DS mode: a 3DS through a
   slot-1 cartridge, and a DSi twice. They agree on all but 11 cases (the
   `may_differ` column marks the cases that depend on main RAM or the MPU).
