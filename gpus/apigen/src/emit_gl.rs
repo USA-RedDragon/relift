@@ -190,6 +190,18 @@ fn emit_thunk(
                 "void *"
             };
             writeln!(o, "    {q}a{i} = tg_ptr(k, g{i});").ok();
+        } else if p.ptr == 1
+            && matches!(t, Ty::Word(_))
+            && p.pointee_const
+            && let Some(n) = cx.count(p)?
+        {
+            // A counted array of pointer-sized integers (GLintptr offsets,
+            // GLsizeiptr sizes): 4-byte guest words, each widened.
+            writeln!(
+                o,
+                "    uint64_t n{i} = g{i} ? {n} : 0;\n    intptr_t *a{i} = g{i} ? tg_alloc(k, (n{i} ? n{i} : 1) * sizeof *a{i}) : NULL;\n    for (uint64_t j = 0; j < n{i}; j++)\n        a{i}[j] = (intptr_t)(int32_t)tg_ld(mem + g{i} + 4 * j, 4);"
+            )
+            .ok();
         } else if p.ptr == 1 && matches!(t, Ty::Word(_)) {
             if p.pointee_const {
                 let end = cfg

@@ -271,6 +271,33 @@ static void scenario(void)
     GLC("glBufferData", 0x8893, sizeof eidx, gdata(eidx, sizeof eidx), 0x88E4);
     GLC("glUniform4f", tint, fbits(0), fbits(1), fbits(1), fbits(1));
     GLC("glDrawElements", 4, 3, 0x1405, 4);
+    report_pixels("drawn from buffer offsets");
+    /* The GL 3 forms: an indices offset into the element buffer with a base vertex, a range mapped for explicit
+     * flushing, and buffer ranges bound from arrays of 4-byte GLintptr words. */
+    GLC("glUniform4f", tint, fbits(1), fbits(0), fbits(1), fbits(1));
+    GLC("glDrawElementsBaseVertex", 4, 3, 0x1405, 4, 0);
+    GLC("glDrawRangeElementsBaseVertex", 4, 0, 2, 3, 0x1405, 4, 1);
+    report_pixels("drawn with a base vertex");
+    gaddr rmap = GLC("glMapBufferRange", 0x8892, 24, 8, 0x2 | 0x10);
+    static const float corner[] = {0.95f, 0.95f};
+    memcpy(gp(rmap), corner, sizeof corner);
+    GLC("glFlushMappedBufferRange", 0x8892, 0, 8);
+    printf("unmap range %u\n", GLC("glUnmapBuffer", 0x8892));
+    GLC("glDrawElementsBaseVertex", 4, 3, 0x1405, 4, 0);
+    report_pixels("drawn after an explicitly flushed range");
+    gaddr ubufs = galloc(8);
+    GLC("glGenBuffers", 2, ubufs);
+    GLC("glBindBuffer", 0x8A11, rd32(ubufs));
+    GLC("glBufferData", 0x8A11, 512, 0, 0x88E4);
+    GLC("glBindBuffer", 0x8A11, rd32(ubufs + 4));
+    GLC("glBufferData", 0x8A11, 512, 0, 0x88E4);
+    GLC("glBindBuffer", 0x8A11, 0);
+    gaddr offs = gdata((const int32_t[]){0, 256}, 8), sizes = gdata((const int32_t[]){64, 128}, 8);
+    GLC("glBindBuffersRange", 0x8A11, 0, 2, ubufs, offs, sizes);
+    gaddr got = galloc(16);
+    GLC("glGetIntegeri_v", 0x8A29, 1, got);      /* GL_UNIFORM_BUFFER_START */
+    GLC("glGetIntegeri_v", 0x8A2A, 1, got + 4);  /* GL_UNIFORM_BUFFER_SIZE */
+    printf("bound ranges start %u size %u error %x\n", rd32(got), rd32(got + 4), GL0("glGetError"));
     gaddr vp = galloc(4);
     GLC("glGetVertexAttribPointerv", 3, 0x8645, vp);
     printf("attribute offset read back %u\n", rd32(vp));
