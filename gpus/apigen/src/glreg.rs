@@ -187,13 +187,24 @@ fn classify(t: Node<'_, '_>, defs: &BTreeMap<String, String>) -> Option<Ty> {
     c_base(base).or_else(|| defs.get(base).and_then(|b| c_base(b)))
 }
 
-/// Reads the commands of `features` (with API attribute `api`) and the
-/// extension commands `more` from one registry into `out`; `hand` marks
-/// every one of them hand-written.
+/// Whether extension name `n` matches one of `pats` (a name, or a prefix ending in `*`).
+fn ext_match(pats: &[String], n: &str) -> bool {
+    pats.iter().any(|p| match p.strip_suffix('*') {
+        Some(pre) => n.starts_with(pre),
+        None => p == n,
+    })
+}
+
+/// Reads the commands of `features` (with API attribute `api`), of the
+/// extensions `extensions` supports for `api` (names, or prefixes ending in
+/// `*` such as `GL_ARB_*`) and the extension commands `more` from one
+/// registry into `out`; `hand` marks every one of them hand-written.
+#[allow(clippy::too_many_arguments)]
 pub fn read(
     xml: &str,
     api: &str,
     features: &[String],
+    extensions: &[String],
     more: &[String],
     hand: bool,
     platform: &BTreeMap<String, String>,
@@ -202,6 +213,30 @@ pub fn read(
     let doc = Document::parse(xml).map_err(|e| Error(format!("registry: {e}")))?;
     let root = doc.root_element();
     let mut wanted: BTreeSet<String> = more.iter().cloned().collect();
+    if !extensions.is_empty() {
+        for x in root
+            .children()
+            .filter(|n| n.has_tag_name("extensions"))
+            .flat_map(|n| n.children())
+            .filter(|n| n.has_tag_name("extension"))
+        {
+            let name = x.attribute("name").unwrap_or("");
+            let supported = x.attribute("supported").unwrap_or("");
+            if !supported.split('|').any(|a| a == api) || !ext_match(extensions, name) {
+                continue;
+            }
+            for r in x.children().filter(|n| n.has_tag_name("require")) {
+                if r.attribute("api").is_some_and(|a| a != api) {
+                    continue;
+                }
+                for c in r.children().filter(|n| n.has_tag_name("command")) {
+                    if let Some(n) = c.attribute("name") {
+                        wanted.insert(n.to_string());
+                    }
+                }
+            }
+        }
+    }
     for f in features {
         let node = root
             .children()
@@ -323,7 +358,13 @@ mod tests {
   <type>typedef void (*<name>PROC</name>)(void);</type>
 </types>
 <enums><enum value="0x3038" name="EGL_NONE"/></enums>
+<extensions>
+  <extension name="GL_ARB_thing" supported="gl|glcore"><require><command name="glThingARB"/></require></extension>
+  <extension name="GL_OES_other" supported="gles2"><require><command name="glOtherOES"/></require></extension>
+</extensions>
 <commands>
+  <command><proto>void <name>glThingARB</name></proto></command>
+  <command><proto>void <name>glOtherOES</name></proto></command>
   <command><proto>const <ptype>GLubyte</ptype> *<name>glGetString</name></proto><param><ptype>GLenum</ptype> <name>name</name></param></command>
   <command><proto>void <name>glShaderSource</name></proto><param><ptype>GLsizei</ptype> <name>count</name></param><param len="count">const <ptype>GLchar</ptype> *const*<name>string</name></param></command>
   <command><proto>void *<name>glMapBuffer</name></proto><param><ptype>GLenum</ptype> <name>target</name></param></command>
@@ -342,6 +383,7 @@ mod tests {
             XML,
             "gl",
             &["GL_VERSION_1_0".into()],
+            &[],
             &[],
             false,
             &platform,
@@ -375,11 +417,35 @@ mod tests {
                 "gl",
                 &["GL_VERSION_9".into()],
                 &[],
+                &[],
                 false,
                 &platform,
                 &mut api
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn extensions_select_the_commands_their_api_supports() {
+        let mut api = Api::default();
+        let platform = BTreeMap::new();
+        read(
+            XML,
+            "gl",
+            &[],
+            &["GL_ARB_*".into(), "GL_OES_*".into()],
+            &[],
+            false,
+            &platform,
+            &mut api,
+        )
+        .unwrap();
+        let names: Vec<&str> = api.commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["glThingARB"],
+            "GL_OES_other is not supported for gl"
         );
     }
 }

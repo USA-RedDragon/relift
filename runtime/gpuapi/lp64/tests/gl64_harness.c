@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include <sys/mman.h>
 
 #ifdef TG64_X64
@@ -32,6 +33,11 @@ extern const tg64_lib tg_lib_egl;
 #define RET_SENTINEL 0x7000000badc0deull
 
 typedef uint64_t gaddr;
+
+/** @brief The guest address of the harness's debug callback. */
+#define DEBUG_FN 0x7100000000ull
+
+int rl_call_guest(rl_ctx *c, uint8_t *m, uint64_t entry);
 
 static uint8_t *mem;
 static uint64_t brk_next = 0x10000;
@@ -178,6 +184,119 @@ static int window_default_config(void)
     return 1;
 }
 
+/**
+ * @brief Every name of the GL table, resolved by the guest through glXGetProcAddressARB and eglGetProcAddress: a name
+ * the host driver offers (listed in the file the native run wrote, one per line) must give a thunk through both.
+ * Prints each failure; 0 when there is none.
+ */
+static int resolve_names(const char *offered)
+{
+    FILE *f = fopen(offered, "r");
+    if (!f) {
+        perror(offered);
+        return 2;
+    }
+    char line[256];
+    unsigned n = 0, bad = 0;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\n")] = 0;
+        if (!line[0])
+            continue;
+        n++;
+        gaddr s = gstr(line);
+        uint64_t glx = GLC("glXGetProcAddressARB", I(s));
+        uint64_t egl = EGLC("eglGetProcAddress", I(s));
+        if (!glx || !egl) {
+            printf("NULL %s: glXGetProcAddressARB %d eglGetProcAddress %d\n", line, glx != 0, egl != 0);
+            bad++;
+        }
+    }
+    fclose(f);
+    printf("names %u resolved %u\n", n, n - bad);
+    return bad ? 5 : 0;
+}
+
+/** @brief The guest debug callback the harness registers: a host function at a thunk slot, as lifted code would be. */
+static uint32_t debug_seen;
+static char debug_text[256];
+
+static uint64_t debug_guest_fn(rl_ctx *c, uint8_t *m);
+
+/**
+ * @brief The guest layer's entry into guest code, standing in for lifted code: the one guest function it knows is the
+ * debug callback, which reads the message and the user value from the guest ABI's argument places.
+ */
+int rl_call_guest(rl_ctx *c, uint8_t *m, uint64_t entry)
+{
+    if (entry != DEBUG_FN) {
+        fprintf(stderr, "harness: a guest call to %llx\n", (unsigned long long)entry);
+        exit(2);
+    }
+    debug_guest_fn(c, m);
+    return RL_OK;
+}
+
+static uint64_t debug_guest_fn(rl_ctx *c, uint8_t *m)
+{
+#ifdef TG64_X64
+    uint64_t text = c->r[9], user;
+    memcpy(&user, m + c->r[4] + 8, 8);
+    uint64_t id = c->r[2];
+#else
+    uint64_t text = c->x[5], user = c->x[6], id = c->x[2];
+#endif
+    if (id == 77 && user) {
+        debug_seen++;
+        snprintf(debug_text, sizeof debug_text, "%s", (const char *)m + text);
+    }
+    return 0;
+}
+
+/**
+ * @brief A thread of the driver's own, which no thunk call runs on: it calls the callback the host driver was given,
+ * as an asynchronous debug output does, with the callback and user value read back from the driver.
+ */
+static void *driver_thread(void *arg)
+{
+    void *const *p = arg;
+    if (p[0])
+        ((void (*)(unsigned, unsigned, unsigned, unsigned, int, const char *, const void *))p[0])(0x824A, 0x8251, 77, 0x9148, -1,
+                                                                                           "from a driver thread", p[1]);
+    return NULL;
+}
+
+/**
+ * @brief glDebugMessageCallback: the driver calls the trampoline synchronously inside glDebugMessageInsert, which must
+ * run the guest callback with the message in guest memory and the user value as its seventh argument.
+ */
+static int debug_output(void)
+{
+    gaddr user = galloc(8);
+    GLC("glEnable", I(0x8242)); /* GL_DEBUG_OUTPUT_SYNCHRONOUS */
+    GLC("glEnable", I(0x92E0)); /* GL_DEBUG_OUTPUT */
+    GLC("glDebugMessageCallback", I(DEBUG_FN), I(user));
+    /* GL_DONT_CARE for source, type and severity: every message, the application's own included. */
+    GLC("glDebugMessageControl", I(0x1100), I(0x1100), I(0x1100), I(0), I(0), I(1));
+    gaddr msg = gstr("relift debug ping");
+    GLC("glDebugMessageInsert", I(0x824A), I(0x8251), I(77), I(0x9148), I(-1), I(msg));
+    printf("debug callback %u '%s' error %x\n", debug_seen, debug_text, (uint32_t)GL0("glGetError"));
+    if (debug_seen != 1 || strcmp(debug_text, "relift debug ping") != 0)
+        return 6;
+    /* A message from a thread of the driver's own: queued, and given to the guest by its next GL call, on its thread. */
+    void *cb[2] = {NULL, NULL};
+    void (*getp)(unsigned, void **) = (void (*)(unsigned, void **))tg64_dlsym("libGL.so.1", "glGetPointerv", "glXGetProcAddressARB");
+    getp(0x8244, &cb[0]); /* GL_DEBUG_CALLBACK_FUNCTION: the host callback the thunk gave the driver */
+    getp(0x8245, &cb[1]); /* GL_DEBUG_CALLBACK_USER_PARAM */
+    pthread_t t;
+    pthread_create(&t, NULL, driver_thread, cb);
+    pthread_join(t, NULL);
+    if (debug_seen != 1)
+        return 7;
+    GL0("glGetError");
+    printf("debug callback from a driver thread %u '%s'\n", debug_seen, debug_text);
+    return debug_seen == 2 && strcmp(debug_text, "from a driver thread") == 0 ? 0 : 8;
+}
+
 int main(int argc, char **argv)
 {
     mem = mmap(NULL, WINDOW, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -189,6 +308,10 @@ int main(int argc, char **argv)
         if ((*l)->bind)
             (*l)->bind();
     gl_context();
+    if (argc > 2 && strcmp(argv[1], "--names") == 0)
+        return resolve_names(argv[2]);
+    if (argc > 1 && strcmp(argv[1], "--debug-output") == 0)
+        return debug_output();
     scenario(argc > 1 ? argv[1] : NULL);
     return window_default_config() ? 0 : 4;
 }

@@ -8,7 +8,9 @@
  */
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 _Static_assert(sizeof(void *) == 8, "build this for a 64-bit host");
 
@@ -77,9 +79,41 @@ static uint64_t call_with(const char *lib, const char *lookup, const char *name,
                                                                                     x[5], x[6], x[7], i[6], i[7], i[8], i[9], i[10], i[11]);
 }
 
+/**
+ * @brief Of the names in the file `names` (one per line), writes to `out` those the native libraries offer through
+ * glXGetProcAddressARB and eglGetProcAddress both, with a current context; the guest must resolve exactly these.
+ */
+static int offered(const char *names, const char *out)
+{
+    void *gl = dlopen("libGL.so.1", RTLD_NOW), *egl = dlopen("libEGL.so.1", RTLD_NOW);
+    void *(*glx)(const char *) = gl ? (void *(*)(const char *))dlsym(gl, "glXGetProcAddressARB") : NULL;
+    void *(*eglp)(const char *) = egl ? (void *(*)(const char *))dlsym(egl, "eglGetProcAddress") : NULL;
+    FILE *in = fopen(names, "r"), *o = fopen(out, "w");
+    if (!glx || !eglp || !in || !o)
+        return 2;
+    char line[256];
+    unsigned n = 0, k = 0;
+    while (fgets(line, sizeof line, in)) {
+        line[strcspn(line, "\n")] = 0;
+        if (!line[0])
+            continue;
+        n++;
+        if (glx(line) && eglp(line)) {
+            fprintf(o, "%s\n", line);
+            k++;
+        }
+    }
+    fclose(in);
+    fclose(o);
+    printf("native offers %u of %u names\n", k, n);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     gl_context();
+    if (argc > 3 && strcmp(argv[1], "--offered") == 0)
+        return offered(argv[2], argv[3]);
     scenario(argc > 1 ? argv[1] : NULL);
     return 0;
 }

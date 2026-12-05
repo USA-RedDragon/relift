@@ -54,4 +54,25 @@ for arch in x86_64 aarch64; do
         status=1
     fi
 done
+# Every GL name of the table: the guest resolves through glXGetProcAddressARB and
+# eglGetProcAddress each one the native libraries offer; and debug output reaches
+# the guest callback.
+sed -n 's/^    {"\(gl[A-Za-z0-9_]*\)", tgt*h*_.*/\1/p' "$root/runtime/gpuapi/gl/gen/x86_64/gl.c" | grep -v '^glX' > "$out/names.txt"
+run "$out/gl64_native" --offered "$out/names.txt" "$out/offered.txt"
+for arch in x86_64 aarch64; do
+    if run "$out/gl64_harness_$arch" --names "$out/offered.txt" > "$out/names-$arch.txt"; then
+        echo "gl64: $arch $(tail -1 "$out/names-$arch.txt")"
+    else
+        grep '^NULL' "$out/names-$arch.txt" | head -20
+        echo "gl64: $arch resolves fewer GL names than native" >&2
+        status=1
+    fi
+    if run "$out/gl64_harness_$arch" --debug-output > "$out/debug-$arch.txt"; then
+        echo "gl64: $arch $(cat "$out/debug-$arch.txt")"
+    else
+        cat "$out/debug-$arch.txt"
+        echo "gl64: $arch debug output does not reach the guest callback" >&2
+        status=1
+    fi
+done
 exit $status
