@@ -1,0 +1,43 @@
+/**
+ * @file gc_int.h
+ * @brief The GameCube machine's state, shared by its files.
+ */
+#ifndef RELIFT_GC_INT_H
+#define RELIFT_GC_INT_H
+
+#include "gc.h"
+
+/** @brief One EXI channel's registers. */
+typedef struct rl_gc_exi_chan {
+    uint32_t csr, mar, len, cr, data;
+} rl_gc_exi_chan;
+
+/** @brief EXI: three channels and the IPL chip's transfer state. */
+typedef struct rl_gc_exi {
+    rl_gc_exi_chan ch[3];
+    /** @brief Whether the IPL chip has its command word since the last select. */
+    bool ipl_have_cmd;
+    /** @brief The IPL chip's command word. */
+    uint32_t ipl_cmd;
+} rl_gc_exi;
+
+struct rl_gc {
+    uint8_t *mem1;
+    rl_gc_exi exi;
+    uint64_t unmapped;
+    rl_gc_uart_fn *uart_fn;
+    void *uart_user;
+    uint8_t *uart;
+    size_t uart_len, uart_cap;
+};
+
+/** @brief Whether a falls in EXI's registers. */
+bool rl_gc_exi_owns(uint32_t a);
+/** @brief An EXI register read (a word-aligned, n 4). */
+uint32_t rl_gc_exi_read(rl_gc *m, uint32_t a);
+/** @brief An EXI register write (a word-aligned, n 4). */
+void rl_gc_exi_write(rl_gc *m, uint32_t a, uint32_t v);
+/** @brief Appends a byte to the UART. */
+void rl_gc_uart_put(rl_gc *m, uint8_t b);
+
+#endif

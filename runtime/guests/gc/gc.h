@@ -1,0 +1,100 @@
+/**
+ * @file gc.h
+ * @brief The GameCube machine, over the core only: MEM1 and its cached and
+ * uncached windows, the device register pages, EXI (three channels, with
+ * the IPL chip's debug UART on channel 0, device 1) and the high-level boot
+ * of a DOL (what the IPL leaves, with no Nintendo code run).
+ *
+ * The machine knows no CPU: the run layer passes the CPU's device accesses
+ * to rl_gc_read and rl_gc_write, and lifted code reaches MEM1 directly
+ * through rl_gc_mem1 at the addresses rl_gc_is_mem1 accepts.
+ *
+ * Register layouts from YAGCD (documentation, facts); the UART protocol as
+ * libogc 3.2.1's WriteUARTN drives it (zlib license).
+ */
+#ifndef RELIFT_GC_H
+#define RELIFT_GC_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief Bytes of MEM1. */
+#define RL_GC_MEM1_SIZE 0x1800000u
+/** @brief The cached window of MEM1. */
+#define RL_GC_MEM1_CACHED 0x80000000u
+/** @brief The uncached window of MEM1. */
+#define RL_GC_MEM1_UNCACHED 0xC0000000u
+/** @brief Bus clock (Hz), at 0x800000F8. */
+#define RL_GC_BUS_HZ 162000000u
+/** @brief CPU clock (Hz), at 0x800000FC. */
+#define RL_GC_CPU_HZ 486000000u
+/** @brief The first EXI register (channel 0 CSR). */
+#define RL_GC_EXI_BASE 0xCC006800u
+/** @brief The IPL chip's address of the debug UART, as its command word holds it. */
+#define RL_GC_UART_ADDR 0x20010000u
+
+/** @brief The machine; opaque. */
+typedef struct rl_gc rl_gc;
+
+/** @brief Why rl_gc_boot_dol refused a file. */
+typedef enum rl_gc_boot_err {
+    RL_GC_BOOT_OK = 0,
+    /** @brief Shorter than the 0x100-byte header. */
+    RL_GC_BOOT_SHORT,
+    /** @brief A section's bytes lie outside the file or in the header. */
+    RL_GC_BOOT_SECTION_OUTSIDE_FILE,
+    /** @brief A section or the BSS lies outside MEM1's windows. */
+    RL_GC_BOOT_OUTSIDE_MEM1,
+    /** @brief No text section holds the entry. */
+    RL_GC_BOOT_ENTRY,
+} rl_gc_boot_err;
+
+/** @brief A new machine with MEM1 zeroed; NULL when memory is short. */
+rl_gc *rl_gc_create(void);
+/** @brief Frees the machine. */
+void rl_gc_destroy(rl_gc *m);
+
+/** @brief MEM1, physical address 0 upward (RL_GC_MEM1_SIZE bytes, guest byte order). */
+uint8_t *rl_gc_mem1(rl_gc *m);
+
+/**
+ * @brief The physical offset in MEM1 of the virtual address a when all n
+ * bytes from it are in MEM1's cached or uncached window; -1 otherwise.
+ */
+int64_t rl_gc_mem1_offset(uint32_t a, uint32_t n);
+
+/** @brief Whether n bytes at virtual address a are plain MEM1. */
+static inline bool rl_gc_is_mem1(uint32_t a, uint32_t n) { return rl_gc_mem1_offset(a, n) >= 0; }
+
+/**
+ * @brief Lays the DOL file into MEM1 as the IPL leaves it: the sections at
+ * their addresses, the BSS zeroed, the low-memory globals programs read
+ * (boot magic 0x0D15EA5E, memory size, console type, arena top, the bus
+ * and CPU clocks). Gives the entry in *entry.
+ */
+rl_gc_boot_err rl_gc_boot_dol(rl_gc *m, const uint8_t *dol, size_t len, uint32_t *entry);
+
+/**
+ * @brief A CPU read of n (1, 2 or 4) bytes at virtual address a outside
+ * plain MEM1: a device register, or 0 for an unmapped address (counted in
+ * rl_gc_unmapped). The value is the register's, in host order.
+ */
+uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n);
+/** @brief A CPU write of n (1, 2 or 4) bytes of v at virtual address a outside plain MEM1. */
+void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v);
+
+/** @brief Accesses to addresses no device answers, since creation. */
+uint64_t rl_gc_unmapped(const rl_gc *m);
+
+/**
+ * @brief Where the debug UART's bytes go: called once per byte written,
+ * in order. NULL (the default) keeps them only in the machine's buffer.
+ */
+typedef void rl_gc_uart_fn(void *user, uint8_t byte);
+/** @brief Sets the UART sink. */
+void rl_gc_set_uart(rl_gc *m, rl_gc_uart_fn *fn, void *user);
+/** @brief The bytes the UART received so far, and their count in *len. */
+const uint8_t *rl_gc_uart_bytes(const rl_gc *m, size_t *len);
+
+#endif
