@@ -204,6 +204,8 @@ static uint16_t statx(const ps1_spu *s)
         v |= 1u << 9;
     if (moving(s) && mode != 3)
         v |= STAT_BUSY;
+    if ((s->regs[REG_RAM_CTRL >> 1] & 0xCu) && (s->capture_pos & 0x100u))
+        v |= 1u << 11;
     return v;
 }
 
