@@ -529,6 +529,21 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
         instructions += l.instructions;
         unlifted += l.unlifted.len();
         stubs += l.escaping.len();
+        if !l.data_fragments.is_empty() {
+            let list: Vec<String> = l
+                .data_fragments
+                .iter()
+                .take(8)
+                .map(|a| format!("{a:#x}"))
+                .collect();
+            ui.note(&Line::new().text(format!(
+                "{}: {} chained .pdata fragments no function reaches hold data (jump tables inside their function), not lifted: {}{}",
+                images[i].name,
+                l.data_fragments.len(),
+                list.join(" "),
+                if l.data_fragments.len() > 8 { " ..." } else { "" }
+            )));
+        }
         if !l.uncovered_fragments.is_empty() {
             let list: Vec<String> = l
                 .uncovered_fragments

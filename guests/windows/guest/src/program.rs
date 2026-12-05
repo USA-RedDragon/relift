@@ -287,19 +287,23 @@ pub fn escapes(img: &Image) -> BTreeSet<u64> {
     out
 }
 
-/// The starts of the chained `.pdata` fragments of `img` (unwind info with
+/// The chained `.pdata` fragments of `img` (unwind info with
 /// UNW_FLAG_CHAININFO): pieces of a parent function, which [`module`] does
-/// not root.
-pub fn chained_fragments(img: &Image) -> Vec<u64> {
+/// not root. Each as (start, end, the start of the function it chains to).
+pub fn chained_fragments(img: &Image) -> Vec<(u64, u64, u64)> {
     let pe = &img.pe;
+    let b = pe.image_base;
     pe.runtime_functions()
         .iter()
-        .filter(|f| {
-            pe.unwind_info(f.unwind)
-                .is_some_and(|u| u.chained.is_some())
+        .filter_map(|f| {
+            let p = pe.unwind_info(f.unwind)?.chained?;
+            Some((
+                b + u64::from(f.begin),
+                b + u64::from(f.end),
+                b + u64::from(p.begin),
+            ))
         })
-        .map(|f| pe.image_base + u64::from(f.begin))
-        .filter(|&a| img.is_code(a))
+        .filter(|&(a, _, _)| img.is_code(a))
         .collect()
 }
 
@@ -433,6 +437,13 @@ pub(crate) mod tests {
     /// [`chained_pe`], with the function ending in `ret` instead of a jump
     /// to the fragment when `reach` is false, so no code reaches it.
     pub(crate) fn chained_pe_with(reach: bool) -> Vec<u8> {
+        chained_pe_holding(reach, false)
+    }
+
+    /// [`chained_pe_with`]; with `table`, the fragment holds two 32-bit
+    /// offsets into the function (a jump table) instead of a `ret`, and its
+    /// range is the 8 bytes they take.
+    pub(crate) fn chained_pe_holding(reach: bool, table: bool) -> Vec<u8> {
         let mut f = vec![0u8; 0x600];
         f[0] = b'M';
         f[1] = b'Z';
@@ -471,7 +482,12 @@ pub(crate) mod tests {
         } else {
             f[at(0x100F)] = 0xC3;
         }
-        f[at(0x1010)] = 0xC3;
+        if table {
+            f[at(0x1010)..at(0x1014)].copy_from_slice(&0x1000u32.to_le_bytes());
+            f[at(0x1014)..at(0x1018)].copy_from_slice(&0x1004u32.to_le_bytes());
+        } else {
+            f[at(0x1010)] = 0xC3;
+        }
         // unwind info: version 1, no flags, no codes; the chained one has
         // flags 4 and the parent's RUNTIME_FUNCTION after its (empty) codes
         f[at(0x1100)] = 0x01;
@@ -483,7 +499,13 @@ pub(crate) mod tests {
         };
         rf(&mut f, at(0x1114), 0x1000, 0x1010, 0x1100);
         rf(&mut f, at(0x1200), 0x1000, 0x1010, 0x1100);
-        rf(&mut f, at(0x1200) + 12, 0x1010, 0x1011, 0x1110);
+        rf(
+            &mut f,
+            at(0x1200) + 12,
+            0x1010,
+            if table { 0x1018 } else { 0x1011 },
+            0x1110,
+        );
         f
     }
 
@@ -507,6 +529,10 @@ pub(crate) mod tests {
         assert!(
             !roots.contains(&0x1_4000_1010),
             "the fragment is not: {roots:x?}"
+        );
+        assert_eq!(
+            chained_fragments(&img),
+            [(0x1_4000_1010, 0x1_4000_1011, 0x1_4000_1000)]
         );
     }
 
