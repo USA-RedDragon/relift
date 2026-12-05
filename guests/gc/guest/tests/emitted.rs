@@ -6,6 +6,12 @@
 //! UART output compared with the same expected lines the interpreter test
 //! checks (`uart-dolphin.txt`, `ps-expected.txt`). Skipped with a note when
 //! clang or make is not on `PATH`.
+//!
+//! By default it runs uart, ps and sup (a few minutes, for CI).
+//! `RELIFT_GC_EMITTED` names the DOLs to run instead, comma-separated; the
+//! libogc hello (`hello`, about 20 minutes: its emitted C is large while
+//! every instruction ends in a sync point) is run by hand that way, as
+//! `guests/gc/README.md` says.
 
 use std::path::{Path, PathBuf};
 
@@ -204,12 +210,21 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
     let t = std::time::Instant::now();
     let rt = runtime(&base.join("rt"));
     eprintln!("runtime libraries: {:.1}s", t.elapsed().as_secs_f64());
-    for (name, dol, want) in [
+    let all = [
         ("uart", UART, UART_DOLPHIN),
         ("ps", PS, PS_EXPECTED),
         ("sup", SUP, SUP_DOLPHIN),
         ("hello", HELLO, HELLO_DOLPHIN),
-    ] {
+    ];
+    let names = std::env::var("RELIFT_GC_EMITTED").unwrap_or_else(|_| "uart,ps,sup".into());
+    let wanted: Vec<&str> = names.split(',').map(str::trim).collect();
+    for n in &wanted {
+        assert!(
+            all.iter().any(|(a, _, _)| a == n),
+            "RELIFT_GC_EMITTED names {n:?}, not one of the test DOLs"
+        );
+    }
+    for (name, dol, want) in all.into_iter().filter(|(n, _, _)| wanted.contains(n)) {
         let dir = base.join(name);
         std::fs::create_dir_all(&dir).expect("the program folder is creatable");
         let got = build_and_run(&cc, dol, &dir, &rt);
