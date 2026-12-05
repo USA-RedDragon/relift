@@ -1,0 +1,50 @@
+# PS1 SPU oracle (Mednafen)
+
+`spu-compare.py` runs a PS-EXE on Mednafen's PlayStation core and on relift's
+PS1 runtime and requires the two 44100 Hz SPU sample streams to be identical.
+Mednafen is GPL-2.0-or-later: its source is fetched by hash, never vendored,
+and the binary is a separate process that nothing in relift links.
+`spu-compare.py` and `build.sh` are MIT; `patches/0001-spu-dump.patch` is a
+patch to Mednafen and GPL-2.0-or-later like it.
+
+## Build
+
+    check/oracle/mednafen/build.sh [cache dir]
+
+Downloads Mednafen 1.32.1 from mednafen.github.io (default cache
+`~/.cache/relift/ps1-oracle`), checks its SHA-256 (the project publishes no
+signature or hash; the pin is the one recorded in `build.sh`), applies the
+patches, and builds only the PlayStation module. Needs a C++ compiler, make,
+pkg-config, SDL2, zlib, FLAC and ALSA development files.
+
+The patch makes the core write each 44100 Hz stereo frame of the SPU's
+output, as 16-bit little-endian pairs, to the file named by `RELIFT_SPU_DUMP`.
+It writes the frame before Mednafen scales its output to 75% for its
+resampler: `-soundrecord` at `sound.rate 44100` records the SPU stream
+unresampled but scaled, and needs an audio device.
+
+## BIOS
+
+Mednafen needs a PlayStation BIOS to start a PS-EXE. `spu-compare.py` reads
+its path from `RELIFT_PS1_ORACLE_BIOS` and passes it to Mednafen only; relift
+never reads it. No BIOS is in the repository, in CI or in any fixture. Without
+the variable the script prints a note and exits 2 (nothing compared).
+
+## Running
+
+    make relift-ps1's lift tests leave the harnesses:
+    cargo test -p relift-ps1 --test lift the_spu_exes
+    RELIFT_PS1_ORACLE_BIOS=<bios> python3 -I check/oracle/mednafen/spu-compare.py \
+        --mednafen <cache>/bin/mednafen \
+        --relift target/tmp/ps1run-spu1/ps1run \
+        --exe cpus/mips/tests/ps1exe/spu1.exe
+
+`spu.exe` keys voices 0, 1 and 3; `spu1.exe` to `spu4.exe` key one voice each
+(`cpus/mips/tests/ps1exe/spu.c`). The streams are aligned on their first
+nonzero frame (Mednafen boots the BIOS first; relift starts the EXE at once)
+and the next 44100 frames compared. Exit 0 when all match, 1 on a mismatch
+(the first ten are printed), 2 when no BIOS is set.
+
+The SPU behaviors psx-spx does not settle and that relift takes from this
+comparison are labeled `inferred:` in `runtime/guests/ps1/spu_voice.c` and
+listed in GAPS.md; none has a hardware capture behind it.

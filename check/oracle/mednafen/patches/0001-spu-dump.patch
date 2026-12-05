@@ -1,0 +1,36 @@
+--- a/src/psx/spu.cpp
++++ b/src/psx/spu.cpp
+@@ -83,6 +83,8 @@
+ #include "psx.h"
+ #include "cdc.h"
+ #include "spu.h"
++#include <stdio.h>
++#include <stdlib.h>
+ 
+ namespace MDFN_IEN_PSX
+ {
+@@ -891,6 +893,24 @@
+    clamp(&output[lr], -32768, 32767);
+   }
+ 
++  {
++   static FILE* relift_dump = NULL;
++   static bool relift_dump_init = false;
++   if(!relift_dump_init)
++   {
++    const char* fn = getenv("RELIFT_SPU_DUMP");
++    relift_dump_init = true;
++    if(fn && *fn)
++     relift_dump = fopen(fn, "wb");
++   }
++   if(relift_dump)
++   {
++    int16 raw[2] = { (int16)output[0], (int16)output[1] };
++    fwrite(raw, sizeof(raw), 1, relift_dump);
++    fflush(relift_dump);
++   }
++  }
++
+   if(IntermediateBufferPos < 4096)	// Overflow might occur in some debugger use cases.
+   {
+    // 75%, for some (resampling) headroom.

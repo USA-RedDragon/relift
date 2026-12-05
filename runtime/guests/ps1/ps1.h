@@ -231,8 +231,10 @@ RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma
 
 /** @brief Bytes of the SPU's sound RAM. */
 #define RL_PS1_SPU_RAM 0x80000u
-/** @brief Takes up to max stereo frames (left, right) of the SPU's 44100 Hz output, oldest first, after bringing it up to the current cycle; returns how many. */
+/** @brief Takes up to max stereo frames (left, right) of the SPU's 44100 Hz output, oldest first, after bringing it up to the current cycle; returns how many. With max 0 (out may be NULL) it only brings the SPU up to date, which sends the frames due to a sink set by rl_ps1_set_spu_sink. */
 RL_RUNTIME_API uint32_t rl_ps1_spu_samples(rl_ps1 *m, int16_t *out, uint32_t max);
+/** @brief Sends each 44100 Hz stereo frame of the SPU to sink as it is made, instead of the queue rl_ps1_spu_samples reads; NULL restores the queue. */
+RL_RUNTIME_API void rl_ps1_set_spu_sink(rl_ps1 *m, void (*sink)(void *user, int16_t l, int16_t r), void *user);
 /** @brief The SPU's sound RAM (tests and debuggers). */
 RL_RUNTIME_API const uint8_t *rl_ps1_spu_ram(const rl_ps1 *m);
 
