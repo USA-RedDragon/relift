@@ -521,8 +521,10 @@ pub(crate) fn emit_op(
             endian,
             order,
         } => {
-            little(*endian)?;
             let n = bytes(w)?;
+            if n == 16 {
+                little(*endian)?;
+            }
             let (m, ord) = (fe.monitor(), ord(*order));
             let ad = val(*addr);
             if n == 16 {
@@ -530,7 +532,11 @@ pub(crate) fn emit_op(
                     "({{ uint64_t hi_; uint64_t lo_ = rl_ldxp64({m}, mem, {ad}, &hi_, {ord}); ((rl_u128)hi_ << 64) | lo_; }})"
                 )
             } else {
-                fit(&format!("rl_ldx({m}, mem, {ad}, {n}, {ord})"), w)
+                swap(
+                    &fit(&format!("rl_ldx({m}, mem, {ad}, {n}, {ord})"), w),
+                    w,
+                    *endian,
+                )?
             }
         }
         Op::StoreExclusive {
@@ -539,10 +545,13 @@ pub(crate) fn emit_op(
             endian,
             order,
         } => {
-            little(*endian)?;
             let n = bytes(wv(*value))?;
+            if n == 16 {
+                little(*endian)?;
+            }
             let (m, ord) = (fe.monitor(), ord(*order));
-            let (ad, v) = (val(*addr), val(*value));
+            let ad = val(*addr);
+            let v = swap(&val(*value), wv(*value), *endian)?;
             let e = if n == 16 {
                 format!(
                     "(uint8_t)!rl_stxp64({m}, mem, {ad}, (uint64_t){v}, (uint64_t)({v} >> 64), {ord})"
@@ -983,7 +992,7 @@ fn bytes(w: Width) -> Result<u32, String> {
 fn little(e: Endian) -> Result<(), String> {
     match e {
         Endian::Little => Ok(()),
-        Endian::Big => Err("a big-endian exclusive access".into()),
+        Endian::Big => Err("a big-endian 128-bit exclusive access".into()),
     }
 }
 

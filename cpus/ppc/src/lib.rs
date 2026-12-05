@@ -1,15 +1,18 @@
 //! PowerPC decoder and lifter to `relift-ir`, generated from the Sail POWER
-//! model (`cpus/ppc/sail`), for the profile a guest names: Xenon (Xbox 360,
-//! 64-bit) or Gekko and Broadway (GameCube and Wii, 32-bit). This is the
-//! integer, branch, condition register and load and store subset; the
-//! FPU, VMX, VMX128 and paired singles come next (`.work/design/ppc-guests.md`).
+//! model and relift's own Sail (`cpus/ppc/sail`), for the profile a guest
+//! names: Xenon (Xbox 360, 64-bit) or Gekko and Broadway (GameCube and
+//! Wii, 32-bit): integer, branch, condition register, load and store,
+//! floating point, paired singles, VMX and VMX128. [`Ppc`] is the
+//! [`relift_guest::Frontend`] the emitter lifts through.
 
 pub mod decode;
 pub mod fpcore;
+pub mod frontend;
 pub mod lift;
 pub mod regs;
 
 pub use decode::{DecodeError, Encoding, decode};
+pub use frontend::Ppc;
 pub use lift::{LiftError, Lifted, Options, lift, lift_word};
 
 /// A PowerPC CPU: what decides decoding and the mode.

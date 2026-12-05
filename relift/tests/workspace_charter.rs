@@ -291,8 +291,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-ppc",
-        why: "the PowerPC (Xenon, Gekko, Broadway) decoder and lifter over the templates generated from the Sail POWER model, over the IR only; no guest uses it yet",
-        normal: &["relift-ir"],
+        why: "the PowerPC (Xenon, Gekko, Broadway) decoder and lifter over the templates generated from the Sail POWER model, with its emitter frontend over relift-guest",
+        normal: &["relift-guest", "relift-ir"],
         dev: NONE,
         build: NONE,
     },
@@ -1019,6 +1019,7 @@ const CHARTERS: &[Charter] = &[
         ],
         dev: &[
             "relift-cpu-arm32-analyze",
+            "relift-cpu-ppc",
             "relift-cpu-x86",
             "relift-cpu-z80",
         ],
