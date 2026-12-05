@@ -66,14 +66,16 @@ static rl_ps1 *fresh(void)
 {
     g_t = 0;
     rl_ps1 *m = rl_ps1_create();
-    if (m)
+    if (m) {
         rl_ps1_set_now(m, 0);
+        wr16(m, ATTR, 0xC000);
+    }
     return m;
 }
 
 static void key_on(rl_ps1 *m, uint32_t v) { wr16(m, 0x1F801D88u, 1u << v); }
 
-/** psx-spx decode_28_nibbles: filter 0 at shift 0, then filter 1 at shift 8 carrying the history (the third value rounds toward minus infinity). */
+/** ADPCM decoding: filter 0 at shift 0, then filter 1 at shift 8 carrying the history, each product shifted right by 6 (as the check/ SPU oracle). */
 TEST(spu_adpcm_decodes_filters_and_shifts)
 {
     rl_ps1 *m = fresh();
@@ -87,21 +89,21 @@ TEST(spu_adpcm_decodes_filters_and_shifts)
     wr16(m, voice_reg(0, 0x6), 0x1000 / 8);
     wr16(m, voice_reg(0, 0x4), 0x1000);
     key_on(m, 0);
-    steps(m, 1);
+    steps(m, 2);
     const ps1_voice *x = &m->spu.voice[0];
-    CHECK_EQ((uint16_t)x->sample[3], 4096u);
-    CHECK_EQ((uint16_t)x->sample[4], 28672u);
-    CHECK_EQ((uint16_t)x->sample[5], (uint16_t)-32768);
-    CHECK_EQ((uint16_t)x->sample[6], (uint16_t)-4096);
-    steps(m, 28);
-    CHECK_EQ((uint16_t)x->sample[3], 768u);
-    CHECK_EQ((uint16_t)x->sample[4], (uint16_t)-48);
-    CHECK_EQ((uint16_t)x->sample[5], 467u);
-    CHECK_EQ((uint16_t)x->sample[6], 438u);
+    CHECK_EQ((uint16_t)x->ring[0], 4096u);
+    CHECK_EQ((uint16_t)x->ring[1], 28672u);
+    CHECK_EQ((uint16_t)x->ring[2], (uint16_t)-32768);
+    CHECK_EQ((uint16_t)x->ring[3], (uint16_t)-4096);
+    steps(m, 38);
+    CHECK_EQ((uint16_t)x->ring[28], 768u);
+    CHECK_EQ((uint16_t)x->ring[29], (uint16_t)-48);
+    CHECK_EQ((uint16_t)x->ring[30], 467u);
+    CHECK_EQ((uint16_t)x->ring[31], 437u);
     rl_ps1_destroy(m);
 }
 
-/** A constant 1000h through the Gaussian table at index 0 gives 600 + 2870 + 608 - 1 = 4077; then envelope 7FFFh (held: attack never steps, sustain saturates), voice volume 7FFEh and main volume 7FFEh give 4076, 4075 and 4074. */
+/** A constant 1000h through the Gaussian table at index 0: (4807 + 22963 + 4871 - 1) * 1000h >> 15 = 4080; then envelope 7FFFh, voice volume 7FFEh and main volume 7FFEh give 4079, 4078 and 4077. */
 TEST(spu_gaussian_of_a_constant_through_the_mixer)
 {
     rl_ps1 *m = fresh();
@@ -125,12 +127,12 @@ TEST(spu_gaussian_of_a_constant_through_the_mixer)
     int16_t out[64];
     uint32_t n = rl_ps1_spu_samples(m, out, 32);
     CHECK(n >= 2);
-    CHECK_EQ((uint16_t)out[2 * (n - 1)], 4074u);
-    CHECK_EQ((uint16_t)out[2 * (n - 1) + 1], 4074u);
+    CHECK_EQ((uint16_t)out[2 * (n - 1)], 4077u);
+    CHECK_EQ((uint16_t)out[2 * (n - 1) + 1], 4077u);
     rl_ps1_destroy(m);
 }
 
-/** psx-spx envelope steps: linear attack shift 0 step +7 adds 3800h; exponential decay at shift 0 halves (-4000h * level / 8000h) down to the sustain level 800h. */
+/** Envelope steps: linear attack shift 0 step +7 adds 3800h; decay starts the step after 7FFFh, exponential at shift 0: -4000h * level >> 15, until the level is below the sustain level 800h. */
 TEST(spu_adsr_linear_attack_then_exponential_decay)
 {
     rl_ps1 *m = fresh();
@@ -138,7 +140,8 @@ TEST(spu_adsr_linear_attack_then_exponential_decay)
     wr16(m, voice_reg(0, 0x8), 0x0000);
     wr16(m, voice_reg(0, 0xA), 0x1FC0 | 0x1F);
     key_on(m, 0);
-    static const uint32_t want[8] = {0x3800, 0x7000, 0x7FFF, 0x4000, 0x2000, 0x1000, 0x0800, 0x0800};
+    steps(m, 5);
+    static const uint32_t want[8] = {0x3800, 0x7000, 0x7FFF, 0x3FFF, 0x1FFF, 0x0FFF, 0x07FF, 0x07FF};
     for (int i = 0; i < 8; i++) {
         steps(m, 1);
         CHECK_EQ(rd16(m, voice_reg(0, 0xC)), want[i]);
@@ -153,6 +156,7 @@ TEST(spu_adsr_exponential_attack_slows_above_6000h)
     CHECK(m);
     wr16(m, voice_reg(0, 0x8), 0x80FF);
     key_on(m, 0);
+    steps(m, 5);
     static const uint32_t want[4] = {0x3800, 0x7000, 0x7E00, 0x7FFF};
     for (int i = 0; i < 4; i++) {
         steps(m, 1);
@@ -161,7 +165,7 @@ TEST(spu_adsr_exponential_attack_slows_above_6000h)
     rl_ps1_destroy(m);
 }
 
-/** Key off starts the release: linear at shift 0 steps -4000h, from 7FFFh to 3FFFh and then 0. */
+/** Key off starts the release at the end of the step it is seen in: linear at shift 0 steps -4000h, from 7FFFh to 3FFFh and then 0. */
 TEST(spu_key_off_releases)
 {
     rl_ps1 *m = fresh();
@@ -169,10 +173,13 @@ TEST(spu_key_off_releases)
     wr16(m, voice_reg(0, 0x8), 0x00FF);
     wr16(m, voice_reg(0, 0xA), 0x1FC0 | 0x1F);
     key_on(m, 0);
+    steps(m, 5);
     steps(m, 3);
     CHECK_EQ(rd16(m, voice_reg(0, 0xC)), 0x7FFFu);
     wr16(m, voice_reg(0, 0xA), 0x0000);
     wr16(m, 0x1F801D8Cu, 1);
+    steps(m, 1);
+    CHECK_EQ(rd16(m, voice_reg(0, 0xC)), 0x7FFFu);
     steps(m, 1);
     CHECK_EQ(rd16(m, voice_reg(0, 0xC)), 0x3FFFu);
     steps(m, 1);
@@ -197,13 +204,14 @@ TEST(spu_loop_end_sets_endx_and_mutes)
     wr16(m, voice_reg(0, 0x8), 0x00FF);
     wr16(m, voice_reg(0, 0xA), 0x1FC0 | 0x1F);
     key_on(m, 0);
+    steps(m, 5);
     steps(m, 3);
     CHECK_EQ(rd16(m, 0x1F801D9Cu) & 1u, 0u);
     CHECK_EQ(rd16(m, voice_reg(0, 0xC)), 0x7FFFu);
     steps(m, 12);
     CHECK_EQ(rd16(m, 0x1F801D9Cu) & 1u, 1u);
     CHECK_EQ(rd16(m, voice_reg(0, 0xC)), 0u);
-    CHECK_EQ(m->spu.voice[0].addr, 0x2000u);
+    CHECK_EQ(m->spu.voice[0].addr & ~15u, 0x2000u);
     key_on(m, 0);
     steps(m, 1);
     CHECK_EQ(rd16(m, 0x1F801D9Cu) & 1u, 0u);
@@ -227,18 +235,21 @@ TEST(spu_noise_generator_first_levels)
     rl_ps1_destroy(m);
 }
 
-/** Pitch 2000h moves two samples a step; 4001h and above count as 4000h. */
+/** Pitch 2000h moves two samples a step; 4000h and above count as 3FFFh (inferred, from the check/ SPU oracle). Key on holds the voice for the key on step and four more. */
 TEST(spu_pitch_moves_the_sample_counter)
 {
     rl_ps1 *m = fresh();
     CHECK(m);
     wr16(m, voice_reg(0, 0x4), 0x2000);
     key_on(m, 0);
+    steps(m, 5);
     steps(m, 1);
-    CHECK_EQ(m->spu.voice[0].counter, 0x2000u);
+    CHECK_EQ(m->spu.voice[0].counter, 0u);
+    CHECK_EQ(m->spu.voice[0].rpos, 2u);
     wr16(m, voice_reg(0, 0x4), 0xFFFF);
     steps(m, 1);
-    CHECK_EQ(m->spu.voice[0].counter, 0x6000u);
+    CHECK_EQ(m->spu.voice[0].counter, 0xFFFu);
+    CHECK_EQ(m->spu.voice[0].rpos, 5u);
     rl_ps1_destroy(m);
 }
 

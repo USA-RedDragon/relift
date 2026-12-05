@@ -103,7 +103,11 @@ static uint16_t vreg(const ps1_spu *s, uint32_t v, uint32_t r) { return s->regs[
  * is set, without saying what happens to the counter then; it is cleared
  * here (otherwise bit 15 would stay set and every later cycle would step).
  * Every increment divides 8000h, so clearing and keeping the remainder
- * agree.
+ * agree. From comparing with the check/ SPU oracle, with no hardware log:
+ * the exponential decrease's step is (step * level) shifted right by 15
+ * (rounding toward minus infinity, where psx-spx writes "/8000h"), and the
+ * exponential increase slows from a level of 6000h on (psx-spx writes
+ * "AdsrLevel>6000h").
  */
 static void envelope(ps1_env *e, int32_t *level, bool exponential, bool decrease, bool negative, uint32_t shift, uint32_t step, uint32_t all_bits)
 {
@@ -113,7 +117,7 @@ static void envelope(ps1_env *e, int32_t *level, bool exponential, bool decrease
     int32_t sh = 11 - (int32_t)shift;
     st = sh > 0 ? st * (1 << sh) : st;
     int32_t inc = shift > 11 ? 0x8000 >> (shift - 11) : 0x8000;
-    if (exponential && !decrease && *level > 0x6000) {
+    if (exponential && !decrease && (*level & 0x7FFF) >= 0x6000) {
         if (shift < 10)
             st /= 4;
         else if (shift >= 11)
@@ -123,7 +127,7 @@ static void envelope(ps1_env *e, int32_t *level, bool exponential, bool decrease
             inc /= 2;
         }
     } else if (exponential && decrease) {
-        st = (int32_t)((int64_t)st * *level / 0x8000);
+        st = (int32_t)(((int64_t)st * *level) >> 15);
     }
     if ((step | shift << 2) == all_bits)
         return;
@@ -143,28 +147,34 @@ static void envelope(ps1_env *e, int32_t *level, bool exponential, bool decrease
     *level = l;
 }
 
-/** @brief The ADSR step for voice v (psx-spx ADSR1 and ADSR2 fields). */
+/**
+ * @brief The ADSR step for voice v (psx-spx ADSR1 and ADSR2 fields).
+ *
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: attack ends at the start of the step after the level reaches 7FFFh,
+ * not in the step that reaches it; decay ends once the level falls below
+ * the sustain level, not at it; neither change resets the step counter.
+ * Decay at its slowest setting (shift 15) still steps: only the 5-bit
+ * release (and the 7-bit rates) at all ones never step, where psx-spx
+ * names 1Fh for decay too.
+ */
 static void adsr(ps1_spu *s, uint32_t v)
 {
     ps1_voice *x = &s->voice[v];
     uint32_t a = vreg(s, v, 0x8) | (uint32_t)vreg(s, v, 0xA) << 16;
     int32_t level = x->env;
+    if (x->phase == ADSR_ATTACK && level == 0x7FFF)
+        x->phase = ADSR_DECAY;
     switch (x->phase) {
     case ADSR_ATTACK:
         envelope(&x->adsr, &level, a >> 15 & 1u, false, false, a >> 10 & 0x1Fu, a >> 8 & 3u, 0x7F);
         x->env = (int16_t)level;
-        if (level >= 0x7FFF) {
-            x->phase = ADSR_DECAY;
-            x->adsr.counter = 0;
-        }
         break;
     case ADSR_DECAY:
-        envelope(&x->adsr, &level, true, true, false, a >> 4 & 0xFu, 0, 0x3C);
+        envelope(&x->adsr, &level, true, true, false, a >> 4 & 0xFu, 0, 0x7C);
         x->env = (int16_t)level;
-        if (level <= (int32_t)(((a & 0xFu) + 1u) * 0x800u)) {
+        if (level < (int32_t)(((a & 0xFu) + 1u) * 0x800u))
             x->phase = ADSR_SUSTAIN;
-            x->adsr.counter = 0;
-        }
         break;
     case ADSR_SUSTAIN:
         envelope(&x->adsr, &level, a >> 31 & 1u, a >> 30 & 1u, false, a >> 24 & 0x1Fu, a >> 22 & 3u, 0x7F);
@@ -191,47 +201,84 @@ static void volume(ps1_env *e, int32_t *level, uint16_t r)
     envelope(e, level, r >> 14 & 1u, r >> 13 & 1u, r >> 12 & 1u, r >> 2 & 0x1Fu, r & 3u, 0x7F);
 }
 
-/** @brief A voice read the 16-byte block at a: IRQ9 when the IRQ address falls in it. inferred: psx-spx does not say which of the block's bytes match; any of them does here. */
+/** @brief IRQ9 when the IRQ address names the halfword at byte address a or the 16-byte block that starts there. */
 static void voice_touch(rl_ps1 *m, uint32_t a)
 {
-    ps1_spu *s = &m->spu;
-    uint32_t q = (uint32_t)s->regs[0x1A4 >> 1] * 8u;
-    if (q >= a && q < a + 16u)
+    uint32_t q = (uint32_t)m->spu.regs[0x1A4 >> 1] * 8u;
+    if (q == a || q == (a & ~15u))
         ps1_spu_irq(m);
 }
 
 /**
- * @brief Decodes the block at the voice's current address into its 28
- * samples (psx-spx decode_28_nibbles, the SPU's 3-bit filter field).
+ * @brief The voice's decoder for one step: while fewer than 11 decoded
+ * samples wait in its 32-sample ring, it reads one halfword of the block at
+ * its address (the header first, when the address is at a block's start)
+ * and decodes its four nibbles into the ring (psx-spx decode_28_nibbles,
+ * the SPU's 4-bit filter field). The previous block's flags take effect
+ * when the next header is due: loop end sets ENDX and jumps to the repeat
+ * address, and without loop repeat the envelope drops to 0 in release
+ * (not for a noise voice). A loop start flag stores the block's address as
+ * the repeat address unless software wrote that register since key on.
  *
- * inferred: psx-spx gives shifts 13 to 15 acting as 9 for XA-ADPCM and
- * calls the SPU's header "reportedly same as for CD-XA"; filters 5 to 7
- * are not described, and act as 4 here. psx-spx writes the filter's
- * rounding as "(old*f0 + older*f1 + 32)/64"; an arithmetic shift by 6 is
- * used here, which differs from a truncating division by one for negative
- * sums that are not multiples of 64.
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: the decode-ahead ring, its 11-sample threshold, the delayed flags,
+ * the IRQ address matching the halfword read (or, with the ring full, the
+ * one before it), filters 5 to 15 weighing 0, and a shift over 12 acting
+ * as 8 with only each nibble's sign bit kept. psx-spx gives shifts 13 to
+ * 15 acting as 9 for XA-ADPCM. The filter shifts each product right by 6
+ * with no rounding term, as the oracle (and every other emulator checked)
+ * does; psx-spx gives (old*f0 + older*f1 + 32) / 64, stated for XA-ADPCM
+ * and "reportedly same" for the SPU. No hardware capture decides it; CD
+ * XA-ADPCM (cdaudio.c) keeps psx-spx's formula.
  */
-static void decode(rl_ps1 *m, ps1_voice *x)
+static void decode(rl_ps1 *m, uint32_t v)
 {
     ps1_spu *s = &m->spu;
-    const uint8_t *b = s->ram + (x->addr & (RL_PS1_SPU_RAM - 16u));
-    voice_touch(m, x->addr & (RL_PS1_SPU_RAM - 16u));
-    uint32_t sh = b[0] & 0xFu;
-    if (sh > 12)
-        sh = 9;
-    uint32_t f = (b[0] >> 4) & 7u;
-    if (f > 4)
-        f = 4;
-    x->flags = b[1];
-    for (uint32_t j = 0; j < 28; j++) {
-        int32_t t = (int32_t)((b[2 + j / 2] >> (4 * (j & 1))) & 0xFu);
-        t = (int32_t)(int16_t)(uint16_t)(t << 12) >> sh;
-        int32_t v = t + ((x->old * POS[f] + x->older * NEG[f] + 32) >> 6);
-        v = clamp16(v);
-        x->older = x->old;
-        x->old = v;
-        x->sample[3 + j] = (int16_t)v;
+    ps1_voice *x = &s->voice[v];
+    uint32_t mask = RL_PS1_SPU_RAM - 2u;
+    if (x->avail >= 11) {
+        voice_touch(m, (x->addr - 2u) & mask);
+        return;
     }
+    if ((x->addr & 15u) == 0 && (x->flags & 1u)) {
+        x->addr = x->loop & ~15u;
+        s->endx |= 1u << v;
+        uint32_t non = (uint32_t)s->regs[0x194 >> 1] | (uint32_t)s->regs[0x196 >> 1] << 16;
+        if (!(x->flags & 2u) && !(non & (1u << v))) {
+            x->phase = ADSR_RELEASE;
+            x->env = 0;
+        }
+    }
+    voice_touch(m, x->addr & mask);
+    if ((x->addr & 15u) == 0) {
+        const uint8_t *h = s->ram + (x->addr & mask);
+        x->shift = h[0] & 0xFu;
+        x->weight = (h[0] >> 4) & 0xFu;
+        x->flags = h[1];
+        if ((x->flags & 4u) && !x->loop_written) {
+            x->loop = x->addr & mask;
+            s->regs[(v * 0x10u + 0xE) >> 1] = (uint16_t)(x->loop / 8u);
+        }
+        x->addr = (x->addr + 2u) & mask;
+    }
+    const uint8_t *d = s->ram + (x->addr & mask);
+    uint32_t cv = (uint32_t)d[0] | (uint32_t)d[1] << 8;
+    uint32_t sh = x->shift;
+    if (sh > 12) {
+        sh = 8;
+        cv &= 0x8888u;
+    }
+    uint32_t f = x->weight < 5 ? x->weight : 0;
+    for (uint32_t j = 0; j < 4; j++) {
+        int32_t t = (int32_t)(int16_t)(uint16_t)(((cv >> (4 * j)) & 0xFu) << 12) >> sh;
+        int32_t val = clamp16(t + ((x->old * POS[f]) >> 6) + ((x->older * NEG[f]) >> 6));
+        x->older = x->old;
+        x->old = val;
+        x->ring[(x->wpos + j) & 31u] = (int16_t)val;
+    }
+    x->wpos = (x->wpos + 4u) & 31u;
+    x->avail += 4;
+    x->addr = (x->addr + 2u) & mask;
 }
 
 /**
@@ -265,14 +312,17 @@ static void key_on(rl_ps1 *m, uint32_t v)
 {
     ps1_spu *s = &m->spu;
     ps1_voice *x = &s->voice[v];
-    x->addr = (uint32_t)vreg(s, v, 0x6) * 8u;
-    x->counter = 0;
     x->env = 0;
     x->adsr.counter = 0;
     x->phase = ADSR_ATTACK;
+    x->flags = 0;
+    x->wpos = x->rpos = 0;
+    x->avail = 0;
+    x->hold = 4;
     x->old = x->older = 0;
-    memset(x->sample, 0, sizeof x->sample);
-    x->fresh = true;
+    x->counter = 0;
+    x->addr = ((uint32_t)vreg(s, v, 0x6) * 8u) & (RL_PS1_SPU_RAM - 16u);
+    x->loop_written = false;
     s->endx &= ~(1u << v);
 }
 
@@ -285,42 +335,68 @@ static void key_off(ps1_spu *s, uint32_t v)
     }
 }
 
-/** @brief The noise generator's step (psx-spx "SPU Noise Generator"). */
+/**
+ * @brief The noise generator's step: the level shifts in psx-spx's parity
+ * bit ("SPU Noise Generator") at the rate its shift and step fields give.
+ *
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: the rate is two counters, a 15-bit divider adding 2 << shift each
+ * step and, each time it reaches 8000h (then restarting at 0), a 3-bit
+ * counter adding 4 + step, whose carry shifts the level; with shift 15 the
+ * divider fills every step and the counter carries every step. This has
+ * psx-spx's average rate (20000h >> shift steps per 4 + step shifts) with
+ * a different spacing between shifts.
+ */
 static void noise(ps1_spu *s)
 {
     uint16_t attr = s->regs[0x1AA >> 1];
     uint32_t shift = (attr >> 10) & 0xFu;
-    int32_t step = 4 + (int32_t)((attr >> 8) & 3u);
-    s->noise_timer -= step;
+    uint32_t step = (attr >> 8) & 3u;
+    uint32_t div_inc = 2u << shift, cnt_inc = 4u + step;
+    if (shift == 15) {
+        div_inc = 0x8000u;
+        cnt_inc = 8u;
+    }
+    s->noise_div += div_inc;
+    if (!(s->noise_div & 0x8000u))
+        return;
+    s->noise_div = 0;
+    s->noise_cnt += cnt_inc;
+    if (!(s->noise_cnt & 8u))
+        return;
+    s->noise_cnt &= 7u;
     uint32_t l = s->noise_level;
     uint32_t parity = ((l >> 15) ^ (l >> 12) ^ (l >> 11) ^ (l >> 10) ^ 1u) & 1u;
-    if (s->noise_timer < 0) {
-        s->noise_level = (uint16_t)(l * 2u + parity);
-        s->noise_timer += 0x20000 >> shift;
-        if (s->noise_timer < 0)
-            s->noise_timer += 0x20000 >> shift;
-    }
+    s->noise_level = (uint16_t)(l * 2u + parity);
 }
 
-/** @brief Voice v's output for this step, before volume: interpolated ADPCM or noise, times its envelope. Moves the pitch counter on. */
+/**
+ * @brief Voice v's output for this step, before volume: the four ring
+ * samples from the read position through the Gaussian table (psx-spx
+ * "4-Point Gaussian Interpolation"), the four products summed and then
+ * shifted by 15 (psx-spx shifts each product; the oracle sums first, and no
+ * hardware capture decides it), or the noise level, times its envelope. Unless the voice holds after a key on,
+ * moves the pitch counter on and drops the samples it passed.
+ *
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: the interpolation reads the next four decoded samples, not the last
+ * four (no zero history at key on), and the step is clamped to 3FFFh.
+ */
 static int32_t voice_step(rl_ps1 *m, uint32_t v, int32_t prev_out)
 {
     ps1_spu *s = &m->spu;
     ps1_voice *x = &s->voice[v];
-    if (x->fresh) {
-        decode(m, x);
-        if (x->flags & 4u)
-            s->regs[(v * 0x10u + 0xE) >> 1] = (uint16_t)(x->addr / 8u);
-        x->fresh = false;
-    }
+    decode(m, v);
     uint32_t i = (x->counter >> 4) & 0xFFu;
-    uint32_t n = x->counter >> 12;
-    int32_t sample = ((GAUSS[0xFF - i] * x->sample[n]) >> 15) + ((GAUSS[0x1FF - i] * x->sample[n + 1]) >> 15) + ((GAUSS[0x100 + i] * x->sample[n + 2]) >> 15) + ((GAUSS[i] * x->sample[n + 3]) >> 15);
+    uint32_t r = x->rpos;
+    int32_t sample = (GAUSS[0xFF - i] * x->ring[r & 31u] + GAUSS[0x1FF - i] * x->ring[(r + 1) & 31u] + GAUSS[0x100 + i] * x->ring[(r + 2) & 31u] + GAUSS[i] * x->ring[(r + 3) & 31u]) >> 15;
     uint32_t pmon = (uint32_t)s->regs[0x190 >> 1] | (uint32_t)s->regs[0x192 >> 1] << 16;
     uint32_t non = (uint32_t)s->regs[0x194 >> 1] | (uint32_t)s->regs[0x196 >> 1] << 16;
     if (non & (1u << v))
         sample = (int16_t)s->noise_level;
     int32_t out = (sample * x->env) >> 15;
+    if (x->hold)
+        return out;
     int32_t step = (int32_t)vreg(s, v, 0x4);
     if (v > 0 && (pmon & (1u << v))) {
         int32_t factor = prev_out + 0x8000;
@@ -329,41 +405,33 @@ static int32_t voice_step(rl_ps1 *m, uint32_t v, int32_t prev_out)
         step &= 0xFFFF;
     }
     if (step > 0x3FFF)
-        step = 0x4000;
-    x->counter += (uint32_t)step;
-    while (x->counter >= 28u << 12) {
-        x->counter -= 28u << 12;
-        memcpy(&x->sample[0], &x->sample[28], 3 * sizeof x->sample[0]);
-        uint8_t fl = x->flags;
-        if (fl & 1u) {
-            s->endx |= 1u << v;
-            x->addr = (uint32_t)vreg(s, v, 0xE) * 8u;
-            if (!(fl & 2u)) {
-                x->phase = ADSR_RELEASE;
-                x->env = 0;
-            }
-        } else {
-            x->addr = (x->addr + 16u) & (RL_PS1_SPU_RAM - 1u);
-        }
-        decode(m, x);
-        if (x->flags & 4u)
-            s->regs[(v * 0x10u + 0xE) >> 1] = (uint16_t)(x->addr / 8u);
-    }
+        step = 0x3FFF;
+    uint32_t t = x->counter + (uint32_t)step;
+    uint32_t used = t >> 12;
+    x->counter = t & 0xFFFu;
+    x->avail -= (int32_t)used;
+    x->rpos = (x->rpos + used) & 31u;
     return out;
 }
 
 /**
- * @brief Key off then key on for the voices written since the last step,
- * the noise step, each voice's output (in order, as pitch modulation reads
- * the voice before), its envelope and volumes, then the mix.
+ * @brief One 44100 Hz step: the noise step, then each voice in order (pitch
+ * modulation reads the voice before): its output from its current state,
+ * its volumes, its envelope, then a key off and a key on written since the
+ * last step; then the mix.
  *
- * inferred: psx-spx gives no clamping points for the mix; the voice sum is
- * clamped to 16 bits before the main volume and again after. A voice's
- * output is (sample * ENVX) >> 15, then times each volume >> 15 (psx-spx
- * gives the products but not their order or rounding). Pitch modulation's
- * "VxOUTX(x-1)" is taken as the previous voice's output after its envelope
- * and before its volume. Voices run while the SPU is disabled or muted;
- * only the output is zero.
+ * inferred: psx-spx gives none of this ordering. A key on takes effect
+ * after the voice's output for the step, and the voice then holds four
+ * steps (its envelope and pitch counter do not move; its decoder and
+ * output do), as the check/ SPU oracle does; with these the oracle's
+ * stream and this one agree from the first sample of a key on. The voice
+ * sum is clamped to 16 bits before the main volume and again after; a
+ * voice's output is (sample * ENVX) >> 15, then times each volume >> 15.
+ * Pitch modulation's "VxOUTX(x-1)" is the previous voice's output after its
+ * envelope and before its volume. With ATTR bit 15 clear every voice is
+ * released at level 0; with bit 14 clear the voices (and their reverb
+ * input) are silent but CD audio is not (psx-spx: both bits "Don't care for
+ * CD Audio").
  */
 void ps1_spu_voices_step(rl_ps1 *m)
 {
@@ -371,13 +439,8 @@ void ps1_spu_voices_step(rl_ps1 *m)
     uint32_t kon = s->kon_pending;
     uint32_t koff = s->koff_pending;
     s->kon_pending = s->koff_pending = 0;
-    for (uint32_t v = 0; v < 24; v++) {
-        if (koff & (1u << v))
-            key_off(s, v);
-        if (kon & (1u << v))
-            key_on(m, v);
-    }
     noise(s);
+    uint16_t attr0 = s->regs[0x1AA >> 1];
     int32_t left = 0, right = 0, prev = 0, rl = 0, rr = 0, cap1 = 0, cap3 = 0;
     uint32_t eon = (uint32_t)s->regs[0x198 >> 1] | (uint32_t)s->regs[0x19A >> 1] << 16;
     for (uint32_t v = 0; v < 24; v++) {
@@ -388,10 +451,21 @@ void ps1_spu_voices_step(rl_ps1 *m)
             cap1 = out;
         if (v == 3)
             cap3 = out;
-        adsr(s, v);
+        int32_t vl = (out * x->vol[0]) >> 15, vr = (out * x->vol[1]) >> 15;
         volume(&x->vol_env[0], &x->vol[0], vreg(s, v, 0x0));
         volume(&x->vol_env[1], &x->vol[1], vreg(s, v, 0x2));
-        int32_t vl = (out * x->vol[0]) >> 15, vr = (out * x->vol[1]) >> 15;
+        if (x->hold)
+            x->hold--;
+        else
+            adsr(s, v);
+        if (koff & (1u << v))
+            key_off(s, v);
+        if (kon & (1u << v))
+            key_on(m, v);
+        if (!(attr0 & 0x8000u)) {
+            x->phase = ADSR_RELEASE;
+            x->env = 0;
+        }
         left += vl;
         right += vr;
         if (eon & (1u << v)) {
@@ -408,7 +482,9 @@ void ps1_spu_voices_step(rl_ps1 *m)
     s->regs[0x1BA >> 1] = (uint16_t)s->main_vol[1];
     s->regs[0x19C >> 1] = (uint16_t)s->endx;
     s->regs[0x19E >> 1] = (uint16_t)(s->endx >> 16);
-    uint16_t attr = s->regs[0x1AA >> 1];
+    uint16_t attr = attr0;
+    if (!(attr & 0x4000u))
+        left = right = rl = rr = 0;
     int32_t cdl, cdr;
     ps1_cdaudio_pop(m, &cdl, &cdr);
     capture(m, cdl, cdr, cap1, cap3);
@@ -428,8 +504,6 @@ void ps1_spu_voices_step(rl_ps1 *m)
     right = clamp16(right) + er;
     int32_t l = (clamp16(left) * s->main_vol[0]) >> 15;
     int32_t r = (clamp16(right) * s->main_vol[1]) >> 15;
-    if (!(attr & 0x8000u) || !(attr & 0x4000u))
-        l = r = 0;
     ps1_spu_output(s, (int16_t)clamp16(l), (int16_t)clamp16(r));
 }
 
