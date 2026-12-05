@@ -1508,14 +1508,45 @@ RL_FP_INLINE int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, uin
 #endif
 #endif
 
+/**
+ * @brief 1 where a scalar FP operation of a program that keeps no FPSR flags (fpsr NULL) is the host's own A64
+ * instruction: an arm64 host, whose FPCR holds the guest's mode bits while lifted code runs (rl_host_set_fpcr,
+ * rl_msr_fpcr_mode). The instruction is deterministic given FPCR, so its result is the guest's bit for bit, NaNs, FZ,
+ * DN and the rounding mode included. FPCR.AH, FIZ and NEP (FEAT_AFP) are outside RL_FPCR_GUEST: the guest cores have no
+ * FEAT_AFP and the host runs with them clear. Each operation is one volatile asm, so the compiler neither folds it (x *
+ * 1.0 to x would keep a signaling NaN), contracts it into a fused operation, reassociates it, nor moves it across an
+ * FPCR write.
+ */
+#if defined(__aarch64__)
+#define RL_FP_HOST_INSN 1
+#else
+#define RL_FP_HOST_INSN 0
+#endif
+
+/** @brief In RL_FP_HOST_INSN code: r = the A64 instruction insn (an asm template) on x and y. Elsewhere never reached. */
+#if RL_FP_HOST_INSN
+#define RL_FP_HOST2(insn, r, x, y) __asm__ volatile(insn : "=w"(r) : "w"(x), "w"(y))
+#else
+#define RL_FP_HOST2(insn, r, x, y) ((void)(y), (r) = (x))
+#endif
+
 /*
  * Every way off the fast path ends in one call (the exact path, keeping every register when there is no FPSR pointer),
  * so a copy of the fast path in lifted code is the checks, the host operation and one call: lifted functions hold
  * thousands of copies, and each further call site made them slower to compile than the code they run.
  */
-#define RL_FP_BINOP(name, slow, T, U, expr, tiny, op)                                   \
+#define RL_FP_BINOP(name, slow, T, U, expr, tiny, op, insn)                             \
     RL_FP_INLINE U name(U a, U b, uint32_t fpcr, uint32_t *fpsr)                       \
     {                                                                                  \
+        if (RL_FP_HOST_INSN && RL_LIKELY(fpsr == 0)) {                                 \
+            T hx_, hy_, hr_;                                                           \
+            U hu_;                                                                     \
+            memcpy(&hx_, &a, sizeof hx_);                                              \
+            memcpy(&hy_, &b, sizeof hy_);                                              \
+            RL_FP_HOST2(insn, hr_, hx_, hy_);                                          \
+            memcpy(&hu_, &hr_, sizeof hu_);                                            \
+            return hu_;                                                                \
+        }                                                                              \
         if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) &&                                        \
                       !(RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_pre(op, sizeof(U) * 8, a, b)))) { \
             T x, y, r;                                                                 \
@@ -1535,21 +1566,21 @@ RL_FP_INLINE int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, uin
     }
 
 /** @brief FADD single, inline fast path. */
-RL_FP_BINOP(rl_fadd32, rl_fp32_add, float, uint32_t, x + y, 0, RL_FZ_ADD)
+RL_FP_BINOP(rl_fadd32, rl_fp32_add, float, uint32_t, x + y, 0, RL_FZ_ADD, "fadd %s0, %s1, %s2")
 /** @brief FSUB single, inline fast path. */
-RL_FP_BINOP(rl_fsub32, rl_fp32_sub, float, uint32_t, x - y, 0, RL_FZ_ADD)
+RL_FP_BINOP(rl_fsub32, rl_fp32_sub, float, uint32_t, x - y, 0, RL_FZ_ADD, "fsub %s0, %s1, %s2")
 /** @brief FMUL single, inline fast path. */
-RL_FP_BINOP(rl_fmul32, rl_fp32_mul, float, uint32_t, x * y, 1, RL_FZ_MUL)
+RL_FP_BINOP(rl_fmul32, rl_fp32_mul, float, uint32_t, x * y, 1, RL_FZ_MUL, "fmul %s0, %s1, %s2")
 /** @brief FDIV single, inline fast path. */
-RL_FP_BINOP(rl_fdiv32, rl_fp32_div, float, uint32_t, x / y, 1, RL_FZ_DIV)
+RL_FP_BINOP(rl_fdiv32, rl_fp32_div, float, uint32_t, x / y, 1, RL_FZ_DIV, "fdiv %s0, %s1, %s2")
 /** @brief FADD double, inline fast path. */
-RL_FP_BINOP(rl_fadd64, rl_fp64_add, double, uint64_t, x + y, 0, RL_FZ_ADD)
+RL_FP_BINOP(rl_fadd64, rl_fp64_add, double, uint64_t, x + y, 0, RL_FZ_ADD, "fadd %d0, %d1, %d2")
 /** @brief FSUB double, inline fast path. */
-RL_FP_BINOP(rl_fsub64, rl_fp64_sub, double, uint64_t, x - y, 0, RL_FZ_ADD)
+RL_FP_BINOP(rl_fsub64, rl_fp64_sub, double, uint64_t, x - y, 0, RL_FZ_ADD, "fsub %d0, %d1, %d2")
 /** @brief FMUL double, inline fast path. */
-RL_FP_BINOP(rl_fmul64, rl_fp64_mul, double, uint64_t, x * y, 1, RL_FZ_MUL)
+RL_FP_BINOP(rl_fmul64, rl_fp64_mul, double, uint64_t, x * y, 1, RL_FZ_MUL, "fmul %d0, %d1, %d2")
 /** @brief FDIV double, inline fast path. */
-RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1, RL_FZ_DIV)
+RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1, RL_FZ_DIV, "fdiv %d0, %d1, %d2")
 
 #undef RL_FP_BINOP
 
@@ -1566,6 +1597,18 @@ RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1, RL_FZ_DIV)
  */
 RL_FP_INLINE uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr, uint32_t *fpsr)
 {
+#if RL_FP_HOST_INSN
+    if (RL_LIKELY(fpsr == 0)) {
+        float hz, hx, hy, hr;
+        uint32_t hu;
+        memcpy(&hz, &addend, 4);
+        memcpy(&hx, &a, 4);
+        memcpy(&hy, &b, 4);
+        __asm__ volatile("fmadd %s0, %s1, %s2, %s3" : "=w"(hr) : "w"(hx), "w"(hy), "w"(hz));
+        memcpy(&hu, &hr, 4);
+        return hu;
+    }
+#endif
     if (!RL_FP_FZ_CHECK && !rl_fp_fastz(fpcr, fpsr))
         return rl_fp32_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
@@ -1626,6 +1669,18 @@ RL_FP_INLINE uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint
 /** @brief FMADD/FMLA double, scalar or one lane, inline fast path, as rl_fmuladd32. */
 RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr)
 {
+#if RL_FP_HOST_INSN
+    if (RL_LIKELY(fpsr == 0)) {
+        double hz, hx, hy, hr;
+        uint64_t hu;
+        memcpy(&hz, &addend, 8);
+        memcpy(&hx, &a, 8);
+        memcpy(&hy, &b, 8);
+        __asm__ volatile("fmadd %d0, %d1, %d2, %d3" : "=w"(hr) : "w"(hx), "w"(hy), "w"(hz));
+        memcpy(&hu, &hr, 8);
+        return hu;
+    }
+#endif
     if (!RL_FP_FZ_CHECK && !rl_fp_fastz(fpcr, fpsr))
         return rl_fp64_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
@@ -1689,6 +1744,16 @@ RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint
  */
 RL_FP_INLINE uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
 {
+#if RL_FP_HOST_INSN
+    if (RL_LIKELY(fpsr == 0)) {
+        float hx, hr;
+        uint32_t hu;
+        memcpy(&hx, &a, 4);
+        __asm__ volatile("fsqrt %s0, %s1" : "=w"(hr) : "w"(hx));
+        memcpy(&hu, &hr, 4);
+        return hu;
+    }
+#endif
     if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) && !(RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(32, a)))) {
         float x, r;
         uint32_t u;
@@ -1708,6 +1773,16 @@ RL_FP_INLINE uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
 /** @brief FSQRT double, scalar or one lane, inline fast path, as rl_fsqrt32. */
 RL_FP_INLINE uint64_t rl_fsqrt64(uint64_t a, uint32_t fpcr, uint32_t *fpsr)
 {
+#if RL_FP_HOST_INSN
+    if (RL_LIKELY(fpsr == 0)) {
+        double hx, hr;
+        uint64_t hu;
+        memcpy(&hx, &a, 8);
+        __asm__ volatile("fsqrt %d0, %d1" : "=w"(hr) : "w"(hx));
+        memcpy(&hu, &hr, 8);
+        return hu;
+    }
+#endif
     if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) && !(RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(64, a)))) {
         double x, r;
         uint64_t u;
@@ -1807,6 +1882,27 @@ RL_FP_INLINE uint64_t rl_fcvt(uint64_t a, unsigned from_bits, unsigned to_bits, 
 {
     if (rmode != RL_RM_FPCR || !rl_fp_fastz(fpcr, fpsr))
         return rl_fp_convert(a, from_bits, to_bits, rmode, fpcr, fpsr);
+#if RL_FP_HOST_INSN
+    if (from_bits == 32 && to_bits == 64) {
+        uint32_t b = (uint32_t)a;
+        float f;
+        double r;
+        uint64_t u;
+        memcpy(&f, &b, 4);
+        __asm__ volatile("fcvt %d0, %s1" : "=w"(r) : "w"(f));
+        memcpy(&u, &r, 8);
+        return u;
+    }
+    if (from_bits == 64 && to_bits == 32) {
+        double d;
+        float r;
+        uint32_t u;
+        memcpy(&d, &a, 8);
+        __asm__ volatile("fcvt %s0, %d1" : "=w"(r) : "w"(d));
+        memcpy(&u, &r, 4);
+        return u;
+    }
+#endif
     const int fz_ = RL_FP_FZ_X86 && (fpcr & RL_FPCR_FZ) != 0;
     if (fz_ && rl_fz_denorm(from_bits, a))
         return rl_fp_convert(a, from_bits, to_bits, rmode, fpcr, fpsr);
