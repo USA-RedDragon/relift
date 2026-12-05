@@ -1281,6 +1281,7 @@ name = "relift-cpu-spu"
 version = "0.1.0"
 dependencies = [
  "relift-ir",
+ "zstd",
 ]
 
 [[package]]

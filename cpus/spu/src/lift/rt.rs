@@ -178,7 +178,23 @@ impl St {
         k: Value,
     ) -> Value {
         let o = b.konst(Width::W8, u128::from(op));
-        b.intrinsic(crate::fpcore::FEXT, &[o, x, y, z, k], Some(Width::new(35)))
+        b.intrinsic(crate::fpcore::FEXT, &[o, x, y, z, k], Some(Width::new(36)))
+    }
+
+    /// One doubleword slot of double precision in rounding mode `rn`: the
+    /// pure intrinsic [`crate::fpcore::FDBL`].
+    pub fn fp_dbl(
+        &mut self,
+        b: &mut Builder,
+        op: u8,
+        x: Value,
+        y: Value,
+        z: Value,
+        rn: Value,
+    ) -> Value {
+        let o = b.konst(Width::W8, u128::from(op));
+        let m = b.zext(rn, Width::W8);
+        b.intrinsic(crate::fpcore::FDBL, &[o, x, y, z, m], Some(Width::new(70)))
     }
 
     /// Leaves through [`super::FP_UNKNOWN`] when `g` holds (or always).

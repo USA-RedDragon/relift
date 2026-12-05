@@ -9,9 +9,9 @@ Architecture, Version 1.2 (2007), since no Sail model of the SPU exists.
 The generated files are committed and never edited by hand.
 
 State: every instruction of SPU ISA 1.2 chapters 3 to 11 that the PS3's
-Cell has (185 encodings). The single-precision floating point is exact to
-the ISA's rules; the estimates and double precision are not done yet (see
-below). No guest uses the crate yet.
+Cell has (194 encodings), floating point included, with what the ISA
+leaves to the implementation measured on a PS3. No guest uses the crate
+yet.
 
 | Class | Instructions |
 |---|---|
@@ -25,23 +25,34 @@ below). No guest uses the crate yet.
 | `hint` | `hbr`, `hbra`, `hbrr` (no architected state) |
 | `control` | `stop`, `stopd`, `nop`, `lnop`, `sync`, `dsync`, `mfspr`, `mtspr` |
 | `channel` | `rdch`, `wrch`, `rchcnt` |
-| `fp` | `fa`, `fs`, `fm`, `fma`, `fms`, `fnms`, `fceq`, `fcgt`, `fcmeq`, `fcmgt`, `csflt`, `cuflt`, `cflts`, `cfltu`, `fscrrd`, `fscrwr`; `frest`, `frsqest` and `fi` decode but leave through `FP_UNKNOWN` |
+| `fp` | `fa`, `fs`, `fm`, `fma`, `fms`, `fnms`, `fceq`, `fcgt`, `fcmeq`, `fcmgt`, `csflt`, `cuflt`, `cflts`, `cfltu`, `frest`, `frsqest`, `fi`, `dfa`, `dfs`, `dfm`, `dfma`, `dfms`, `dfnms`, `dfnma`, `frds`, `fesd`, `fscrrd`, `fscrwr` |
 
 Floating point (`sail/fp.sail`, `src/fpcore.rs`). Single precision is the
 ISA's extended-range arithmetic (section 9.1): a denormal operand is
 zero, exponent 255 is an ordinary number, the exact result is truncated
 once, a result above Smax saturates to Smax and one below Smin becomes
 +0, with the OVF, UNF and DIFF flags of each slot in FPSCR. The pure
-intrinsic `spu.pure_fext` computes one slot of it. What the ISA leaves to
-the implementation leaves through `FP_UNKNOWN`, so the runtime stops with
-a report rather than guess: `frest` and `frsqest` (their tables are the
-Cell's, pages 215 and 217), `fi` (its result rounding, page 219), and the
-conversions at the scales the ISA calls undefined (pages 220 to 223). Not
-in the model yet: double precision (`dfa` to `dfnma`, `frds`, `fesd`),
-where the ISA lets the Cell choose how it treats denormal and NaN
-operands (page 198). The five double-precision compares and `dftsv`
-(pages 226 to 230) are optional instructions of ISA 1.2, which the PS3's
-Cell predates; they are left out. `tests/probe/` holds an SPU program
+intrinsic `spu.pure_fext` computes one slot of it.
+
+What the ISA leaves to the implementation is the PS3's, measured by the
+probe in `tests/probe` on a console (Rebug 4.81.2 REX):
+
+- `frest` and `frsqest` look up 32- and 64-entry tables on the top five
+  fraction bits (and the exponent's parity for `frsqest`); the exponent is
+  `253 - e` and `190 - ceil(e / 2)`, 255 with DBZ for a zero exponent.
+- `fi` evaluates the ISA's formula (page 219) and truncates.
+- Double precision (`spu.pure_fdbl`) is IEEE 754 in each slot's rounding
+  mode, but a denormal operand is read as a zero of its sign and sets
+  DENORM, and every NaN result is the default QNaN, an input NaN setting
+  NAN (the choices page 198 allows). `dfnms` and `dfnma` negate any result
+  that is not a NaN.
+
+`fi` with an estimate whose exponent is 0 or 1 was not measured (its
+result's exponent leaves the range) and leaves through `FP_UNKNOWN`, as do
+the conversions at the scales the ISA calls undefined. The five
+double-precision compares and `dftsv` (pages 226 to 230) are optional
+instructions of ISA 1.2, which the PS3's Cell predates; they are left out.
+`tests/probe/` holds an SPU program
 that measures every one of these on a console.
 
 Local store addresses are IR addresses from 0 to 256 KiB (`LS_SIZE`): the
@@ -89,9 +100,14 @@ Tests, run on the IR interpreter:
   255 as a number, denormals as zero, +0 results); per-slot sticky
   flags and the FPSCR moves; the compares in extended range; the
   conversions at every defined scale; `FP_UNKNOWN` for the estimates
-  and undefined scales. Console-recorded `cflts` and `cfltu` values
-  (all at undefined scales) are kept with their input encodings: the
-  model must stop on each until it describes them.
+  and undefined scales.
+- `tests/console.rs`: every record the probe gave on the console (22,246
+  records: 65,568 estimate slots, 16,384 interpolations, 1,536 double
+  operations in four rounding modes with their flags, `frds`, `fesd`, and
+  `cflts`/`cfltu` at 46 scales), replayed through the lifted instructions;
+  every result word and flag must match. The records are kept exactly in
+  `tests/console/fp_probe.bin.zst` (158 KiB, packed by
+  `tests/console/pack.py`).
 - `tests/program.rs`: the end-to-end check. `tests/prog/kat.c`, integer
   work (byte, halfword and word loads and stores, multiplies, shifts and
   rotates, 64-bit carries, compares and branches, recursion, a switch),

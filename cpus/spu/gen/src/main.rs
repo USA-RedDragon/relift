@@ -150,7 +150,11 @@ const FORMS: &[(&str, &[&str], &str)] = &[
     ("FMulAdd", &["Fma", "Fms", "Fnms"], "fp"),
     ("FCompare", &["Fceq", "Fcgt", "Fcmeq", "Fcmgt"], "fp"),
     ("FConvert", &["Csflt", "Cuflt", "Cflts", "Cfltu"], "fp"),
-    ("FEstimate", &["Frest", "Frsqest", "Fi"], "fp"),
+    ("FEstimate", &["Frest", "Frsqest"], "fp"),
+    ("FInterp", &["Fi"], "fp"),
+    ("DArith", &["Dfa", "Dfs", "Dfm"], "fp"),
+    ("DMulAdd", &["Dfma", "Dfms", "Dfnms", "Dfnma"], "fp"),
+    ("DConvert", &["Frds", "Fesd"], "fp"),
     ("Fscrrd", &["Fscrrd"], "fp"),
     ("Fscrwr", &["Fscrwr"], "fp"),
 ];

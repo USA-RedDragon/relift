@@ -635,7 +635,7 @@ fn every_register_instruction_matches_the_isa() {
             "{enc:?} ({class}) has no reference"
         );
     }
-    assert_eq!(checked + skipped.len(), 185);
+    assert_eq!(checked + skipped.len(), 194);
     assert_eq!(checked, 116);
 }
 // Branches, halts, stops and channels (ISA chapters 7, 8, 10 and 11).

@@ -470,15 +470,17 @@ fn conversions_match_the_isa_rules() {
 #[test]
 fn undefined_or_unknown_results_leave_through_fp_unknown() {
     let mut s = Spu::new();
-    // frest, frsqest, fi: the Cell's tables and fi's rounding are not in
-    // the ISA (pages 215 to 219).
-    for w in [
-        rr(0b00110111000, 0, 3, 6),
-        rr(0b00110111001, 0, 3, 6),
-        rr(0b01111010100, 4, 3, 6),
-    ] {
-        assert_eq!(s.run(w), Flow::Trap(FP_UNKNOWN), "{w:#010x}");
-    }
+    // fi with an estimate exponent below 2: its result exponent would leave
+    // the range, which the console was not measured at.
+    s.set(
+        4,
+        from_words([0x0080_0000, 0x3F80_0000, 0x3F80_0000, 0x3F80_0000]),
+    );
+    assert_eq!(
+        s.run(rr(0b01111010100, 4, 3, 6)),
+        Flow::Trap(FP_UNKNOWN),
+        "fi, low exponent"
+    );
     // A scale outside 0 to 127 is undefined (pages 220 to 223).
     for w in [
         ri8(0b0111011010, 27, 3, 6),

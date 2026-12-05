@@ -13,7 +13,7 @@
 //! - INT: `SetInterrupts`, an indirect branch's E or D bit.
 //! - SYNC: `Sync`.
 //! - SYS: `SRR0`, the interrupt return address, and `FPSCR`.
-//! - FP: `FpExt`, one slot of extended-range arithmetic
+//! - FP: `FpExt` and `FpDbl`, one slot of single or double precision
 //!   (`cpus/spu/src/fpcore.rs`), and `FpUnknown`, an exit where no source
 //!   gives the Cell's result.
 
@@ -64,6 +64,7 @@ const CUT: &[&str] = &[
     "SetInterrupts",
     "Sync",
     "FpExt",
+    "FpDbl",
     "FpUnknown",
 ];
 
@@ -99,7 +100,7 @@ impl Cpu for Spu {
 }
 
 impl Stage for Spu {
-    const PURE_READS: &'static [&'static str] = &["st.gpr(", "st.fp_ext("];
+    const PURE_READS: &'static [&'static str] = &["st.gpr(", "st.fp_ext(", "st.fp_dbl("];
 }
 
 /// A value argument as an IR value.
@@ -211,8 +212,19 @@ fn cut(g: &mut Gen<'_, Spu>, name: &str, a: &[V]) -> R<Option<V>> {
             let z = value(g, &a[3])?;
             let k = value(g, &a[4])?;
             g.dy(
-                K::Bits(35),
+                K::Bits(36),
                 format!("st.fp_ext(b, ({op}) as u8, {x}, {y}, {z}, {k})"),
+            )
+        }
+        "FpDbl" => {
+            let op = g.sx(&a[0])?;
+            let x = value(g, &a[1])?;
+            let y = value(g, &a[2])?;
+            let z = value(g, &a[3])?;
+            let rn = value(g, &a[4])?;
+            g.dy(
+                K::Bits(70),
+                format!("st.fp_dbl(b, ({op}) as u8, {x}, {y}, {z}, {rn})"),
             )
         }
         "FpUnknown" => {
