@@ -84,9 +84,41 @@ static uint32_t eglc(const char *name, const uint32_t *a, unsigned n)
 #include "gl_context.h"
 #include "gl_scenario.h"
 
-int main(void)
+/**
+ * @brief Of the names in the file `names` (one per line), writes to `out` those the native i386 libraries offer
+ * through glXGetProcAddressARB and eglGetProcAddress both, with a current context; the guest must resolve these.
+ */
+static int offered(const char *names, const char *out)
+{
+    void *gl = dlopen("libGL.so.1", RTLD_NOW), *egl = dlopen("libEGL.so.1", RTLD_NOW);
+    void *(*glx)(const char *) = gl ? (void *(*)(const char *))dlsym(gl, "glXGetProcAddressARB") : NULL;
+    void *(*eglp)(const char *) = egl ? (void *(*)(const char *))dlsym(egl, "eglGetProcAddress") : NULL;
+    FILE *in = fopen(names, "r"), *o = fopen(out, "w");
+    if (!glx || !eglp || !in || !o)
+        return 2;
+    char line[256];
+    unsigned n = 0, k = 0;
+    while (fgets(line, sizeof line, in)) {
+        line[strcspn(line, "\n")] = 0;
+        if (!line[0])
+            continue;
+        n++;
+        if (glx(line) && eglp(line)) {
+            fprintf(o, "%s\n", line);
+            k++;
+        }
+    }
+    fclose(in);
+    fclose(o);
+    printf("native offers %u of %u names\n", k, n);
+    return 0;
+}
+
+int main(int argc, char **argv)
 {
     gl_context(W, H);
+    if (argc > 3 && strcmp(argv[1], "--offered") == 0)
+        return offered(argv[2], argv[3]);
     scenario();
     return 0;
 }

@@ -40,3 +40,24 @@ else
     echo "gl: thunks differ from native i386" >&2
     exit 1
 fi
+# Every GL name of the table: the guest resolves through glXGetProcAddressARB
+# and eglGetProcAddress each one the native i386 libraries offer; and debug
+# output reaches the guest callback.
+status=0
+sed -n 's/^    "\(gl[A-Za-z0-9_]*\)",$/\1/p' "$root/runtime/gpuapi/gl/gen/i386/gl.c" | grep -v '^glX' > "$out/names.txt"
+run env LD_LIBRARY_PATH="$lib32" "$out/gl_native" --offered "$out/names.txt" "$out/offered.txt"
+if run "$out/gl_harness" --names "$out/offered.txt" > "$out/names-i386.txt"; then
+    echo "gl: i386 $(tail -n 1 "$out/names-i386.txt")"
+else
+    grep '^NULL' "$out/names-i386.txt" | head -20
+    echo "gl: i386 resolves fewer GL names than native" >&2
+    status=1
+fi
+if run "$out/gl_harness" --debug-output > "$out/debug-i386.txt"; then
+    echo "gl: i386 $(tail -n 1 "$out/debug-i386.txt")"
+else
+    cat "$out/debug-i386.txt"
+    echo "gl: i386 debug output does not reach the guest callback" >&2
+    status=1
+fi
+exit $status

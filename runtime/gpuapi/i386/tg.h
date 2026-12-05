@@ -94,6 +94,13 @@ void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem);
 uint64_t tg_end(tg_call *k, uint32_t pop);
 /** @brief The innermost thunk call running on this thread; stops the program when there is none (fn names the callback). */
 tg_call *tg_current(const char *fn);
+/** @brief The innermost thunk call of this thread, or NULL on a thread that is in no thunk (a driver's own thread). */
+tg_call *tg_current_or_null(void);
+/**
+ * @brief Sets the function every thunk call runs as it ends, on the guest's thread with the call still current: work
+ * a driver thread queued for the guest (debug messages) is delivered there. NULL for none.
+ */
+void tg_set_drain(void (*drain)(tg_call *k));
 /**
  * @brief The host function for guest function g from a pool of n
  * trampolines of one signature (fns holds each one's guest function): the

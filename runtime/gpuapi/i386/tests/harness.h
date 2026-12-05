@@ -27,7 +27,7 @@ struct rl_ctx {
 #define RET_SENTINEL 0x0badc0deu
 
 static uint8_t *mem;
-static uint32_t brk_next = 0x10000;
+static uint32_t brk_next = 0x20000; /* above the 4096 thunk slots at THUNK_SLOTS */
 static struct rl_ctx ctx;
 
 uint32_t tg_i386_esp(rl_ctx *c) { return c->esp; }
@@ -75,7 +75,7 @@ static inline uint32_t harness_arg(rl_ctx *c, uint8_t *m, unsigned i)
 /** @brief Guest address of the first thunk slot (tg_guest_slot); each takes 16 bytes. */
 #define THUNK_SLOTS 0x8000u
 
-static rl_fn slot_fns[512];
+static rl_fn slot_fns[4096];
 static unsigned slot_n;
 
 uint32_t tg_guest_slot(rl_fn fn)

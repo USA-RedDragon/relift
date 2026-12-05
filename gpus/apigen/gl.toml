@@ -28,53 +28,217 @@ hand = true
 
 [api]
 name = "gl"
-features = ["GL_VERSION_1_0", "GL_VERSION_1_1", "GL_VERSION_1_2", "GL_VERSION_1_3", "GL_VERSION_1_4", "GL_VERSION_1_5", "GL_VERSION_2_0", "GL_VERSION_2_1"]
+features = ["GL_VERSION_1_0", "GL_VERSION_1_1", "GL_VERSION_1_2", "GL_VERSION_1_3", "GL_VERSION_1_4", "GL_VERSION_1_5", "GL_VERSION_2_0", "GL_VERSION_2_1", "GL_VERSION_3_0", "GL_VERSION_3_1", "GL_VERSION_3_2", "GL_VERSION_3_3", "GL_VERSION_4_0", "GL_VERSION_4_1", "GL_VERSION_4_2", "GL_VERSION_4_3", "GL_VERSION_4_4", "GL_VERSION_4_5", "GL_VERSION_4_6"]
+# Every ARB and EXT extension the registry lists for desktop GL: a host
+# driver that lacks one gives the guest NULL from GetProcAddress, as natively.
+extensions = ["GL_ARB_*", "GL_EXT_*"]
 
 [thunks]
-# Mapped buffers live in host memory outside the guest window: gl_hand.c
-# maps a guest copy and writes it back on unmap.
-hand_commands = ["glMapBuffer", "glUnmapBuffer", "glGetBufferPointerv"]
+# gl_hand.c (runtime/gpuapi/i386): mapped buffers live in host memory outside the
+# guest window, so every map, flush, unmap and map-pointer query goes through a
+# guest copy; debug output calls back into guest code; two pointer-array or
+# pointer-out forms the generator cannot convert; an OpenCL sync stops.
+hand_commands = ["glMapBuffer", "glMapBufferARB", "glMapBufferRange", "glMapNamedBuffer", "glMapNamedBufferEXT", "glMapNamedBufferRange", "glMapNamedBufferRangeEXT", "glUnmapBuffer", "glUnmapBufferARB", "glUnmapNamedBuffer", "glUnmapNamedBufferEXT", "glFlushMappedBufferRange", "glFlushMappedNamedBufferRange", "glFlushMappedNamedBufferRangeEXT", "glGetBufferPointerv", "glGetBufferPointervARB", "glGetNamedBufferPointerv", "glGetNamedBufferPointervEXT", "glShaderSourceARB", "glGetVariantPointervEXT", "glDebugMessageCallback", "glDebugMessageCallbackARB", "glCreateSyncFromCLeventARB"]
 
 # Pointer arguments that are buffer offsets while a buffer is bound to the
-# target the binding query names.
+# target the binding query names: every such command of the configured GL
+# versions and extensions (indices, indirect commands, vertex array
+# pointers, pixel unpack and pack, query results).
 [thunks.offsets]
 GL_ARRAY_BUFFER_BINDING = [
+    "glBinormalPointerEXT.pointer",
     "glColorPointer.pointer",
+    "glColorPointerEXT.pointer",
     "glEdgeFlagPointer.pointer",
     "glFogCoordPointer.pointer",
+    "glFogCoordPointerEXT.pointer",
     "glIndexPointer.pointer",
-    "glInterleavedArrays.pointer",
+    "glIndexPointerEXT.pointer",
+    "glMatrixIndexPointerARB.pointer",
+    "glMultiTexCoordPointerEXT.pointer",
     "glNormalPointer.pointer",
+    "glNormalPointerEXT.pointer",
     "glSecondaryColorPointer.pointer",
+    "glSecondaryColorPointerEXT.pointer",
+    "glTangentPointerEXT.pointer",
     "glTexCoordPointer.pointer",
+    "glTexCoordPointerEXT.pointer",
+    "glVariantPointerEXT.addr",
+    "glVertexAttribIPointer.pointer",
+    "glVertexAttribIPointerEXT.pointer",
+    "glVertexAttribLPointer.pointer",
+    "glVertexAttribLPointerEXT.pointer",
     "glVertexAttribPointer.pointer",
+    "glVertexAttribPointerARB.pointer",
     "glVertexPointer.pointer",
+    "glVertexPointerEXT.pointer",
+    "glVertexWeightPointerEXT.pointer",
+    "glWeightPointerARB.pointer",
 ]
 GL_ELEMENT_ARRAY_BUFFER_BINDING = [
     "glDrawElements.indices",
+    "glDrawElementsBaseVertex.indices",
+    "glDrawElementsInstanced.indices",
+    "glDrawElementsInstancedARB.indices",
+    "glDrawElementsInstancedBaseInstance.indices",
+    "glDrawElementsInstancedBaseVertex.indices",
+    "glDrawElementsInstancedBaseVertexBaseInstance.indices",
+    "glDrawElementsInstancedEXT.indices",
     "glDrawRangeElements.indices",
+    "glDrawRangeElementsBaseVertex.indices",
+    "glDrawRangeElementsEXT.indices",
     "glMultiDrawElements.indices",
+    "glMultiDrawElementsBaseVertex.indices",
+    "glMultiDrawElementsEXT.indices",
 ]
 GL_PIXEL_UNPACK_BUFFER_BINDING = [
     "glBitmap.bitmap",
+    "glColorTable.table",
+    "glColorTableEXT.table",
+    "glCompressedMultiTexImage1DEXT.bits",
+    "glCompressedMultiTexImage2DEXT.bits",
+    "glCompressedMultiTexImage3DEXT.bits",
+    "glCompressedMultiTexSubImage1DEXT.bits",
+    "glCompressedMultiTexSubImage2DEXT.bits",
+    "glCompressedMultiTexSubImage3DEXT.bits",
     "glCompressedTexImage1D.data",
+    "glCompressedTexImage1DARB.data",
     "glCompressedTexImage2D.data",
+    "glCompressedTexImage2DARB.data",
     "glCompressedTexImage3D.data",
+    "glCompressedTexImage3DARB.data",
     "glCompressedTexSubImage1D.data",
+    "glCompressedTexSubImage1DARB.data",
     "glCompressedTexSubImage2D.data",
+    "glCompressedTexSubImage2DARB.data",
     "glCompressedTexSubImage3D.data",
+    "glCompressedTexSubImage3DARB.data",
+    "glCompressedTextureImage1DEXT.bits",
+    "glCompressedTextureImage2DEXT.bits",
+    "glCompressedTextureImage3DEXT.bits",
+    "glCompressedTextureSubImage1D.data",
+    "glCompressedTextureSubImage1DEXT.bits",
+    "glCompressedTextureSubImage2D.data",
+    "glCompressedTextureSubImage2DEXT.bits",
+    "glCompressedTextureSubImage3D.data",
+    "glCompressedTextureSubImage3DEXT.bits",
+    "glConvolutionFilter1D.image",
+    "glConvolutionFilter1DEXT.image",
+    "glConvolutionFilter2D.image",
+    "glConvolutionFilter2DEXT.image",
     "glDrawPixels.pixels",
+    "glMultiTexImage1DEXT.pixels",
+    "glMultiTexImage2DEXT.pixels",
+    "glMultiTexImage3DEXT.pixels",
+    "glMultiTexSubImage1DEXT.pixels",
+    "glMultiTexSubImage2DEXT.pixels",
+    "glMultiTexSubImage3DEXT.pixels",
     "glPolygonStipple.mask",
+    "glSeparableFilter2D.column",
+    "glSeparableFilter2D.row",
+    "glSeparableFilter2DEXT.column",
+    "glSeparableFilter2DEXT.row",
     "glTexImage1D.pixels",
     "glTexImage2D.pixels",
     "glTexImage3D.pixels",
+    "glTexImage3DEXT.pixels",
     "glTexSubImage1D.pixels",
+    "glTexSubImage1DEXT.pixels",
     "glTexSubImage2D.pixels",
+    "glTexSubImage2DEXT.pixels",
     "glTexSubImage3D.pixels",
+    "glTexSubImage3DEXT.pixels",
+    "glTextureImage1DEXT.pixels",
+    "glTextureImage2DEXT.pixels",
+    "glTextureImage3DEXT.pixels",
+    "glTextureSubImage1D.pixels",
+    "glTextureSubImage1DEXT.pixels",
+    "glTextureSubImage2D.pixels",
+    "glTextureSubImage2DEXT.pixels",
+    "glTextureSubImage3D.pixels",
+    "glTextureSubImage3DEXT.pixels",
 ]
 GL_PIXEL_PACK_BUFFER_BINDING = [
+    "glGetColorTable.table",
+    "glGetColorTableEXT.data",
+    "glGetCompressedMultiTexImageEXT.img",
     "glGetCompressedTexImage.img",
+    "glGetCompressedTexImageARB.img",
+    "glGetCompressedTextureImage.pixels",
+    "glGetCompressedTextureImageEXT.img",
+    "glGetCompressedTextureSubImage.pixels",
+    "glGetConvolutionFilter.image",
+    "glGetConvolutionFilterEXT.image",
+    "glGetHistogram.values",
+    "glGetHistogramEXT.values",
+    "glGetMinmax.values",
+    "glGetMinmaxEXT.values",
+    "glGetMultiTexImageEXT.pixels",
     "glGetPolygonStipple.mask",
+    "glGetSeparableFilter.column",
+    "glGetSeparableFilter.row",
+    "glGetSeparableFilter.span",
+    "glGetSeparableFilterEXT.column",
+    "glGetSeparableFilterEXT.row",
+    "glGetSeparableFilterEXT.span",
     "glGetTexImage.pixels",
+    "glGetTextureImage.pixels",
+    "glGetTextureImageEXT.pixels",
+    "glGetTextureSubImage.pixels",
+    "glGetnColorTable.table",
+    "glGetnColorTableARB.table",
+    "glGetnCompressedTexImage.pixels",
+    "glGetnCompressedTexImageARB.img",
+    "glGetnConvolutionFilter.image",
+    "glGetnConvolutionFilterARB.image",
+    "glGetnHistogram.values",
+    "glGetnHistogramARB.values",
+    "glGetnMinmax.values",
+    "glGetnMinmaxARB.values",
+    "glGetnPolygonStipple.pattern",
+    "glGetnPolygonStippleARB.pattern",
+    "glGetnSeparableFilter.column",
+    "glGetnSeparableFilter.row",
+    "glGetnSeparableFilter.span",
+    "glGetnSeparableFilterARB.column",
+    "glGetnSeparableFilterARB.row",
+    "glGetnSeparableFilterARB.span",
+    "glGetnTexImage.pixels",
+    "glGetnTexImageARB.img",
     "glReadPixels.pixels",
+    "glReadnPixels.data",
+    "glReadnPixelsARB.data",
 ]
+GL_DRAW_INDIRECT_BUFFER_BINDING = [
+    "glDrawArraysIndirect.indirect",
+    "glDrawElementsIndirect.indirect",
+    "glMultiDrawArraysIndirect.indirect",
+    "glMultiDrawArraysIndirectCount.indirect",
+    "glMultiDrawArraysIndirectCountARB.indirect",
+    "glMultiDrawElementsIndirect.indirect",
+    "glMultiDrawElementsIndirectCount.indirect",
+    "glMultiDrawElementsIndirectCountARB.indirect",
+]
+GL_QUERY_BUFFER_BINDING = [
+    "glGetQueryObjecti64v.params",
+    "glGetQueryObjecti64vEXT.params",
+    "glGetQueryObjectiv.params",
+    "glGetQueryObjectivARB.params",
+    "glGetQueryObjectui64v.params",
+    "glGetQueryObjectui64vEXT.params",
+    "glGetQueryObjectuiv.params",
+    "glGetQueryObjectuivARB.params",
+]
+
+
+# The registry's #ifdef: GLhandleARB is an unsigned int everywhere but Apple.
+[types]
+GLhandleARB = "uint32_t"
+GLcharARB = "char"
+
+[thunks.lens]
+"glGetUniformIndices.uniformNames" = "uniformCount"
+"glBindBuffersRange.offsets" = "count"
+"glBindBuffersRange.sizes" = "count"
+"glBindVertexBuffers.offsets" = "count"
+"glVertexArrayVertexBuffers.offsets" = "count"

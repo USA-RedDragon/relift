@@ -24,8 +24,17 @@ void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem)
     k->nspill = 0;
 }
 
+static void (*tg_drain)(tg_call *k);
+
+void tg_set_drain(void (*drain)(tg_call *k)) { __atomic_store_n(&tg_drain, drain, __ATOMIC_RELEASE); }
+
+tg_call *tg_current_or_null(void) { return tg_cur; }
+
 uint64_t tg_end(tg_call *k, uint32_t pop)
 {
+    void (*drain)(tg_call *) = __atomic_load_n(&tg_drain, __ATOMIC_ACQUIRE);
+    if (drain)
+        drain(k);
     for (unsigned i = 0; i < k->nspill; i++)
         free(k->spill[i]);
     k->nspill = 0;
