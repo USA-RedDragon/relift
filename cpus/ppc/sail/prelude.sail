@@ -70,6 +70,9 @@ register CA : bits(1)
 register XERBC : bits(7)
 register FPSCR : bits(32)
 
+/* Xenon's vector status and control register: NJ is bit 16, SAT bit 0. */
+register VSCR : bits(32)
+
 /* The 750's graphics quantization registers and HID2. */
 register GQR0 : bits(32)
 register GQR1 : bits(32)
@@ -90,8 +93,8 @@ val rGPR : bits(5) -> bits(64)
 val wGPR : (bits(5), bits(64)) -> unit
 val rCR : bits(5) -> bits(1)
 val wCR : (bits(5), bits(1)) -> unit
-val MEMr : forall 'n, 'n in {1, 2, 4, 8}. (bits(64), int('n)) -> bits(8 * 'n)
-val MEMw : forall 'n, 'n in {1, 2, 4, 8}. (bits(64), int('n), bits(8 * 'n)) -> unit
+val MEMr : forall 'n, 'n in {1, 2, 4, 8, 16}. (bits(64), int('n)) -> bits(8 * 'n)
+val MEMw : forall 'n, 'n in {1, 2, 4, 8, 16}. (bits(64), int('n), bits(8 * 'n)) -> unit
 val BranchTo : bits(64) -> unit
 val MEMr_reserve : forall 'n, 'n in {4, 8}. (bits(64), int('n)) -> bits(8 * 'n)
 val MEMw_conditional : forall 'n, 'n in {4, 8}. (bits(64), int('n), bits(8 * 'n)) -> bits(1)
@@ -103,6 +106,8 @@ val Trap : unit -> unit
 val TimeBase : unit -> bits(64)
 val rFPR : bits(5) -> bits(64)
 val wFPR : (bits(5), bits(64)) -> unit
+val rVR : bits(7) -> bits(128)
+val wVR : (bits(7), bits(128)) -> unit
 val rPS1 : bits(5) -> bits(64)
 val wPS1 : (bits(5), bits(64)) -> unit
 val FpCore : (bits(4), bits(64), bits(64), bits(64), bits(7)) -> bits(69)

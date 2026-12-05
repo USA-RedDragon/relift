@@ -31,6 +31,7 @@ const FILES: &[&str] = &[
     "ext.sail",
     "fp.sail",
     "paired.sail",
+    "vmx.sail",
 ];
 
 /// The decode group the generator builds from the model's `decode` clauses.
@@ -265,6 +266,110 @@ const FORMS: &[(&str, &[&str], &str, bool)] = &[
     ("PsqSt", &["PsqSt", "PsqStu"], "psldst", false),
     ("PsqLx", &["PsqLx", "PsqLux"], "psldst", false),
     ("PsqStx", &["PsqStx", "PsqStux"], "psldst", false),
+    (
+        "VArith",
+        &[
+            "Vaddubm", "Vadduhm", "Vadduwm", "Vsububm", "Vsubuhm", "Vsubuwm", "Vaddubs", "Vadduhs",
+            "Vadduws", "Vaddsbs", "Vaddshs", "Vaddsws", "Vsububs", "Vsubuhs", "Vsubuws", "Vsubsbs",
+            "Vsubshs", "Vsubsws", "Vaddcuw", "Vsubcuw", "Vavgub", "Vavguh", "Vavguw", "Vavgsb",
+            "Vavgsh", "Vavgsw", "Vmaxub", "Vmaxuh", "Vmaxuw", "Vmaxsb", "Vmaxsh", "Vmaxsw",
+            "Vminub", "Vminuh", "Vminuw", "Vminsb", "Vminsh", "Vminsw", "Vslb", "Vslh", "Vslw",
+            "Vsrb", "Vsrh", "Vsrw", "Vsrab", "Vsrah", "Vsraw", "Vrlb", "Vrlh", "Vrlw",
+        ],
+        "vmx",
+        true,
+    ),
+    (
+        "VCmpInt",
+        &[
+            "Vcmpequb", "Vcmpequh", "Vcmpequw", "Vcmpgtub", "Vcmpgtuh", "Vcmpgtuw", "Vcmpgtsb",
+            "Vcmpgtsh", "Vcmpgtsw",
+        ],
+        "vmx",
+        true,
+    ),
+    (
+        "VLogical",
+        &["Vand", "Vandc", "Vor", "Vxor", "Vnor"],
+        "vmx",
+        true,
+    ),
+    ("VShiftAll", &["Vsl", "Vsr", "Vslo", "Vsro"], "vmx", true),
+    (
+        "VMerge",
+        &["Vmrghb", "Vmrghh", "Vmrghw", "Vmrglb", "Vmrglh", "Vmrglw"],
+        "vmx",
+        true,
+    ),
+    ("VSplat", &["Vspltb", "Vsplth", "Vspltw"], "vmx", true),
+    (
+        "VSplatImm",
+        &["Vspltisb", "Vspltish", "Vspltisw"],
+        "vmx",
+        true,
+    ),
+    ("VPerm", &["Vperm"], "vmx", true),
+    ("VSel", &["Vsel"], "vmx", true),
+    ("VSldoi", &["Vsldoi"], "vmx", true),
+    (
+        "VPack",
+        &[
+            "Vpkuhum", "Vpkuwum", "Vpkuhus", "Vpkuwus", "Vpkshss", "Vpkswss", "Vpkshus", "Vpkswus",
+        ],
+        "vmx",
+        true,
+    ),
+    ("VPkpx", &["Vpkpx"], "vmx", true),
+    (
+        "VUnpack",
+        &["Vupkhsb", "Vupkhsh", "Vupklsb", "Vupklsh"],
+        "vmx",
+        true,
+    ),
+    ("VUnpackPx", &["Vupkhpx", "Vupklpx"], "vmx", true),
+    (
+        "VMulEO",
+        &[
+            "Vmuleub", "Vmuleuh", "Vmulesb", "Vmulesh", "Vmuloub", "Vmulouh", "Vmulosb", "Vmulosh",
+        ],
+        "vmx",
+        true,
+    ),
+    (
+        "VMulHalf",
+        &["Vmhaddshs", "Vmhraddshs", "Vmladduhm"],
+        "vmx",
+        true,
+    ),
+    (
+        "VMsum",
+        &[
+            "Vmsumubm", "Vmsummbm", "Vmsumuhm", "Vmsumuhs", "Vmsumshm", "Vmsumshs",
+        ],
+        "vmx",
+        true,
+    ),
+    ("VSum4", &["Vsum4ubs", "Vsum4sbs", "Vsum4shs"], "vmx", true),
+    ("VSumWords", &["Vsum2sws", "Vsumsws"], "vmx", true),
+    ("Mfvscr", &["Mfvscr"], "vmx", true),
+    ("Mtvscr", &["Mtvscr"], "vmx", true),
+    (
+        "VLoad",
+        &[
+            "Lvx", "Lvxl", "Lvebx", "Lvehx", "Lvewx", "Lvsl", "Lvsr", "Lvlx", "Lvlxl", "Lvrx",
+            "Lvrxl",
+        ],
+        "vmxldst",
+        true,
+    ),
+    (
+        "VStore",
+        &[
+            "Stvx", "Stvxl", "Stvebx", "Stvehx", "Stvewx", "Stvlx", "Stvlxl", "Stvrx", "Stvrxl",
+        ],
+        "vmxldst",
+        true,
+    ),
 ];
 
 /// The constructors only the 750 has: the paired singles, whose primary
@@ -300,6 +405,10 @@ struct Enc {
     cpus: &'static str,
     mask: u32,
     value: u32,
+    /// The fixed bits and values of the clauses of the other CPU, which the
+    /// template never takes (opcode 4 is paired singles on the 750 and VMX
+    /// on Xenon).
+    foreign: Vec<(u64, u64)>,
 }
 
 impl Form for Enc {
@@ -317,6 +426,9 @@ impl Form for Enc {
     }
     fn reachable(&self, _known: u64, _value: u64) -> bool {
         true
+    }
+    fn takes_clause(&self, mask: u64, value: u64) -> bool {
+        !self.foreign.contains(&(mask, value))
     }
 }
 
@@ -407,7 +519,19 @@ fn load(lib: &str, dir: &str) -> Result<(Model, Vec<Enc>), String> {
             cpus,
             mask: p.mask as u32,
             value: p.value as u32,
+            foreign: Vec::new(),
         });
+    }
+    let all: Vec<(u64, u64, &str)> = encs
+        .iter()
+        .map(|e| (u64::from(e.mask), u64::from(e.value), e.cpus))
+        .collect();
+    for e in &mut encs {
+        e.foreign = all
+            .iter()
+            .filter(|(_, _, c)| e.cpus != "any" && *c != "any" && *c != e.cpus)
+            .map(|(m, v, _)| (*m, *v))
+            .collect();
     }
     for (ctor, names, _, _) in FORMS {
         if seen.get(*ctor).copied().unwrap_or(0) != names.len() {

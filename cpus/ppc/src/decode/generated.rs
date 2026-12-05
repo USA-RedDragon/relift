@@ -491,6 +491,290 @@ pub enum Encoding {
     PsqStx,
     /// `psqstux`.
     PsqStux,
+    /// `vaddubm`.
+    Vaddubm,
+    /// `vadduhm`.
+    Vadduhm,
+    /// `vadduwm`.
+    Vadduwm,
+    /// `vsububm`.
+    Vsububm,
+    /// `vsubuhm`.
+    Vsubuhm,
+    /// `vsubuwm`.
+    Vsubuwm,
+    /// `vaddubs`.
+    Vaddubs,
+    /// `vadduhs`.
+    Vadduhs,
+    /// `vadduws`.
+    Vadduws,
+    /// `vaddsbs`.
+    Vaddsbs,
+    /// `vaddshs`.
+    Vaddshs,
+    /// `vaddsws`.
+    Vaddsws,
+    /// `vsububs`.
+    Vsububs,
+    /// `vsubuhs`.
+    Vsubuhs,
+    /// `vsubuws`.
+    Vsubuws,
+    /// `vsubsbs`.
+    Vsubsbs,
+    /// `vsubshs`.
+    Vsubshs,
+    /// `vsubsws`.
+    Vsubsws,
+    /// `vaddcuw`.
+    Vaddcuw,
+    /// `vsubcuw`.
+    Vsubcuw,
+    /// `vavgub`.
+    Vavgub,
+    /// `vavguh`.
+    Vavguh,
+    /// `vavguw`.
+    Vavguw,
+    /// `vavgsb`.
+    Vavgsb,
+    /// `vavgsh`.
+    Vavgsh,
+    /// `vavgsw`.
+    Vavgsw,
+    /// `vmaxub`.
+    Vmaxub,
+    /// `vmaxuh`.
+    Vmaxuh,
+    /// `vmaxuw`.
+    Vmaxuw,
+    /// `vmaxsb`.
+    Vmaxsb,
+    /// `vmaxsh`.
+    Vmaxsh,
+    /// `vmaxsw`.
+    Vmaxsw,
+    /// `vminub`.
+    Vminub,
+    /// `vminuh`.
+    Vminuh,
+    /// `vminuw`.
+    Vminuw,
+    /// `vminsb`.
+    Vminsb,
+    /// `vminsh`.
+    Vminsh,
+    /// `vminsw`.
+    Vminsw,
+    /// `vslb`.
+    Vslb,
+    /// `vslh`.
+    Vslh,
+    /// `vslw`.
+    Vslw,
+    /// `vsrb`.
+    Vsrb,
+    /// `vsrh`.
+    Vsrh,
+    /// `vsrw`.
+    Vsrw,
+    /// `vsrab`.
+    Vsrab,
+    /// `vsrah`.
+    Vsrah,
+    /// `vsraw`.
+    Vsraw,
+    /// `vrlb`.
+    Vrlb,
+    /// `vrlh`.
+    Vrlh,
+    /// `vrlw`.
+    Vrlw,
+    /// `vcmpequb`.
+    Vcmpequb,
+    /// `vcmpequh`.
+    Vcmpequh,
+    /// `vcmpequw`.
+    Vcmpequw,
+    /// `vcmpgtub`.
+    Vcmpgtub,
+    /// `vcmpgtuh`.
+    Vcmpgtuh,
+    /// `vcmpgtuw`.
+    Vcmpgtuw,
+    /// `vcmpgtsb`.
+    Vcmpgtsb,
+    /// `vcmpgtsh`.
+    Vcmpgtsh,
+    /// `vcmpgtsw`.
+    Vcmpgtsw,
+    /// `vand`.
+    Vand,
+    /// `vandc`.
+    Vandc,
+    /// `vor`.
+    Vor,
+    /// `vxor`.
+    Vxor,
+    /// `vnor`.
+    Vnor,
+    /// `vsl`.
+    Vsl,
+    /// `vsr`.
+    Vsr,
+    /// `vslo`.
+    Vslo,
+    /// `vsro`.
+    Vsro,
+    /// `vmrghb`.
+    Vmrghb,
+    /// `vmrghh`.
+    Vmrghh,
+    /// `vmrghw`.
+    Vmrghw,
+    /// `vmrglb`.
+    Vmrglb,
+    /// `vmrglh`.
+    Vmrglh,
+    /// `vmrglw`.
+    Vmrglw,
+    /// `vspltb`.
+    Vspltb,
+    /// `vsplth`.
+    Vsplth,
+    /// `vspltw`.
+    Vspltw,
+    /// `vspltisb`.
+    Vspltisb,
+    /// `vspltish`.
+    Vspltish,
+    /// `vspltisw`.
+    Vspltisw,
+    /// `vperm`.
+    Vperm,
+    /// `vsel`.
+    Vsel,
+    /// `vsldoi`.
+    Vsldoi,
+    /// `vpkuhum`.
+    Vpkuhum,
+    /// `vpkuwum`.
+    Vpkuwum,
+    /// `vpkuhus`.
+    Vpkuhus,
+    /// `vpkuwus`.
+    Vpkuwus,
+    /// `vpkshss`.
+    Vpkshss,
+    /// `vpkswss`.
+    Vpkswss,
+    /// `vpkshus`.
+    Vpkshus,
+    /// `vpkswus`.
+    Vpkswus,
+    /// `vpkpx`.
+    Vpkpx,
+    /// `vupkhsb`.
+    Vupkhsb,
+    /// `vupkhsh`.
+    Vupkhsh,
+    /// `vupklsb`.
+    Vupklsb,
+    /// `vupklsh`.
+    Vupklsh,
+    /// `vupkhpx`.
+    Vupkhpx,
+    /// `vupklpx`.
+    Vupklpx,
+    /// `vmuleub`.
+    Vmuleub,
+    /// `vmuleuh`.
+    Vmuleuh,
+    /// `vmulesb`.
+    Vmulesb,
+    /// `vmulesh`.
+    Vmulesh,
+    /// `vmuloub`.
+    Vmuloub,
+    /// `vmulouh`.
+    Vmulouh,
+    /// `vmulosb`.
+    Vmulosb,
+    /// `vmulosh`.
+    Vmulosh,
+    /// `vmhaddshs`.
+    Vmhaddshs,
+    /// `vmhraddshs`.
+    Vmhraddshs,
+    /// `vmladduhm`.
+    Vmladduhm,
+    /// `vmsumubm`.
+    Vmsumubm,
+    /// `vmsummbm`.
+    Vmsummbm,
+    /// `vmsumuhm`.
+    Vmsumuhm,
+    /// `vmsumuhs`.
+    Vmsumuhs,
+    /// `vmsumshm`.
+    Vmsumshm,
+    /// `vmsumshs`.
+    Vmsumshs,
+    /// `vsum4ubs`.
+    Vsum4ubs,
+    /// `vsum4sbs`.
+    Vsum4sbs,
+    /// `vsum4shs`.
+    Vsum4shs,
+    /// `vsum2sws`.
+    Vsum2sws,
+    /// `vsumsws`.
+    Vsumsws,
+    /// `mfvscr`.
+    Mfvscr,
+    /// `mtvscr`.
+    Mtvscr,
+    /// `lvx`.
+    Lvx,
+    /// `lvxl`.
+    Lvxl,
+    /// `lvebx`.
+    Lvebx,
+    /// `lvehx`.
+    Lvehx,
+    /// `lvewx`.
+    Lvewx,
+    /// `lvsl`.
+    Lvsl,
+    /// `lvsr`.
+    Lvsr,
+    /// `lvlx`.
+    Lvlx,
+    /// `lvlxl`.
+    Lvlxl,
+    /// `lvrx`.
+    Lvrx,
+    /// `lvrxl`.
+    Lvrxl,
+    /// `stvx`.
+    Stvx,
+    /// `stvxl`.
+    Stvxl,
+    /// `stvebx`.
+    Stvebx,
+    /// `stvehx`.
+    Stvehx,
+    /// `stvewx`.
+    Stvewx,
+    /// `stvlx`.
+    Stvlx,
+    /// `stvlxl`.
+    Stvlxl,
+    /// `stvrx`.
+    Stvrx,
+    /// `stvrxl`.
+    Stvrxl,
 }
 
 /// Every encoding with its fixed bits, its template class and the CPUs
@@ -738,4 +1022,146 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str, &str)] = &[
     (Encoding::PsqLux, 0xfc00007e, 0x1000004c, "psldst", "750"),
     (Encoding::PsqStx, 0xfc00007e, 0x1000000e, "psldst", "750"),
     (Encoding::PsqStux, 0xfc00007e, 0x1000004e, "psldst", "750"),
+    (Encoding::Vaddubm, 0xfc0007ff, 0x10000000, "vmx", "xenon"),
+    (Encoding::Vadduhm, 0xfc0007ff, 0x10000040, "vmx", "xenon"),
+    (Encoding::Vadduwm, 0xfc0007ff, 0x10000080, "vmx", "xenon"),
+    (Encoding::Vsububm, 0xfc0007ff, 0x10000400, "vmx", "xenon"),
+    (Encoding::Vsubuhm, 0xfc0007ff, 0x10000440, "vmx", "xenon"),
+    (Encoding::Vsubuwm, 0xfc0007ff, 0x10000480, "vmx", "xenon"),
+    (Encoding::Vaddubs, 0xfc0007ff, 0x10000200, "vmx", "xenon"),
+    (Encoding::Vadduhs, 0xfc0007ff, 0x10000240, "vmx", "xenon"),
+    (Encoding::Vadduws, 0xfc0007ff, 0x10000280, "vmx", "xenon"),
+    (Encoding::Vaddsbs, 0xfc0007ff, 0x10000300, "vmx", "xenon"),
+    (Encoding::Vaddshs, 0xfc0007ff, 0x10000340, "vmx", "xenon"),
+    (Encoding::Vaddsws, 0xfc0007ff, 0x10000380, "vmx", "xenon"),
+    (Encoding::Vsububs, 0xfc0007ff, 0x10000600, "vmx", "xenon"),
+    (Encoding::Vsubuhs, 0xfc0007ff, 0x10000640, "vmx", "xenon"),
+    (Encoding::Vsubuws, 0xfc0007ff, 0x10000680, "vmx", "xenon"),
+    (Encoding::Vsubsbs, 0xfc0007ff, 0x10000700, "vmx", "xenon"),
+    (Encoding::Vsubshs, 0xfc0007ff, 0x10000740, "vmx", "xenon"),
+    (Encoding::Vsubsws, 0xfc0007ff, 0x10000780, "vmx", "xenon"),
+    (Encoding::Vaddcuw, 0xfc0007ff, 0x10000180, "vmx", "xenon"),
+    (Encoding::Vsubcuw, 0xfc0007ff, 0x10000580, "vmx", "xenon"),
+    (Encoding::Vavgub, 0xfc0007ff, 0x10000402, "vmx", "xenon"),
+    (Encoding::Vavguh, 0xfc0007ff, 0x10000442, "vmx", "xenon"),
+    (Encoding::Vavguw, 0xfc0007ff, 0x10000482, "vmx", "xenon"),
+    (Encoding::Vavgsb, 0xfc0007ff, 0x10000502, "vmx", "xenon"),
+    (Encoding::Vavgsh, 0xfc0007ff, 0x10000542, "vmx", "xenon"),
+    (Encoding::Vavgsw, 0xfc0007ff, 0x10000582, "vmx", "xenon"),
+    (Encoding::Vmaxub, 0xfc0007ff, 0x10000002, "vmx", "xenon"),
+    (Encoding::Vmaxuh, 0xfc0007ff, 0x10000042, "vmx", "xenon"),
+    (Encoding::Vmaxuw, 0xfc0007ff, 0x10000082, "vmx", "xenon"),
+    (Encoding::Vmaxsb, 0xfc0007ff, 0x10000102, "vmx", "xenon"),
+    (Encoding::Vmaxsh, 0xfc0007ff, 0x10000142, "vmx", "xenon"),
+    (Encoding::Vmaxsw, 0xfc0007ff, 0x10000182, "vmx", "xenon"),
+    (Encoding::Vminub, 0xfc0007ff, 0x10000202, "vmx", "xenon"),
+    (Encoding::Vminuh, 0xfc0007ff, 0x10000242, "vmx", "xenon"),
+    (Encoding::Vminuw, 0xfc0007ff, 0x10000282, "vmx", "xenon"),
+    (Encoding::Vminsb, 0xfc0007ff, 0x10000302, "vmx", "xenon"),
+    (Encoding::Vminsh, 0xfc0007ff, 0x10000342, "vmx", "xenon"),
+    (Encoding::Vminsw, 0xfc0007ff, 0x10000382, "vmx", "xenon"),
+    (Encoding::Vslb, 0xfc0007ff, 0x10000104, "vmx", "xenon"),
+    (Encoding::Vslh, 0xfc0007ff, 0x10000144, "vmx", "xenon"),
+    (Encoding::Vslw, 0xfc0007ff, 0x10000184, "vmx", "xenon"),
+    (Encoding::Vsrb, 0xfc0007ff, 0x10000204, "vmx", "xenon"),
+    (Encoding::Vsrh, 0xfc0007ff, 0x10000244, "vmx", "xenon"),
+    (Encoding::Vsrw, 0xfc0007ff, 0x10000284, "vmx", "xenon"),
+    (Encoding::Vsrab, 0xfc0007ff, 0x10000304, "vmx", "xenon"),
+    (Encoding::Vsrah, 0xfc0007ff, 0x10000344, "vmx", "xenon"),
+    (Encoding::Vsraw, 0xfc0007ff, 0x10000384, "vmx", "xenon"),
+    (Encoding::Vrlb, 0xfc0007ff, 0x10000004, "vmx", "xenon"),
+    (Encoding::Vrlh, 0xfc0007ff, 0x10000044, "vmx", "xenon"),
+    (Encoding::Vrlw, 0xfc0007ff, 0x10000084, "vmx", "xenon"),
+    (Encoding::Vcmpequb, 0xfc0003ff, 0x10000006, "vmx", "xenon"),
+    (Encoding::Vcmpequh, 0xfc0003ff, 0x10000046, "vmx", "xenon"),
+    (Encoding::Vcmpequw, 0xfc0003ff, 0x10000086, "vmx", "xenon"),
+    (Encoding::Vcmpgtub, 0xfc0003ff, 0x10000206, "vmx", "xenon"),
+    (Encoding::Vcmpgtuh, 0xfc0003ff, 0x10000246, "vmx", "xenon"),
+    (Encoding::Vcmpgtuw, 0xfc0003ff, 0x10000286, "vmx", "xenon"),
+    (Encoding::Vcmpgtsb, 0xfc0003ff, 0x10000306, "vmx", "xenon"),
+    (Encoding::Vcmpgtsh, 0xfc0003ff, 0x10000346, "vmx", "xenon"),
+    (Encoding::Vcmpgtsw, 0xfc0003ff, 0x10000386, "vmx", "xenon"),
+    (Encoding::Vand, 0xfc0007ff, 0x10000404, "vmx", "xenon"),
+    (Encoding::Vandc, 0xfc0007ff, 0x10000444, "vmx", "xenon"),
+    (Encoding::Vor, 0xfc0007ff, 0x10000484, "vmx", "xenon"),
+    (Encoding::Vxor, 0xfc0007ff, 0x100004c4, "vmx", "xenon"),
+    (Encoding::Vnor, 0xfc0007ff, 0x10000504, "vmx", "xenon"),
+    (Encoding::Vsl, 0xfc0007ff, 0x100001c4, "vmx", "xenon"),
+    (Encoding::Vsr, 0xfc0007ff, 0x100002c4, "vmx", "xenon"),
+    (Encoding::Vslo, 0xfc0007ff, 0x1000040c, "vmx", "xenon"),
+    (Encoding::Vsro, 0xfc0007ff, 0x1000044c, "vmx", "xenon"),
+    (Encoding::Vmrghb, 0xfc0007ff, 0x1000000c, "vmx", "xenon"),
+    (Encoding::Vmrghh, 0xfc0007ff, 0x1000004c, "vmx", "xenon"),
+    (Encoding::Vmrghw, 0xfc0007ff, 0x1000008c, "vmx", "xenon"),
+    (Encoding::Vmrglb, 0xfc0007ff, 0x1000010c, "vmx", "xenon"),
+    (Encoding::Vmrglh, 0xfc0007ff, 0x1000014c, "vmx", "xenon"),
+    (Encoding::Vmrglw, 0xfc0007ff, 0x1000018c, "vmx", "xenon"),
+    (Encoding::Vspltb, 0xfc0007ff, 0x1000020c, "vmx", "xenon"),
+    (Encoding::Vsplth, 0xfc0007ff, 0x1000024c, "vmx", "xenon"),
+    (Encoding::Vspltw, 0xfc0007ff, 0x1000028c, "vmx", "xenon"),
+    (Encoding::Vspltisb, 0xfc00ffff, 0x1000030c, "vmx", "xenon"),
+    (Encoding::Vspltish, 0xfc00ffff, 0x1000034c, "vmx", "xenon"),
+    (Encoding::Vspltisw, 0xfc00ffff, 0x1000038c, "vmx", "xenon"),
+    (Encoding::Vperm, 0xfc00003f, 0x1000002b, "vmx", "xenon"),
+    (Encoding::Vsel, 0xfc00003f, 0x1000002a, "vmx", "xenon"),
+    (Encoding::Vsldoi, 0xfc00043f, 0x1000002c, "vmx", "xenon"),
+    (Encoding::Vpkuhum, 0xfc0007ff, 0x1000000e, "vmx", "xenon"),
+    (Encoding::Vpkuwum, 0xfc0007ff, 0x1000004e, "vmx", "xenon"),
+    (Encoding::Vpkuhus, 0xfc0007ff, 0x1000008e, "vmx", "xenon"),
+    (Encoding::Vpkuwus, 0xfc0007ff, 0x100000ce, "vmx", "xenon"),
+    (Encoding::Vpkshss, 0xfc0007ff, 0x1000018e, "vmx", "xenon"),
+    (Encoding::Vpkswss, 0xfc0007ff, 0x100001ce, "vmx", "xenon"),
+    (Encoding::Vpkshus, 0xfc0007ff, 0x1000010e, "vmx", "xenon"),
+    (Encoding::Vpkswus, 0xfc0007ff, 0x1000014e, "vmx", "xenon"),
+    (Encoding::Vpkpx, 0xfc0007ff, 0x1000030e, "vmx", "xenon"),
+    (Encoding::Vupkhsb, 0xfc1f07ff, 0x1000020e, "vmx", "xenon"),
+    (Encoding::Vupkhsh, 0xfc1f07ff, 0x1000024e, "vmx", "xenon"),
+    (Encoding::Vupklsb, 0xfc1f07ff, 0x1000028e, "vmx", "xenon"),
+    (Encoding::Vupklsh, 0xfc1f07ff, 0x100002ce, "vmx", "xenon"),
+    (Encoding::Vupkhpx, 0xfc1f07ff, 0x1000034e, "vmx", "xenon"),
+    (Encoding::Vupklpx, 0xfc1f07ff, 0x100003ce, "vmx", "xenon"),
+    (Encoding::Vmuleub, 0xfc0007ff, 0x10000208, "vmx", "xenon"),
+    (Encoding::Vmuleuh, 0xfc0007ff, 0x10000248, "vmx", "xenon"),
+    (Encoding::Vmulesb, 0xfc0007ff, 0x10000308, "vmx", "xenon"),
+    (Encoding::Vmulesh, 0xfc0007ff, 0x10000348, "vmx", "xenon"),
+    (Encoding::Vmuloub, 0xfc0007ff, 0x10000008, "vmx", "xenon"),
+    (Encoding::Vmulouh, 0xfc0007ff, 0x10000048, "vmx", "xenon"),
+    (Encoding::Vmulosb, 0xfc0007ff, 0x10000108, "vmx", "xenon"),
+    (Encoding::Vmulosh, 0xfc0007ff, 0x10000148, "vmx", "xenon"),
+    (Encoding::Vmhaddshs, 0xfc00003f, 0x10000020, "vmx", "xenon"),
+    (Encoding::Vmhraddshs, 0xfc00003f, 0x10000021, "vmx", "xenon"),
+    (Encoding::Vmladduhm, 0xfc00003f, 0x10000022, "vmx", "xenon"),
+    (Encoding::Vmsumubm, 0xfc00003f, 0x10000024, "vmx", "xenon"),
+    (Encoding::Vmsummbm, 0xfc00003f, 0x10000025, "vmx", "xenon"),
+    (Encoding::Vmsumuhm, 0xfc00003f, 0x10000026, "vmx", "xenon"),
+    (Encoding::Vmsumuhs, 0xfc00003f, 0x10000027, "vmx", "xenon"),
+    (Encoding::Vmsumshm, 0xfc00003f, 0x10000028, "vmx", "xenon"),
+    (Encoding::Vmsumshs, 0xfc00003f, 0x10000029, "vmx", "xenon"),
+    (Encoding::Vsum4ubs, 0xfc0007ff, 0x10000608, "vmx", "xenon"),
+    (Encoding::Vsum4sbs, 0xfc0007ff, 0x10000708, "vmx", "xenon"),
+    (Encoding::Vsum4shs, 0xfc0007ff, 0x10000648, "vmx", "xenon"),
+    (Encoding::Vsum2sws, 0xfc0007ff, 0x10000688, "vmx", "xenon"),
+    (Encoding::Vsumsws, 0xfc0007ff, 0x10000788, "vmx", "xenon"),
+    (Encoding::Mfvscr, 0xfc1fffff, 0x10000604, "vmx", "xenon"),
+    (Encoding::Mtvscr, 0xffff07ff, 0x10000644, "vmx", "xenon"),
+    (Encoding::Lvx, 0xfc0007ff, 0x7c0000ce, "vmxldst", "xenon"),
+    (Encoding::Lvxl, 0xfc0007ff, 0x7c0002ce, "vmxldst", "xenon"),
+    (Encoding::Lvebx, 0xfc0007ff, 0x7c00000e, "vmxldst", "xenon"),
+    (Encoding::Lvehx, 0xfc0007ff, 0x7c00004e, "vmxldst", "xenon"),
+    (Encoding::Lvewx, 0xfc0007ff, 0x7c00008e, "vmxldst", "xenon"),
+    (Encoding::Lvsl, 0xfc0007ff, 0x7c00000c, "vmxldst", "xenon"),
+    (Encoding::Lvsr, 0xfc0007ff, 0x7c00004c, "vmxldst", "xenon"),
+    (Encoding::Lvlx, 0xfc0007ff, 0x7c00040e, "vmxldst", "xenon"),
+    (Encoding::Lvlxl, 0xfc0007ff, 0x7c00060e, "vmxldst", "xenon"),
+    (Encoding::Lvrx, 0xfc0007ff, 0x7c00044e, "vmxldst", "xenon"),
+    (Encoding::Lvrxl, 0xfc0007ff, 0x7c00064e, "vmxldst", "xenon"),
+    (Encoding::Stvx, 0xfc0007ff, 0x7c0001ce, "vmxldst", "xenon"),
+    (Encoding::Stvxl, 0xfc0007ff, 0x7c0003ce, "vmxldst", "xenon"),
+    (Encoding::Stvebx, 0xfc0007ff, 0x7c00010e, "vmxldst", "xenon"),
+    (Encoding::Stvehx, 0xfc0007ff, 0x7c00014e, "vmxldst", "xenon"),
+    (Encoding::Stvewx, 0xfc0007ff, 0x7c00018e, "vmxldst", "xenon"),
+    (Encoding::Stvlx, 0xfc0007ff, 0x7c00050e, "vmxldst", "xenon"),
+    (Encoding::Stvlxl, 0xfc0007ff, 0x7c00070e, "vmxldst", "xenon"),
+    (Encoding::Stvrx, 0xfc0007ff, 0x7c00054e, "vmxldst", "xenon"),
+    (Encoding::Stvrxl, 0xfc0007ff, 0x7c00074e, "vmxldst", "xenon"),
 ];

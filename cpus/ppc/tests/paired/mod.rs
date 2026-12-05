@@ -490,14 +490,18 @@ fn paired_arithmetic() {
     assert_eq!(get(&c, 5), (1.5, 1.5), "lfs fills both halves on the 750");
 }
 
-/// Paired singles are the 750's: Xenon gives their opcodes to VMX.
+/// Paired singles are the 750's: Xenon gives their opcodes to VMX, so the
+/// word of `ps_add` is `vsel` there, and a VMX word is no instruction on
+/// the 750.
 #[test]
 fn paired_singles_are_not_on_xenon() {
     use relift_cpu_ppc::{DecodeError, Encoding, decode};
     let w = a_form(5, 1, 2, 0, 21);
     assert_eq!(decode(w, Profile::Gekko), Ok(Encoding::PsAdd));
+    assert_eq!(decode(w, Profile::Xenon), Ok(Encoding::Vsel));
+    let vand = 0x1001_1404;
     assert!(matches!(
-        decode(w, Profile::Xenon),
-        Err(DecodeError::NotOnProfile(_, Encoding::PsAdd))
+        decode(vand, Profile::Broadway),
+        Err(DecodeError::NotOnProfile(_, Encoding::Vand))
     ));
 }
