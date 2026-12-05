@@ -125,6 +125,7 @@ GBA_INC := $(CORE_INC) -Iguests/gba
 SMS_INC := $(CORE_INC) -Iguests/sms
 LINUX_INC := $(ARM64_INC) -Iguests/linux
 N64_INC := $(CORE_INC) -Iguests/n64
+PS1_INC := $(CORE_INC) -Iguests/ps1
 SM83_INC := $(CORE_INC) -Icpus/sm83/include -Icpus/sm83
 Z80_INC := $(CORE_INC) -Icpus/z80/include -Icpus/z80
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
@@ -190,6 +191,8 @@ SMSR_SRCS := $(wildcard guests/sms/run/*.c)
 SMSR_HDRS := $(Z80_HDRS) $(SMS_HDRS) $(wildcard guests/sms/run/*.h guests/sms/run/include/relift/sms/*.h)
 N64_SRCS := $(wildcard guests/n64/*.c)
 N64_HDRS := $(CORE_HDRS) $(wildcard guests/n64/*.h)
+PS1_SRCS := $(wildcard guests/ps1/*.c)
+PS1_HDRS := $(CORE_HDRS) $(wildcard guests/ps1/*.h)
 N64R_INC := $(MIPS_INC) -Icpus/rsp -Iguests/n64 -Iguests/n64/run -Iguests/n64/run/include
 N64R_SRCS := $(wildcard guests/n64/run/*.c)
 N64R_HDRS := $(MIPS_HDRS) $(RSP_HDRS) $(N64_HDRS) $(wildcard guests/n64/run/*.h guests/n64/run/include/relift/n64/*.h)
@@ -226,6 +229,7 @@ LINUX_TEST_SRCS := $(wildcard guests/linux/tests/*.c)
 SMS_TEST_SRCS := $(wildcard guests/sms/tests/*.c)
 SMS_TOOL_SRCS := $(wildcard guests/sms/tests/tool/*.c)
 N64_TEST_SRCS := $(wildcard guests/n64/tests/*.c)
+PS1_TEST_SRCS := $(wildcard guests/ps1/tests/*.c)
 N64R_TEST_SRCS := $(wildcard guests/n64/run/tests/*.c)
 NDSR_TEST_SRCS := $(wildcard guests/nds/run/tests/*.c)
 NDS_TEST_SRCS := $(wildcard guests/nds/tests/*.c)
@@ -271,6 +275,8 @@ SMS_TOOL_OBJS := $(call obj,$(SMS_TOOL_SRCS))
 SMSR_OBJS := $(call obj,$(SMSR_SRCS))
 N64_OBJS := $(call obj,$(N64_SRCS))
 N64_TEST_OBJS := $(call obj,$(N64_TEST_SRCS))
+PS1_OBJS := $(call obj,$(PS1_SRCS))
+PS1_TEST_OBJS := $(call obj,$(PS1_TEST_SRCS))
 N64R_OBJS := $(call obj,$(N64R_SRCS))
 N64R_TEST_OBJS := $(call obj,$(N64R_TEST_SRCS))
 NDSR_OBJS := $(call obj,$(NDSR_SRCS))
@@ -314,6 +320,7 @@ LINUX_LIB := $(BUILD)/librelift_linux.a
 SMS_LIB := $(BUILD)/librelift_sms.a
 SMSR_LIB := $(BUILD)/librelift_sms_run.a
 N64_LIB := $(BUILD)/librelift_n64.a
+PS1_LIB := $(BUILD)/librelift_ps1.a
 N64R_LIB := $(BUILD)/librelift_n64_run.a
 NDSR_LIB := $(BUILD)/librelift_nds_run.a
 NDS_LIB := $(BUILD)/librelift_nds.a
@@ -342,12 +349,13 @@ SMS_TESTS := $(BUILD)/sms_tests
 SMS_PSG_SCRIPT := $(BUILD)/sms_psg_script
 SMS_YM2413_SCRIPT := $(BUILD)/sms_ym2413_script
 N64_TESTS := $(BUILD)/n64_tests
+PS1_TESTS := $(BUILD)/ps1_tests
 N64R_TESTS := $(BUILD)/n64_run_tests
 NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -378,8 +386,8 @@ GBCMP := $(BUILD)/gb_devcmp$(EXE)
 
 .PHONY: host-check
 .PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter gdb-test sched-bench vk-present clean
-all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
-libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
+all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
+libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
 portable: $(PORTABLE)
 
 $(filter-out $(CORE_ASM_OBJS),$(CORE_OBJS)): $(BUILD)/obj/%.o: %.c $(CORE_HDRS)
@@ -526,6 +534,14 @@ $(N64_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(N64_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(N64_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
+$(PS1_OBJS): $(BUILD)/obj/%.o: %.c $(PS1_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PS1_INC) $(CFLAGS) -c $< -o $@
+
+$(PS1_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PS1_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PS1_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
 $(N64R_OBJS): $(BUILD)/obj/%.o: %.c $(N64R_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(N64R_INC) $(CFLAGS) -c $< -o $@
@@ -611,11 +627,12 @@ $(SMSR_LIB): $(SMSR_OBJS)
 $(LINUX_LIB): $(LINUX_OBJS)
 $(SMS_LIB): $(SMS_OBJS)
 $(N64_LIB): $(N64_OBJS)
+$(PS1_LIB): $(PS1_OBJS)
 $(N64R_LIB): $(N64R_OBJS)
 $(NDS_LIB): $(NDS_OBJS)
 $(NDSR_LIB): $(NDSR_OBJS)
 $(STATIC): $(RT_OBJS)
-$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC):
+$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC):
 	@rm -f $@
 	$(AR) rcs $@ $^
 
@@ -644,6 +661,7 @@ $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
 $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA_OBJS) $(GBAR_OBJS)
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
+$(PS1_TESTS): $(PS1_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PS1_OBJS)
 $(N64R_TESTS): $(N64R_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS) $(RSP_OBJS) $(N64_OBJS) $(N64R_OBJS)
 $(NDS_TESTS): $(NDS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS)
 $(NDSR_TESTS): $(NDSR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS) $(NDSR_OBJS)
@@ -727,7 +745,7 @@ test-portable: $(PORTABLE)
 	$(abspath $(CRASH_TEST))
 	$(abspath $(FIBER_TESTS))
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
 
 test: export RELIFT_VIDEO := headless
 test: export RELIFT_REPORT_DIR := $(abspath $(BUILD))/reports

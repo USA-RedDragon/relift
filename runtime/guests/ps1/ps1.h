@@ -1,0 +1,138 @@
+/**
+ * @file ps1.h
+ * @brief The PlayStation machine's physical memory map over the core only:
+ * main RAM (2 MiB, mirrored four times in the first 8 MiB), the expansion
+ * region 1, the scratchpad (1 KiB), the I/O window with the memory control
+ * registers, expansion region 2, the BIOS ROM (512 KiB) and the cache
+ * control register at 0xFFFE0130, and the segment translation of the
+ * R3000A's virtual addresses (KUSEG, KSEG0, KSEG1 and KSEG2, with the
+ * user-mode address check).
+ *
+ * The machine knows no CPU. The run layer asks rl_ps1_translate for a
+ * physical address and passes the access to rl_ps1_read or rl_ps1_write,
+ * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
+ * into the I/O window through rl_ps1_set_io. Memory is little-endian.
+ *
+ * Facts: psx-spx "Memory Map", "Memory Control" and "Cache Control".
+ */
+#ifndef RELIFT_PS1_H
+#define RELIFT_PS1_H
+
+#include <relift/abi_core.h>
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief Bytes of main RAM. */
+#define RL_PS1_RAM_SIZE 0x200000u
+/** @brief Bytes of the RAM window: RAM repeats every RL_PS1_RAM_SIZE bytes inside it. */
+#define RL_PS1_RAM_WINDOW 0x800000u
+/** @brief Bytes of the scratchpad. */
+#define RL_PS1_SCRATCH_SIZE 0x400u
+/** @brief Bytes of the BIOS ROM. */
+#define RL_PS1_BIOS_SIZE 0x80000u
+
+/** @brief The physical addresses of the map. */
+enum {
+    RL_PS1_EXP1_BASE = 0x1F000000u,
+    RL_PS1_EXP1_END = 0x1F800000u,
+    RL_PS1_SCRATCH_BASE = 0x1F800000u,
+    RL_PS1_IO_BASE = 0x1F801000u,
+    RL_PS1_IO_END = 0x1F802000u,
+    RL_PS1_EXP2_BASE = 0x1F802000u,
+    RL_PS1_EXP2_END = 0x1F804000u,
+    RL_PS1_BIOS_BASE = 0x1FC00000u,
+    RL_PS1_BIOS_END = 0x1FC80000u,
+    /** @brief Where the cache control register is, in KSEG2. */
+    RL_PS1_CACHE_CTRL = 0xFFFE0130u,
+    /** @brief The memory control registers at the start of the I/O window (base addresses and delays). */
+    RL_PS1_MC1_FIRST = 0x1F801000u,
+    RL_PS1_MC1_LAST = 0x1F801023u,
+    /** @brief RAM_SIZE, memory control 2. */
+    RL_PS1_RAM_SIZE_REG = 0x1F801060u,
+};
+
+/** @brief The outcome of a translation. */
+typedef enum rl_ps1_xlat {
+    /** @brief Translated: the physical address is set. */
+    RL_PS1_XLAT_OK,
+    /** @brief User mode used an address of KSEG0, KSEG1 or KSEG2: address error. */
+    RL_PS1_XLAT_ADDRESS,
+    /** @brief No device answers there: bus error. */
+    RL_PS1_XLAT_BUS,
+} rl_ps1_xlat;
+
+/**
+ * @brief Translates a virtual address. user is Status.KUc: in user mode only
+ * KUSEG is allowed. KUSEG, KSEG0 and KSEG1 reach the same physical space
+ * (the top three bits are dropped for KSEG0 and KSEG1, which the scratchpad
+ * does not answer in KSEG1); in KSEG2 only RL_PS1_CACHE_CTRL exists and it
+ * is returned unchanged. A physical address no region answers (at or above
+ * 0x20000000, or a hole of the map) is a bus error.
+ */
+RL_RUNTIME_API rl_ps1_xlat rl_ps1_translate(uint32_t vaddr, bool user, uint32_t *paddr);
+
+/** @brief The machine; opaque. */
+typedef struct rl_ps1 rl_ps1;
+
+/** @brief A machine with zeroed RAM and scratchpad, the BIOS ROM empty (all bytes 0xFF), RAM_SIZE and the delay registers at their reset values, or NULL. */
+RL_RUNTIME_API rl_ps1 *rl_ps1_create(void);
+/** @brief Frees the machine. */
+RL_RUNTIME_API void rl_ps1_destroy(rl_ps1 *m);
+/** @brief RAM, RL_PS1_RAM_SIZE bytes: the base lifted code addresses physical memory from for 0 up to the size. */
+RL_RUNTIME_API uint8_t *rl_ps1_ram(rl_ps1 *m);
+/** @brief The scratchpad, RL_PS1_SCRATCH_SIZE bytes. */
+RL_RUNTIME_API uint8_t *rl_ps1_scratch(rl_ps1 *m);
+/** @brief Copies up to RL_PS1_BIOS_SIZE bytes into the BIOS ROM (the rest stays 0xFF). The caller supplies them; relift ships none. */
+RL_RUNTIME_API void rl_ps1_set_bios(rl_ps1 *m, const uint8_t *bytes, size_t len);
+
+/**
+ * @brief The devices of the I/O window and of expansion region 2: one pair
+ * of hooks for the addresses of RL_PS1_IO_BASE up to RL_PS1_EXP2_END that
+ * the machine does not answer itself (the memory control registers and
+ * RAM_SIZE are the machine's).
+ * read gives the value of size 1, 2 or 4 bytes at paddr, write takes it.
+ * Without hooks a read gives 0 and a write is dropped.
+ */
+typedef struct rl_ps1_io {
+    uint32_t (*read)(void *user, uint32_t paddr, uint32_t size);
+    void (*write)(void *user, uint32_t paddr, uint32_t size, uint32_t value);
+    void *user;
+} rl_ps1_io;
+/** @brief Installs the I/O hooks. */
+RL_RUNTIME_API void rl_ps1_set_io(rl_ps1 *m, const rl_ps1_io *io);
+
+/**
+ * @brief Status.IsC, the isolate cache bit: while set, loads and stores of
+ * the CPU go to the data cache and not to the bus, and the machine drops
+ * stores to RAM, scratchpad and the I/O window (the BIOS cache flush
+ * relies on it); a load reads 0.
+ */
+RL_RUNTIME_API void rl_ps1_set_isolated(rl_ps1 *m, bool isolated);
+
+/**
+ * @brief A CPU load of size 1, 2 or 4 bytes at physical address paddr (or
+ * RL_PS1_CACHE_CTRL). Returns false for a bus error. The value is
+ * zero-extended; the caller sign-extends.
+ */
+RL_RUNTIME_API bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value);
+/** @brief A CPU store of size 1, 2 or 4 bytes. Returns false for a bus error. */
+RL_RUNTIME_API bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value);
+
+/** @brief The cache control register (0xFFFE0130). */
+RL_RUNTIME_API uint32_t rl_ps1_cache_control(const rl_ps1 *m);
+
+/** @brief Counters for tests and --stats. */
+typedef struct rl_ps1_stats {
+    /** @brief Stores dropped by cache isolation. */
+    uint64_t isolated_stores;
+    /** @brief Stores to the BIOS ROM (dropped). */
+    uint64_t rom_stores;
+    /** @brief Reads and writes of the I/O window no hook was installed for. */
+    uint64_t io_unhandled;
+} rl_ps1_stats;
+/** @brief The counters. */
+RL_RUNTIME_API const rl_ps1_stats *rl_ps1_get_stats(const rl_ps1 *m);
+
+#endif

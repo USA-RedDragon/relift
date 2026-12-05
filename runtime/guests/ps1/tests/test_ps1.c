@@ -1,0 +1,222 @@
+/**
+ * @file test_ps1.c
+ * @brief The PlayStation memory map: segment translation and its address
+ * and bus errors, RAM and its mirrors, the scratchpad (not in KSEG1), the
+ * memory control registers with their reset values, the expansion region,
+ * the BIOS ROM, the I/O hooks, cache isolation and the cache control
+ * register.
+ */
+#include "runner.h"
+
+#include "ps1.h"
+
+static uint32_t xl(uint32_t v, bool user, rl_ps1_xlat *r)
+{
+    uint32_t p = 0xDEADBEEFu;
+    *r = rl_ps1_translate(v, user, &p);
+    return p;
+}
+
+TEST(segments_translate)
+{
+    rl_ps1_xlat r;
+    CHECK_EQ(xl(0x00001234u, false, &r), 0x1234u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    CHECK_EQ(xl(0x80001234u, false, &r), 0x1234u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    CHECK_EQ(xl(0xA0001234u, false, &r), 0x1234u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    CHECK_EQ(xl(0xBFC00000u, false, &r), 0x1FC00000u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    CHECK_EQ(xl(0x9F800010u, false, &r), 0x1F800010u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    xl(0xBF800010u, false, &r);
+    CHECK_EQ(r, RL_PS1_XLAT_BUS);
+    CHECK_EQ(xl(0xBF801070u, false, &r), 0x1F801070u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    CHECK_EQ(xl(0xFFFE0130u, false, &r), 0xFFFE0130u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    xl(0xFFFE0134u, false, &r);
+    CHECK_EQ(r, RL_PS1_XLAT_BUS);
+    xl(0xC0000000u, false, &r);
+    CHECK_EQ(r, RL_PS1_XLAT_BUS);
+    xl(0x20000000u, false, &r);
+    CHECK_EQ(r, RL_PS1_XLAT_BUS);
+}
+
+TEST(user_mode_stays_in_kuseg)
+{
+    rl_ps1_xlat r;
+    CHECK_EQ(xl(0x00400000u, true, &r), 0x400000u);
+    CHECK_EQ(r, RL_PS1_XLAT_OK);
+    xl(0x80000000u, true, &r);
+    CHECK_EQ(r, RL_PS1_XLAT_ADDRESS);
+    xl(0xA0000000u, true, &r);
+    CHECK_EQ(r, RL_PS1_XLAT_ADDRESS);
+    xl(0xFFFE0130u, true, &r);
+    CHECK_EQ(r, RL_PS1_XLAT_ADDRESS);
+}
+
+TEST(ram_mirrors_four_times)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x00000100u, 4, 0x11223344u));
+    uint32_t v = 0;
+    for (uint32_t k = 0; k < 4; k++) {
+        CHECK(rl_ps1_read(m, 0x00000100u + k * RL_PS1_RAM_SIZE, 4, &v));
+        CHECK_EQ(v, 0x11223344u);
+    }
+    CHECK(rl_ps1_write(m, 0x00600100u, 1, 0xAB));
+    CHECK(rl_ps1_read(m, 0x00000100u, 4, &v));
+    CHECK_EQ(v, 0x112233ABu);
+    CHECK(!rl_ps1_read(m, 0x00800000u, 4, &v));
+    CHECK(!rl_ps1_write(m, 0x00800000u, 4, 0));
+    CHECK_EQ(rl_ps1_ram(m)[0x100], 0xAB);
+    CHECK_EQ(rl_ps1_ram(m)[0x103], 0x11);
+    CHECK(rl_ps1_read(m, 0x00000102u, 2, &v));
+    CHECK_EQ(v, 0x1122u);
+    rl_ps1_destroy(m);
+}
+
+TEST(scratchpad_is_1k)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, RL_PS1_SCRATCH_BASE + 0x3FC, 4, 0xCAFEF00Du));
+    uint32_t v = 0;
+    CHECK(rl_ps1_read(m, RL_PS1_SCRATCH_BASE + 0x3FC, 4, &v));
+    CHECK_EQ(v, 0xCAFEF00Du);
+    CHECK_EQ(rl_ps1_scratch(m)[0x3FC], 0x0D);
+    CHECK(!rl_ps1_read(m, RL_PS1_SCRATCH_BASE + 0x400, 4, &v));
+    rl_ps1_destroy(m);
+}
+
+TEST(memory_control_resets_and_holds)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    uint32_t v = 0;
+    CHECK(rl_ps1_read(m, 0x1F801000u, 4, &v));
+    CHECK_EQ(v, 0x1F000000u);
+    CHECK(rl_ps1_read(m, 0x1F801004u, 4, &v));
+    CHECK_EQ(v, 0x1F802000u);
+    CHECK(rl_ps1_read(m, 0x1F801020u, 4, &v));
+    CHECK_EQ(v, 0x00031125u);
+    CHECK(rl_ps1_read(m, RL_PS1_RAM_SIZE_REG, 4, &v));
+    CHECK_EQ(v, 0x00000B88u);
+    CHECK(rl_ps1_write(m, RL_PS1_RAM_SIZE_REG, 4, 0x00000888u));
+    CHECK(rl_ps1_read(m, RL_PS1_RAM_SIZE_REG, 4, &v));
+    CHECK_EQ(v, 0x00000888u);
+    CHECK(rl_ps1_write(m, 0x1F801008u + 1, 1, 0x5A));
+    CHECK(rl_ps1_read(m, 0x1F801008u, 4, &v));
+    CHECK_EQ(v, 0x00135A3Fu);
+    CHECK(rl_ps1_read(m, 0x1F801009u, 1, &v));
+    CHECK_EQ(v, 0x5Au);
+    rl_ps1_destroy(m);
+}
+
+TEST(expansion_and_bios)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    uint32_t v = 0;
+    CHECK(rl_ps1_read(m, RL_PS1_EXP1_BASE, 4, &v));
+    CHECK_EQ(v, 0xFFFFFFFFu);
+    CHECK(rl_ps1_read(m, RL_PS1_EXP1_BASE + 1, 1, &v));
+    CHECK_EQ(v, 0xFFu);
+    CHECK(rl_ps1_write(m, RL_PS1_EXP1_BASE, 4, 0));
+    CHECK(rl_ps1_read(m, RL_PS1_BIOS_BASE, 4, &v));
+    CHECK_EQ(v, 0xFFFFFFFFu);
+    const uint8_t rom[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    rl_ps1_set_bios(m, rom, sizeof rom);
+    CHECK(rl_ps1_read(m, RL_PS1_BIOS_BASE + 4, 4, &v));
+    CHECK_EQ(v, 0x08070605u);
+    CHECK(rl_ps1_write(m, RL_PS1_BIOS_BASE, 4, 0));
+    CHECK(rl_ps1_read(m, RL_PS1_BIOS_BASE, 4, &v));
+    CHECK_EQ(v, 0x04030201u);
+    CHECK_EQ(rl_ps1_get_stats(m)->rom_stores, 1);
+    CHECK(rl_ps1_read(m, RL_PS1_BIOS_END - 4, 4, &v));
+    CHECK_EQ(v, 0xFFFFFFFFu);
+    CHECK(!rl_ps1_read(m, RL_PS1_BIOS_END, 4, &v));
+    rl_ps1_destroy(m);
+}
+
+static struct {
+    uint32_t addr;
+    uint32_t size;
+    uint32_t value;
+    int reads;
+} hk;
+
+static uint32_t hook_read(void *user, uint32_t paddr, uint32_t size)
+{
+    (void)user;
+    hk.reads++;
+    hk.addr = paddr;
+    hk.size = size;
+    return 0x1234u;
+}
+
+static void hook_write(void *user, uint32_t paddr, uint32_t size, uint32_t value)
+{
+    (void)user;
+    hk.addr = paddr;
+    hk.size = size;
+    hk.value = value;
+}
+
+TEST(io_window_goes_to_the_hooks)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    uint32_t v = 7;
+    CHECK(rl_ps1_read(m, 0x1F801070u, 4, &v));
+    CHECK_EQ(v, 0u);
+    CHECK_EQ(rl_ps1_get_stats(m)->io_unhandled, 1);
+    rl_ps1_io io = {hook_read, hook_write, NULL};
+    rl_ps1_set_io(m, &io);
+    CHECK(rl_ps1_read(m, 0x1F801070u, 2, &v));
+    CHECK_EQ(v, 0x1234u);
+    CHECK_EQ(hk.addr, 0x1F801070u);
+    CHECK_EQ(hk.size, 2);
+    CHECK(rl_ps1_write(m, 0x1F801810u, 4, 0xE1000000u));
+    CHECK_EQ(hk.addr, 0x1F801810u);
+    CHECK_EQ(hk.value, 0xE1000000u);
+    CHECK(rl_ps1_write(m, 0x1F802041u, 1, 0x0F));
+    CHECK_EQ(hk.addr, 0x1F802041u);
+    CHECK_EQ(hk.size, 1);
+    CHECK_EQ(hk.reads, 2 - 1);
+    CHECK(!rl_ps1_read(m, RL_PS1_EXP2_END, 4, &v));
+    rl_ps1_destroy(m);
+}
+
+TEST(isolation_drops_stores_and_reads_zero)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x100, 4, 0x55555555u));
+    rl_ps1_set_isolated(m, true);
+    CHECK(rl_ps1_write(m, 0x100, 4, 0xAAAAAAAAu));
+    uint32_t v = 9;
+    CHECK(rl_ps1_read(m, 0x100, 4, &v));
+    CHECK_EQ(v, 0u);
+    CHECK_EQ(rl_ps1_get_stats(m)->isolated_stores, 1);
+    rl_ps1_set_isolated(m, false);
+    CHECK(rl_ps1_read(m, 0x100, 4, &v));
+    CHECK_EQ(v, 0x55555555u);
+    rl_ps1_destroy(m);
+}
+
+TEST(cache_control_register)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK_EQ(rl_ps1_cache_control(m), 0u);
+    CHECK(rl_ps1_write(m, RL_PS1_CACHE_CTRL, 4, 0x0001E988u));
+    uint32_t v = 0;
+    CHECK(rl_ps1_read(m, RL_PS1_CACHE_CTRL, 4, &v));
+    CHECK_EQ(v, 0x0001E988u);
+    CHECK_EQ(rl_ps1_cache_control(m), 0x0001E988u);
+    rl_ps1_destroy(m);
+}
