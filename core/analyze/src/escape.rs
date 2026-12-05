@@ -59,6 +59,11 @@ struct V {
     sp: bool,
     link: bool,
     konst: bool,
+    /// The value is the entry stack pointer plus this many bytes, exactly
+    /// (modulo 2^64).
+    off: Option<u64>,
+    /// The constant value, when `konst` and it fits 64 bits.
+    k: Option<u64>,
 }
 
 impl V {
@@ -67,6 +72,8 @@ impl V {
             sp: self.sp && o.sp,
             link: self.link || o.link,
             konst: false,
+            off: if self.off == o.off { self.off } else { None },
+            k: None,
         }
     }
 }
@@ -80,15 +87,16 @@ struct Summary {
     tails: Vec<u64>,
 }
 
-fn state_after(b: &Block, entry: &[V], sum: &mut Summary) -> Vec<V> {
+fn state_after(b: &Block, entry: &[V], sum: &mut Summary, on_stack: bool) -> Vec<V> {
     let b = &relift_ir::simplify(b);
     let mut vals: Vec<V> = Vec::with_capacity(b.insts.len());
     let mut sets: Vec<(usize, V)> = Vec::new();
     for inst in &b.insts {
         let get = |v: relift_ir::Value| vals.get(v.index()).copied().unwrap_or_default();
         let v = match &inst.op {
-            Op::Const(_) => V {
+            Op::Const(c) => V {
                 konst: true,
+                k: u64::try_from(c.get()).ok(),
                 ..V::default()
             },
             Op::Get(r) => entry.get(usize::from(r.0)).copied().unwrap_or_default(),
@@ -98,13 +106,32 @@ fn state_after(b: &Block, entry: &[V], sum: &mut Summary) -> Vec<V> {
             }
             Op::Bin(op @ (BinOp::Add | BinOp::Sub), x, y) => {
                 let (x, y) = (get(*x), get(*y));
+                let off = match (op, x.off, y.k, x.k, y.off) {
+                    (BinOp::Add, Some(o), Some(k), _, _) | (BinOp::Add, _, _, Some(k), Some(o)) => {
+                        Some(o.wrapping_add(k))
+                    }
+                    (BinOp::Sub, Some(o), Some(k), _, _) => Some(o.wrapping_sub(k)),
+                    _ => None,
+                };
+                let bits = inst.width.map_or(64, |w| w.bits());
+                let off = off.map(|o| if bits >= 64 { o } else { o & ((1 << bits) - 1) });
                 V {
                     sp: (x.sp && y.konst) || (*op == BinOp::Add && y.sp && x.konst),
                     link: x.link || y.link,
                     konst: x.konst && y.konst,
+                    off,
+                    k: None,
                 }
             }
-            Op::Ext(_, x) | Op::Extract(x, 0) => get(*x),
+            Op::Load { addr, .. } if on_stack && get(*addr).off == Some(0) => V {
+                link: true,
+                ..V::default()
+            },
+            Op::Ext(_, x) | Op::Extract(x, 0) => V {
+                off: None,
+                k: None,
+                ..get(*x)
+            },
             Op::Store { addr, value, .. } => {
                 if get(*value).link && !get(*addr).sp {
                     sum.escapes = true;
@@ -121,7 +148,11 @@ fn state_after(b: &Block, entry: &[V], sum: &mut Summary) -> Vec<V> {
     let mut out = entry.to_vec();
     for (r, v) in sets {
         if r < out.len() {
-            out[r] = V { konst: false, ..v };
+            out[r] = V {
+                konst: false,
+                k: None,
+                ..v
+            };
         }
     }
     out
@@ -140,7 +171,9 @@ fn summarize(
     let mut start = vec![V::default(); regs];
     if let Some(s) = sp.filter(|&s| s < regs) {
         start[s].sp = true;
+        start[s].off = Some(0);
     }
+    let on_stack = fe.return_on_stack();
     if let Some(l) = link.filter(|&l| l < regs) {
         start[l].link = true;
     }
@@ -154,7 +187,7 @@ fn summarize(
         };
         let entry = states[&pc].clone();
         let mut local = Summary::default();
-        let mut out = state_after(b, &entry, &mut local);
+        let mut out = state_after(b, &entry, &mut local, on_stack);
         sum.escapes |= local.escapes;
         let mut next: Vec<u64> = Vec::new();
         match (b.exit.flow, b.exit.next) {
@@ -173,6 +206,16 @@ fn summarize(
                             link: v.link,
                             ..V::default()
                         };
+                    } else if on_stack && Some(r) == sp {
+                        // The callee's return pops the address the call pushed.
+                        let bits = b.addr_width.bits();
+                        let bytes = u64::from(bits / 8);
+                        let mask = if bits >= 64 {
+                            u64::MAX
+                        } else {
+                            (1 << bits) - 1
+                        };
+                        v.off = v.off.map(|o| o.wrapping_add(bytes) & mask);
                     }
                 }
                 next.push(ret);
@@ -249,9 +292,12 @@ pub fn return_escapes(fe: &dyn Frontend, module: &Module, a: &Analysis) -> Escap
 /// as going to the function the slot is bound to, so a `setjmp` in one
 /// library makes the code after its call in another a resume point.
 pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Escapes> {
-    if fe.link_register().is_none() {
+    if fe.link_register().is_none() && !fe.return_on_stack() {
         return vec![Escapes::default(); mods.len()];
     }
+    // Without a landing-pad resume the code after a call to an escaper is
+    // reached as a function of its own, as a continuation is.
+    let pads = fe.pad_resume().is_some();
     let known: BTreeSet<u64> = mods
         .iter()
         .flat_map(|m| m.analysis.functions.keys().copied())
@@ -321,7 +367,7 @@ pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Esca
                         if is_known(ret) {
                             continue;
                         }
-                        if escapers.contains(&g) {
+                        if escapers.contains(&g) || !pads {
                             out.continuations.insert(ret);
                         } else {
                             out.resume_points.push((g, ret));
@@ -332,7 +378,7 @@ pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Esca
                     if !escapers.contains(&t) || is_known(ret) {
                         continue;
                     }
-                    if escapers.contains(&g) {
+                    if escapers.contains(&g) || !pads {
                         out.continuations.insert(ret);
                     } else {
                         out.resume_points.push((g, ret));

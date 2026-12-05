@@ -132,8 +132,11 @@ pub(crate) fn code_addresses(
                     sets.push((*r, k));
                 }
                 Op::Store { value, .. } => {
+                    // A call that pushes its return address (x86) takes no
+                    // code address, as one that sets a link register does not.
                     if let Some(a) = get(value).and_then(is_addr)
                         && !(pc_get && a == end)
+                        && Some(a) != ret
                     {
                         out.insert(a);
                     }

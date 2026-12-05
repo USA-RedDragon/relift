@@ -88,6 +88,10 @@ impl Frontend for X86 {
         vec![regs::EBX, regs::ESP, regs::EBP, regs::ESI, regs::EDI]
     }
 
+    fn return_on_stack(&self) -> bool {
+        true
+    }
+
     fn bookkeeping(&self) -> Vec<Reg> {
         vec![regs::FIP, regs::FOP, regs::FDP]
     }

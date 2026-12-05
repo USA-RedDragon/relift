@@ -97,6 +97,10 @@ impl Frontend for X64 {
         ]
     }
 
+    fn return_on_stack(&self) -> bool {
+        true
+    }
+
     fn bookkeeping(&self) -> Vec<Reg> {
         vec![regs::FIP, regs::FOP, regs::FDP]
     }
