@@ -8,6 +8,9 @@
 #include "runner.h"
 
 #include <pthread.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <time.h>
 
 enum {
@@ -114,4 +117,36 @@ TEST(signal_all_wakes_every_waiter)
     }
     CHECK_EQ(mac_sem_count(a), 0);
     mac_sem_destroy(a);
+}
+
+static int brk_status(uint32_t imm)
+{
+    pid_t p = fork();
+    if (p == 0) {
+        _exit(mac_brk(NULL, NULL, imm) == -1 ? 0 : 1);
+    }
+    int st = 0;
+    waitpid(p, &st, 0);
+    return st;
+}
+
+TEST(brk_in_xnus_fatal_range_kills_with_sigkill_like_the_mac)
+{
+    for (uint32_t imm = 0xB000; imm <= 0xBFFF; imm += 0x522) {
+        int st = brk_status(imm);
+        CHECK(WIFSIGNALED(st));
+        CHECK_EQ(WTERMSIG(st), SIGKILL);
+    }
+    int last = brk_status(0xBFFF);
+    CHECK(WIFSIGNALED(last));
+    CHECK_EQ(WTERMSIG(last), SIGKILL);
+}
+
+TEST(brk_outside_the_range_is_left_to_the_stop_report)
+{
+    for (uint32_t imm = 0; imm < 0x10000; imm += 0x1111)
+        if (imm < 0xB000 || imm > 0xBFFF)
+            CHECK_EQ(mac_brk(NULL, NULL, imm), -1);
+    CHECK_EQ(mac_brk(NULL, NULL, 0xAFFF), -1);
+    CHECK_EQ(mac_brk(NULL, NULL, 0xC000), -1);
 }

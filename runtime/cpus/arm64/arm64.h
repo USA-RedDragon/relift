@@ -53,6 +53,13 @@ RL_RUNTIME_API int rl_arm64_trampoline(void);
 typedef int rl_arm64_safepoint_hook(rl_ctx *c, uint8_t *mem);
 /** @brief Sets the safe point hook; without one a safe point only clears the budget. */
 RL_RUNTIME_API void rl_arm64_set_safepoint_hook(rl_arm64_safepoint_hook *hook);
+/**
+ * @brief The guest layer's answer to BRK #imm, for an immediate its OS gives a meaning of its own: a status for
+ * rl_brk to return, or -1 to leave the breakpoint to rl_brk's stop report.
+ */
+typedef int rl_arm64_brk_hook(rl_ctx *c, uint8_t *mem, uint32_t imm);
+/** @brief Sets the BRK hook; without one every BRK is a stop report. */
+RL_RUNTIME_API void rl_arm64_set_brk_hook(rl_arm64_brk_hook *hook);
 /** @brief Saves and clears the host FP flags at a runtime entry that may do host FP work, in flag mode. */
 static inline uint32_t rl_arm64_flags_enter(void)
 {

@@ -394,6 +394,7 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
     if (map_cache(p) != 0 || map_program(p) != 0)
         return 1;
     mac_commpage();
+    rl_arm64_set_brk_hook(mac_brk);
     for (int i = 0; i < 3; i++) {
         mac.fds[i].used = true;
         mac.fds[i].host = i;

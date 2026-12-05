@@ -150,6 +150,17 @@ extern const uint64_t mac_cpu_commpage_features;
  */
 bool mac_cpu_sysctl(const char *name, const void **v, uint32_t *size);
 
+/** @brief The signal numbers the layer ends a process with (the same on macOS, Linux and BSD hosts). */
+#define MAC_SIGKILL 9
+/** @brief abort_with_payload ends the process with SIGABRT (xnu's exit_with_reason). */
+#define MAC_SIGABRT 6
+
+/** @brief Ends the process by signal sig, as the kernel ends it on the Mac (die.c); returns only if it cannot. */
+void mac_die_by_signal(int sig);
+
+/** @brief The BRK hook (die.c): kills the process for xnu's fatal BRK range, -1 for any other immediate. */
+int mac_brk(rl_ctx *c, uint8_t *mem, uint32_t imm);
+
 /** @brief Fills the commpage. */
 void mac_commpage(void);
 

@@ -654,9 +654,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
             mac_get_str(why, at, sizeof why);
         rl_log(RL_LOG_ERROR, "macos", "the guest aborts: namespace %llu, code 0x%llx: %s", (unsigned long long)(nr == 521 ? a[0] : a[1]),
                (unsigned long long)(nr == 521 ? a[1] : a[2]), why[0] ? why : "(no reason given)");
-        fflush(stdout);
+        mac_die_by_signal(MAC_SIGABRT);
         *pend = 1;
-        return rl_pend_exit_process(c, 128 + 6), 0;
+        return rl_pend_exit_process(c, 128 + MAC_SIGABRT), 0;
     }
     default:
         if (rl_report_unknown(0x4253440000000000ull | nr, "macos", "system call %u (%s) is not implemented (returns ENOSYS)", nr,
