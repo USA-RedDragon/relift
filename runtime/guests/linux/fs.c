@@ -1220,6 +1220,12 @@ static int64_t sys_ioctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EBADF;
     if (lx_arch_word == 4 && !lx_guest_big && lx_alsa_request((uint32_t)a[1]))
         return lx_alsa_ioctl(h, mem, (uint32_t)a[1], a[2]);
+    uint32_t type = (uint32_t)a[1] >> 8 & 0xFFu;
+    if (lx_guest_big && (type == 'A' || type == 'U')) {
+        rl_log(RL_LOG_WARN, "linux", "ioctl 0x%08x: ALSA requests of a big-endian guest are not translated (GAPS.md); ENOTTY",
+               (uint32_t)a[1]);
+        return -L_ENOTTY;
+    }
     switch ((uint32_t)a[1]) {
     case L_TIOCGWINSZ: {
         uint16_t ws[4];

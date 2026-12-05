@@ -181,8 +181,10 @@ static int64_t sys_socket(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int type = (int)a[1];
     if (type & ~(0xf | G_SOCK_NONBLOCK | G_SOCK_CLOEXEC))
         return -L_EINVAL;
-    if (lx_guest_big && a[0] == G_AF_NETLINK)
+    if (lx_guest_big && a[0] == G_AF_NETLINK) {
+        rl_log(RL_LOG_WARN, "linux", "socket(AF_NETLINK): netlink messages of a big-endian guest are not translated (GAPS.md); EAFNOSUPPORT");
         return -L_EAFNOSUPPORT;
+    }
     int64_t h = hio_socket((int)a[0], type, (int)a[2]);
     return h < 0 ? h : lx_fd_install((int)h, (type & G_SOCK_CLOEXEC) != 0);
 }
