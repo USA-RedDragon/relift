@@ -12,6 +12,7 @@
  */
 #include "mac_priv.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -24,6 +25,15 @@ enum {
     HOST_PRIORITY_INFO = 5,
     SEMAPHORE_CREATE = 3418,
     MACH_VM_MAP = 4811,
+    RECLAIM_ALLOCATE = 4822,
+    RESTARTABLE_REGISTER = 8000,
+    KERN_FAILURE = 5,
+    KERN_NOT_SUPPORTED = 46,
+    KERN_RESOURCE_SHORTAGE = 6,
+    RR_RANGES_MAX = 64,
+    RR_OFFSET_MAX = 4096,
+    RECLAIM_HEADER = 112,
+    RECLAIM_ENTRY = 16,
     KERN_NO_SPACE = 3,
     SEMAPHORE_DESTROY = 3419,
     CLOCK_GET_TIME = 1000,
@@ -122,11 +132,98 @@ static uint32_t vm_map(uint64_t buf, uint32_t local, int32_t id)
     return 44;
 }
 
+/** @brief VM_RECLAIM_RESOURCE_SHORTAGE (err_vm | err_sub(1) | 6): the task already has a ring. */
+#define VM_RECLAIM_RESOURCE_SHORTAGE 0x20004006
+
+/** @brief The restartable ranges the task registered (osfmk/kern/restartable.c), sorted by location. */
+typedef struct mac_rr {
+    uint64_t location;
+    uint16_t length;
+    uint16_t recovery_offs;
+    uint32_t flags;
+} mac_rr;
+
+static mac_rr g_rr[RR_RANGES_MAX];
+static uint32_t g_rr_count;
+static uint64_t g_reclaim_ring;
+
+static int rr_cmp(const void *a, const void *b)
+{
+    uint64_t x = ((const mac_rr *)a)->location, y = ((const mac_rr *)b)->location;
+    return x < y ? -1 : x > y;
+}
+
+/**
+ * @brief task_restartable_ranges_register (task routine 8000) as xnu's release kernel answers it: the ranges (inline:
+ * count at 32, 16-byte ranges from 36) are validated as _ranges_validate does, registered once (a second call, or a
+ * call with more than one thread, is KERN_NOT_SUPPORTED), at most 64. The layer has one guest thread and delivers no
+ * asynchronous signal, so a lifted thread is never interrupted inside a range and no restart is owed yet; the ranges
+ * are kept for the layer that will.
+ */
+static int32_t restartable_register(uint64_t buf)
+{
+    uint32_t n = 0;
+    rl_vm_kernel_read(&mac.vm, &n, buf + 32, 4);
+    if (n == 0 || n > RR_RANGES_MAX)
+        return n == 0 ? KERN_INVALID_ARGUMENT : KERN_RESOURCE_SHORTAGE;
+    mac_rr r[RR_RANGES_MAX];
+    rl_vm_kernel_read(&mac.vm, r, buf + 36, n * sizeof *r);
+    qsort(r, n, sizeof *r, rr_cmp);
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t end = r[i].location + r[i].length;
+        if (r[i].length > RR_OFFSET_MAX || r[i].recovery_offs > RR_OFFSET_MAX || r[i].flags || end < r[i].location ||
+            (i + 1 < n && end > r[i + 1].location))
+            return KERN_INVALID_ARGUMENT;
+    }
+    if (g_rr_count)
+        return KERN_NOT_SUPPORTED;
+    memcpy(g_rr, r, n * sizeof *r);
+    g_rr_count = n;
+    return 0;
+}
+
+/**
+ * @brief mach_vm_deferred_reclamation_buffer_allocate (task routine 4822) as vm_reclaim.c answers it on macOS: len at
+ * 32, max_len at 36; a zero-filled read-write ring of the 112-byte header and max_len 16-byte entries, rounded to a
+ * page, anywhere; the sampling period is xnu's default 10 s in mach_absolute_time units. A second ring is
+ * VM_RECLAIM_RESOURCE_SHORTAGE, as the Mac answered a second call (reclaimcap.c). The kernel reclaims ring entries
+ * only under memory pressure or when asked; this layer never is under pressure, so it reclaims only on a flush.
+ */
+static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
+{
+    uint32_t len = 0, max_len = 0;
+    rl_vm_kernel_read(&mac.vm, &len, buf + 32, 4);
+    rl_vm_kernel_read(&mac.vm, &max_len, buf + 36, 4);
+    int32_t kr = 0;
+    uint64_t at = 0, period = 0;
+    if (len == 0 || max_len == 0 || max_len < len) {
+        kr = KERN_INVALID_ARGUMENT;
+    } else if (g_reclaim_ring) {
+        kr = VM_RECLAIM_RESOURCE_SHORTAGE;
+    } else {
+        at = mac_map_anon(0, RECLAIM_HEADER + (uint64_t)max_len * RECLAIM_ENTRY, 0, 1, 3);
+        if (!at)
+            kr = KERN_NO_SPACE;
+        g_reclaim_ring = at;
+        period = 10 * rl_mrs_cntfrq();
+    }
+    reply_head(buf, 52, local, id, kr);
+    rl_vm_kernel_write(&mac.vm, buf + 36, &at, 8);
+    rl_vm_kernel_write(&mac.vm, buf + 44, &period, 8);
+    return 52;
+}
+
 /** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
 static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
 {
     if (port == 0x103 && id == MACH_VM_MAP)
         return vm_map(buf, local, id);
+    if (port == 0x103 && id == RECLAIM_ALLOCATE)
+        return reclaim_allocate(buf, local, id);
+    if (port == 0x103 && id == RESTARTABLE_REGISTER) {
+        reply_head(buf, 36, local, id, restartable_register(buf));
+        return 36;
+    }
     if (port == 0x103 && id == SEMAPHORE_CREATE) {
         int32_t pv[2] = { 0, 0 };
         rl_vm_kernel_read(&mac.vm, pv, buf + 32, 8);
