@@ -103,6 +103,35 @@ fn computed_code_addresses_become_entries() {
 }
 
 #[test]
+fn an_own_address_is_a_code_address_unless_a_bookkeeping_register_records_it() {
+    // r1 = the instruction's own address; the next instruction stores r1
+    // (as FNSTENV stores x87's last instruction pointer).
+    let m = module(
+        &[
+            word(0x04, 0, 0x1010),
+            word(0x04, 1, 0x1004),
+            word(0x0b, 1, 0),
+            word(0x03, 0, 0),
+        ],
+        &[0; 8],
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        entries(&a),
+        [BASE, BASE + 4],
+        "an own-address constant (lea r, [rip - len]; adr x, .) is a code address"
+    );
+    let f = &a.functions[&BASE];
+    assert_eq!(f.insts.len(), 4);
+    assert!(address_taken(&m, 4, f, &[]).contains(&(BASE + 4)));
+    assert!(
+        address_taken(&m, 4, f, &[relift_ir::Reg(1)]).is_empty(),
+        "a bookkeeping register's own address is none, nor is its store"
+    );
+}
+
+#[test]
 fn a_constant_known_on_one_path_only_is_forgotten_at_the_join() {
     let m = module(
         &[

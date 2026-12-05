@@ -70,6 +70,7 @@ pub(crate) fn code_addresses(
     module: &Module,
     granule: u64,
     insts: &BTreeMap<u64, Insn>,
+    bookkeeping: &[Reg],
 ) -> BTreeSet<u64> {
     let mut targets = BTreeSet::new();
     for (&pc, i) in insts {
@@ -116,7 +117,13 @@ pub(crate) fn code_addresses(
             let get = |x: &Value| vals.get(x.index()).copied().flatten();
             match &inst.op {
                 Op::Set(r, x) => {
-                    let k = get(x);
+                    // A bookkeeping register's value is no code address and
+                    // is not followed into later reads.
+                    let k = if bookkeeping.contains(r) {
+                        None
+                    } else {
+                        get(x)
+                    };
                     if let Some(a) = k.and_then(is_addr)
                         && Some(a) != ret
                     {

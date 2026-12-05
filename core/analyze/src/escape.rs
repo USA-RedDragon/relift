@@ -293,6 +293,7 @@ pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Esca
         escapers.extend(more);
     }
     let mut taken: BTreeSet<u64> = escaped_targets;
+    let bookkeeping = fe.bookkeeping();
     for m in mods {
         taken.extend(
             m.module
@@ -302,7 +303,12 @@ pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Esca
                 .map(|r| r.addr),
         );
         for f in m.analysis.functions.values() {
-            taken.extend(crate::address_taken(m.module, fe.granule(), f));
+            taken.extend(crate::address_taken(
+                m.module,
+                fe.granule(),
+                f,
+                &bookkeeping,
+            ));
         }
     }
     let escaper_taken = escapers.iter().any(|e| taken.contains(e));

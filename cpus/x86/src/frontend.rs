@@ -88,6 +88,10 @@ impl Frontend for X86 {
         vec![regs::EBX, regs::ESP, regs::EBP, regs::ESI, regs::EDI]
     }
 
+    fn bookkeeping(&self) -> Vec<Reg> {
+        vec![regs::FIP, regs::FOP, regs::FDP]
+    }
+
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         lift_bytes(bytes, pc as u32)
             .map(|l| l.block)

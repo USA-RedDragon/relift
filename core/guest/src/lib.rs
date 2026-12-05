@@ -131,6 +131,15 @@ pub trait Frontend {
     /// analysis may assume unchanged after one.
     fn preserved(&self) -> Vec<Reg>;
 
+    /// The registers that only record where the CPU was (x87's last
+    /// instruction and operand pointers and opcode): every instruction of a
+    /// kind writes its own address there, and no program branches to it.
+    /// Analysis never takes a value of one of them for a code address, nor
+    /// a store of it (FNSTENV, FXSAVE). Empty by default.
+    fn bookkeeping(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+
     /// The registers a caller may keep in its C locals across a direct
     /// call to a lifted function the emitter proves returns them with
     /// their entry values (`docs/abi.md` section 5.3). Empty by default.
