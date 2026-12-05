@@ -755,6 +755,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return mac_getfsstat(a[0], a[1], r);
     case 220:
         return mac_getattrlist(a, r);
+    case 228:
+        return mac_fgetattrlist(a, r);
     case 550:
         r[0] = 0;
         return do_map_with_linking(a);
