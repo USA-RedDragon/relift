@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-for n in t cd gpu spu spu1 spu2 spu3 spu4; do
+for n in t cd gpu spu spu1 spu2 spu3 spu4 spurel spurel1 spurel2 spurel3 spurel4; do
 g=""
 [ "$n" != t ] && g="-G0"
 src=$n.c
-case $n in spu[0-9]) src=spu.c; g="$g -DCASE=${n#spu}" ;; esac
+case $n in spu[0-9]) src=spu.c; g="$g -DCASE=${n#spu}" ;; spurel[0-9]) src=spurel.c; g="$g -DCASE=${n#spurel}" ;; esac
 clang --target=mipsel-none-elf -march=mips1 -mno-abicalls -fno-pic $g -O1 -ffreestanding -nostdlib -msoft-float -c $src -o $n.o
 ld.lld -T l.ld $n.o -o $n.elf
 llvm-objcopy -O binary $n.elf $n.bin
