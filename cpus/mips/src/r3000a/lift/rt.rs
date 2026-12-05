@@ -146,8 +146,13 @@ impl St {
             return;
         };
         if !self.wrote.contains(&n) {
+            let k = b.konst(Width::W32, u128::from(n));
+            let lr = self.core.get(b, regs::LOAD_REG);
+            let still = b.cmp(relift_ir::CmpOp::Eq, lr, k);
             let v = self.core.get(b, regs::LOAD_VAL);
-            self.core.set(b, regs::gpr(n), v, None);
+            let cur = self.core.get(b, regs::gpr(n));
+            let land = b.select(still, v, cur);
+            self.core.set(b, regs::gpr(n), land, None);
         }
         self.wrote.retain(|w| *w != n);
     }

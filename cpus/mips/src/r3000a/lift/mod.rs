@@ -7,7 +7,7 @@ pub mod rt;
 
 use std::fmt;
 
-use relift_ir::{BinOp, Block, Builder, CmpOp, Next, Width};
+use relift_ir::{Block, Builder, CmpOp, Next, Width};
 
 use super::decode::{self, Encoding};
 use super::regs;
@@ -104,35 +104,62 @@ impl Profile for St {
     }
 }
 
-/// The distance between the addresses of the twins of one register: the
-/// twin of the instruction at `pc` that runs with a load of the register
-/// in flight is at `pc + TWIN_STEP * (n + 1)` for the register's index `n`
-/// in the program's list of registers with twins. Code lives in the first
-/// 2 MiB of KSEG0 (code in the RAM mirrors above is not lifted); each
-/// register's twins take the next 2 MiB.
-pub const TWIN_STEP: u32 = 0x0020_0000;
-
-/// The first address of the twins' space.
-pub const TWIN_BASE: u32 = 0x8000_0000;
-
-/// The address of the twin of the instruction at `pc` (in KSEG0 below
-/// 2 MiB) for the load of register `reg` in flight, when `reg` is in
-/// `twins`, the registers the program has twins for.
-#[must_use]
-pub fn twin_pc(twins: &[u8], pc: u32, reg: u8) -> Option<u32> {
-    let n = twins.iter().position(|&r| r == reg)? as u32;
-    (pc.wrapping_sub(TWIN_BASE) < TWIN_STEP).then(|| pc + TWIN_STEP * (n + 1))
+/// Where the twins of a program's code are. A twin is the copy of an
+/// instruction that runs with a load of one register in flight; it sits at
+/// the instruction's address moved up by its register's slot, so that one
+/// dispatch table covers code and twins. The code is `span` bytes from
+/// `lo`; the twins of the register at index `k` of `regs` start at
+/// `TWIN_BASE + k * span`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Twins {
+    /// The registers that have twins.
+    pub regs: Vec<u8>,
+    /// The first address of the code.
+    pub lo: u32,
+    /// The bytes of code, a multiple of 4.
+    pub span: u32,
 }
 
-/// What an address is: the instruction's own address and the register of
-/// the load in flight when it is a twin's.
-#[must_use]
-pub fn resolve(twins: &[u8], pc: u32) -> (u32, Option<u8>) {
-    let d = pc.wrapping_sub(TWIN_BASE);
-    let n = d / TWIN_STEP;
-    if d < TWIN_STEP * (twins.len() as u32 + 1) && n >= 1 && (n as usize) <= twins.len() {
-        (pc - TWIN_STEP * n, Some(twins[n as usize - 1]))
-    } else {
+/// The first address of the twins' space: the RAM mirror above the first
+/// 2 MiB, where no program of the console keeps code.
+pub const TWIN_BASE: u32 = 0x8020_0000;
+
+impl Twins {
+    /// No twins, for code at `lo` and `span` bytes long.
+    #[must_use]
+    pub fn none(lo: u32, span: u32) -> Twins {
+        Twins {
+            regs: Vec::new(),
+            lo,
+            span,
+        }
+    }
+
+    fn slot(&self, reg: u8) -> Option<u32> {
+        self.regs.iter().position(|&r| r == reg).map(|k| k as u32)
+    }
+
+    fn offset(&self, k: u32) -> u32 {
+        TWIN_BASE + k * self.span - self.lo
+    }
+
+    /// The address of the twin of the instruction at `pc` for a load of
+    /// `reg` in flight, if `reg` has twins and `pc` is in the code.
+    #[must_use]
+    pub fn pc(&self, pc: u32, reg: u8) -> Option<u32> {
+        let k = self.slot(reg)?;
+        (pc.wrapping_sub(self.lo) < self.span).then(|| pc + self.offset(k))
+    }
+
+    /// What `pc` is: the instruction's own address, and the register of
+    /// the load in flight when `pc` is a twin's.
+    #[must_use]
+    pub fn resolve(&self, pc: u32) -> (u32, Option<u8>) {
+        let d = pc.wrapping_sub(TWIN_BASE);
+        if self.span != 0 && d < self.span * self.regs.len() as u32 {
+            let k = d / self.span;
+            return (self.lo + d % self.span, Some(self.regs[k as usize]));
+        }
         (pc, None)
     }
 }
@@ -152,19 +179,19 @@ pub fn lift_pending(pc: u32, word: u32, slot: u32, reg: u8) -> Result<Lifted, Li
     lift_with(St::with_pending(u64::from(pc), reg), pc, word, slot)
 }
 
-/// The block at `pc` of a program with twins for the registers `twins`:
-/// `pc` is the instruction's own address, or its twin's for a load in
-/// flight ([`resolve`]). A load the block leaves in flight sends the exit
-/// to the successor's twin (an exit to an address outside KSEG0's first
-/// 2 MiB keeps it in `LoadReg` and `LoadVal` without a twin), a computed
-/// one by arithmetic on the target. The block's `pc` stays `pc`.
+/// The block at `pc` (an instruction's address, or its twin's) of a program
+/// with `twins`. A load the block leaves in flight sends the exit to the
+/// successor's twin: the constant, the fall through, and a computed target
+/// by arithmetic on it (a computed target without a twin ends in a dispatch
+/// miss, reported, never a silent wrong result). The block's `pc` stays
+/// the address it was asked at.
 ///
 /// # Errors
 ///
 /// An instruction does not lift, or a load is left in flight for a
 /// register that has no twins.
-pub fn lift_twin(twins: &[u8], pc: u32, word: u32, slot: u32) -> Result<Lifted, LiftError> {
-    let (real, pending) = resolve(twins, pc);
+pub fn lift_twin(twins: &Twins, pc: u32, word: u32, slot: u32) -> Result<Lifted, LiftError> {
+    let (real, pending) = twins.resolve(pc);
     let mut st = match pending {
         Some(r) => St::with_pending(u64::from(real), r),
         None => St::new(u64::from(real)),
@@ -174,13 +201,13 @@ pub fn lift_twin(twins: &[u8], pc: u32, word: u32, slot: u32) -> Result<Lifted, 
     let exception = st.exception_static();
     let pending_out = st.pending_out();
     if let Some(r) = pending_out {
-        let Some(k) = twins.iter().position(|&t| t == r) else {
+        let Some(k) = twins.slot(r) else {
             return Err(LiftError::NoTwins(r));
         };
-        let off = TWIN_STEP * (k as u32 + 1);
+        let off = twins.offset(k);
         let tw = |t: u64| {
             let t = t as u32;
-            if t.wrapping_sub(TWIN_BASE) < TWIN_STEP {
+            if t.wrapping_sub(twins.lo) < twins.span {
                 u64::from(t + off)
             } else {
                 u64::from(t)
@@ -201,9 +228,9 @@ pub fn lift_twin(twins: &[u8], pc: u32, word: u32, slot: u32) -> Result<Lifted, 
             }
             Next::Dynamic(v) => {
                 let v = b.trunc(v, Width::W32);
-                let base = b.konst(Width::W32, u128::from(TWIN_BASE));
-                let d = b.bin(BinOp::Sub, v, base);
-                let lim = b.konst(Width::W32, u128::from(TWIN_STEP));
+                let lo = b.konst(Width::W32, u128::from(twins.lo));
+                let d = b.sub(v, lo);
+                let lim = b.konst(Width::W32, u128::from(twins.span));
                 let inside = b.cmp(CmpOp::Ult, d, lim);
                 let step = b.konst(Width::W32, u128::from(off));
                 let moved = b.add(v, step);
