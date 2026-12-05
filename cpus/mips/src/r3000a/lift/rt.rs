@@ -3,15 +3,31 @@
 //! the cut calls of the templates into IR.
 //!
 //! - The model is 64-bit and the register file 32-bit: a read of a general
-//!   register, HI or LO is the slot sign-extended to 64 bits, and a write
-//!   keeps the low word. MIPS I keeps every register sign-extended, so the
-//!   model's 32-bit operations see the values they expect.
+//!   register, HI, LO, a COP0 or a GTE register is the slot sign-extended
+//!   to 64 bits, and a write keeps the low word. MIPS I keeps every
+//!   register sign-extended, so the model's 32-bit operations see the
+//!   values they expect.
 //! - Addresses are 32 bits: the PC the templates see is the sign-extended
-//!   instruction address, and a branch target keeps its low word.
-//! - Memory is little-endian; translation, COP0 and the load delay slot
-//!   are not in the stub.
+//!   instruction address, and a branch target keeps its low word. A
+//!   virtual address translates by its segment: kuseg and kseg2 are
+//!   physical as they are, kseg0 drops bit 31 and kseg1 drops the top
+//!   three bits. There is no TLB and no address check by privilege level.
+//! - Memory is little-endian and every access is an I/O access of kind
+//!   `Any`: the guest's I/O map decides which physical addresses are plain
+//!   memory.
+//! - Load delay. The value of a load reaches its register one instruction
+//!   late. A block is one instruction or a branch with its slot, so a load
+//!   is in flight across a block boundary only: a load that is the last
+//!   instruction of a block leaves with its register in `LoadReg` and its
+//!   value in `LoadVal` (see [`St::pending_out`]), and a block entered with
+//!   a load in flight ([`St::with_pending`]) applies it after its first
+//!   instruction, dropped when that instruction wrote the same register.
+//!   A block that does not take a load in flight reads and writes
+//!   `LoadReg` only to leave it 0. An exception leaves with `LoadReg` and
+//!   `LoadVal` as they were at entry: the runtime applies a load in flight
+//!   before it enters the handler.
 
-use relift_ir::{Builder, Endian, Reg, Value, Width};
+use relift_ir::{BinOp, Builder, CmpOp, Endian, Reg, Value, Width};
 
 use crate::common::rt::Core;
 pub use crate::common::rt::{Access, EXC_GUARD, Exc, IN_DELAY, Target, sext, sint};
@@ -20,6 +36,9 @@ use crate::r3000a::regs;
 /// The lift-time state of one block.
 pub struct St {
     core: Core,
+    pending_in: Option<u8>,
+    pending_out: Option<(u8, Value)>,
+    wrote: Vec<u8>,
 }
 
 impl St {
@@ -27,7 +46,18 @@ impl St {
     pub fn new(pc: u64) -> St {
         St {
             core: Core::new(pc, None, Endian::Little),
+            pending_in: None,
+            pending_out: None,
+            wrote: Vec::new(),
         }
+    }
+
+    /// The state for the instruction at `pc` when general register `reg`
+    /// (1 to 31) has a load in flight: its value is in `LoadVal`.
+    pub fn with_pending(pc: u64, reg: u8) -> St {
+        let mut st = St::new(pc);
+        st.pending_in = Some(reg);
+        st
     }
 
     pub(crate) fn core(&mut self) -> &mut Core {
@@ -37,6 +67,11 @@ impl St {
     /// The exception raised whenever the block runs, if any.
     pub fn exception_static(&self) -> Option<Exc> {
         self.core.exception_static()
+    }
+
+    /// The register of the load the block leaves in flight, if any.
+    pub fn pending_out(&self) -> Option<u8> {
+        self.pending_out.map(|(n, _)| n)
     }
 
     /// The instruction's address, sign-extended to the model's 64 bits.
@@ -71,15 +106,74 @@ impl St {
         self.get64(b, regs::gpr(n))
     }
 
+    /// General register `n` as LWL and LWR merge it: the value of the load
+    /// in flight when it is a load of `n`, else the register.
+    pub fn gpr_merge(&mut self, b: &mut Builder, n: u8) -> Value {
+        if n != 0 && self.pending_in == Some(n) && !self.wrote.contains(&n) {
+            return self.get64(b, regs::LOAD_VAL);
+        }
+        self.gpr(b, n)
+    }
+
     /// Writes the low word of `v` to general register `n` (a write to `r0`
     /// is dropped).
     pub fn set_gpr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
         if n != 0 {
+            self.wrote.push(n);
             self.set32(b, regs::gpr(n), v, g);
         }
     }
 
-    /// The model register `name` (HI or LO), sign-extended.
+    /// A load of the low word of `v` into general register `n`: it takes
+    /// effect after the next instruction.
+    pub fn set_gpr_load(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        if n == 0 {
+            return;
+        }
+        self.wrote.push(n);
+        let mut v = b.trunc(v, Width::W32);
+        if let Some(g) = self.core.guard(b, g) {
+            let old = self.core.get(b, regs::gpr(n));
+            v = b.select(g, v, old);
+        }
+        self.pending_out = Some((n, v));
+    }
+
+    /// After the first instruction of the block: a load in flight takes
+    /// effect unless that instruction wrote its register.
+    pub fn after_first(&mut self, b: &mut Builder) {
+        let Some(n) = self.pending_in else {
+            return;
+        };
+        if !self.wrote.contains(&n) {
+            let v = self.core.get(b, regs::LOAD_VAL);
+            self.core.set(b, regs::gpr(n), v, None);
+        }
+        self.wrote.retain(|w| *w != n);
+    }
+
+    /// GTE data register `n`, raw.
+    pub fn gd(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.core.get(b, regs::gte_data(n))
+    }
+
+    /// Writes GTE data register `n`.
+    pub fn set_gd(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        self.core.set(b, regs::gte_data(n), v, g);
+    }
+
+    /// GTE control register `n`, raw.
+    pub fn gc(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.core.get(b, regs::gte_ctrl(n))
+    }
+
+    /// Writes GTE control register `n`.
+    pub fn set_gc(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        self.core.set(b, regs::gte_ctrl(n), v, g);
+    }
+
+    /// The model register `name` (HI, LO, a COP0 or GTE register),
+    /// sign-extended.
     pub fn reg(&mut self, b: &mut Builder, name: &str) -> Value {
         self.get64(b, St::named(name))
     }
@@ -94,6 +188,70 @@ impl St {
     pub fn exception(&mut self, b: &mut Builder, e: Exc, _addr: Option<Value>, g: Option<Value>) {
         self.core.exception(b, e, g);
     }
+
+    /// Leaves with a coprocessor unusable exception when coprocessor `n`
+    /// is not usable: its SR.CU bit, and for COP0 also kernel mode
+    /// (SR.KUc, bit 1, clear).
+    pub fn check_cop(&mut self, b: &mut Builder, n: u32, g: Option<Value>) {
+        let sr = self.core.get(b, regs::STATUS);
+        let cu = b.extract(sr, 28 + n, Width::W1);
+        let ok = if n == 0 {
+            let ku = b.extract(sr, 1, Width::W1);
+            let kernel = b.not(ku);
+            b.or(kernel, cu)
+        } else {
+            cu
+        };
+        let bad = b.not(ok);
+        let code = self.core.exc_code(Exc::CpU);
+        self.core.exit_if(b, bad, g, code);
+    }
+
+    /// The physical address of `va` by its segment.
+    pub fn translate(
+        &mut self,
+        b: &mut Builder,
+        va: Value,
+        _a: Access,
+        _g: Option<Value>,
+    ) -> Value {
+        let lo = b.konst(Width::W64, 0xFFFF_FFFF);
+        let va = b.bin(BinOp::And, va, lo);
+        let top = b.extract(va, 29, Width::new(3));
+        let k4 = b.konst(Width::new(3), 4);
+        let k5 = b.konst(Width::new(3), 5);
+        let is4 = b.cmp(CmpOp::Eq, top, k4);
+        let is5 = b.cmp(CmpOp::Eq, top, k5);
+        let m_all = b.konst(Width::W64, 0xFFFF_FFFF);
+        let m4 = b.konst(Width::W64, 0x7FFF_FFFF);
+        let m5 = b.konst(Width::W64, 0x1FFF_FFFF);
+        let m = b.select(is4, m4, m_all);
+        let m = b.select(is5, m5, m);
+        b.bin(BinOp::And, va, m)
+    }
+
+    /// A little-endian load of `n` bytes at `pa` under `g`.
+    pub fn load(
+        &mut self,
+        b: &mut Builder,
+        pa: Value,
+        n: u32,
+        _ll: bool,
+        g: Option<Value>,
+    ) -> Value {
+        let pa = b.trunc(pa, Width::W32);
+        self.core.load(b, pa, n, Exc::AdEL, g)
+    }
+
+    /// A little-endian store of `n` bytes of `v` at `pa` under `g`.
+    pub fn store(&mut self, b: &mut Builder, pa: Value, n: u32, v: Value, g: Option<Value>) {
+        let pa = b.trunc(pa, Width::W32);
+        self.core.store(b, pa, n, v, Exc::AdES, g);
+    }
+
+    /// A write to Status or Cause: the block ends and the runtime checks
+    /// for interrupts. The runtime sees the register change itself.
+    pub fn cp0_sync(&mut self, _b: &mut Builder, _g: Option<Value>) {}
 
     /// A branch to `t` under `g`, after the delay slot; the target keeps
     /// its low word.
@@ -110,8 +268,24 @@ impl St {
         self.core.delay_slot();
     }
 
-    /// Writes the pending registers, in slot order.
-    pub fn finish(&mut self, b: &mut Builder) {
-        self.core.finish(b);
+    /// Enters the delay slot of the branch lifted so far.
+    pub fn enter_delay_slot(&mut self, b: &mut Builder) {
+        self.core.enter_delay_slot(b);
+    }
+
+    /// Leaves the load in flight, or clears the one this block took.
+    pub fn before_finish(&mut self, b: &mut Builder) {
+        match self.pending_out {
+            Some((n, v)) => {
+                let k = b.konst(Width::W32, u128::from(n));
+                self.core.set(b, regs::LOAD_REG, k, None);
+                self.core.set(b, regs::LOAD_VAL, v, None);
+            }
+            None if self.pending_in.is_some() => {
+                let z = b.konst(Width::W32, 0);
+                self.core.set(b, regs::LOAD_REG, z, None);
+            }
+            None => {}
+        }
     }
 }

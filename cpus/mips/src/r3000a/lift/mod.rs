@@ -1,6 +1,6 @@
-//! Lifting with the generated templates. A stub: only the `int` class has
-//! templates, and the load delay slot is not modeled yet (see
-//! `cpus/mips/README.md`).
+//! Lifting with the generated templates: the integer, load and store,
+//! branch and system classes and the GTE (COP2), with the load delay slot
+//! exact (see [`rt`] and `cpus/mips/README.md`).
 
 mod generated;
 pub mod rt;
@@ -60,6 +60,10 @@ pub struct Lifted {
     pub block: Block,
     /// The exception the block always raises, if any.
     pub exception: Option<Exc>,
+    /// The register of the load the block leaves in flight, if any: the
+    /// next block is lifted with [`lift_pending`], or the load is applied
+    /// when the next instruction neither reads nor writes the register.
+    pub pending_out: Option<u8>,
 }
 
 impl Profile for St {
@@ -78,6 +82,14 @@ impl Profile for St {
         generated::template(enc).ok_or(LiftError::Unsupported(enc))
     }
 
+    fn after_first(&mut self, b: &mut Builder) {
+        St::after_first(self, b);
+    }
+
+    fn before_finish(&mut self, b: &mut Builder) {
+        St::before_finish(self, b);
+    }
+
     fn slot_ok(enc: Encoding) -> Result<(), LiftError> {
         if enc.has_delay_slot() {
             return Err(LiftError::BranchInDelaySlot(enc));
@@ -88,17 +100,29 @@ impl Profile for St {
 
 /// Lifts the instruction `word` at `pc`; when it has a delay slot, `slot`
 /// (the word at `pc + 4`) is lifted into the same block. Addresses are 32
-/// bits.
+/// bits. No load is in flight when the block starts.
 pub fn lift(pc: u32, word: u32, slot: u32) -> Result<Lifted, LiftError> {
+    lift_with(St::new(u64::from(pc)), pc, word, slot)
+}
+
+/// [`lift`] for a block entered with a load of general register `reg` (1
+/// to 31) in flight: its value is in `LoadVal`, and the block applies it
+/// after its first instruction.
+pub fn lift_pending(pc: u32, word: u32, slot: u32, reg: u8) -> Result<Lifted, LiftError> {
+    lift_with(St::with_pending(u64::from(pc), reg), pc, word, slot)
+}
+
+fn lift_with(mut st: St, pc: u32, word: u32, slot: u32) -> Result<Lifted, LiftError> {
     let pc = u64::from(pc);
     let mut b = Builder::new(regs::regs(), Width::W32, pc);
-    let mut st = St::new(pc);
     let body = common::lift::body(&mut b, &mut st, pc, word, slot)?;
     let exception = st.exception_static();
+    let pending_out = st.pending_out();
     let block = common::lift::finish(b, &body);
     Ok(Lifted {
         encs: body.encs,
         block,
         exception,
+        pending_out,
     })
 }

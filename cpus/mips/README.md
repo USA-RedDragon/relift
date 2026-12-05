@@ -9,7 +9,7 @@ generated files are committed and never edited by hand.
 | Profile | CPU | Overlay | State |
 |---|---|---|---|
 | `vr4300` | Nintendo 64 CPU: MIPS III, 64-bit registers, FPU, TLB | `gen/vr4300.sail` | complete |
-| `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail` | stub: MIPS I decode table and the `int` class |
+| `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail`, `gen/gte.sail` | lifts every MIPS I instruction and the GTE; the 1150 ps1-tests GTE answers pass; no runtime layer yet |
 
 ```sh
 cargo test -p relift-cpu-mips
@@ -72,7 +72,7 @@ N64 section).
 The VR4300 modules stay at the crate root (`relift_cpu_mips::lift`,
 `decode`, `regs`), so code written before the split keeps working.
 
-## Load delay slots (R3000A, not modeled yet)
+## Load delay slots (R3000A)
 
 On the R3000A the value of a load (LB, LBU, LH, LHU, LW, LWL, LWR, and
 MFC0, MFC2, CFC2 and LWC2) reaches its register one instruction late: the

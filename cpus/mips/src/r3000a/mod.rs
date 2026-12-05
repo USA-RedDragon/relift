@@ -1,10 +1,10 @@
 //! The R3000A profile (the PlayStation CPU): MIPS I with 32-bit general
 //! registers, load delay slots, no FPU and no TLB.
 //!
-//! A stub that proves the profile seam: the decode table covers MIPS I and
-//! only the `int` class has templates (generated from sail-cheri-mips plus
-//! `gen/r3000a.sail`). The design of the rest (load delay slots, COP0, the
-//! GTE, segments, timing) is in `cpus/mips/README.md`.
+//! Every class has templates, generated from sail-cheri-mips plus
+//! `gen/r3000a.sail` and `gen/gte.sail`: the load delay slot is exact, COP0
+//! has RFE, and the GTE is COP2. Timing and the runtime layer are not
+//! here yet (`cpus/mips/README.md`).
 
 pub mod decode;
 pub mod lift;

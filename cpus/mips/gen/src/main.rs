@@ -143,9 +143,13 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
     let profile = cut::profile();
     let mut m = Model::load_defined(lib.as_ref(), src.as_ref(), SRC_FILES, DEFINES)
         .map_err(|e| e.to_string())?;
-    let replaced = m
-        .load_overlay(overlay.as_ref())
-        .map_err(|e| e.to_string())?;
+    let mut replaced = Vec::new();
+    for path in overlay.split(',') {
+        replaced.extend(
+            m.load_overlay(path.as_ref())
+                .map_err(|e| format!("{path}: {e}"))?,
+        );
+    }
     if replaced.is_empty() {
         return Err("the overlay replaces no function".into());
     }
@@ -275,17 +279,18 @@ fn real_main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 5 {
         eprintln!(
-            "usage: relift-cpu-mips-gen gen|try SAIL_LIB MODEL_SRC OVERLAY decode|CLASS|NAME..."
+            "usage: relift-cpu-mips-gen gen|try SAIL_LIB MODEL_SRC OVERLAY[,OVERLAY...] decode|CLASS|NAME..."
         );
         return ExitCode::from(2);
     }
-    let p = match std::fs::read_to_string(&args[3])
+    let first = args[3].split(',').next().unwrap_or_default();
+    let p = match std::fs::read_to_string(first)
         .map_err(|e| e.to_string())
         .and_then(|t| profile::of_overlay(&t))
     {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("{}: {e}", args[3]);
+            eprintln!("{first}: {e}");
             return ExitCode::FAILURE;
         }
     };

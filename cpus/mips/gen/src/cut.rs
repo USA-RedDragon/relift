@@ -9,6 +9,9 @@
 //! reach it.
 //!
 //! - GPR: `rGPR` and `wGPR` (`r0` reads 0 and drops writes, kept by `St`);
+//!   on the R3000A also `wGPR_load`, the write of a load, which lands one
+//!   instruction late, and `rGPR_merge`, the read of LWL and LWR that sees
+//!   a load in flight to the same register;
 //!   `rFPR` and `wFPR`, the 64-bit FPU registers as the FR=1 view.
 //! - SYS: every other model register (HI, LO, the CP0 registers, FCR31)
 //!   through `st.reg` and `st.set_reg` by name, when the lifter's register
@@ -61,6 +64,13 @@ pub fn profile() -> &'static Profile {
 const CUT: &[&str] = &[
     "rGPR",
     "wGPR",
+    "rGPR_merge",
+    "wGPR_load",
+    "rGDraw",
+    "wGDraw",
+    "rGCraw",
+    "wGCraw",
+    "MIPS_Cop2Usable",
     "rFPR",
     "wFPR",
     "MIPS_Branch",
@@ -168,7 +178,14 @@ impl Cpu for Mips {
 
 impl Stage for Mips {
     const MAX_SPLIT: u32 = 10;
-    const PURE_READS: &'static [&'static str] = &["st.reg(", "st.gpr(", "st.fpr("];
+    const PURE_READS: &'static [&'static str] = &[
+        "st.reg(",
+        "st.gpr(",
+        "st.gpr_merge(",
+        "st.gd(",
+        "st.gc(",
+        "st.fpr(",
+    ];
 }
 
 fn delay_slot(g: &mut Gen<'_, Mips>, v: &V) -> R<()> {
@@ -265,16 +282,37 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
     };
     g.used_cut.insert(key);
     let v = match name {
-        "rGPR" | "rFPR" => {
+        "rGPR" | "rFPR" | "rGPR_merge" => {
             let r = reg_no(g, &a[0])?;
-            let f = if name == "rGPR" { "gpr" } else { "fpr" };
+            let f = match name {
+                "rGPR" => "gpr",
+                "rGPR_merge" => "gpr_merge",
+                _ => "fpr",
+            };
             g.dy(K::Bits(64), format!("st.{f}(b, {r})"))
         }
-        "wGPR" | "wFPR" => {
+        "rGDraw" | "rGCraw" => {
+            let r = reg_no(g, &a[0])?;
+            let f = if name == "rGDraw" { "gd" } else { "gc" };
+            g.dy(K::Bits(32), format!("st.{f}(b, {r})"))
+        }
+        "wGDraw" | "wGCraw" => {
             let r = reg_no(g, &a[0])?;
             let x = value(g, &a[1])?;
             let gd = g.gd();
-            let f = if name == "wGPR" { "set_gpr" } else { "set_fpr" };
+            let f = if name == "wGDraw" { "set_gd" } else { "set_gc" };
+            g.effect(format!("st.{f}(b, {r}, {x}, {gd});"));
+            V::Unit
+        }
+        "wGPR" | "wFPR" | "wGPR_load" => {
+            let r = reg_no(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            let f = match name {
+                "wGPR" => "set_gpr",
+                "wGPR_load" => "set_gpr_load",
+                _ => "set_fpr",
+            };
             g.effect(format!("st.{f}(b, {r}, {x}, {gd});"));
             V::Unit
         }
@@ -328,8 +366,12 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             exception(g, &e, Some(&a[1]))?
         }
         "MIPS_FpUnimpl" => exception(g, "FPE", None)?,
-        "checkCP0Access" | "MIPS_Cop1Usable" => {
-            let n = u32::from(name == "MIPS_Cop1Usable");
+        "checkCP0Access" | "MIPS_Cop1Usable" | "MIPS_Cop2Usable" => {
+            let n = match name {
+                "checkCP0Access" => 0,
+                "MIPS_Cop1Usable" => 1,
+                _ => 2,
+            };
             let gd = g.gd();
             g.effect(format!("st.check_cop(b, {n}, {gd});"));
             V::Unit
