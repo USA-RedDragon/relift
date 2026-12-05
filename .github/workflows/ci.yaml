@@ -739,14 +739,81 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
-  windows-corpus:
-    name: Windows guest corpus under Wine (every program, D3D11 and Vulkan)
+  windows-lavapipe:
+    name: the pinned lavapipe build for the Windows corpus
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Restore the pinned lavapipe build
+        id: lavapipe
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/lavapipe-*
+            ${{ runner.temp }}/vulkan-headers-*
+          key: windows-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
+
+      - name: Restore the cached packages
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install what the pinned lavapipe build needs
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        run: scripts/ci/windows-corpus-deps.sh lavapipe
+
+      - name: Build the pinned lavapipe and unpack the Vulkan headers
+        run: scripts/ci/windows-lavapipe.sh
+
+      - name: Save the pinned lavapipe build
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/lavapipe-*
+            ${{ runner.temp }}/vulkan-headers-*
+          key: windows-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
+
+      - name: Hand the build to the corpus job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-lavapipe
+          path: |
+            ${{ runner.temp }}/lavapipe-*/lib
+            ${{ runner.temp }}/lavapipe-*/lvp_icd.json
+            ${{ runner.temp }}/vulkan-headers-*/include
+          retention-days: 1
+          if-no-files-found: error
+
+  windows-corpus:
+    name: Windows guest corpus under Wine (every program, D3D11 and Vulkan)
+    needs: [cross, windows-lavapipe]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take relift from the cross job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: relift-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/relift
+
+      - name: Take the pinned lavapipe build from its job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-lavapipe
+          path: ${{ runner.temp }}
+          # the artifact holds the folders under their full paths: no extra level
 
       - name: Restore the cached packages
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -755,28 +822,15 @@ jobs:
           key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install the pinned WineHQ wine, Xvfb with Mesa's software OpenGL, and what the pinned lavapipe build needs
+      - name: Install the pinned WineHQ wine, Xvfb with Mesa's software OpenGL and the Vulkan loader
         timeout-minutes: 8
-        run: scripts/ci/windows-corpus-deps.sh
+        run: scripts/ci/windows-corpus-deps.sh corpus
 
       - name: Save the packages the install downloaded
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
-
-      - name: Install the pinned toolchain
-        run: |
-          rustup toolchain install
-          rustc --version
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-on-failure: true
-          cache-workspace-crates: true
-          key: windows-corpus
-          workspaces: |
-            .
 
       - name: Restore the zig archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -787,32 +841,9 @@ jobs:
       - name: Install the pinned zig
         run: scripts/ci/install-zig.sh
 
-      - name: Restore the pinned lavapipe build
-        id: lavapipe
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.temp }}/lavapipe-*
-            ${{ runner.temp }}/vulkan-headers-*
-          key: windows-corpus-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
-
-      - name: Build the pinned lavapipe
-        if: steps.lavapipe.outputs.cache-hit != 'true'
-        run: |
-          . scripts/ci/lib.sh
-          lavapipe_icd
-          vulkan_include_dir
-
-      - name: Save the pinned lavapipe build
-        if: steps.lavapipe.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.temp }}/lavapipe-*
-            ${{ runner.temp }}/vulkan-headers-*
-          key: windows-corpus-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
-
-      - name: Build, lift and run every corpus program under Wine, compare with expected/
+      - name: Lift and run every corpus program under Wine, compare with expected/
+        env:
+          RELIFT: ${{ runner.temp }}/relift/relift
         run: scripts/ci/windows-corpus.sh
 
   gb-corpus:
@@ -1405,3 +1436,12 @@ jobs:
 
       - name: Build relift for ${{ matrix.target }}
         run: scripts/ci/cross-image.sh "${{ matrix.target }}"
+
+      - name: Hand relift to the jobs that lift with it
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relift-x86_64-unknown-linux-gnu
+          path: target/cross/x86_64-unknown-linux-gnu/x86_64-unknown-linux-gnu/release/relift
+          retention-days: 1
+          if-no-files-found: error

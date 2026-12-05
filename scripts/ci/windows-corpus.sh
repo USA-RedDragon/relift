@@ -14,9 +14,10 @@
 # display. The program draws flat colours, so its checksum is the same on
 # every rasterizer (recorded on a GPU with wined3d and with DXVK, on
 # WARP and on lavapipe).
-# Needs: the pinned wine-stable in /opt/wine-stable, Xvfb (xvfb-run), zig, the Vulkan loader, and what
-# lavapipe_icd needs (see the workflow).
-# Usage: windows-corpus.sh
+# Needs: the pinned wine-stable in /opt/wine-stable, Xvfb (xvfb-run), zig, the
+# Vulkan loader, the relift binary (RELIFT) and the lavapipe build of
+# windows-lavapipe.sh.
+# Usage: [RELIFT=path] windows-corpus.sh
 . "$(dirname "$0")/lib.sh"
 
 export RELIFT_CI=1
@@ -46,13 +47,15 @@ if [ -z "${XVFB_INNER:-}" ]; then
     [ -f "$corpus/$n.c" ] || [ -f "$corpus/$n.cpp" ] || { echo "windows-corpus: $want has no program" >&2; exit 1; }
   done
 
-  # Build the things the display session needs before it starts.
+  # relift comes from the cross job's artifact (RELIFT), the lavapipe build and
+  # the Vulkan headers from windows-lavapipe's: this job only lifts and runs.
+  [ -n "${RELIFT:-}" ] || { echo "windows-corpus: RELIFT names no relift binary" >&2; exit 1; }
+  chmod +x "$RELIFT"
+  [ -x "$RELIFT" ] || { echo "windows-corpus: no relift at $RELIFT" >&2; exit 1; }
+  export RELIFT
   export VULKAN_HEADERS
   VULKAN_HEADERS=$(vulkan_include_dir)
   icd=$(lavapipe_icd)
-  target=${CARGO_TARGET_DIR:-$ROOT/target}
-  cargo build --locked --release -p relift
-  export RELIFT="$target/release/relift"
   export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
   export XVFB_INNER=1
   exec xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" "$0" "$@"
