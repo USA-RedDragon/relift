@@ -1519,3 +1519,4 @@ ZIP2_asimdperm_only
 MRS_RS_systemmove@0x000fffe0=0x000b42a0+DIT
 MSR_SI_pstate@0x000700e0=0x00030040
 MSR_SR_systemmove@0x000fffe0=0x000b42a0+DIT
+SB_only_barriers
