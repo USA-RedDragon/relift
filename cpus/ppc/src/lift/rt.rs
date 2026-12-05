@@ -1,0 +1,225 @@
+//! What the generated templates call: the guest state as the instruction
+//! sees it, its memory accesses, its branch and its system call. The
+//! hand-written side of the cut line (`cpus/ppc/gen/src/cut.rs`); it holds
+//! no instruction semantics beyond the profile's values for results the ISA
+//! leaves undefined.
+
+use relift_ir::{BinOp, Builder, CmpOp, Endian, Order, Reg, Value, Width};
+
+use crate::{Profile, regs};
+
+/// Where a branch goes.
+#[derive(Clone, Copy, Debug)]
+pub enum Target {
+    /// A known address.
+    Const(u64),
+    /// An address computed in the block.
+    Dynamic(Value),
+}
+
+/// The guest state of one instruction while its template runs.
+pub struct St {
+    pc: u64,
+    profile: Profile,
+    cur: Vec<Option<Value>>,
+    pub(super) branch: Option<(Target, Option<Value>)>,
+    pub(super) syscall: bool,
+    pub(super) bad: Option<&'static str>,
+}
+
+impl St {
+    /// The state of the instruction at `pc` on `profile`.
+    pub fn new(pc: u64, profile: Profile) -> St {
+        St {
+            pc,
+            profile,
+            cur: Vec::new(),
+            branch: None,
+            syscall: false,
+            bad: None,
+        }
+    }
+
+    /// The instruction's address.
+    pub fn pc(&self) -> u128 {
+        u128::from(self.pc)
+    }
+
+    /// 1 when the profile runs in 64-bit mode.
+    pub fn mode64(&self) -> u128 {
+        u128::from(self.profile.mode64())
+    }
+
+    /// The current value of slot `r`.
+    pub fn get(&mut self, b: &mut Builder, r: Reg) -> Value {
+        if let Some(Some(v)) = self.cur.get(r.index()) {
+            return *v;
+        }
+        b.get(r)
+    }
+
+    /// Writes `v` to slot `r`, under the condition `g` when given.
+    pub fn set(&mut self, b: &mut Builder, r: Reg, v: Value, g: Option<Value>) {
+        let v = match g {
+            None => v,
+            Some(g) => {
+                let old = self.get(b, r);
+                b.select(g, v, old)
+            }
+        };
+        b.set(r, v);
+        if self.cur.len() <= r.index() {
+            self.cur.resize(r.index() + 1, None);
+        }
+        self.cur[r.index()] = Some(v);
+    }
+
+    /// General register `n`.
+    pub fn gpr(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.get(b, regs::gpr(n))
+    }
+
+    /// Writes general register `n`; a 32-bit profile keeps only the low
+    /// word, as its registers have no other.
+    pub fn set_gpr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        let v = if self.profile.is_64() {
+            v
+        } else {
+            let lo = b.extract(v, 0, Width::W32);
+            b.zext(lo, Width::W64)
+        };
+        self.set(b, regs::gpr(n), v, g);
+    }
+
+    /// Condition register bit `i` (ISA bit `32 + i`).
+    pub fn cr(&mut self, b: &mut Builder, i: u8) -> Value {
+        self.get(b, regs::cr(i))
+    }
+
+    /// Writes condition register bit `i`.
+    pub fn set_cr(&mut self, b: &mut Builder, i: u8, v: Value, g: Option<Value>) {
+        self.set(b, regs::cr(i), v, g);
+    }
+
+    /// A big-endian load of `n` bytes at `addr`.
+    pub fn load(&mut self, b: &mut Builder, addr: Value, n: i128, g: Option<Value>) -> Value {
+        let w = Width::new(8 * n as u32);
+        if g.is_some() {
+            self.bad = Some("a load under a run-time condition");
+            return b.konst(w, 0);
+        }
+        b.load(addr, w, Endian::Big, Order::Plain)
+    }
+
+    /// A big-endian store of the `n` bytes of `v` at `addr`.
+    pub fn store(&mut self, b: &mut Builder, addr: Value, n: i128, v: Value, g: Option<Value>) {
+        debug_assert_eq!(b.width(v).bits(), 8 * n as u32);
+        if g.is_some() {
+            self.bad = Some("a store under a run-time condition");
+            return;
+        }
+        b.store(addr, v, Endian::Big, Order::Plain);
+    }
+
+    /// A write of NIA: a branch to `t`, taken when `g` is 1.
+    pub fn branch(&mut self, _b: &mut Builder, t: Target, g: Option<Value>) {
+        self.branch = Some((t, g));
+    }
+
+    /// `sc`: a trap to the runtime.
+    pub fn syscall(&mut self, _b: &mut Builder, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a system call under a run-time condition");
+        }
+        self.syscall = true;
+    }
+
+    /// `x / y`, truncating; the model only takes the quotient when the
+    /// divisor is not zero and, signed, the division does not overflow,
+    /// so those divisors are replaced by 1 to keep the operation defined.
+    pub fn div(&mut self, b: &mut Builder, x: Value, y: Value, signed: bool) -> Value {
+        let w = b.width(y);
+        let zero = b.konst(w, 0);
+        let one = b.konst(w, 1);
+        let mut bad = b.cmp(CmpOp::Eq, y, zero);
+        if signed {
+            let min = b.konst(w, 1u128 << (w.bits() - 1));
+            let all = b.konst(w, u128::MAX >> (128 - w.bits()));
+            let xm = b.cmp(CmpOp::Eq, x, min);
+            let ym = b.cmp(CmpOp::Eq, y, all);
+            let ov = b.and(xm, ym);
+            bad = b.or(bad, ov);
+        }
+        let d = b.select(bad, one, y);
+        b.bin(if signed { BinOp::SDiv } else { BinOp::UDiv }, x, d)
+    }
+
+    /// The quotient the CPU gives for a division the ISA leaves undefined
+    /// (a zero divisor, or a signed overflow): on the 750 family (Gekko,
+    /// Broadway) all ones when a signed dividend is negative, else zero
+    /// (Dolphin's interpreter, checked by its hardware tests). Xenon is
+    /// taken to behave the same; this is not yet checked on Xenon.
+    pub fn undef_div(&mut self, b: &mut Builder, x: Value, _y: Value, signed: bool) -> Value {
+        let w = b.width(x);
+        let zero = b.konst(w, 0);
+        if !signed {
+            return zero;
+        }
+        let all = b.konst(w, u128::MAX >> (128 - w.bits()));
+        let neg = b.cmp(CmpOp::Slt, x, zero);
+        b.select(neg, all, zero)
+    }
+
+    /// The high word of a 32-bit `mulhw` (`k` 0), `mulhwu` (1), `divw` (2)
+    /// or `divwu` (3) result `lo`, which the ISA leaves undefined on a 64-bit
+    /// implementation: on Xenon the sign of `mulhw`'s word and zero otherwise, as
+    /// Xenia gives (not yet checked on hardware); a 32-bit profile has no
+    /// high word.
+    pub fn undef_high(&mut self, b: &mut Builder, lo: Value, k: i128) -> Value {
+        if self.profile.is_64() && k == 0 {
+            let s = b.extract(lo, 31, Width::W1);
+            let all = b.konst(Width::W32, u128::from(u32::MAX));
+            let zero = b.konst(Width::W32, 0);
+            return b.select(s, all, zero);
+        }
+        b.konst(Width::W32, 0)
+    }
+}
+
+/// The low `w` bits of `x` sign-extended to `n` bits.
+pub fn sext(x: u128, w: u32, n: u32) -> u128 {
+    let s = 128 - w;
+    let v = (((x << s) as i128) >> s) as u128;
+    if n >= 128 { v } else { v & ((1u128 << n) - 1) }
+}
+
+/// The low `w` bits of `x` as a signed integer.
+pub fn sint(x: u128, w: u32) -> i128 {
+    if w == 0 || w >= 128 {
+        return x as i128;
+    }
+    let s = 128 - w;
+    ((x << s) as i128) >> s
+}
+
+fn amount(n: i128) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn mask(w: u32) -> u128 {
+    if w >= 128 {
+        u128::MAX
+    } else {
+        (1u128 << w) - 1
+    }
+}
+
+/// Logical `x >> n`.
+pub fn lshr(x: u128, n: i128) -> u128 {
+    x.checked_shr(amount(n)).unwrap_or(0)
+}
+
+/// `x << n` within `w` bits.
+pub fn shl(x: u128, n: i128, w: u32) -> u128 {
+    x.checked_shl(amount(n)).unwrap_or(0) & mask(w)
+}

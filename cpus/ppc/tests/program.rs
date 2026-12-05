@@ -1,0 +1,125 @@
+//! A whole program, lifted one instruction at a time and run on the IR
+//! interpreter: `tests/prog/kat.c` built for 32-bit and 64-bit big-endian
+//! PowerPC Linux by `tests/prog/build.sh`, whose output under QEMU
+//! (`qemu-ppc`, `qemu-ppc -cpu 750cl` and `qemu-ppc64`) is in
+//! `tests/prog/expected.txt`.
+
+use std::collections::HashMap;
+
+use relift_cpu_ppc::lift::{Options, SC_TRAP, lift_word};
+use relift_cpu_ppc::{Profile, regs};
+use relift_ir::interp::{self, FlatMemory, GuestMemory, NoIntrinsics, State};
+use relift_ir::{Block, Flow};
+
+const BASE: u64 = 0x1000_0000;
+const SIZE: usize = 0x20_0000;
+
+fn be(b: &[u8], off: usize, n: usize) -> u64 {
+    b[off..off + n]
+        .iter()
+        .fold(0, |a, x| (a << 8) | u64::from(*x))
+}
+
+/// Loads the PT_LOAD segments of a big-endian ELF32 or ELF64 into memory at
+/// `BASE` and gives the entry.
+fn load(elf: &[u8], mem: &mut FlatMemory) -> u64 {
+    assert_eq!(&elf[..4], b"\x7fELF");
+    assert_eq!(elf[5], 2, "big-endian");
+    let wide = elf[4] == 2;
+    let (entry, phoff, phentsize, phnum) = if wide {
+        (
+            be(elf, 24, 8),
+            be(elf, 32, 8),
+            be(elf, 54, 2),
+            be(elf, 56, 2),
+        )
+    } else {
+        (
+            be(elf, 24, 4),
+            be(elf, 28, 4),
+            be(elf, 42, 2),
+            be(elf, 44, 2),
+        )
+    };
+    for i in 0..phnum as usize {
+        let p = phoff as usize + i * phentsize as usize;
+        if be(elf, p, 4) != 1 {
+            continue;
+        }
+        let (off, vaddr, filesz) = if wide {
+            (be(elf, p + 8, 8), be(elf, p + 16, 8), be(elf, p + 32, 8))
+        } else {
+            (be(elf, p + 4, 4), be(elf, p + 8, 4), be(elf, p + 16, 4))
+        };
+        let data = &elf[off as usize..(off + filesz) as usize];
+        mem.write(vaddr, data).expect("segment fits");
+    }
+    entry
+}
+
+/// Runs the program until it exits; gives its output and exit status.
+fn run(elf: &[u8], profile: Profile) -> (String, u64, usize) {
+    let mut mem = FlatMemory {
+        base: BASE,
+        bytes: vec![0; SIZE],
+    };
+    let mut st = State::new(regs::regs().len());
+    let mut pc = load(elf, &mut mem);
+    st.regs[regs::gpr(1).index()] = u128::from(BASE + SIZE as u64 - 0x1000);
+    let opts = Options { profile };
+    let mut cache: HashMap<u64, Block> = HashMap::new();
+    let mut out = Vec::new();
+    for steps in 0..20_000_000usize {
+        let block = match cache.get(&pc) {
+            Some(b) => b,
+            None => {
+                let mut w = [0u8; 4];
+                mem.read(pc, &mut w).expect("code in memory");
+                let l = lift_word(u32::from_be_bytes(w), pc, &opts)
+                    .unwrap_or_else(|e| panic!("{pc:#x}: {e}"));
+                l.block.verify().expect("verifies");
+                cache.entry(pc).or_insert(l.block)
+            }
+        };
+        let o = interp::run(block, &mut st, &mut mem, &mut NoIntrinsics)
+            .unwrap_or_else(|e| panic!("{pc:#x}: {e}"));
+        if o.flow == Flow::Trap(SC_TRAP) {
+            let r = |n: u8| st.regs[regs::gpr(n).index()] as u64;
+            match r(0) {
+                4 => {
+                    let mut buf = vec![0u8; r(5) as usize];
+                    mem.read(r(4), &mut buf).expect("write buffer");
+                    out.extend_from_slice(&buf);
+                    st.regs[regs::gpr(3).index()] = u128::from(r(5));
+                }
+                1 => return (String::from_utf8(out).expect("text"), r(3), steps),
+                n => panic!("system call {n}"),
+            }
+        }
+        pc = o.next;
+    }
+    panic!("the program did not exit");
+}
+
+fn expected(name: &str) -> String {
+    let text = include_str!("prog/expected.txt");
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("{name}: ")))
+        .expect("expected line");
+    format!("{line}\n")
+}
+
+#[test]
+fn the_32_bit_program_matches_qemu_on_gekko() {
+    let (out, status, _) = run(include_bytes!("prog/kat-ppc32"), Profile::Gekko);
+    assert_eq!(out, expected("kat-ppc32"));
+    assert_eq!(status, 117);
+}
+
+#[test]
+fn the_64_bit_program_matches_qemu_on_xenon() {
+    let (out, status, _) = run(include_bytes!("prog/kat-ppc64"), Profile::Xenon);
+    assert_eq!(out, expected("kat-ppc64"));
+    assert_eq!(status & 0xFF, 117);
+}

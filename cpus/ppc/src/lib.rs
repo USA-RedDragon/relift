@@ -1,0 +1,39 @@
+//! PowerPC decoder and lifter to `relift-ir`, generated from the Sail POWER
+//! model (`cpus/ppc/sail`), for the profile a guest names: Xenon (Xbox 360,
+//! 64-bit) or Gekko and Broadway (GameCube and Wii, 32-bit). This is the
+//! integer, branch, condition register and load and store subset; the
+//! FPU, VMX, VMX128 and paired singles come next (`.work/design/ppc-guests.md`).
+
+pub mod decode;
+pub mod lift;
+pub mod regs;
+
+pub use decode::{DecodeError, Encoding, decode};
+pub use lift::{LiftError, Lifted, Options, lift, lift_word};
+
+/// A PowerPC CPU: what decides decoding and the mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Profile {
+    /// The Xbox 360's Xenon: 64-bit registers, run in 64-bit mode.
+    Xenon,
+    /// The GameCube's Gekko: a 32-bit 750CXe derivative.
+    Gekko,
+    /// The Wii's Broadway: a 32-bit 750CL.
+    Broadway,
+}
+
+impl Profile {
+    /// Whether the CPU is a 64-bit implementation: 64-bit general
+    /// registers and the 64-bit-only instructions.
+    pub fn is_64(self) -> bool {
+        matches!(self, Profile::Xenon)
+    }
+
+    /// Whether code runs in 64-bit mode (MSR[SF] = 1). No profile does:
+    /// Xbox 360 titles run with SF = 0, so carries, overflows, CR0, branch
+    /// counts and effective addresses use the low word while the
+    /// registers keep all 64 bits (Xenia's PowerPC test corpus shows it).
+    pub fn mode64(self) -> bool {
+        false
+    }
+}

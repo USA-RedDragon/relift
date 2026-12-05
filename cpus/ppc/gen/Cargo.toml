@@ -1,0 +1,17 @@
+[package]
+name = "relift-cpu-ppc-gen"
+description = "Generates the PowerPC decode table and lifting templates from `cpus/ppc/sail` (the rems-project Sail POWER model, ported, plus relift's prelude): the PowerPC cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true

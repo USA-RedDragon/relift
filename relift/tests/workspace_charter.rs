@@ -70,6 +70,7 @@ const NONE: &[&str] = &[];
 const STANDALONE: &[&str] = &[
     "relift-cpu-arm32",
     "relift-cpu-mips",
+    "relift-cpu-ppc",
     "relift-cpu-x86",
     "relift-cpu-z80",
     "relift-cpu-rsp",
@@ -286,6 +287,13 @@ const CHARTERS: &[Charter] = &[
         why: "the Cell SPU (PS3) decoder and lifter over the templates generated from relift's own Sail model of the SPU ISA, over the IR only; its tests read a zstd-packed console fixture; no guest uses it yet",
         normal: &["relift-ir"],
         dev: &["zstd"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-ppc",
+        why: "the PowerPC (Xenon, Gekko, Broadway) decoder and lifter over the templates generated from the Sail POWER model, over the IR only; no guest uses it yet",
+        normal: &["relift-ir"],
+        dev: NONE,
         build: NONE,
     },
     Charter {
@@ -928,6 +936,13 @@ const CHARTERS: &[Charter] = &[
         member: "relift-cpu-spu-gen",
         why: "the SPU template generator over the lifter's register file and the Sail frontend, run by hand; nothing links it",
         normal: &["relift-cpu-spu", "relift-sail"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-ppc-gen",
+        why: "the PowerPC template generator over the Sail frontend, run by hand; nothing links it",
+        normal: &["relift-sail"],
         dev: NONE,
         build: NONE,
     },

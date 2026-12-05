@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+if [ $# -ne 1 ]; then
+    echo "usage: cpus/ppc/tests/prog/build.sh OUT_DIR" >&2
+    exit 2
+fi
+here=$(dirname "$0")
+out=$1
+mkdir -p "$out"
+for t in ppc32:powerpc-unknown-linux-gnu ppc64:powerpc64-unknown-linux-gnu; do
+    name=${t%%:*}
+    triple=${t#*:}
+    abi=
+    if [ "$name" = ppc64 ]; then
+        abi=-mabi=elfv2
+    fi
+    clang --target="$triple" $abi -O2 -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -mno-altivec -fno-vectorize -fno-slp-vectorize \
+        -nostdlib -static -fuse-ld=lld -Wl,--image-base=0x10000000 -Wl,-e,_start \
+        -o "$out/kat-$name" "$here/start.S" "$here/kat.c"
+done
