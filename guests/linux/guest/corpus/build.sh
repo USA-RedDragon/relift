@@ -37,7 +37,7 @@ for dir in "$here"/*/; do
         src="$dir/main.c"
     fi
     variants=static
-    [ -f "$dir/variants" ] && [ "$arch" != ppc ] && variants="static $(cat "$dir/variants")"
+    [ -f "$dir/variants" ] && variants="static $(cat "$dir/variants")"
     for v in $variants; do
         case $v in
         static) flags="-static" ;;
