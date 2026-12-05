@@ -1,0 +1,163 @@
+//! A program's images lifted and emitted, one unit per image: the
+//! program, the cache's dyld and the shared-cache images its code can
+//! reach. Every unit is emitted in trampoline mode (`docs/abi.md` section
+//! 5.5): a call between images is a direct branch to another unit's code,
+//! `longjmp` and lifted libunwind move the stack under the code, and dyld
+//! enters initializers and `main` through computed calls, so no return may
+//! rely on the host stack.
+
+use relift_analyze::{Insn, discover};
+use relift_cpu_arm64::frontend::Arm64;
+use relift_emit::{File, Options};
+use relift_guest::{Frontend, LiftFailure, Module};
+
+/// The C symbol of the unit of image `index`.
+pub fn unit_symbol(index: usize) -> String {
+    format!("rl_unit_macos_{index}")
+}
+
+/// The C identifier of the lifted function at `addr`.
+pub fn host_name(addr: u64) -> String {
+    format!("macos_{addr:09x}")
+}
+
+/// An instruction that did not lift.
+#[derive(Clone, Debug)]
+pub struct Unlifted {
+    /// Where.
+    pub at: u64,
+    /// Why.
+    pub failure: LiftFailure,
+}
+
+/// What one image lifted to.
+#[derive(Clone, Debug)]
+pub struct Lifted {
+    /// The names of the unit's files, in the order the sink took them.
+    pub files: Vec<String>,
+    /// The functions in the unit.
+    pub functions: usize,
+    /// The instructions lifted.
+    pub instructions: usize,
+    /// The instructions that did not lift.
+    pub unlifted: Vec<Unlifted>,
+}
+
+/// Takes each emitted file with the index of its image.
+pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
+
+/// The raw instruction word at `pc`, for the emitter's reports.
+fn raw(module: &Module, pc: u64) -> u64 {
+    module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
+        u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+    })
+}
+
+/// Lifts and emits every module of `modules` with the frontend `fe`; the
+/// files go to `sink`, the units identify the program by `image_id`.
+pub fn lift_images(
+    fe: &Arm64,
+    modules: &[Module],
+    image_id: [u8; 32],
+    sink: &Sink<'_>,
+) -> Vec<Lifted> {
+    let indexed: Vec<usize> = (0..modules.len()).collect();
+    relift_proc::workers::parallel(&indexed, |&i| lift_one(fe, &modules[i], i, image_id, sink))
+}
+
+fn lift_one(
+    fe: &Arm64,
+    module: &Module,
+    index: usize,
+    image_id: [u8; 32],
+    sink: &Sink<'_>,
+) -> Lifted {
+    let analysis = discover(fe, module);
+    let granule = fe.granule();
+    let funcs: Vec<&relift_analyze::Function> = analysis.functions.values().collect();
+    let mut unlifted = Vec::new();
+    let mut instructions = 0;
+    for f in &funcs {
+        for (&pc, i) in &f.insts {
+            match i {
+                Insn::Lifted(_) => instructions += 1,
+                Insn::Failed(e) => unlifted.push(Unlifted {
+                    at: pc,
+                    failure: e.clone(),
+                }),
+            }
+        }
+    }
+    unlifted.sort_by_key(|u| u.at);
+    unlifted.dedup_by_key(|u| u.at);
+    let heads: Vec<relift_emit::Head> = funcs
+        .iter()
+        .map(|f| relift_emit::Head {
+            entry: f.entry,
+            name: host_name(f.entry),
+            guest_name: f.name.clone(),
+            span: f.span(granule),
+            pads: f.pads.clone(),
+        })
+        .collect();
+    let rawf = |pc: u64| raw(module, pc);
+    let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
+        for &k in ks {
+            let f = funcs[k];
+            each(
+                k,
+                &relift_emit::Function {
+                    entry: f.entry,
+                    name: host_name(f.entry),
+                    guest_name: f.name.clone(),
+                    span: f.span(granule),
+                    insts: f
+                        .insts
+                        .iter()
+                        .map(|(&pc, i)| {
+                            let e = match i {
+                                Insn::Lifted(b) => relift_emit::Insn::Lifted {
+                                    block: b,
+                                    raw: rawf(pc),
+                                },
+                                Insn::Failed(e) => relift_emit::Insn::Failed(e),
+                            };
+                            (pc, e)
+                        })
+                        .collect(),
+                    tables: f.tables.clone(),
+                    pads: f.pads.clone(),
+                    guesses: std::collections::BTreeMap::new(),
+                    entries: std::collections::BTreeMap::new(),
+                },
+            );
+        }
+    };
+    let mut files = Vec::new();
+    relift_emit::emit_streamed(
+        fe,
+        &heads,
+        &lend,
+        &[],
+        &Options {
+            unit_name: module.name.clone(),
+            unit_symbol: unit_symbol(index),
+            module_base: module.base,
+            image_id,
+            trampoline: true,
+            preempt_resume: true,
+            ..Options::default()
+        },
+        &mut |_, _| {},
+        &mut |f| {
+            files.push(f.name.clone());
+            sink(index, f);
+        },
+    );
+    Lifted {
+        files,
+        functions: funcs.len(),
+        instructions,
+        unlifted,
+    }
+}

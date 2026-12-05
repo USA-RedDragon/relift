@@ -305,6 +305,25 @@ impl Cache {
         .map_err(|e| format!("image at {addr:#x}: {e}"))
     }
 
+    /// The addresses the exports trie of the image `m` (read with
+    /// [`Cache::image`] or [`Cache::tables`]) names for its regular exports.
+    pub fn exports(&self, m: &MachO) -> Vec<u64> {
+        let linkedit = m
+            .segment_commands
+            .iter()
+            .find(|s| s.name == "__LINKEDIT")
+            .cloned();
+        let src = ImageSource {
+            cache: self,
+            linkedit,
+            segments: false,
+        };
+        m.exports(&src)
+            .into_iter()
+            .filter_map(|(_, a, _)| a)
+            .collect()
+    }
+
     /// The pointers the slide info lists between `lo` and `hi`.
     ///
     /// # Errors

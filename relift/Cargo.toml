@@ -47,6 +47,8 @@ relift-ir = { workspace = true }
 relift-manifest = { workspace = true }
 relift-linux = { workspace = true }
 relift-windows = { workspace = true }
+relift-macos = { workspace = true }
+relift-macos-formats = { workspace = true }
 relift-n64 = { workspace = true }
 relift-objfile = { workspace = true }
 relift-n64-analyze = { workspace = true }

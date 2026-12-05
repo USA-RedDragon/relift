@@ -520,6 +520,15 @@ pub fn handheld_document(
     Ok(info)
 }
 
+/// The document of a macOS program build: as [`linux_document`], with the
+/// platform macOS.
+#[must_use]
+pub fn macos_document(name: &str) -> Info {
+    let mut info = linux_document(name);
+    info.identity.platform = "macos".into();
+    info
+}
+
 /// The document of a Linux program build: the name and the platform; the
 /// program has no header to read more from.
 #[must_use]

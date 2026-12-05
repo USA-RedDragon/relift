@@ -875,6 +875,22 @@ int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 }
 #endif
 
+int rl_vm_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
+{
+    __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);
+    if (((addr | size | off) & (vm->host_page - 1)) || !rl_vm_contains(vm, addr, size))
+        return -1;
+#if defined(_WIN32)
+    (void)fd;
+    return -1;
+#else
+    const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
+    void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)off);
+    change_end(h);
+    return p == MAP_FAILED ? -1 : 0;
+#endif
+}
+
 int rl_vm_map_fd(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
 {
     __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);

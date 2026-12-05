@@ -1,0 +1,460 @@
+//! The macOS stage: `relift import` of an arm64 Mach-O program (thin or fat)
+//! with the player's dyld shared cache, `relift build` of a native program
+//! from it, and `relift run`.
+//!
+//! The import copies the executable into the project's import directory,
+//! finds the cache's images the program's code can reach
+//! ([`relift_macos::images::reached`]) and lists them in `macos.toml` with
+//! the cache's path and UUID. `--sysroot` names the cache's main file (or the
+//! folder holding `dyld_shared_cache_arm64e`). The cache is the player's own
+//! and is never copied into the project. The build picks the slice of a fat
+//! file ([`relift_macos::slice`], `game.slice` forces one), lifts the program,
+//! the cache's dyld and every listed image into a unit each, and links them
+//! with the runtime's core, A64 and macOS layers; at run time the macOS layer
+//! maps the cache and starts its dyld as the kernel does.
+
+use std::path::{Path, PathBuf};
+
+use relift_macos::{cpu, image, images, lift, program, slice};
+use relift_macos_formats::dsc::Cache;
+use relift_objfile::macho;
+
+use relift_progress::{Line, Paint, duration, noun};
+
+use crate::cross;
+use crate::import::BoxError;
+use crate::layers::{Layers, compile_layers};
+use crate::settings::Settings;
+use crate::ui::Ui;
+
+const PROGRAM_FILE: &str = "program";
+const DYLD_FILE: &str = "dyld";
+const MANIFEST: &str = "macos.toml";
+
+const LAYERS: [&str; 3] = ["core", "cpus/arm64", "guests/macos"];
+
+const MACOS_LAYERS: Layers = Layers {
+    dirs: &LAYERS,
+    lifted_inc: &["core/include", "cpus/arm64/include", "guests/macos"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/arm64/include",
+        "cpus/arm64",
+        "guests/macos",
+    ],
+    lifted_opt: "-O0",
+    cache: "macos-runtime",
+    cx16: true,
+    share_lifted: true,
+    ..Layers::BASE
+};
+
+const MAX_IMAGE: u64 = 1 << 30;
+
+/// Whether `path` is a Mach-O file or a fat file with a slice relift lifts.
+#[must_use]
+pub fn is_executable(path: &Path) -> bool {
+    if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMAGE) {
+        return false;
+    }
+    std::fs::read(path).is_ok_and(|b| {
+        macho::thin_files(&b).is_ok_and(|t| {
+            t.iter().any(|(s, _)| {
+                s.cpu_type == macho::CPU_TYPE_ARM64 || s.cpu_type == macho::CPU_TYPE_X86_64
+            })
+        })
+    })
+}
+
+fn quote(s: &str) -> String {
+    toml::Value::String(s.into()).to_string()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// The cache's main file from `--sysroot`: the file itself, or the arm64e
+/// cache inside a folder.
+fn cache_file(root: &Path) -> PathBuf {
+    if root.is_dir() {
+        root.join("dyld_shared_cache_arm64e")
+    } else {
+        root.to_path_buf()
+    }
+}
+
+/// `relift import` of the Mach-O program at `path` with the shared cache
+/// `--sysroot` names.
+///
+/// # Errors
+///
+/// The file is not a Mach-O program relift takes, no cache was named or it
+/// does not read, or the import directory cannot be written.
+pub fn import(
+    settings: &Settings,
+    path: &Path,
+    sysroot: Option<&Path>,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let root = sysroot.ok_or_else(|| {
+        format!(
+            "{}: a macOS program runs on the Mac's own system libraries: pass --sysroot with the dyld shared cache \
+             (dyld_shared_cache_arm64e, or the folder holding it, copied from /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld)",
+            path.display()
+        )
+    })?;
+    let cache_path = crate::paths::canonical(cache_file(root))?;
+    let cache = Cache::open(&cache_path)?;
+    let dyld_path = [
+        cache_path.with_file_name("dyld"),
+        root.join("dyld"),
+        root.join("usr/lib/dyld"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .ok_or_else(|| {
+        format!(
+            "{}: the Mac's /usr/lib/dyld is needed beside the shared cache (copy it as dyld into {})",
+            path.display(),
+            root.display()
+        )
+    })?;
+    let dyld_bytes =
+        std::fs::read(&dyld_path).map_err(|e| format!("{}: {e}", dyld_path.display()))?;
+    let (s, thin) = slice::thin(&bytes, slice::Host::Arm64, None)
+        .or_else(|_| slice::thin(&bytes, slice::Host::this(), None))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", path.display()))?;
+    let roots: Vec<&str> = m.dylibs.iter().map(|d| d.name.as_str()).collect();
+    let reached = images::reached(&cache, &roots)?;
+    let out = crate::import::import_dir(settings, Path::new("."))?;
+    std::fs::create_dir_all(&out)?;
+    relift_cache::write_if_changed(&out.join(PROGRAM_FILE), &bytes)?;
+    relift_cache::write_if_changed(&out.join(DYLD_FILE), &dyld_bytes)?;
+    let exec = crate::paths::canonical(path)?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let mut manifest = format!(
+        "exec_path = {}\ncache = {}\ncache_uuid = \"{}\"\nimages = [\n",
+        quote(&exec),
+        quote(&cache_path.to_string_lossy()),
+        hex(&cache.uuid)
+    );
+    for i in &reached {
+        manifest.push_str(&format!("    {},\n", quote(&i.path)));
+    }
+    manifest.push_str("]\n");
+    relift_cache::write_if_changed(&out.join(MANIFEST), manifest.as_bytes())?;
+    let title = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("program")
+        .to_string();
+    let sha: String = hex(&relift_switch_formats::sha256(&bytes));
+    let text = format!(
+        "# The project file, written by relift import.\n\n[game]\nguest = \"macos\"\ntitle = {}\nimport_dir = {}\nprogram = {}\nprogram_sha256 = \"{sha}\"\n",
+        quote(&title),
+        quote(&out.display().to_string()),
+        quote(&exec),
+    );
+    let wrote = crate::projectfile::write_stub(Path::new(crate::projectfile::FILE), &text)?;
+    ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
+        " {title} ({} bytes, macOS {}, {} of the shared cache), into {}{}, {}",
+        bytes.len(),
+        s.arch_name(),
+        noun(reached.len() as u64, "image"),
+        out.display(),
+        if wrote { "; wrote relift.toml" } else { "" },
+        duration(ui.elapsed())
+    )));
+    Ok(())
+}
+
+struct Project {
+    bytes: Vec<u8>,
+    dyld: Vec<u8>,
+    exec_path: String,
+    title: String,
+    cache: PathBuf,
+    cache_uuid: String,
+    images: Vec<String>,
+    slice: Option<String>,
+}
+
+fn project() -> Result<Project, BoxError> {
+    let t: toml::Table = std::fs::read_to_string("relift.toml")?.parse()?;
+    let g = t
+        .get("game")
+        .and_then(|v| v.as_table())
+        .ok_or("relift.toml has no [game]")?;
+    let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
+    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
+    let bytes = std::fs::read(dir.join(PROGRAM_FILE)).map_err(|e| {
+        format!(
+            "{}: {e}; run relift import again",
+            dir.join(PROGRAM_FILE).display()
+        )
+    })?;
+    let dyld = std::fs::read(dir.join(DYLD_FILE)).map_err(|e| {
+        format!(
+            "{}: {e}; run relift import again",
+            dir.join(DYLD_FILE).display()
+        )
+    })?;
+    let m: toml::Table = std::fs::read_to_string(dir.join(MANIFEST))
+        .map_err(|e| {
+            format!(
+                "{}: {e}; run relift import again",
+                dir.join(MANIFEST).display()
+            )
+        })?
+        .parse()?;
+    let ms = |k: &str| m.get(k).and_then(|v| v.as_str()).map(String::from);
+    Ok(Project {
+        bytes,
+        dyld,
+        exec_path: ms("exec_path").unwrap_or_else(|| "/program".into()),
+        title: s("title").unwrap_or_else(|| "program".into()),
+        cache: PathBuf::from(
+            ms("cache").ok_or("macos.toml names no cache; run relift import again")?,
+        ),
+        cache_uuid: ms("cache_uuid").unwrap_or_default(),
+        images: m
+            .get("images")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|p| p.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        slice: s("slice"),
+    })
+}
+
+/// What a build made.
+pub struct Built {
+    /// The program.
+    pub exe: PathBuf,
+}
+
+/// `relift build` of the project in the working directory for this host.
+///
+/// # Errors
+///
+/// No import, a cache that changed or is gone, a slice this build cannot
+/// lift, or a failed compile or link.
+pub fn build(
+    settings: &Settings,
+    release: bool,
+    target: Option<cross::Target>,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    if target.is_some() {
+        return Err("macOS programs build for this host only so far".into());
+    }
+    let p = project()?;
+    let (name, out) = crate::build::project_out(settings)?;
+    let cdir = out.join("c");
+    std::fs::create_dir_all(&cdir)?;
+    let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
+    if s.cpu_type != macho::CPU_TYPE_ARM64 {
+        return Err(format!(
+            "the {} slice needs the x86-64 frontend, which the macOS guest does not take yet; set game.slice = \"arm64\" or \"arm64e\"",
+            s.arch_name()
+        )
+        .into());
+    }
+    let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", p.title))?;
+    let cache = Cache::open(&p.cache)?;
+    if hex(&cache.uuid) != p.cache_uuid {
+        return Err(format!(
+            "{} is not the shared cache the import read; run relift import again",
+            p.cache.display()
+        )
+        .into());
+    }
+    ui.title(&format!(
+        "relift build: {name} ({}, {}, {} images)",
+        p.title,
+        s.arch_name(),
+        p.images.len() + 3
+    ));
+    let mut modules = vec![image::module(
+        &p.title,
+        &m,
+        &m.exports(&thin[..])
+            .into_iter()
+            .filter_map(|(_, a, _)| a)
+            .collect::<Vec<_>>(),
+    )?];
+    let (_, dyld_thin) = slice::thin(&p.dyld, slice::Host::Arm64, Some(&s.arch_name()))
+        .or_else(|_| slice::thin(&p.dyld, slice::Host::Arm64, None))
+        .map_err(|e| format!("dyld: {e}"))?;
+    let dyld_file = macho::parse_macho(&dyld_thin).map_err(|e| format!("dyld: {e}"))?;
+    let high = m
+        .segment_commands
+        .iter()
+        .map(|s| s.vmaddr + s.vmsize)
+        .max()
+        .unwrap_or(0);
+    let dyld_bias = high.div_ceil(0x10_0000) * 0x10_0000 - dyld_file.header_address();
+    let dyld_exports: Vec<u64> = dyld_file
+        .exports(&dyld_thin[..])
+        .into_iter()
+        .filter_map(|(_, a, _)| a)
+        .collect();
+    modules.push(image::module_at(
+        "/usr/lib/dyld",
+        &dyld_file,
+        &dyld_exports,
+        dyld_bias,
+    )?);
+    let dyld = cache.image(cache.dyld.0)?;
+    modules.push(image::module("dyld", &dyld, &cache.exports(&dyld))?);
+    for path in &p.images {
+        let i = cache
+            .find(path)
+            .ok_or_else(|| format!("{path} is not in the shared cache; run relift import again"))?;
+        let im = cache.image(i.addr)?;
+        modules.push(image::module(path, &im, &cache.exports(&im))?);
+    }
+    let mut all = thin.clone();
+    all.extend_from_slice(&dyld_thin);
+    all.extend_from_slice(&cache.uuid);
+    for path in &p.images {
+        all.extend_from_slice(path.as_bytes());
+        all.push(0);
+    }
+    let id = relift_switch_formats::sha256(&all);
+    let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let write = |i: usize, f: relift_emit::File| {
+        let udir = cdir.join("unit").join(i.to_string());
+        let wrote = std::fs::create_dir_all(&udir)
+            .and_then(|()| relift_cache::write_if_changed(&udir.join(&f.name), f.text.as_bytes()));
+        if let Err(e) = wrote {
+            failed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_or_insert_with(|| format!("{}: {e}", udir.join(&f.name).display()));
+        }
+    };
+    let row = ui.row("lift");
+    ui.begin(row, "lift");
+    let fe = relift_cpu_arm64::frontend::Arm64 {
+        cpu: cpu::apple_m2(),
+    };
+    let results = lift::lift_images(&fe, &modules, id, &write);
+    if let Some(e) = failed
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        return Err(e.into());
+    }
+    let mut files = Vec::new();
+    let mut units = Vec::new();
+    let mut list = String::new();
+    let (mut functions, mut instructions, mut not_lifted) = (0, 0, 0);
+    for (i, l) in results.iter().enumerate() {
+        let udir = cdir.join("unit").join(i.to_string());
+        std::fs::create_dir_all(&udir)?;
+        files.extend(
+            l.files
+                .iter()
+                .filter(|n| n.ends_with(".c"))
+                .map(|n| udir.join(n)),
+        );
+        relift_cache::write_if_changed(
+            &udir.join(relift_emit::PRELUDE_NAME),
+            relift_emit::PRELUDE.as_bytes(),
+        )?;
+        for u in &l.unlifted {
+            list.push_str(&format!(
+                "{}\t{:09x}  {}\n",
+                modules[i].name, u.at, u.failure.message
+            ));
+        }
+        units.push(lift::unit_symbol(i));
+        functions += l.functions;
+        instructions += l.instructions;
+        not_lifted += l.unlifted.len();
+    }
+    ui.done(
+        row,
+        Line::new().text(format!(
+            "{}, {}, {} not lifted",
+            noun(functions as u64, "function"),
+            noun(instructions as u64, "instruction"),
+            not_lifted
+        )),
+    );
+    relift_cache::write_if_changed(&out.join("unlifted.txt"), list.as_bytes())?;
+    let lo = modules.iter().map(|m| m.base).min().unwrap_or(0) & !0x3fff;
+    let hi = modules
+        .iter()
+        .map(|m| m.base + m.image.len() as u64)
+        .max()
+        .unwrap_or(0)
+        .div_ceil(0x4000)
+        * 0x4000;
+    let mut uuid = [0u8; 16];
+    uuid.copy_from_slice(&cache.uuid);
+    let mut prog = Vec::new();
+    for f in program::program_files(
+        &m,
+        &thin,
+        &program::Description {
+            name: &p.title,
+            exec_path: &p.exec_path,
+            cache_path: &p.cache.to_string_lossy(),
+            cache_uuid: uuid,
+            code: (lo, hi),
+            units: &units,
+            image_id: id,
+            dyld: (&dyld_file, &dyld_thin, dyld_bias),
+        },
+    ) {
+        let path = cdir.join(&f.name);
+        relift_cache::write_if_changed(&path, &f.bytes)?;
+        if f.name.ends_with(".c") {
+            prog.push(path);
+        }
+    }
+    let mut doc = crate::info::macos_document(&p.title);
+    crate::kind::stamp(&mut doc)?;
+    crate::cpu::stamp(&mut doc, settings, true)?;
+    let info_c = cdir.join(crate::info::C_FILE);
+    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
+    prog.push(info_c);
+    compile_layers(
+        settings,
+        &out,
+        &cdir,
+        (&files, &prog),
+        &MACOS_LAYERS,
+        (release, None),
+        ui,
+    )?;
+    let exe = out.join(crate::progname::program());
+    ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
+        " {functions} functions, {instructions} instructions lifted, {not_lifted} not lifted, {} in all",
+        duration(ui.elapsed())
+    )));
+    ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
+    Ok(Built { exe })
+}
+
+/// `relift run`: builds, then runs the program with `args`; returns its
+/// exit code.
+///
+/// # Errors
+///
+/// As [`build`], or the program cannot start.
+pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(settings, false, None, ui)?;
+    let status = relift_proc::command(&built.exe).args(args).status()?;
+    Ok(status.code().unwrap_or(128))
+}
