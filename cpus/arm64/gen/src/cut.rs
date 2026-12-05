@@ -153,21 +153,36 @@ const HCR_EL2_PAC: u128 = (1 << 41) | (1 << 40);
 /// SCTLR_EL1.EnIA, EnIB, EnDA and EnDB: the kernel enables every key for
 /// EL0.
 const SCTLR_EL1_EN_PAC: u128 = (1 << 31) | (1 << 30) | (1 << 27) | (1 << 13);
-/// The address layout the templates are generated for: the 39-bit address
-/// space without top-byte ignore that Horizon gives every 64-bit process
-/// (its `TCR_EL1` is `0x11B5193519`: T0SZ and T1SZ 25, TBI0 and TBI1 zero).
+/// The address layout a template is generated for, [`Va::BITS39`] unless
+/// [`with_layout`] says otherwise: the 39-bit address space without
+/// top-byte ignore that Horizon gives every 64-bit process (its `TCR_EL1` is
+/// `0x11B5193519`: T0SZ and T1SZ 25, TBI0 and TBI1 zero).
 ///
 /// The layout cannot be a lift-time value like a feature: the evaluator
 /// needs concrete bit positions to slice the pointer authentication field
 /// out of a pointer (`CalculateBottomPACBit` sets the width of the
-/// slices), and top-byte ignore picks other slices. So the pointer
-/// authentication templates, the ones that call `CalculateBottomPACBit`,
-/// test at lift time that the CPU has this layout (`St::require_va`) and
-/// refuse any other with `LiftError::Layout`. `EffectiveTBI` reads the
-/// layout's `TCR_EL1` as a fixed register; outside pointer authentication
-/// only branches read it (`AArch64_BranchAddr`), and with top-byte ignore
-/// off they keep the target as it is.
-const TEMPLATE_VA: Va = Va::BITS39;
+/// slices), and top-byte ignore picks other slices. So a template is
+/// generated per layout; the pointer authentication templates, the ones
+/// that call `CalculateBottomPACBit`, test at lift time that the CPU has
+/// their layout (`St::require_va`) and refuse any other with
+/// `LiftError::Layout`. `EffectiveTBI` reads the layout's `TCR_EL1` as a
+/// fixed register; outside pointer authentication only branches read it
+/// (`AArch64_BranchAddr`).
+pub fn template_va() -> Va {
+    LAYOUT.with(std::cell::Cell::get)
+}
+
+thread_local! {
+    static LAYOUT: std::cell::Cell<Va> = const { std::cell::Cell::new(Va::BITS39) };
+}
+
+/// Runs `f` with templates generated for the layout `va`.
+pub fn with_layout<T>(va: Va, f: impl FnOnce() -> T) -> T {
+    let old = LAYOUT.with(|l| l.replace(va));
+    let r = f();
+    LAYOUT.with(|l| l.set(old));
+    r
+}
 
 /// The model files the A64 generator reads, in load order.
 pub const ARM64_SRC_FILES: &[&str] = &[
@@ -263,7 +278,7 @@ impl Cpu for Arm64 {
             "SCR_EL3" => 1 | (1 << 10) | SCR_EL3_PAC,
             "HCR_EL2" => (1 << 31) | HCR_EL2_PAC,
             "SCTLR_EL1" => SCTLR_EL1_EN_PAC,
-            "TCR_EL1" => u128::from(TEMPLATE_VA.tcr_el1()),
+            "TCR_EL1" => u128::from(template_va().tcr_el1()),
             "MDCR_EL2" => MDCR_EL2_HPMN,
             _ => 0,
         }
@@ -1317,11 +1332,9 @@ impl Arm64Cut for Gen<'_, Arm64> {
                 )
             }
             "CalculateBottomPACBit" => {
-                self.line(format!(
-                    "st.require_va(ENC, {}, {})?;",
-                    TEMPLATE_VA.bits, TEMPLATE_VA.tbi
-                ));
-                V::Int(i128::from(TEMPLATE_VA.bits))
+                let va = template_va();
+                self.line(format!("st.require_va(ENC, {}, {})?;", va.bits, va.tbi));
+                V::Int(i128::from(va.bits))
             }
             "DataMemoryBarrier" | "DataSynchronizationBarrier" => {
                 let order = match a.get(1) {

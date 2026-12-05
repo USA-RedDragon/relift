@@ -28,6 +28,18 @@ impl Va {
         tbi: false,
     };
 
+    /// The 47-bit address space with top-byte ignore that macOS gives a
+    /// process on Apple silicon: an M2 puts a data pointer's authentication
+    /// code in bits 54:47 and a load through a pointer with a tag in the top
+    /// byte reads the untagged address (`runtime/tools/macos/pacbits.c`).
+    pub const BITS47_TBI: Va = Va {
+        bits: 47,
+        tbi: true,
+    };
+
+    /// Every layout a template set is generated for.
+    pub const ALL: [Va; 2] = [Va::BITS39, Va::BITS47_TBI];
+
     /// The `TCR_EL1` fields of the layout: `T0SZ`, `T1SZ`, `TBI0` and
     /// `TBI1`.
     pub const fn tcr_el1(self) -> u64 {

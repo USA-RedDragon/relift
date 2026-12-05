@@ -33,6 +33,7 @@ use relift_sail::model;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
+use relift_cpu_arm64::cpu::Va;
 use relift_cpu_arm64::decode::Encoding;
 use relift_cpu_arm64::lift::sail::FormLine;
 
@@ -287,6 +288,7 @@ fn real_main() -> ExitCode {
             let mut body = header(class);
             let mut table = String::new();
             let mut parts = String::new();
+            let mut layouts = String::new();
             let (mut ok, mut bad) = (0, 0);
             for (text, f) in forms
                 .iter()
@@ -318,6 +320,54 @@ fn real_main() -> ExitCode {
                             );
                         }
                         ok += 1;
+                        for va in Va::ALL.into_iter().filter(|v| *v != Va::BITS39) {
+                            let other = cut::with_layout(va, || {
+                                if f.fix == 0 {
+                                    template::template(&m, enc)
+                                } else {
+                                    template::template_part(&m, enc, f.fix, f.val)
+                                }
+                            });
+                            match other {
+                                Ok(o) if o.code != t.code => {
+                                    let base = template::part_fn(enc, f.fix, f.val);
+                                    let fname = format!(
+                                        "{base}_va{}{}",
+                                        va.bits,
+                                        if va.tbi { "t" } else { "" }
+                                    );
+                                    body.push('\n');
+                                    body.push_str(
+                                        &o.code
+                                            .replacen(
+                                                &format!("`{base}`"),
+                                                &format!("`{fname}`"),
+                                                1,
+                                            )
+                                            .replacen(
+                                                &format!("fn {base}("),
+                                                &format!("fn {fname}("),
+                                                1,
+                                            ),
+                                    );
+                                    let cond = if f.fix == 0 {
+                                        String::new()
+                                    } else {
+                                        format!(" if word & {:#010x} == {:#010x}", f.fix, f.val)
+                                    };
+                                    let _ = writeln!(
+                                        layouts,
+                                        "(Encoding::{n}, {}, {}){cond} => {fname},",
+                                        va.bits, va.tbi
+                                    );
+                                }
+                                Ok(_) => {}
+                                Err(e) => {
+                                    eprintln!("{text} for {va}: {e}");
+                                    bad += 1;
+                                }
+                            }
+                        }
                     }
                     Err(e) => {
                         eprintln!("{text}: {e}");
@@ -334,6 +384,11 @@ fn real_main() -> ExitCode {
                 "\n/// The generated template of the part of `enc` that `word` is in, and the feature the part needs, if\n/// there is one.\npub(crate) fn part(enc: Encoding, word: u32) -> Option<(GenFn, Option<Feature>)> {\nSome(match enc {\n",
             );
             body.push_str(&parts);
+            body.push_str("_ => return None,\n})\n}\n");
+            body.push_str(
+                "\n/// The template of `enc` (the word `word`) for an address layout other than the 39-bit one without\n/// top-byte ignore, where its code differs, if there is one.\npub(crate) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {\nSome(match (enc, bits, tbi) {\n",
+            );
+            body.push_str(&layouts);
             body.push_str("_ => return None,\n})\n}\n");
             print!("{body}");
             eprintln!("{ok} templates generated, {bad} failed");

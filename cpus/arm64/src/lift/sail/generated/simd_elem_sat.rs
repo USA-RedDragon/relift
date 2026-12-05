@@ -8194,6 +8194,14 @@ pub(crate) fn part(enc: Encoding, word: u32) -> Option<(GenFn, Option<Feature>)>
     })
 }
 
+/// The template of `enc` (the word `word`) for an address layout other than the 39-bit one without
+/// top-byte ignore, where its code differs, if there is one.
+pub(crate) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {
+    Some(match (enc, bits, tbi) {
+        _ => return None,
+    })
+}
+
 /// Table 0.
 static T0: [Op; 42] = [
     Op::Extract(18, 16, 0, Width::new(16)),
