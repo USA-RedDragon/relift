@@ -860,7 +860,10 @@ mod tests {
         );
         assert!(c.contains("#include \"x64.h\""));
         assert!(c.contains("rl_x64_set_trampoline(1)"));
-        assert!(c.contains(&format!(".hwcap = UINT64_C({:#x})", Arch::X64.hwcap(crate::cpu::GuestCpu::CortexA57))));
+        assert!(c.contains(&format!(
+            ".hwcap = UINT64_C({:#x})",
+            Arch::X64.hwcap(crate::cpu::GuestCpu::CortexA57)
+        )));
         assert!(c.contains(&format!(
             ".vdso_base = UINT64_C({:#x})",
             p.vdso_base.unwrap()

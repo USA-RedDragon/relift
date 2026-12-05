@@ -683,7 +683,9 @@ mod tests {
         let mov = lift_bytes64(&[0xb0, 0x38], 0x1002).expect("lifts").block;
         assert_eq!(x86_constant_in(&[&mov, &xor], RAX), Some(56));
         assert_eq!(x86_constant_in(&[&mov], RAX), None);
-        let full = lift_bytes64(&[0xb8, 0x38, 0, 0, 0], 0x1002).expect("lifts").block;
+        let full = lift_bytes64(&[0xb8, 0x38, 0, 0, 0], 0x1002)
+            .expect("lifts")
+            .block;
         assert_eq!(x86_constant_in(&[&full], RAX), Some(56));
     }
 
@@ -715,7 +717,10 @@ mod tests {
             tables: BTreeMap::new(),
             pads: BTreeSet::new(),
         };
-        assert_eq!(x86_constant_before(&f, trap, relift_cpu_x86::regs64::RAX), Some(56));
+        assert_eq!(
+            x86_constant_before(&f, trap, relift_cpu_x86::regs64::RAX),
+            Some(56)
+        );
     }
 
     #[test]
