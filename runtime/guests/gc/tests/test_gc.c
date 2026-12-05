@@ -1,0 +1,134 @@
+/**
+ * @file test_gc.c
+ * @brief The GameCube machine: the MEM1 windows, the DOL boot and its
+ * refusals, and the IPL chip's debug UART driven the way libogc's
+ * WriteUARTN drives it.
+ */
+#include "runner.h"
+
+#include "gc.h"
+
+#include <string.h>
+
+static void put(uint8_t *f, unsigned off, uint32_t v)
+{
+    f[off] = (uint8_t)(v >> 24);
+    f[off + 1] = (uint8_t)(v >> 16);
+    f[off + 2] = (uint8_t)(v >> 8);
+    f[off + 3] = (uint8_t)v;
+}
+
+static uint32_t get(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+
+/* A DOL with one text section of 0x20 bytes at 0x80003100 and one data
+ * section of 0x20 bytes at 0x80004000, entry 0x80003104. */
+static void dol(uint8_t f[0x140])
+{
+    memset(f, 0, 0x140);
+    put(f, 0x00, 0x100);
+    put(f, 0x48, 0x80003100u);
+    put(f, 0x90, 0x20);
+    put(f, 0x1C, 0x120);
+    put(f, 0x64, 0x80004000u);
+    put(f, 0xAC, 0x20);
+    put(f, 0xD8, 0x80005000u);
+    put(f, 0xDC, 0x100);
+    put(f, 0xE0, 0x80003104u);
+    for (int i = 0; i < 0x40; i++)
+        f[0x100 + i] = (uint8_t)(i + 1);
+}
+
+TEST(gc_mem1_has_a_cached_and_an_uncached_window)
+{
+    CHECK_EQ(rl_gc_mem1_offset(0x80000000u, 4), 0);
+    CHECK_EQ(rl_gc_mem1_offset(0xC0001234u, 2), 0x1234);
+    CHECK_EQ(rl_gc_mem1_offset(0x817FFFFCu, 4), 0x17FFFFC);
+    CHECK_EQ(rl_gc_mem1_offset(0x817FFFFEu, 4), -1);
+    CHECK_EQ(rl_gc_mem1_offset(0xCC006800u, 4), -1);
+    CHECK_EQ(rl_gc_mem1_offset(0x00001000u, 4), -1);
+    CHECK(rl_gc_is_mem1(0x80003100u, 4));
+}
+
+TEST(gc_boot_lays_the_dol_and_the_low_memory_globals)
+{
+    uint8_t f[0x140];
+    dol(f);
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    uint32_t entry = 0;
+    CHECK_EQ(rl_gc_boot_dol(m, f, sizeof f, &entry), RL_GC_BOOT_OK);
+    CHECK_EQ(entry, 0x80003104u);
+    const uint8_t *mem = rl_gc_mem1(m);
+    CHECK(memcmp(mem + 0x3100, f + 0x100, 0x20) == 0);
+    CHECK(memcmp(mem + 0x4000, f + 0x120, 0x20) == 0);
+    CHECK_EQ(get(mem + 0x20), 0x0D15EA5Eu);
+    CHECK_EQ(get(mem + 0x28), RL_GC_MEM1_SIZE);
+    CHECK_EQ(get(mem + 0xF8), RL_GC_BUS_HZ);
+    CHECK_EQ(get(mem + 0xFC), RL_GC_CPU_HZ);
+    rl_gc_destroy(m);
+}
+
+TEST(gc_boot_refuses_broken_dols)
+{
+    uint8_t f[0x140];
+    rl_gc *m = rl_gc_create();
+    uint32_t entry;
+    CHECK_EQ(rl_gc_boot_dol(m, f, 0x40, &entry), RL_GC_BOOT_SHORT);
+    dol(f);
+    put(f, 0xE0, 0x80004000u);
+    CHECK_EQ(rl_gc_boot_dol(m, f, sizeof f, &entry), RL_GC_BOOT_ENTRY);
+    dol(f);
+    put(f, 0xAC, 0x1000);
+    CHECK_EQ(rl_gc_boot_dol(m, f, sizeof f, &entry), RL_GC_BOOT_SECTION_OUTSIDE_FILE);
+    dol(f);
+    put(f, 0x64, 0x90000000u);
+    CHECK_EQ(rl_gc_boot_dol(m, f, sizeof f, &entry), RL_GC_BOOT_OUTSIDE_MEM1);
+    rl_gc_destroy(m);
+}
+
+enum { CSR = 0xCC006800u, CR = 0xCC00680Cu, DATA = 0xCC006810u };
+
+static void imm_write(rl_gc *m, uint32_t v, unsigned n)
+{
+    rl_gc_write(m, DATA, 4, v);
+    rl_gc_write(m, CR, 4, (n - 1) << 4 | 1u << 2 | 1u);
+    CHECK_EQ(rl_gc_read(m, CR, 4) & 1u, 0);
+}
+
+static void got(void *user, uint8_t b)
+{
+    size_t *n = user;
+    (*n)++;
+    (void)b;
+}
+
+TEST(gc_the_ipl_chips_uart_takes_writes_to_its_address)
+{
+    rl_gc *m = rl_gc_create();
+    size_t seen = 0;
+    rl_gc_set_uart(m, got, &seen);
+    rl_gc_write(m, CSR, 4, 1u << 8 | 3u << 4);
+    imm_write(m, 0xA0010000u, 4);
+    imm_write(m, 0x68692100u, 3); /* "hi!" */
+    imm_write(m, 0x0D000000u, 1);
+    rl_gc_write(m, CSR, 4, 0);
+    /* A write to another IPL address (the SRAM) is not UART output. */
+    rl_gc_write(m, CSR, 4, 1u << 8 | 3u << 4);
+    imm_write(m, 0xA0000100u, 4);
+    imm_write(m, 0x41424344u, 4);
+    rl_gc_write(m, CSR, 4, 0);
+    /* Nor is a write with another device selected. */
+    rl_gc_write(m, CSR, 4, 1u << 7 | 3u << 4);
+    imm_write(m, 0xA0010000u, 4);
+    imm_write(m, 0x41424344u, 4);
+    rl_gc_write(m, CSR, 4, 0);
+    size_t n;
+    const uint8_t *b = rl_gc_uart_bytes(m, &n);
+    CHECK_EQ(n, 4);
+    CHECK(memcmp(b, "hi!\r", 4) == 0);
+    CHECK_EQ(seen, 4);
+    CHECK_EQ(rl_gc_unmapped(m), 0);
+    CHECK_EQ(rl_gc_read(m, 0xCC003000u, 4), 0);
+    CHECK_EQ(rl_gc_unmapped(m), 1);
+    rl_gc_destroy(m);
+}
