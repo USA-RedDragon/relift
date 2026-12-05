@@ -131,6 +131,7 @@ static const uint8_t v120[] = { 0 };
 static const uint8_t v121[] = { 0 };
 static const uint8_t v122[] = { 0x47, 0xa8, 0x11, 0x6b, 0x00, 0x00, 0x00, 0x00, 0x07, 0x26, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00 };
 static const uint8_t v123[] = { 0x00, 0x00, 0x00, 0x00 };
+static const uint8_t v124[] = { 0x32, 0x36, 0x2e, 0x34, 0x00 };
 
 const mac_sysctl mac_sysctls[] = {
     { "kern.bootargs", { 1, 147 }, 2u, 3u, v0, 1u },
@@ -257,7 +258,8 @@ const mac_sysctl mac_sysctls[] = {
     { "hw.optional.ucnormal_mem", { 6, 102, 143 }, 3u, 2u, v121, 0u },
     { "kern.boottime", { 1, 21 }, 2u, 5u, v122, 16u },
     { "security.mac.lockdown_mode_state", { 103, 101, 108 }, 3u, 2u, v123, 4u },
+    { "kern.iossupportversion", { 1, 144 }, 2u, 3u, v124, 5u },
 };
 
-const uint32_t mac_sysctl_count = 124u;
+const uint32_t mac_sysctl_count = 125u;
 

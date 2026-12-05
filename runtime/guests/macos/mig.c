@@ -42,6 +42,9 @@ enum {
     CLOCK_GET_TIME_RES = 1,
     KERN_INVALID_ARGUMENT = 4,
     SYSTEM_CLOCK_PORT = 0x803,
+    BOOTSTRAP_PORT = 0xa03,
+    TASK_GET_SPECIAL_PORT = 3409,
+    KERN_INVALID_CAPABILITY = 0x35,
     CALENDAR_CLOCK_PORT = 0x903,
 };
 
@@ -234,9 +237,37 @@ static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
     return 52;
 }
 
+/**
+ * @brief task_get_special_port (task routine 3409; which at 32, after the NDR record) as the Mac answers an ordinary process
+ * (runtime/tools/macos/specialport.c): the kernel port KERN_INVALID_CAPABILITY, the host port the host port, the
+ * bootstrap port a send right to a port standing in for launchd's. Nothing behind it answers launchd's protocol yet: a
+ * message to it is refused (MACH_SEND_INVALID_DEST) and named, as for any port the layer does not serve. Any other port is not answered (MIG_BAD_ID) and named.
+ */
+static uint32_t special_port(uint64_t buf, uint32_t local, int32_t id)
+{
+    int32_t which = 0;
+    rl_vm_kernel_read(&mac.vm, &which, buf + 32, 4);
+    switch (which) {
+    case 1:
+        reply_head(buf, 36, local, id, KERN_INVALID_CAPABILITY);
+        return 36;
+    case 2:
+        return clock_service(buf, local, id, 0x303);
+    case 4:
+        return clock_service(buf, local, id, BOOTSTRAP_PORT);
+    default:
+        rl_report_unknown(0x5350454349414c00ull ^ (uint64_t)(uint32_t)which, "macos",
+                          "task_get_special_port %d is not answered (MIG_BAD_ID)", which);
+        reply_head(buf, 36, local, id, MIG_BAD_ID);
+        return 36;
+    }
+}
+
 /** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
 static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
 {
+    if (port == 0x103 && id == TASK_GET_SPECIAL_PORT)
+        return special_port(buf, local, id);
     if (port == 0x103 && id == MACH_VM_MAP)
         return vm_map(buf, local, id);
     if (port == 0x103 && id == RECLAIM_ALLOCATE)
