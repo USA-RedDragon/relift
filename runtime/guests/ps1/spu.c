@@ -94,8 +94,18 @@ void ps1_spu_irq(rl_ps1 *m)
     rl_ps1_irq_raise(m, RL_PS1_IRQ_SPU);
 }
 
+void rl_ps1_set_spu_sink(rl_ps1 *m, void (*sink)(void *user, int16_t l, int16_t r), void *user)
+{
+    m->spu.sink = sink;
+    m->spu.sink_user = user;
+}
+
 void ps1_spu_output(ps1_spu *s, int16_t l, int16_t r)
 {
+    if (s->sink) {
+        s->sink(s->sink_user, l, r);
+        return;
+    }
     if (s->out_n == RL_PS1_SPU_OUT) {
         s->out_head = (s->out_head + 1u) % RL_PS1_SPU_OUT;
         s->out_n--;
@@ -343,6 +353,10 @@ static void spu_write(rl_ps1 *m, uint32_t paddr, uint16_t v)
     default:
         if (off < 0x180 && (off & 0xFu) == 0xC)
             s->voice[off >> 4].env = (int16_t)v;
+        if (off < 0x180 && (off & 0xFu) == 0xE) {
+            s->voice[off >> 4].loop = ((uint32_t)v * 8u) & (RL_PS1_SPU_RAM - 2u);
+            s->voice[off >> 4].loop_written = true;
+        }
         s->regs[off >> 1] = v;
         return;
     }

@@ -7,6 +7,8 @@
  * 0x1F801000, 0x1F801004 and 0x1F801008 (the memory control registers hold
  * what the program writes there). With a third argument, writes the
  * displayed picture there as a PNG and as raw RGB (the path plus ".rgb").
+ * With RELIFT_PS1_SPU_OUT set, the SPU's 44100 Hz frames go to that file as
+ * 16-bit little-endian stereo pairs.
  */
 #include "ps1run.h"
 
@@ -19,6 +21,15 @@
 extern const rl_unit rl_unit_ps1;
 
 static rl_ps1 *g_m;
+static FILE *g_audio;
+
+/** @brief Writes an SPU frame to the RELIFT_PS1_SPU_OUT file as two little-endian 16-bit samples. */
+static void audio(void *user, int16_t l, int16_t r)
+{
+    (void)user;
+    int16_t f[2] = {l, r};
+    fwrite(f, sizeof f, 1, g_audio);
+}
 static const char *g_shot;
 
 /** @brief Writes the displayed picture as a PNG at g_shot and as raw RGB next to it. */
@@ -52,6 +63,10 @@ static void report(void)
     for (int i = 0; i < 3; i++)
         rl_ps1_read(g_m, 0x1F801000u + 4u * (uint32_t)i, 4, &v[i]);
     printf("run: %u %u 0x%X\n", v[0], v[1], v[2]);
+    if (g_audio) {
+        rl_ps1_spu_samples(g_m, NULL, 0);
+        fflush(g_audio);
+    }
     if (g_shot)
         screenshot();
     fflush(stdout);
@@ -90,6 +105,13 @@ int main(int argc, char **argv)
     }
     rl_ps1_set_disc(m, disc);
     g_m = m;
+    const char *spu_out = getenv("RELIFT_PS1_SPU_OUT");
+    if (spu_out && *spu_out) {
+        g_audio = fopen(spu_out, "wb");
+        if (!g_audio)
+            return 10;
+        rl_ps1_set_spu_sink(m, audio, NULL);
+    }
     g_shot = argc > 3 ? argv[3] : NULL;
     rl_at_process_exit(report);
     rl_ps1_run r;
@@ -102,6 +124,8 @@ int main(int argc, char **argv)
     report();
 
     rl_ps1_run_free(&r);
+    if (g_audio)
+        fclose(g_audio);
     rl_ps1_destroy(m);
     rl_ps1_disc_close(disc);
     return 0;

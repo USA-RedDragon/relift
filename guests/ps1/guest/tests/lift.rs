@@ -171,6 +171,20 @@ fn the_gpu_exe_draws_on_the_runtime() {
     assert_ne!(px(160, 150), [0, 0, wide(8)]);
 }
 
+/// The clang-built spu.exe on the runtime: it uploads ADPCM blocks through
+/// the FIFO, sets four voices (ADSR, sweep, noise, pitch modulation) and
+/// keys them on (spu1 to spu4 key one voice each), runs a delay loop, then
+/// stores the marker. The harness binaries it leaves
+/// (target/tmp/ps1run-<name>/ps1run) are what
+/// `check/oracle/mednafen/spu-compare.py` runs against the Mednafen oracle.
+#[test]
+fn the_spu_exes_run_on_the_runtime() {
+    for name in ["spu", "spu1", "spu2", "spu3", "spu4"] {
+        let text = run_on_runtime(name, None);
+        assert!(text.contains("run: 1 2 0xC0FFEE"), "{name}: {text}");
+    }
+}
+
 /// Lifts `cpus/mips/tests/ps1exe/<name>.exe`, builds it with the runtime
 /// and the harness, runs it (with the disc whose cue sheet is given) and
 /// returns its stdout and stderr.
