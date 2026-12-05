@@ -33,6 +33,18 @@ struct Rt {
     stores: Vec<(u64, u128, usize)>,
     /// The values of the locked-cache DMA requests, for the bus to run.
     dma: Vec<u64>,
+    /// The time base: one tick per 12 instructions (the CPU clock over the
+    /// time base's, 486 MHz over 40.5 MHz, at one instruction per cycle).
+    tb: u64,
+    /// The decrementer's value when written, and the time base then.
+    dec: u32,
+    dec_at: u64,
+}
+
+impl Rt {
+    fn dec_now(&self) -> u32 {
+        self.dec.wrapping_sub((self.tb - self.dec_at) as u32)
+    }
 }
 
 impl Intrinsics for Rt {
@@ -60,6 +72,20 @@ impl Intrinsics for Rt {
                     return Ok(0);
                 }
                 match a[0] {
+                    0 => Ok(u128::from(self.dec_now())),
+                    1 => {
+                        self.dec = a[1] as u32;
+                        self.dec_at = self.tb;
+                        Ok(0)
+                    }
+                    2 => {
+                        self.tb = (self.tb & !0xFFFF_FFFF) | (a[1] as u64 & 0xFFFF_FFFF);
+                        Ok(0)
+                    }
+                    3 => {
+                        self.tb = (self.tb & 0xFFFF_FFFF) | (a[1] as u64) << 32;
+                        Ok(0)
+                    }
                     // WPAR: no gather pipe, its buffer is empty.
                     4 => Ok(a[1] & !1),
                     // The locked-cache DMA, run by the bus after the block.
@@ -73,6 +99,7 @@ impl Intrinsics for Rt {
                     op => panic!("supervisor operation {op} in a test program"),
                 }
             }
+            relift_cpu_ppc::lift::TIME_BASE => Ok(u128::from(self.tb)),
             relift_cpu_ppc::fpcore::FCORE => Ok(relift_cpu_ppc::fpcore::eval(
                 a[0] as u8,
                 a[1] as u64,
@@ -108,6 +135,43 @@ fn spr_slot(n: u32) -> usize {
     PLAIN.iter().position(|&p| p == n).expect("a plain SPR")
 }
 
+/// The most instructions a test program may run.
+const STEPS: usize = 200_000_000;
+
+/// MSR[EE].
+const EE: u128 = 0x8000;
+
+/// The interrupt taken before the next instruction, if any: the
+/// decrementer (0x900) or the external line (0x500), only with MSR[EE] set.
+/// The decrementer's request stays until taken.
+fn interrupt(st: &State, dec_pending: &mut bool, external: bool) -> Option<u64> {
+    if st.regs[regs::MSR.index()] & EE == 0 {
+        return None;
+    }
+    if external {
+        return Some(0x500);
+    }
+    if *dec_pending {
+        *dec_pending = false;
+        return Some(0x900);
+    }
+    None
+}
+
+/// An interrupt's entry as the 750 makes it (750CL manual, section 4.4):
+/// SRR0 the next instruction, SRR1 the MSR's bits 0x87C0FFFF (the cause
+/// bits are 0 for these two), and MSR with POW, EE, PR, FP, FE0, SE, BE,
+/// FE1, IR, DR and RI clear and LE from ILE.
+fn enter(st: &mut State, next: u64, _vector: u64) {
+    let msr = st.regs[regs::MSR.index()] as u32;
+    st.regs[regs::spr(0).index()] = u128::from(next as u32);
+    st.regs[regs::spr(1).index()] = u128::from(msr & 0x87C0_FFFF);
+    let cleared =
+        0x0004_0000 | 0x8000 | 0x4000 | 0x2000 | 0x800 | 0x400 | 0x200 | 0x100 | 0x30 | 0x2 | 0x1;
+    let le = (msr >> 16) & 1;
+    st.regs[regs::MSR.index()] = u128::from((msr & !cleared) | le);
+}
+
 /// Runs from the entry until the program reaches its closing `b .`
 /// (a branch to itself); gives the bus and the instructions run.
 fn run(dol: &[u8]) -> (Bus, usize) {
@@ -118,6 +182,9 @@ fn run(dol: &[u8]) -> (Bus, usize) {
         bus: bus.clone(),
         stores: Vec::new(),
         dma: Vec::new(),
+        tb: 0,
+        dec: 0,
+        dec_at: 0,
     };
     let mut st = State::new(regs::regs().len());
     st.regs[regs::MSR.index()] = u128::from(BOOT_MSR);
@@ -131,7 +198,12 @@ fn run(dol: &[u8]) -> (Bus, usize) {
     };
     let mut cache: HashMap<u64, Block> = HashMap::new();
     let mut pc = u64::from(image.entry);
-    for steps in 0..500_000_000usize {
+    let mut dec_pending = false;
+    let mut hot: HashMap<u64, u64> = HashMap::new();
+    for steps in 0..STEPS {
+        if steps >= STEPS - 1_000_000 {
+            *hot.entry(pc).or_default() += 1;
+        }
         let block = match cache.get(&pc) {
             Some(b) => b,
             None => {
@@ -164,8 +236,30 @@ fn run(dol: &[u8]) -> (Bus, usize) {
             return (bus, steps);
         }
         pc = o.next;
+        // The clock: a time base tick every 12 instructions; the
+        // decrementer's interrupt when it passes from 0 to -1 (bit 0 set).
+        if steps % 12 == 11 {
+            let before = rt.dec_now();
+            rt.tb += 1;
+            bus.borrow_mut().now = rt.tb;
+            if before as i32 >= 0 && (rt.dec_now() as i32) < 0 {
+                dec_pending = true;
+            }
+        }
+        if let Some(vector) = interrupt(&st, &mut dec_pending, bus.borrow().external()) {
+            enter(&mut st, pc, vector);
+            pc = vector;
+        }
     }
-    panic!("the program did not reach its end");
+    let mut hot: Vec<(u64, u64)> = hot.into_iter().collect();
+    hot.sort_by_key(|h| std::cmp::Reverse(h.1));
+    hot.truncate(12);
+    panic!(
+        "the program did not reach its end: pc {pc:#x}, MSR {:#x}, uart {:?}, hottest pcs of the last 1M {:x?}",
+        st.regs[regs::MSR.index()],
+        bus.borrow().uart_lines(),
+        hot
+    );
 }
 
 #[test]
@@ -226,5 +320,18 @@ fn the_paired_single_dol_prints_what_dolphin_logs() {
 fn the_supervisor_dol_prints_what_dolphins_interpreter_logs() {
     let (bus, steps) = run(SUP);
     let want: Vec<&str> = SUP_DOLPHIN.lines().collect();
+    assert_eq!(bus.uart_lines(), want, "after {steps} instructions");
+}
+
+const HELLO: &[u8] = include_bytes!("../../formats/tests/prog/hello.dol");
+const HELLO_DOLPHIN: &str = include_str!("../../formats/tests/prog/hello-dolphin.txt");
+
+/// libogc's hello (`formats/tests/prog/hello.c`): its start-up (the
+/// exception vectors, the interrupt controller, the decrementer, the
+/// threads) and `printf` through `SYS_STDIO_Report`, against Dolphin.
+#[test]
+fn the_libogc_hello_prints_what_dolphin_logs() {
+    let (bus, steps) = run(HELLO);
+    let want: Vec<&str> = HELLO_DOLPHIN.lines().collect();
     assert_eq!(bus.uart_lines(), want, "after {steps} instructions");
 }

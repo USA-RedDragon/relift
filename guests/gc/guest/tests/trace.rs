@@ -32,12 +32,12 @@ fn dol_bytes(addr: u32, n: usize) -> Vec<u8> {
 fn the_trace_stops_where_libogc_first_enables_interrupts() {
     let b = relift_gc::trace::trace(HELLO).expect("the trace reaches its stop");
     assert_eq!(b.stop, KIRQINIT_MTMSR, "mtmsr in KIrqInit");
-    // The hardware registers its start-up touched before then, each answered
-    // with the neutral answer: all writes (PI interrupt mask, MI, DSP, AI).
+    // The hardware registers its start-up touched before then that the bus
+    // does not model, each answered with the neutral answer: all writes
+    // (MI, DSP, AI). PI's interrupt mask is modelled, so it is not here.
     assert_eq!(
         b.touched,
         [
-            (0xCC00_3004, true),
             (0xCC00_401C, true),
             (0xCC00_500A, true),
             (0xCC00_6C00, true)

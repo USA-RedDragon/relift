@@ -502,6 +502,13 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Where: `guests/gc/guest/src/trace.rs`, `core/analyze/src/trace.rs`, `runtime/guests/gc/run/run.c` (`rl_gc_code_init`).
 - Verify: `cargo test -p relift-gc --test trace`; a DOL whose start-up polls a device register before enabling interrupts gets a fixed answer from that device and a test.
 
+### GameCube: the DSP and the devices behind stored registers (large)
+
+- Missing: the DSP is modelled only by its boot ROM's observable effect (the ROM is console firmware, high-level only): after a reset the mailbox shows the boot mail 0x8071FEED (the SDK's own check in `__DSP_boot_task`) 4050 time base ticks later (inferred: no public measurement of the ROM's start-up time). Game microcode upload and DSP execution (lifted microcode, HLE per microcode hash only as a speed path) are not built. VI, MI, DSP, DI, SI and AI registers are stored and read back unchanged; DICFG reads 0 (inferred: YAGCD documents only that bit 0 is used).
+- Why: a program that uploads a microcode and waits for its mail, or polls a device register for a change, hangs; libogc's start-up and `printf` do not.
+- Where: `guests/gc/guest/src/bus.rs` (the interpreter's bus), `runtime/guests/gc` (the runtime's machine).
+- Verify: `cargo test -p relift-gc` (`the_dsp_boot_mail_arrives_after_its_delay`, the hello against Dolphin); for the DSP piece, a test DOL that uploads a microcode and checks its mails against a console record.
+
 ### Sync points per straight-line run on hardware guests (measured; not worth it now)
 
 - Missing: the frontends of the hardware guests end each lifted instruction in `Op::Sync`, so every instruction keeps a budget check (`budget -= n; if (budget <= 0) goto rl_syncN;`). Since the sync slow paths are shared per function (`core/emit/src/state.rs`, `Plan::shared_sync`) the check is all that is left inline; the stores, `rl_sync` and the reloads are out of line once per function.
