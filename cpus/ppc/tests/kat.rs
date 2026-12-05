@@ -2,14 +2,38 @@
 //! Xenia's PowerPC test corpus on the Xenon profile, and checks of the
 //! 32-bit profile's mode rules.
 
+mod xenia_fp_kat;
 mod xenia_kat;
 
 use relift_cpu_ppc::lift::{LiftError, Options, lift_word};
 use relift_cpu_ppc::{DecodeError, Encoding, Profile, decode, regs};
 use relift_ir::Flow;
-use relift_ir::interp::{self, FlatMemory, NoIntrinsics, State};
+use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
 
 const PC: u64 = 0x8201_0000;
+
+/// The runtime's intrinsics as the tests give them: the FP core and a
+/// time base that counts up.
+struct Rt(u64);
+
+impl Intrinsics for Rt {
+    fn call(&mut self, name: &'static str, a: &[u128]) -> Result<u128, Error> {
+        match name {
+            relift_cpu_ppc::fpcore::FCORE => Ok(relift_cpu_ppc::fpcore::eval(
+                a[0] as u8,
+                a[1] as u64,
+                a[2] as u64,
+                a[3] as u64,
+                a[4] as u8,
+            )),
+            relift_cpu_ppc::lift::TIME_BASE => {
+                self.0 += 1;
+                Ok(u128::from(self.0))
+            }
+            _ => Err(Error::UnknownIntrinsic(name)),
+        }
+    }
+}
 
 struct Cpu {
     st: State,
@@ -37,6 +61,14 @@ impl Cpu {
         self.st.regs[regs::gpr(n).index()] = u128::from(v);
     }
 
+    fn fpr(&self, n: u8) -> u64 {
+        self.st.regs[regs::fpr(n).index()] as u64
+    }
+
+    fn set_fpr(&mut self, n: u8, v: u64) {
+        self.st.regs[regs::fpr(n).index()] = u128::from(v);
+    }
+
     fn cr_field(&self, n: u8) -> u8 {
         (0..4).fold(0, |a, i| {
             (a << 1) | self.st.regs[regs::cr(4 * n + i).index()] as u8
@@ -51,8 +83,7 @@ impl Cpu {
         for w in words {
             let l = lift_word(*w, pc, &opts)?;
             l.block.verify().expect("verifies");
-            let out = interp::run(&l.block, &mut self.st, &mut self.mem, &mut NoIntrinsics)
-                .expect("runs");
+            let out = interp::run(&l.block, &mut self.st, &mut self.mem, &mut Rt(0)).expect("runs");
             last = (out.next, out.flow);
             pc += 4;
         }
@@ -104,6 +135,108 @@ fn xenia_corpus_integer_tests_pass_on_xenon() {
         outside.join("\n")
     );
     assert!(passed > 0);
+}
+
+/// Every Xenia floating-point test gives its answers on Xenon.
+#[test]
+fn xenia_corpus_floating_point_tests_pass_on_xenon() {
+    let mut wrong = Vec::new();
+    for k in xenia_fp_kat::FP_KATS {
+        let mut c = Cpu::new(Profile::Xenon);
+        for (r, v) in k.gins {
+            c.set_gpr(*r, *v);
+        }
+        for (r, v) in k.fins {
+            c.set_fpr(*r, *v);
+        }
+        if let Err(e) = c.run(k.code) {
+            wrong.push(format!("{}: {e}", k.name));
+            continue;
+        }
+        for (r, v) in k.gouts {
+            if c.gpr(*r) != *v {
+                wrong.push(format!("{}: r{r} {:#x} want {v:#x}", k.name, c.gpr(*r)));
+            }
+        }
+        for (r, v) in k.fouts {
+            if c.fpr(*r) != *v {
+                wrong.push(format!("{}: f{r} {:#x} want {v:#x}", k.name, c.fpr(*r)));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert_eq!(xenia_fp_kat::FP_KATS.len(), 44);
+}
+
+/// The FPSCR rules the QEMU comparison of `tests/prog/fp.c` leaves out,
+/// against the ISA (FR, FX, compares) and the 750's hardware as Dolphin's
+/// hardware tests show it (single-precision classes, `fctiw`'s high word,
+/// the reserved bit).
+#[test]
+fn fpscr_rules_qemu_does_not_model() {
+    let fpscr = |c: &Cpu| c.st.regs[regs::FPSCR.index()] as u32;
+    let fadds = 0xec61_102a;
+    let mut c = Cpu::new(Profile::Gekko);
+    c.set_fpr(2, 0x3fb9_9999_9999_999a);
+    c.run(&[fadds]).expect("fadds");
+    assert_eq!(c.fpr(3), 0x3fb9_9999_a000_0000, "0.1 as a single rounds up");
+    assert_eq!(fpscr(&c), 0x8206_4000, "FX XX FR FI and a positive normal");
+
+    let fmuls = 0xec61_00b2;
+    let mut c = Cpu::new(Profile::Gekko);
+    c.set_fpr(1, 0x3ff0_0000_0000_0000);
+    c.set_fpr(2, 0x36a0_0000_0000_0000);
+    c.run(&[fmuls]).expect("fmuls");
+    assert_eq!(
+        fpscr(&c),
+        0x0001_4000,
+        "an exact single subnormal is classed as one"
+    );
+
+    let fcmpo = 0xfc81_1040;
+    let mut c = Cpu::new(Profile::Xenon);
+    c.set_fpr(2, 0x7ff8_0000_0000_0001);
+    c.run(&[fcmpo]).expect("fcmpo");
+    assert_eq!(fpscr(&c), 0xa008_1000, "VXVC and FU; C is not changed");
+    assert_eq!(c.cr_field(1), 0b0001);
+
+    let fctiw = 0xfc60_081c;
+    for (p, want) in [
+        (Profile::Gekko, 0xfff8_0000_0000_0001u64),
+        (Profile::Xenon, 1),
+    ] {
+        let mut c = Cpu::new(p);
+        c.set_fpr(1, 0x3ff0_0000_0000_0000);
+        c.st.regs[regs::FPSCR.index()] = 0x0000_4000;
+        c.run(&[fctiw]).expect("fctiw");
+        assert_eq!(c.fpr(3), want, "{p:?}");
+        assert_eq!(fpscr(&c), 0x0000_4000, "{p:?}: FPRF is not changed");
+    }
+
+    let mut c = Cpu::new(Profile::Xenon);
+    c.set_fpr(1, 0xfff0_0000_0000_0000);
+    c.run(&[fctiw]).expect("fctiw");
+    assert_eq!(
+        c.fpr(3),
+        0xffff_ffff_8000_0000,
+        "Xenon sign-extends (Xenia's -inf test)"
+    );
+
+    let mtfsb1_7 = 0xfce0_004c;
+    let mut c = Cpu::new(Profile::Gekko);
+    c.run(&[mtfsb1_7]).expect("mtfsb1");
+    assert_eq!(fpscr(&c), 0xa100_0000, "VXSNAN sets FX and VX");
+
+    let mtfsf_all = 0xfdfe_0d8e;
+    let mut c = Cpu::new(Profile::Gekko);
+    c.set_fpr(1, 0x0000_0000_ffff_ff00);
+    c.run(&[mtfsf_all]).expect("mtfsf");
+    assert_eq!(fpscr(&c) & 0x800, 0, "bit 11 is reserved");
 }
 
 #[test]

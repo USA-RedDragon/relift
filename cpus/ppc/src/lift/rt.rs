@@ -99,6 +99,42 @@ impl St {
         self.set(b, regs::gpr(n), v, g);
     }
 
+    /// Floating-point register `n`.
+    pub fn fpr(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.get(b, regs::fpr(n))
+    }
+
+    /// Writes floating-point register `n`.
+    pub fn set_fpr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        self.set(b, regs::fpr(n), v, g);
+    }
+
+    /// The IEEE arithmetic of `op` on finite operands, rounded under `ctl`:
+    /// the pure intrinsic [`crate::fpcore::FCORE`].
+    pub fn fp_core(
+        &mut self,
+        b: &mut Builder,
+        op: u8,
+        x: Value,
+        y: Value,
+        z: Value,
+        ctl: Value,
+    ) -> Value {
+        let k = b.konst(Width::W8, u128::from(op));
+        let c = b.zext(ctl, Width::W8);
+        b.intrinsic(crate::fpcore::FCORE, &[k, x, y, z, c], Some(Width::new(69)))
+    }
+
+    /// Leaves for the slow path [`super::FP_SLOW`] when `g` holds (or
+    /// always): FPSCR asks for what the model does not cover.
+    pub fn fp_slow(&mut self, b: &mut Builder, g: Option<Value>) {
+        let c = match g {
+            Some(g) => g,
+            None => b.konst(Width::W1, 1),
+        };
+        b.guard(c, super::FP_SLOW);
+    }
+
     /// Condition register bit `i` (ISA bit `32 + i`).
     pub fn cr(&mut self, b: &mut Builder, i: u8) -> Value {
         self.get(b, regs::cr(i))

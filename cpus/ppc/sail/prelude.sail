@@ -68,6 +68,7 @@ register SO : bits(1)
 register OV : bits(1)
 register CA : bits(1)
 register XERBC : bits(7)
+register FPSCR : bits(32)
 
 /* Lift-time values: the instruction's address and the profile's mode. */
 register CIA : bits(64)
@@ -89,6 +90,10 @@ val EIEIO_Sync : unit -> unit
 val I_Sync : unit -> unit
 val Trap : unit -> unit
 val TimeBase : unit -> bits(64)
+val rFPR : bits(5) -> bits(64)
+val wFPR : (bits(5), bits(64)) -> unit
+val FpCore : (bits(4), bits(64), bits(64), bits(64), bits(3)) -> bits(69)
+val FpSlow : unit -> unit
 val SystemCall : unit -> unit
 val PPC_Div : forall 'n. (bits('n), bits('n), bool) -> bits('n)
 val UndefDiv : forall 'n. (bits('n), bits('n), bool) -> bits('n)
