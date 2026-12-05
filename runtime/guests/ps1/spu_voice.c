@@ -102,25 +102,50 @@ static int32_t clamp16(int32_t v) { return v < -0x8000 ? -0x8000 : v > 0x7FFF ? 
  * is set, without saying what happens to the counter then; it is cleared
  * here (otherwise bit 15 would stay set and every later cycle would step).
  * Every increment divides 8000h, so clearing and keeping the remainder
- * agree.
+ * agree. From comparing with the check/ SPU oracle, with no hardware log:
+ * the exponential decrease's step is (step * level) shifted right by 15
+ * (rounding toward minus infinity, where psx-spx writes "/8000h"), and the
+ * exponential increase slows from a level of 6000h on (psx-spx writes
+ * "AdsrLevel>6000h").
  */
 
-/** @brief The ADSR step for voice v (psx-spx ADSR1 and ADSR2 fields). */
+/**
+ * @brief The ADSR step for voice v (psx-spx ADSR1 and ADSR2 fields).
+ *
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: attack ends at the start of the step after the level reaches 7FFFh,
+ * not in the step that reaches it; decay ends once the level falls below
+ * the sustain level, not at it; neither change resets the step counter.
+ * Decay at its slowest setting (shift 15) still steps: only the 5-bit
+ * release (and the 7-bit rates) at all ones never step, where psx-spx
+ * names 1Fh for decay too.
+ */
 
 /** @brief A volume register's step: direct mode sets the level to twice the 15-bit value, sweep mode moves it (psx-spx "Sweep Volume Mode"). */
 
-/** @brief A voice read the 16-byte block at a: IRQ9 when the IRQ address falls in it. inferred: psx-spx does not say which of the block's bytes match; any of them does here. */
+/** @brief IRQ9 when the IRQ address names the halfword at byte address a or the 16-byte block that starts there. */
 
 /**
- * @brief Decodes the block at the voice's current address into its 28
- * samples (psx-spx decode_28_nibbles, the SPU's 3-bit filter field).
+ * @brief The voice's decoder for one step: while fewer than 11 decoded
+ * samples wait in its 32-sample ring, it reads one halfword of the block at
+ * its address (the header first, when the address is at a block's start)
+ * and decodes its four nibbles into the ring (psx-spx decode_28_nibbles,
+ * the SPU's 4-bit filter field). The previous block's flags take effect
+ * when the next header is due: loop end sets ENDX and jumps to the repeat
+ * address, and without loop repeat the envelope drops to 0 in release
+ * (not for a noise voice). A loop start flag stores the block's address as
+ * the repeat address unless software wrote that register since key on.
  *
- * inferred: psx-spx gives shifts 13 to 15 acting as 9 for XA-ADPCM and
- * calls the SPU's header "reportedly same as for CD-XA"; filters 5 to 7
- * are not described, and act as 4 here. psx-spx writes the filter's
- * rounding as "(old*f0 + older*f1 + 32)/64"; an arithmetic shift by 6 is
- * used here, which differs from a truncating division by one for negative
- * sums that are not multiples of 64.
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: the decode-ahead ring, its 11-sample threshold, the delayed flags,
+ * the IRQ address matching the halfword read (or, with the ring full, the
+ * one before it), filters 5 to 15 weighing 0, and a shift over 12 acting
+ * as 8 with only each nibble's sign bit kept. psx-spx gives shifts 13 to
+ * 15 acting as 9 for XA-ADPCM. The filter shifts each product right by 6
+ * with no rounding term, as the oracle (and every other emulator checked)
+ * does; psx-spx gives (old*f0 + older*f1 + 32) / 64, stated for XA-ADPCM
+ * and "reportedly same" for the SPU. No hardware capture decides it; CD
+ * XA-ADPCM (cdaudio.c) keeps psx-spx's formula.
  */
 
 /**
@@ -152,26 +177,55 @@ static void capture(rl_ps1 *m, int32_t cdl, int32_t cdr, int32_t v1, int32_t v3)
 
 
 
-/** @brief The noise generator's step (psx-spx "SPU Noise Generator"). */
-
-/** @brief Voice v's output for this step, before volume: interpolated ADPCM or noise, times its envelope. Moves the pitch counter on. */
+/**
+ * @brief The noise generator's step: the level shifts in psx-spx's parity
+ * bit ("SPU Noise Generator") at the rate its shift and step fields give.
+ *
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: the rate is two counters, a 15-bit divider adding 2 << shift each
+ * step and, each time it reaches 8000h (then restarting at 0), a 3-bit
+ * counter adding 4 + step, whose carry shifts the level; with shift 15 the
+ * divider fills every step and the counter carries every step. This has
+ * psx-spx's average rate (20000h >> shift steps per 4 + step shifts) with
+ * a different spacing between shifts.
+ */
 
 /**
- * @brief Key off then key on for the voices written since the last step,
- * the noise step, each voice's output (in order, as pitch modulation reads
- * the voice before), its envelope and volumes, then the mix.
+ * @brief Voice v's output for this step, before volume: the four ring
+ * samples from the read position through the Gaussian table (psx-spx
+ * "4-Point Gaussian Interpolation"), the four products summed and then
+ * shifted by 15 (psx-spx shifts each product; the oracle sums first, and no
+ * hardware capture decides it), or the noise level, times its envelope. Unless the voice holds after a key on,
+ * moves the pitch counter on and drops the samples it passed.
  *
- * inferred: psx-spx gives no clamping points for the mix; the voice sum is
- * clamped to 16 bits before the main volume and again after. A voice's
- * output is (sample * ENVX) >> 15, then times each volume >> 15 (psx-spx
- * gives the products but not their order or rounding). Pitch modulation's
- * "VxOUTX(x-1)" is taken as the previous voice's output after its envelope
- * and before its volume. Voices run while the SPU is disabled or muted;
- * only the output is zero.
+ * inferred: from comparing with the check/ SPU oracle, with no hardware
+ * log: the interpolation reads the next four decoded samples, not the last
+ * four (no zero history at key on), and the step is clamped to 3FFFh.
+ */
+
+/**
+ * @brief One 44100 Hz step: the noise step, then each voice in order (pitch
+ * modulation reads the voice before): its output from its current state,
+ * its volumes, its envelope, then a key off and a key on written since the
+ * last step; then the mix.
+ *
+ * inferred: psx-spx gives none of this ordering. A key on takes effect
+ * after the voice's output for the step, and the voice then holds four
+ * steps (its envelope and pitch counter do not move; its decoder and
+ * output do), as the check/ SPU oracle does; with these the oracle's
+ * stream and this one agree from the first sample of a key on. The voice
+ * sum is clamped to 16 bits before the main volume and again after; a
+ * voice's output is (sample * ENVX) >> 15, then times each volume >> 15.
+ * Pitch modulation's "VxOUTX(x-1)" is the previous voice's output after its
+ * envelope and before its volume. With ATTR bit 15 clear every voice is
+ * released at level 0; with bit 14 clear the voices (and their reverb
+ * input) are silent but CD audio is not (psx-spx: both bits "Don't care for
+ * CD Audio").
  */
 void ps1_spu_voices_step(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
+    uint16_t attr0 = s->regs[0x1AA >> 1];
     int32_t left = 0, right = 0, prev = 0, rl = 0, rr = 0, cap1 = 0, cap3 = 0;
     uint32_t eon = (uint32_t)s->regs[0x198 >> 1] | (uint32_t)s->regs[0x19A >> 1] << 16;
         if (v == 1)
@@ -190,7 +244,7 @@ void ps1_spu_voices_step(rl_ps1 *m)
     s->regs[0x1BA >> 1] = (uint16_t)s->main_vol[1];
     s->regs[0x19C >> 1] = (uint16_t)s->endx;
     s->regs[0x19E >> 1] = (uint16_t)(s->endx >> 16);
-    uint16_t attr = s->regs[0x1AA >> 1];
+    uint16_t attr = attr0;
     int32_t cdl, cdr;
     ps1_cdaudio_pop(m, &cdl, &cdr);
     capture(m, cdl, cdr, cap1, cap3);
