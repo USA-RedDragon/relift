@@ -86,7 +86,7 @@ main() {
   mkdir -p "$logs"
   rm -f "$logs"/*.status "$logs"/*.pgid
 
-  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb tests-relift-e2e-n64 tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 i386-corpus-cold mesh-kat windows-lavapipe windows-corpus nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
+  jobs=(lint tests-workspace-cpus tests-workspace-switch tests-workspace-rest tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb tests-relift-e2e-n64 tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 i386-corpus-cold mesh-kat windows-lavapipe windows-corpus nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
   if [ "$(uname -s)" = Linux ]; then
     jobs+=(appimage cross-windows-x64 cross-windows-arm64 cross-android-arm64)
@@ -187,7 +187,8 @@ main() {
       tests-relift-e2e-*) wf=ci.yaml:tests-relift-e2e ;;
       tests-relift-[12]) wf=ci.yaml:tests-relift ;;
       tests-i386-corpus-*) wf=ci.yaml:tests-i386-corpus ;;
-      lint | tests-workspace | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
+      tests-workspace-*) wf=ci.yaml:tests-workspace ;;
+      lint | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
       mac-runtime-tests) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
       mac-tests-*) wf=ci.yaml:macos-${1#mac-tests-} ;;
@@ -253,6 +254,7 @@ main() {
   job() {
     case $1 in
       tests-relift-e2e-*) "$ROOT/scripts/ci/tests-relift-e2e.sh" "${1#tests-relift-e2e-}" ;;
+      tests-workspace-*) "$ROOT/scripts/ci/tests-workspace.sh" "${1#tests-workspace-}" ;;
       tests-relift-[12]) "$ROOT/scripts/ci/tests-relift.sh" "${1#tests-relift-}" ;;
       tests-i386-corpus-*) "$ROOT/scripts/ci/tests-i386-corpus.sh" "${1#tests-i386-corpus-}" ;;
       # Local only: every i386 program in the cold mode, one part (no hosted job: it takes longer than 15 minutes).

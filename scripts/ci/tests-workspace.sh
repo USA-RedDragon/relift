@@ -1,11 +1,50 @@
 #!/usr/bin/env bash
-# Every workspace test except the relift crate's (tests-relift.sh and
-# tests-relift-e2e.sh run those). tests-gb-devices.sh runs the Game Boy devices
-# crate's; tests-x86.sh those of the x86 crates and of relift-linux, the one
-# crate that needs the generated x86 templates.
+# The workspace tests of every crate but relift (tests-relift.sh and
+# tests-relift-e2e.sh run those) and the x86 crates (relift-cpu-x86 and its rt
+# and gen, and relift-linux, the one crate that needs the generated x86
+# templates: tests-x86.sh runs them), in parts of about equal time on a hosted
+# runner. A crate lands in a part by where its manifest lives:
+#   cpus    cpus/ (but the x86 crates): the CPU lifters, generators and KATs
+#   switch  gpus/ and guests/switch/: the GPU translators and the Switch guest
+#   rest    every other crate
+# Every crate is in exactly one part: rest takes what the others do not, so a
+# new crate needs no entry here; the script fails when the parts do not cover
+# the crates exactly once. With no argument, or all, every part runs in one go.
+# Usage: tests-workspace.sh [cpus|switch|rest|all]
 . "$(dirname "$0")/lib.sh"
+
+part=${1:-all}
+case $part in
+  cpus | switch | rest | all) ;;
+  *) echo "usage: tests-workspace.sh [cpus|switch|rest|all]" >&2; exit 2 ;;
+esac
+
+# part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to, or
+# "elsewhere" for the crates other scripts test.
+part_of() {
+  case $1 in
+    relift | cpus/x86 | cpus/x86/rt | cpus/x86/gen | guests/linux/guest) echo elsewhere ;;
+    cpus/*) echo cpus ;;
+    gpus/* | guests/switch/*) echo switch ;;
+    *) echo rest ;;
+  esac
+}
+
+args=()
+declare -A seen=()
+while IFS=$'\t' read -r name dir; do
+  p=$(part_of "${dir#"$ROOT"/}")
+  seen[$p]=$((${seen[$p]:-0} + 1))
+  [ "$p" != elsewhere ] || continue
+  [ "$part" = all ] || [ "$p" = "$part" ] || continue
+  args+=(-p "$name")
+done < <(cargo metadata --no-deps --format-version 1 --locked |
+  jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
+[ "${seen[elsewhere]:-0}" -eq 5 ] || { echo "tests-workspace.sh: ${seen[elsewhere]:-0} crates tested elsewhere, want 5 (relift, the 3 x86 crates, relift-linux)" >&2; exit 1; }
+[ ${#args[@]} -gt 0 ] || { echo "tests-workspace.sh: no crates in part $part" >&2; exit 1; }
+echo "part $part: ${#args[@]} crates (cpus ${seen[cpus]:-0}, switch ${seen[switch]:-0}, rest ${seen[rest]:-0})"
 
 # The SPIR-V the GPU translator writes is checked by the pinned spirv-val,
 # never skipped.
 spirv_val=$(spirv_val_dir)
-PATH="$spirv_val:$PATH" RELIFT_SPIRV_VAL_REQUIRE=1 cargo test --workspace --exclude relift --exclude relift-cpu-x86 --exclude relift-cpu-x86-rt --exclude relift-cpu-x86-gen --exclude relift-linux --locked
+PATH="$spirv_val:$PATH" RELIFT_SPIRV_VAL_REQUIRE=1 cargo test --locked "${args[@]}"
