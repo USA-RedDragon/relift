@@ -32,3 +32,73 @@ fn a_conditional_returns_fall_through_is_lifted() {
     }
     assert!(seen > 0, "sup.dol has a conditional return");
 }
+
+const HELLO: &[u8] = include_bytes!("../../formats/tests/prog/hello.dol");
+
+/// libogc's `PPCEarlyInit` enters `PPCEarlyInitImpl` (0x800033C0) by an
+/// `rfi` to its physical address 0x33C0: the physical constant makes its
+/// cached alias a root.
+#[test]
+fn code_entered_by_its_physical_address_is_lifted() {
+    let fe = relift_gc::frontend::Gekko::default();
+    let m = relift_gc::program::module(HELLO).expect("a DOL");
+    assert!(
+        !relift_analyze::discover(&fe, &m)
+            .functions
+            .contains_key(&0x8000_33C0)
+    );
+    let m = relift_gc::program::with_physical_roots(&fe, m);
+    assert!(
+        relift_analyze::discover(&fe, &m)
+            .functions
+            .contains_key(&0x8000_33C0)
+    );
+}
+
+/// newlib's `register_fini` (0x80003298) is reached only through the
+/// `.ctors` table, a function pointer in a data section.
+#[test]
+fn code_named_by_a_pointer_in_data_is_lifted() {
+    let fe = relift_gc::frontend::Gekko::default();
+    let m = relift_gc::program::module(HELLO).expect("a DOL");
+    assert!(m.roots.iter().any(|r| r.addr == 0x8000_3298));
+    assert!(
+        relift_analyze::discover(&fe, &m)
+            .functions
+            .contains_key(&0x8000_3298)
+    );
+}
+
+/// A case of `_vfprintf_r`'s format switch (0x800133FC): its jump table's
+/// base is spilled to the stack, so only the text-gap roots reach it.
+#[test]
+fn code_only_a_spilled_jump_table_reaches_is_lifted() {
+    let fe = relift_gc::frontend::Gekko::default();
+    let m = relift_gc::program::module(HELLO).expect("a DOL");
+    let m = relift_gc::program::with_physical_roots(&fe, m);
+    let a = relift_analyze::discover(&fe, &m);
+    assert!(
+        a.functions
+            .values()
+            .any(|f| f.insts.contains_key(&0x8001_33FC)),
+        "0x800133fc is lifted"
+    );
+}
+
+/// The text-gap roots never make data in text a function that fails to
+/// lift: every instruction of every function lifts.
+#[test]
+fn text_gap_roots_leave_no_instruction_that_fails_to_lift() {
+    let fe = relift_gc::frontend::Gekko::default();
+    let m = relift_gc::program::module(HELLO).expect("a DOL");
+    let m = relift_gc::program::with_physical_roots(&fe, m);
+    let a = relift_analyze::discover(&fe, &m);
+    let failed: Vec<u64> = a
+        .functions
+        .values()
+        .flat_map(|f| f.insts.iter())
+        .filter(|(_, i)| !matches!(i, relift_analyze::Insn::Lifted(_)))
+        .map(|(&pc, _)| pc)
+        .collect();
+    assert_eq!(failed, Vec::<u64>::new());
+}

@@ -146,8 +146,49 @@ int rl_gc_lc_dma(rl_gc *m, uint32_t dmau, uint32_t dmal)
     return 0;
 }
 
+void rl_gc_set_now(rl_gc *m, uint64_t tb) { m->now = tb; }
+
+bool rl_gc_external(const rl_gc *m) { return (m->intsr & m->intmr) != 0; }
+
+/* The register blocks of devices not modelled yet, whose writes are stored
+ * and read back (VI, MI, DSP, DI, SI, AI). DICFG (0xCC006024) reads 0
+ * (inferred: YAGCD 5.7 documents only that bit 0 latches the DIDD bus at
+ * reset). */
+static bool stored_regs(uint32_t a, unsigned n)
+{
+    static const uint32_t blocks[][2] = {
+        {0xCC002000u, 0x100u}, {0xCC004000u, 0x80u}, {0xCC005000u, 0x200u},
+        {0xCC006000u, 0x40u},  {0xCC006400u, 0x100u}, {0xCC006C00u, 0x20u},
+    };
+    for (size_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++)
+        if (a >= blocks[i][0] && (uint64_t)a + n <= (uint64_t)blocks[i][0] + blocks[i][1])
+            return true;
+    return false;
+}
+
+#define DSP_MAIL_HI 0xCC005004u
+#define DSP_MAIL_LO 0xCC005006u
+#define DSP_CSR_LO 0xCC00500Bu
+
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    if (n == 4 && (a == RL_GC_PI_INTSR || a == RL_GC_PI_INTMR))
+        return a == RL_GC_PI_INTSR ? m->intsr : m->intmr;
+    if (n == 2 && (a == DSP_MAIL_HI || a == DSP_MAIL_LO)) {
+        bool here = m->dsp_mail && m->now >= m->dsp_mail_at;
+        if (!here)
+            return 0;
+        if (a == DSP_MAIL_HI)
+            return m->dsp_mail_value >> 16;
+        m->dsp_mail = false;
+        return m->dsp_mail_value & 0xFFFFu;
+    }
+    if (stored_regs(a, n)) {
+        uint32_t v = 0;
+        for (unsigned i = 0; i < n; i++)
+            v = v << 8 | m->stored[(a & 0xFFFFu) + i];
+        return v;
+    }
     if (in_lc(a, n)) {
         uint32_t v = 0;
         for (unsigned i = 0; i < n; i++)
@@ -169,6 +210,27 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
     }
     if (n == 4 && (a & 3) == 0 && rl_gc_exi_owns(a)) {
         rl_gc_exi_write(m, a, v);
+        return;
+    }
+    if (n == 4 && (a == RL_GC_PI_INTSR || a == RL_GC_PI_INTMR)) {
+        if (a == RL_GC_PI_INTMR)
+            m->intmr = v;
+        else
+            m->intsr &= ~(v & 2u); /* the reset switch's edge: write 1 to clear */
+        return;
+    }
+    if (stored_regs(a, n)) {
+        for (unsigned i = 0; i < n; i++)
+            m->stored[(a & 0xFFFFu) + i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+        /* The DSP control register: a write with the reset bit resets the
+         * DSP; the bit reads back clear and the boot ROM's mail arrives
+         * RL_GC_DSP_BOOT_DELAY later. */
+        if (m->stored[DSP_CSR_LO & 0xFFFFu] & 1u) {
+            m->stored[DSP_CSR_LO & 0xFFFFu] &= (uint8_t)~1u;
+            m->dsp_mail = true;
+            m->dsp_mail_value = RL_GC_DSP_BOOT_MAIL;
+            m->dsp_mail_at = m->now + RL_GC_DSP_BOOT_DELAY;
+        }
         return;
     }
     m->unmapped++;

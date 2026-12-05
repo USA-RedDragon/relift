@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use relift_analyze::Insn;
 use relift_emit::{Options, Output};
 use relift_gc_formats::dol::{self, Dol};
-use relift_guest::{Module, Root, RootKind, Section, SectionKind};
+use relift_guest::{Frontend, Module, Root, RootKind, Section, SectionKind};
 
 use crate::frontend::{Gekko, io_map};
 
@@ -67,16 +67,18 @@ pub fn module(file: &[u8]) -> Result<Module, dol::Error> {
             },
         });
     }
+    let mut roots = vec![Root {
+        addr: u64::from(d.entry),
+        kind: RootKind::Entry,
+        name: None,
+    }];
+    roots.extend(data_pointers(u64::from(base), &image, &sections));
     Ok(Module {
         name: "dol".into(),
         base: u64::from(base),
         image,
         sections,
-        roots: vec![Root {
-            addr: u64::from(d.entry),
-            kind: RootKind::Entry,
-            name: None,
-        }],
+        roots,
         pads: Vec::new(),
     })
 }
@@ -125,6 +127,110 @@ fn word(m: &Module, pc: u64) -> u64 {
     })
 }
 
+/// `m` with the roots of code the analysis does not reach from the entry:
+/// a root at every DOL code address whose physical alias (the
+/// address with translation off, `addr & 0x3FFFFFFF`) appears as a
+/// constant in the lifted code, to a fixed point: code entered with
+/// translation off, as libogc's `PPCEarlyInit` enters `PPCEarlyInitImpl`
+/// by an `rfi` to `0x33C0`, is reached only through such a constant. The
+/// runtime runs a physical entry with the lifted code of its cached alias.
+/// A constant that only looks like such an address adds a function at a
+/// code address, which costs size and nothing else. Then a root at the
+/// start of every run of text no function covers (see the loop).
+pub fn with_physical_roots(fe: &Gekko, mut m: Module) -> Module {
+    use std::collections::BTreeSet;
+    let code: Vec<(u64, u64)> = m
+        .sections
+        .iter()
+        .filter(|s| s.kind == SectionKind::Code)
+        .map(|s| (s.addr, s.addr + s.size))
+        .collect();
+    let in_code = |a: u64| code.iter().any(|&(lo, hi)| a >= lo && a < hi);
+    let mut have: BTreeSet<u64> = m.roots.iter().map(|r| r.addr).collect();
+    loop {
+        let a = relift_analyze::discover(fe, &m);
+        let mut added = false;
+        for f in a.functions.values() {
+            for i in f.insts.values() {
+                let Insn::Lifted(b) = i else { continue };
+                for inst in &b.insts {
+                    let relift_ir::Op::Const(k) = &inst.op else {
+                        continue;
+                    };
+                    let Ok(k) = u64::try_from(k.get()) else {
+                        continue;
+                    };
+                    if k == 0 || k >= u64::from(crate::boot::MEM1_SIZE as u32) || k % 4 != 0 {
+                        continue;
+                    }
+                    let alias = 0x8000_0000 | k;
+                    if in_code(alias) && lifts(m.base, &m.image, alias) && have.insert(alias) {
+                        m.roots.push(Root {
+                            addr: alias,
+                            kind: RootKind::Entry,
+                            name: None,
+                        });
+                        added = true;
+                    }
+                }
+            }
+        }
+        // Code no transfer the analysis follows reaches: a jump table whose
+        // base the code spills to the stack (newlib's `_vfprintf_r` keeps it
+        // at 692(r1) across the format loop), so its targets are found
+        // nowhere. A DOL's text sections hold code, so the first word of
+        // each run of words no function covers is a root when it lifts.
+        // A run that is data kept in text and happens to lift becomes a
+        // function nothing enters, which costs size only.
+        // A text-gap root whose code reaches a word that does not lift was
+        // data after all (libogc's argv block after `__app_start`: "_arg"
+        // lifts, the zero word after it does not): drop it for good.
+        let before = m.roots.len();
+        m.roots.retain(|r| {
+            r.kind != RootKind::Hint
+                || a.functions
+                    .get(&r.addr)
+                    .is_none_or(|f| f.insts.values().all(|i| matches!(i, Insn::Lifted(_))))
+        });
+        added |= m.roots.len() != before;
+        let mut covered: BTreeSet<u64> = BTreeSet::new();
+        for f in a.functions.values() {
+            for (&pc, i) in &f.insts {
+                if let Insn::Lifted(b) = i {
+                    covered.extend((pc..pc + u64::from(b.len)).step_by(4));
+                } else {
+                    covered.insert(pc);
+                }
+            }
+        }
+        for &(lo, hi) in &code {
+            let mut pc = lo;
+            while pc + 4 <= hi {
+                if covered.contains(&pc) {
+                    pc += 4;
+                    continue;
+                }
+                if lifts(m.base, &m.image, pc) && have.insert(pc) {
+                    m.roots.push(Root {
+                        addr: pc,
+                        kind: RootKind::Hint,
+                        name: None,
+                    });
+                    added = true;
+                }
+                // Skip the rest of this uncovered run: the root's function
+                // covers what follows, the next round sees what it does not.
+                while pc + 4 <= hi && !covered.contains(&pc) {
+                    pc += 4;
+                }
+            }
+        }
+        if !added {
+            return m;
+        }
+    }
+}
+
 /// The C file of the traced regions.
 fn traced_c(code: &BTreeMap<u32, Vec<u8>>) -> String {
     let mut s = String::from("#include \"gcmain.h\"\n");
@@ -152,6 +258,48 @@ fn traced_c(code: &BTreeMap<u32, Vec<u8>>) -> String {
     s
 }
 
+/// Whether the word at `a` lifts as an instruction: a pointer that lands on
+/// data kept in a text section (libogc's argv block after `__app_start`'s
+/// branch) is no code address.
+fn lifts(base: u64, image: &[u8], a: u64) -> bool {
+    let at = (a - base) as usize;
+    image
+        .get(at..at + 4)
+        .is_some_and(|w| Gekko::default().lift(w, a).is_ok())
+}
+
+/// The code addresses stored in the DOL's data sections, as roots: a DOL
+/// has no relocations, so every aligned word of a data section that is a
+/// 4-aligned address inside a text section counts (constructor and
+/// destructor tables, callback tables, vtables). A word that only looks
+/// like one adds a function at a code address, which costs size only.
+fn data_pointers(base: u64, image: &[u8], sections: &[Section]) -> Vec<Root> {
+    let code: Vec<(u64, u64)> = sections
+        .iter()
+        .filter(|s| s.kind == SectionKind::Code)
+        .map(|s| (s.addr, s.addr + s.size))
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    for s in sections.iter().filter(|s| s.kind == SectionKind::Data) {
+        let from = (s.addr - base) as usize;
+        let bytes = &image[from..from + s.size as usize];
+        for w in bytes.as_chunks::<4>().0 {
+            let a = u64::from(u32::from_be_bytes(*w));
+            if a % 4 == 0 && code.iter().any(|&(lo, hi)| a >= lo && a < hi) && lifts(base, image, a)
+            {
+                seen.insert(a);
+            }
+        }
+    }
+    seen.into_iter()
+        .map(|addr| Root {
+            addr,
+            kind: RootKind::Pointer,
+            name: None,
+        })
+        .collect()
+}
+
 /// Lifts the DOL in `file` into one C unit named `rl_gc_unit`, with the
 /// code its start-up writes to the vectors (when the boot trace reaches its
 /// stop) lifted at its destination in the same unit.
@@ -167,11 +315,12 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
         Err(e) => (BTreeMap::new(), Some(e.to_string())),
     };
     let vm = traced_module(&traced);
+    let m = with_physical_roots(&fe, m);
     let mut analyses = vec![(&m, relift_analyze::discover(&fe, &m))];
     if let Some(v) = &vm {
         analyses.push((v, relift_analyze::discover(&fe, v)));
     }
-    let functions: Vec<relift_emit::Function<'_>> = analyses
+    let mut functions: Vec<relift_emit::Function<'_>> = analyses
         .iter()
         .flat_map(|(m, a)| a.functions.values().map(move |f| (*m, f)))
         .map(|(m, f)| relift_emit::Function {
@@ -199,6 +348,9 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
             entries: BTreeMap::new(),
         })
         .collect();
+    // The unit's function map is sorted by guest address: the vectors
+    // (physical 0x100 up) come before the DOL (0x80000000 up).
+    functions.sort_by_key(|f| f.entry);
     let opts = Options {
         unit_name: "dol".into(),
         unit_symbol: UNIT_SYMBOL.into(),

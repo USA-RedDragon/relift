@@ -199,6 +199,37 @@ TEST(gc_run_traced_code_runs_only_over_the_bytes_it_was_lifted_from)
     rl_gc_destroy(m);
 }
 
+TEST(gc_run_a_physical_address_runs_the_lifted_code_of_its_cached_alias)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_units_reset();
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = 2;
+    u.fns = fns;
+    u.name = "gc-test-alias";
+    const rl_unit *list[] = {&u};
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_thread_bind(t);
+    rl_gc *m = rl_gc_create();
+    rl_gc_run_attach(m);
+    CHECK_EQ(rl_gc_code_init(list, 1, NULL, 0), 0);
+    rl_ctx *c = t->ctx;
+    c->lr = 0x9000;
+    c->r[3] = 5;
+    /* 0x3200 with translation off is 0x80003200's bytes. */
+    CHECK_EQ(rl_call_guest(c, g_space, 0x00003200u), RL_OK);
+    CHECK_EQ(c->r[3], 6);
+    CHECK_EQ(rl_gc_run_get_stats()->physical, 1);
+    /* Outside MEM1 there is no alias. */
+    CHECK(rl_call_guest(c, g_space, 0x01900000u) != RL_OK);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_run_the_decrementer_and_time_base_count_at_the_bus_clock_over_four)
 {
     rl_gc *m = rl_gc_create();

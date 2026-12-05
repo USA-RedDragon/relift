@@ -39,6 +39,20 @@
 /** @brief Where the SDKs map the locked cache (DBAT3): its own store, not MEM1. */
 #define RL_GC_LC_BASE 0xE0000000u
 
+/** @brief The processor interface's interrupt cause register (YAGCD 5.4). */
+#define RL_GC_PI_INTSR 0xCC003000u
+/** @brief Its mask register: the CPU's external line is INTSR & INTMR != 0. */
+#define RL_GC_PI_INTMR 0xCC003004u
+/**
+ * @brief The mail the DSP's boot ROM sends after a reset: the value the
+ * SDK's __DSP_boot_task checks (matching decompilation zeldaret/tww,
+ * libs/dolphin/src/dsp/dsp_task.c). The ROM is console firmware and is
+ * modelled only by this observable effect.
+ */
+#define RL_GC_DSP_BOOT_MAIL 0x8071FEEDu
+/** @brief Time base ticks from a DSP reset to its boot mail (inferred: no public timing; 100 us). */
+#define RL_GC_DSP_BOOT_DELAY 4050u
+
 /** @brief The machine; opaque. */
 typedef struct rl_gc rl_gc;
 
@@ -54,6 +68,11 @@ typedef enum rl_gc_boot_err {
     /** @brief No text section holds the entry. */
     RL_GC_BOOT_ENTRY,
 } rl_gc_boot_err;
+
+/** @brief Sets the time base the devices see (the run layer calls it before each device access). */
+void rl_gc_set_now(rl_gc *m, uint64_t tb);
+/** @brief Whether the CPU's external interrupt line is raised (PI INTSR & INTMR). */
+bool rl_gc_external(const rl_gc *m);
 
 /** @brief A new machine with MEM1 zeroed; NULL when memory is short. */
 rl_gc *rl_gc_create(void);

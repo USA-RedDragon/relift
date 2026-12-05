@@ -16,8 +16,8 @@
 use relift_cpu_ppc::{Ppc, Profile};
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{
-    AddrClass, Block, Exit, Flow, FpOp, IoKind, IoMap, IoRange, Next, Op, Order, Reg, RegFile,
-    Width,
+    AddrClass, Block, Exit, Flow, FpOp, Inst, IoKind, IoMap, IoRange, Next, Op, Order, Reg,
+    RegFile, Width,
 };
 
 /// The first address of MEM1's cached window.
@@ -58,6 +58,11 @@ impl Default for Gekko {
             cpu: Ppc::new(Profile::Gekko, false).supervisor(),
         }
     }
+}
+
+/// Whether `w` is `rfi` (primary opcode 19, extended 50).
+fn is_rfi(w: u32) -> bool {
+    w >> 26 == 19 && (w >> 1) & 0x3FF == 50
 }
 
 /// Turns the plain loads and stores of `b` into I/O accesses the map
@@ -114,12 +119,31 @@ impl Frontend for Gekko {
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         let mut b = self.cpu.lift(bytes, pc)?;
         route(&mut b);
-        if bytes.get(..4) == Some(&BRANCH_TO_SELF.to_be_bytes()) {
+        let word = bytes
+            .get(..4)
+            .map(|w| u32::from_be_bytes([w[0], w[1], w[2], w[3]]));
+        if word == Some(BRANCH_TO_SELF) {
             b.exit = Exit {
                 flow: Flow::Trap(HALT),
                 next: Next::Const(pc),
             };
         }
+        // rfi returns from the host call an interrupt entry opened
+        // (runtime/guests/gc/run, rl_gc_irq): to the pc the entry was given
+        // it closes it, elsewhere it is a thread switch.
+        if word.is_some_and(is_rfi) {
+            b.exit.flow = Flow::Return;
+        }
+        // A cycle per instruction (inferred) and a sync point after each, where
+        // the scheduler runs the devices and the interrupts are taken.
+        b.insts.push(Inst {
+            op: Op::Tick(1),
+            width: None,
+        });
+        b.insts.push(Inst {
+            op: Op::Sync,
+            width: None,
+        });
         Ok(b)
     }
 

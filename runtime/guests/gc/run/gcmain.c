@@ -5,6 +5,8 @@
  * from the DOL's entry to its halt. No interrupts, video or audio yet.
  */
 #include "gcmain.h"
+
+#include <stdlib.h>
 #include "ppc.h"
 
 #include <stdio.h>
@@ -66,7 +68,27 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     rl_thread_bind(t);
     rl_ctx *c = t->ctx;
     rl_gc_boot_cpu(c);
+    /* One CPU on the scheduler, a tick per cycle; lifted code charges a
+     * cycle per instruction and syncs after each block. The slice bounds
+     * how late an interrupt pending while MSR[EE] was clear is taken once
+     * an mtmsr sets it (10 us; rl_set_irq_mask is not lowered yet). */
+    rl_sched_config cfg = {.slice = RL_GC_CPU_HZ / 100000u};
+    rl_sched *s = rl_sched_create(&cfg);
+    rl_sched_cpu *k = s ? rl_sched_add_cpu(s, 1) : NULL;
+    if (!k || rl_sched_attach(k, t) != 0) {
+        fprintf(stderr, "relift-gc: cannot set up the scheduler\n");
+        return 1;
+    }
+    rl_gc_run_clock(k);
+    rl_sched_run(k);
     int r = rl_call_guest(c, vm.base, entry);
+    if (getenv("RELIFT_GC_STATS")) {
+        const rl_gc_run_stats *g = rl_gc_run_get_stats();
+        fprintf(stderr, "relift-gc: cycles %llu, interrupts %llu, switches at interrupts %llu\n",
+                (unsigned long long)rl_sched_cycles(k), (unsigned long long)g->irqs, (unsigned long long)g->switches);
+    }
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
     int status = r == RL_PENDING && c->pend.kind == RL_PEND_EXIT_PROCESS ? (int)c->pend.code : 1;
     fflush(out);
     if (out != stdout)
