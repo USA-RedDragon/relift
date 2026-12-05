@@ -487,6 +487,14 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Verify: `scripts/ci/tests-x86.sh`; known answers for each new form in both modes (`cpus/x86/tests/kat*`), run as emitted C in `relift/tests/emit_x86*.rs`.
 - Size note: AES and GFNI unroll to tens of thousands of lines in the model (`missing.txt` says so), so they want a runtime intrinsic (as the FP externs are) and not a template.
 
+### PowerPC 750: the data cache is not modelled (medium)
+
+- Missing: `cpus/ppc/sail/system.sail` makes `dcbi`, `dcbf` and `dcbst` touch no memory (inferred: no data cache is modelled, the same choice the reference interpreter makes by default). On a GameCube or Wii, `dcbi` drops a modified line, so a program that stores and then invalidates the line reads the old memory back; relift reads the store. Devices that DMA from memory the CPU has not flushed likewise see data the hardware would not have yet.
+- Why: a program that relies on the dropped store (or on stale DMA reads) behaves differently. None is known; the reference interpreter's default has the same gap.
+- Where: `cpus/ppc/sail/system.sail`, `runtime/guests/gc` (where a cache model would live, beside the locked cache).
+- Read first: the IBM PowerPC 750CL User's Manual, chapter 3 (the L1 data cache) and the `dcbi` page; Dolphin's optional data cache emulation (facts only).
+- Verify: a test DOL that stores, runs `dcbi` on the line and reads it back, run on a console and on relift.
+
 ### Sync points per straight-line run on hardware guests (measured; not worth it now)
 
 - Missing: the frontends of the hardware guests end each lifted instruction in `Op::Sync`, so every instruction keeps a budget check (`budget -= n; if (budget <= 0) goto rl_syncN;`). Since the sync slow paths are shared per function (`core/emit/src/state.rs`, `Plan::shared_sync`) the check is all that is left inline; the stores, `rl_sync` and the reloads are out of line once per function.

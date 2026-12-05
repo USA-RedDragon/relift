@@ -31,6 +31,7 @@ const FILES: &[&str] = &[
     "ext.sail",
     "fp.sail",
     "paired.sail",
+    "system.sail",
     "vmx.sail",
     "vmxfp.sail",
     "vmx128.sail",
@@ -58,6 +59,15 @@ const FORMS: &[(&str, &[&str], &str, bool)] = &[
     ("Crorc", &["Crorc"], "cr", false),
     ("Mcrf", &["Mcrf"], "cr", false),
     ("Sc", &["Sc"], "system", false),
+    ("Mfmsr", &["Mfmsr"], "system", false),
+    ("Mtmsr", &["Mtmsr"], "system", false),
+    ("Rfi", &["Rfi"], "system", false),
+    ("Mtsr", &["Mtsr"], "system", false),
+    ("Mfsr", &["Mfsr"], "system", false),
+    ("Dcbi", &["Dcbi"], "system", false),
+    ("Tlbie", &["Tlbie"], "system", false),
+    ("Tlbsync", &["Tlbsync"], "system", false),
+    ("Dcbzl", &["Dcbzl"], "system", false),
     ("Lbz", &["Lbz"], "ldst", false),
     ("Lbzu", &["Lbzu"], "ldst", false),
     ("Lbzx", &["Lbzx"], "ldst", false),
@@ -522,11 +532,21 @@ const FORMS: &[(&str, &[&str], &str, bool)] = &[
 ];
 
 /// The constructors only the 750 has: the paired singles, whose primary
-/// opcodes Xenon gives to VMX, and `mcrxr`, which the Cell PPE, Xenon's
+/// opcodes Xenon gives to VMX, the supervisor instructions of
+/// `system.sail` (relift lifts no Xenon kernel code), and `mcrxr`, which the Cell PPE, Xenon's
 /// core design, does not implement (Cell Broadband Engine Programming
 /// Handbook 1.1, A.2.4.1).
 const ONLY_750: &[&str] = &[
     "Mcrxr",
+    "Mfmsr",
+    "Mtmsr",
+    "Rfi",
+    "Mtsr",
+    "Mfsr",
+    "Dcbi",
+    "Tlbie",
+    "Tlbsync",
+    "Dcbzl",
     "PsAddSub",
     "PsMul",
     "PsMulScalar",

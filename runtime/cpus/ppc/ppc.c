@@ -10,6 +10,7 @@
 #include "ppc.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 uint32_t rl_ppc_excl_gen[RL_PPC_EXCL_GENS];
@@ -19,6 +20,7 @@ static rl_ppc_miss_hook *g_miss;
 static rl_ppc_timebase_hook *g_timebase;
 static uint64_t g_timebase_hz = 512000000u;
 static int (*g_safepoint)(rl_ctx *c, uint8_t *mem);
+static rl_ppc_sup_hook *g_sup;
 static rl_ppc_stats g_stats;
 static int g_trampoline;
 
@@ -35,6 +37,22 @@ void rl_ppc_set_timebase_hook(rl_ppc_timebase_hook *hook) { g_timebase = hook; }
 void rl_ppc_set_timebase_hz(uint64_t hz) { g_timebase_hz = hz ? hz : 1u; }
 
 void rl_ppc_set_safepoint_hook(int (*hook)(rl_ctx *c, uint8_t *mem)) { g_safepoint = hook; }
+
+void rl_ppc_set_sup_hook(rl_ppc_sup_hook *hook) { g_sup = hook; }
+
+uint64_t rl_ppc_sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a, unsigned cond)
+{
+    if (!cond)
+        return 0;
+    if (!g_sup) {
+        /* A read gives a value the lifted code goes on with, so there is no
+         * pending exit to take here: stop the process. */
+        rl_log(RL_LOG_ERROR, "ppc", "supervisor operation %u at guest pc 0x%016llx with no guest layer to take it", op,
+               (unsigned long long)c->pc);
+        abort();
+    }
+    return g_sup(c, mem, op, a);
+}
 
 rl_ppc_stats *rl_ppc_get_stats(void) { return &g_stats; }
 
@@ -194,6 +212,8 @@ static const char *trap_name(uint32_t code)
     case RL_PPC_TRAP_SC: return "sc";
     case RL_PPC_TRAP_PROGRAM: return "a trap instruction whose condition holds";
     case RL_PPC_TRAP_FP_UNKNOWN: return "an estimate whose value is not known for this CPU";
+    case RL_PPC_TRAP_ILLEGAL: return "an instruction illegal in the CPU's state";
+    case RL_PPC_TRAP_ALIGNMENT: return "the alignment interrupt";
     default: return "an unknown trap";
     }
 }

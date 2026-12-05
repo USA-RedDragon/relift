@@ -16,7 +16,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 274] = [
+pub static DECLS: [RegDecl; 356] = [
     decl("r0", Width::W64),
     decl("r1", Width::W64),
     decl("r2", Width::W64),
@@ -291,6 +291,88 @@ pub static DECLS: [RegDecl; 274] = [
     decl("v127", Width::W128),
     decl("vscr", Width::W32),
     decl("pc", Width::W64),
+    decl("msr", Width::W32),
+    decl("sr0", Width::W32),
+    decl("sr1", Width::W32),
+    decl("sr2", Width::W32),
+    decl("sr3", Width::W32),
+    decl("sr4", Width::W32),
+    decl("sr5", Width::W32),
+    decl("sr6", Width::W32),
+    decl("sr7", Width::W32),
+    decl("sr8", Width::W32),
+    decl("sr9", Width::W32),
+    decl("sr10", Width::W32),
+    decl("sr11", Width::W32),
+    decl("sr12", Width::W32),
+    decl("sr13", Width::W32),
+    decl("sr14", Width::W32),
+    decl("sr15", Width::W32),
+    decl("srr0", Width::W32),
+    decl("srr1", Width::W32),
+    decl("sprg0", Width::W32),
+    decl("sprg1", Width::W32),
+    decl("sprg2", Width::W32),
+    decl("sprg3", Width::W32),
+    decl("dar", Width::W32),
+    decl("dsisr", Width::W32),
+    decl("sdr1", Width::W32),
+    decl("ear", Width::W32),
+    decl("ibat0u", Width::W32),
+    decl("ibat0l", Width::W32),
+    decl("ibat1u", Width::W32),
+    decl("ibat1l", Width::W32),
+    decl("ibat2u", Width::W32),
+    decl("ibat2l", Width::W32),
+    decl("ibat3u", Width::W32),
+    decl("ibat3l", Width::W32),
+    decl("dbat0u", Width::W32),
+    decl("dbat0l", Width::W32),
+    decl("dbat1u", Width::W32),
+    decl("dbat1l", Width::W32),
+    decl("dbat2u", Width::W32),
+    decl("dbat2l", Width::W32),
+    decl("dbat3u", Width::W32),
+    decl("dbat3l", Width::W32),
+    decl("ibat4u", Width::W32),
+    decl("ibat4l", Width::W32),
+    decl("ibat5u", Width::W32),
+    decl("ibat5l", Width::W32),
+    decl("ibat6u", Width::W32),
+    decl("ibat6l", Width::W32),
+    decl("ibat7u", Width::W32),
+    decl("ibat7l", Width::W32),
+    decl("dbat4u", Width::W32),
+    decl("dbat4l", Width::W32),
+    decl("dbat5u", Width::W32),
+    decl("dbat5l", Width::W32),
+    decl("dbat6u", Width::W32),
+    decl("dbat6l", Width::W32),
+    decl("dbat7u", Width::W32),
+    decl("dbat7l", Width::W32),
+    decl("wpar", Width::W32),
+    decl("dmau", Width::W32),
+    decl("dmal", Width::W32),
+    decl("mmcr0", Width::W32),
+    decl("pmc1", Width::W32),
+    decl("pmc2", Width::W32),
+    decl("sia", Width::W32),
+    decl("mmcr1", Width::W32),
+    decl("pmc3", Width::W32),
+    decl("pmc4", Width::W32),
+    decl("ummcr0", Width::W32),
+    decl("usia", Width::W32),
+    decl("ummcr1", Width::W32),
+    decl("hid0", Width::W32),
+    decl("hid1", Width::W32),
+    decl("iabr", Width::W32),
+    decl("hid4", Width::W32),
+    decl("dabr", Width::W32),
+    decl("l2cr", Width::W32),
+    decl("ictc", Width::W32),
+    decl("thrm1", Width::W32),
+    decl("thrm2", Width::W32),
+    decl("thrm3", Width::W32),
 ];
 
 /// The register file.
@@ -360,3 +442,21 @@ pub const VSCR: Reg = Reg(272);
 /// of the next instruction here (the context's `pc`), so the system call
 /// layer knows where the call came from. Nothing else reads or writes it.
 pub const PC: Reg = Reg(273);
+/// The 750's machine state register (supervisor state, `system.sail`).
+pub const MSR: Reg = Reg(274);
+
+/// Segment register `i` (0 to 15) of the 750.
+pub fn sr(i: u8) -> Reg {
+    assert!(i < 16, "sr{i} is not a segment register");
+    Reg(275 + u16::from(i))
+}
+
+/// The number of plain supervisor SPR slots ([`spr`]).
+pub const SPRS: usize = 65;
+
+/// Plain supervisor SPR slot `k` (`SprIndex` in `system.sail`; their names
+/// are the slots' names, in the order of `rl_ctx.spr` in `relift/ppc/abi.h`).
+pub fn spr(k: usize) -> Reg {
+    assert!(k < SPRS, "spr slot {k} does not exist");
+    Reg(291 + k as u16)
+}

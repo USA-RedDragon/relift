@@ -86,7 +86,10 @@ fn run(dol: &[u8]) -> (Bus, usize) {
         stores: Vec::new(),
     };
     let mut st = State::new(regs::regs().len());
-    let opts = Options::new(Profile::Gekko);
+    let opts = Options {
+        supervisor: true,
+        ..Options::new(Profile::Gekko)
+    };
     let mut cache: HashMap<u64, Block> = HashMap::new();
     let mut pc = u64::from(image.entry);
     for steps in 0..500_000_000usize {

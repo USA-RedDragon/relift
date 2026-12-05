@@ -35,6 +35,78 @@
 #define RL_PPC_TRAP_PROGRAM 0x200u
 /** @brief The guard code of an estimate whose value no source gives for the CPU (relift-cpu-ppc FP_UNKNOWN). */
 #define RL_PPC_TRAP_FP_UNKNOWN 0x300u
+/** @brief Guard code of an instruction illegal in the CPU's state (dcbz_l with HID2[LCE] clear): the program interrupt. */
+#define RL_PPC_TRAP_ILLEGAL 0x500u
+/** @brief Guard code of the alignment interrupt (dcbz_l with HID0[DCE] clear). */
+#define RL_PPC_TRAP_ALIGNMENT 0x600u
+#define RL_PPC_SPRS 65u
+/** @brief X(slot, name, SPR number) for each plain supervisor SPR slot of rl_ctx.spr. */
+#define RL_PPC_SPR_SLOTS(X) \
+    X(0, srr0, 26) \
+    X(1, srr1, 27) \
+    X(2, sprg0, 272) \
+    X(3, sprg1, 273) \
+    X(4, sprg2, 274) \
+    X(5, sprg3, 275) \
+    X(6, dar, 19) \
+    X(7, dsisr, 18) \
+    X(8, sdr1, 25) \
+    X(9, ear, 282) \
+    X(10, ibat0u, 528) \
+    X(11, ibat0l, 529) \
+    X(12, ibat1u, 530) \
+    X(13, ibat1l, 531) \
+    X(14, ibat2u, 532) \
+    X(15, ibat2l, 533) \
+    X(16, ibat3u, 534) \
+    X(17, ibat3l, 535) \
+    X(18, dbat0u, 536) \
+    X(19, dbat0l, 537) \
+    X(20, dbat1u, 538) \
+    X(21, dbat1l, 539) \
+    X(22, dbat2u, 540) \
+    X(23, dbat2l, 541) \
+    X(24, dbat3u, 542) \
+    X(25, dbat3l, 543) \
+    X(26, ibat4u, 560) \
+    X(27, ibat4l, 561) \
+    X(28, ibat5u, 562) \
+    X(29, ibat5l, 563) \
+    X(30, ibat6u, 564) \
+    X(31, ibat6l, 565) \
+    X(32, ibat7u, 566) \
+    X(33, ibat7l, 567) \
+    X(34, dbat4u, 568) \
+    X(35, dbat4l, 569) \
+    X(36, dbat5u, 570) \
+    X(37, dbat5l, 571) \
+    X(38, dbat6u, 572) \
+    X(39, dbat6l, 573) \
+    X(40, dbat7u, 574) \
+    X(41, dbat7l, 575) \
+    X(42, wpar, 921) \
+    X(43, dmau, 922) \
+    X(44, dmal, 923) \
+    X(45, mmcr0, 952) \
+    X(46, pmc1, 953) \
+    X(47, pmc2, 954) \
+    X(48, sia, 955) \
+    X(49, mmcr1, 956) \
+    X(50, pmc3, 957) \
+    X(51, pmc4, 958) \
+    X(52, ummcr0, 936) \
+    X(53, usia, 939) \
+    X(54, ummcr1, 940) \
+    X(55, hid0, 1008) \
+    X(56, hid1, 1009) \
+    X(57, iabr, 1010) \
+    X(58, hid4, 1011) \
+    X(59, dabr, 1013) \
+    X(60, l2cr, 1017) \
+    X(61, ictc, 1019) \
+    X(62, thrm1, 1020) \
+    X(63, thrm2, 1021) \
+    X(64, thrm3, 1022)
 
 /** @brief Generations of the reservation monitors, one per hashed 16-byte granule (as the arm64 layer's rl_excl_gen). */
 #define RL_PPC_EXCL_GENS 65536u
@@ -115,6 +187,15 @@ struct rl_ctx {
     uint64_t disp_count;
     /** @brief Preemption clock: its budget stays positive while the thread may run on. */
     rl_time time;
+    /** @brief The 750's machine state register (privileged guests). */
+    uint32_t msr;
+    /** @brief The 750's segment registers. */
+    uint32_t sr[16];
+    /**
+     * @brief The 750's plain supervisor SPRs, in relift-cpu-ppc's slot order
+     * (cpus/ppc/sail/system.sail SprIndex): RL_PPC_SPR_SLOTS(X) lists them.
+     */
+    uint32_t spr[RL_PPC_SPRS];
 } __attribute__((aligned(16)));
 
 _Static_assert(offsetof(rl_ctx, v) == 0, "v");
@@ -338,6 +419,36 @@ RL_RUNTIME_API uint64_t rl_ppc_timebase(rl_ctx *c);
  * the C form of relift-cpu-ppc's fpcore.rs): operation op on a, b and c under
  * the control ctl; the result in bits 63 to 0 and the outcome flags above.
  */
+/** @brief The operations of rl_ppc_sup (cpus/ppc/sail/system.sail). */
+enum rl_ppc_sup_op {
+    /** @brief The decrementer's value now. */
+    RL_PPC_SUP_DEC_READ = 0,
+    /** @brief A write of DEC (a): the decrementer counts down from a; a 0 to 1 change of its top bit raises the decrementer interrupt. */
+    RL_PPC_SUP_DEC_WRITE = 1,
+    /** @brief A write of the time base's low word (a). */
+    RL_PPC_SUP_TBL_WRITE = 2,
+    /** @brief A write of the time base's high word (a). */
+    RL_PPC_SUP_TBU_WRITE = 3,
+    /** @brief A read of WPAR whose stored value is a: gives it with bit 0 (buffer not empty) from the gather pipe. */
+    RL_PPC_SUP_WPAR_READ = 4,
+    /** @brief A write of WPAR (a): the gather pipe's address, its buffer emptied. */
+    RL_PPC_SUP_WPAR_WRITE = 5,
+    /** @brief A write of DMAL: a is DMAU << 32 | DMAL; when DMA_T (bit 1) is set, the locked-cache DMA runs. */
+    RL_PPC_SUP_DMA = 6,
+    /** @brief icbi of the block holding guest address a: code there may have changed. */
+    RL_PPC_SUP_ICBI = 7,
+    /** @brief HID0[ICFI]: the whole instruction cache is invalidated. */
+    RL_PPC_SUP_ICFI = 8,
+};
+
+/**
+ * @brief A supervisor operation on run-time state (enum rl_ppc_sup_op) with
+ * operand a, done when cond is 1; gives the value of a read. Goes to the
+ * guest layer's hook (rl_ppc_set_sup_hook in ppc.h); without one the guest
+ * stops with a report.
+ */
+RL_RUNTIME_API uint64_t rl_ppc_sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a, unsigned cond);
+
 RL_RUNTIME_API rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl);
 
 #endif

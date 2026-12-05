@@ -52,6 +52,16 @@ RL_RUNTIME_API void rl_ppc_set_timebase_hz(uint64_t hz);
 /** @brief Installs the function a preemption check calls so the guest layer can deliver signals or interrupts there. */
 RL_RUNTIME_API void rl_ppc_set_safepoint_hook(int (*hook)(rl_ctx *c, uint8_t *mem));
 
+/**
+ * @brief The guest layer's handler of the supervisor operations on
+ * run-time state (enum rl_ppc_sup_op in relift/ppc/abi.h): the decrementer,
+ * time base writes, WPAR, the locked-cache DMA and instruction cache
+ * invalidation. Gives the value of a read (0 for the others).
+ */
+typedef uint64_t rl_ppc_sup_hook(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a);
+/** @brief Installs the supervisor hook (NULL: a supervisor operation stops the guest with a report). */
+RL_RUNTIME_API void rl_ppc_set_sup_hook(rl_ppc_sup_hook *hook);
+
 /** @brief Sets whether the build was emitted in trampoline mode (every return through dispatch). */
 RL_RUNTIME_API void rl_ppc_set_trampoline(int on);
 /** @brief Whether the build returns through dispatch. */

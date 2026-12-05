@@ -5535,223 +5535,3554 @@ pub(super) fn Sradi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
 
 /// `Mfspr`.
 ///
-/// Cut: SYS, wGPR.
+/// Split on the word bits `0x001ff800`.
+///
+/// Cut: SYS, SupOp, TimeBase, rSPR, wGPR.
 pub(super) fn Mfspr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Mfspr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s1: u128 = (w >> 21) & 0x1f;
-    let s2: u128 = (w >> 11) & 0x3ff;
-    let s4: u128 = (s2 >> 0) & 0x1f;
-    let s5: u128 = (s2 >> 5) & 0x1f;
-    let s6: u128 = (s4 << 5) | s5;
-    let s7: bool = s6 == 0x1u128;
-    let v8 = st.get(b, regs::SO);
-    let v9 = st.get(b, regs::OV);
-    let v10 = st.get(b, regs::CA);
-    let v11 = st.get(b, regs::XERBC);
-    let v12 = b.konst(Width::new(22), 0x0);
-    let v13 = b.concat(v12, v11);
-    let v14 = b.concat(v10, v13);
-    let v15 = b.concat(v9, v14);
-    let v16 = b.concat(v8, v15);
-    let v17 = b.konst(Width::new(32), 0x0);
-    let v18 = b.concat(v17, v16);
-    if s7 {
-        st.set_gpr(b, (s1) as u8, v18, None);
+    match word & 0x001ff800 {
+        0x00000000 | 0x00000800 | 0x00001000 | 0x00001800 | 0x00002000 | 0x00002800
+        | 0x00003000 | 0x00003800 | 0x00004000 | 0x00004800 | 0x00005000 | 0x00005800
+        | 0x00006000 | 0x00006800 | 0x00007000 | 0x00007800 | 0x00008000 | 0x00008800
+        | 0x00009000 | 0x00009800 | 0x0000a000 | 0x0000a800 | 0x0000b000 | 0x0000b800
+        | 0x0000c000 | 0x0000c800 | 0x0000d000 | 0x0000d800 | 0x0000e000 | 0x0000e800
+        | 0x0000f000 | 0x0000f800 | 0x00010800 | 0x00011000 | 0x00011800 | 0x00012000
+        | 0x00012800 | 0x00013000 | 0x00013800 | 0x00014000 | 0x00014800 | 0x00015000
+        | 0x00015800 | 0x00016000 | 0x00016800 | 0x00017000 | 0x00017800 | 0x00018000
+        | 0x00018800 | 0x00019000 | 0x00019800 | 0x0001a000 | 0x0001a800 | 0x0001b000
+        | 0x0001b800 | 0x0001c000 | 0x0001c800 | 0x0001d000 | 0x0001d800 | 0x0001e000
+        | 0x0001e800 | 0x0001f000 | 0x0001f800 | 0x00020000 | 0x00020800 | 0x00021000
+        | 0x00021800 | 0x00022000 | 0x00022800 | 0x00023000 | 0x00023800 | 0x00024000
+        | 0x00024800 | 0x00025000 | 0x00025800 | 0x00026000 | 0x00026800 | 0x00027000
+        | 0x00027800 | 0x00028000 | 0x00028800 | 0x00029000 | 0x00029800 | 0x0002a000
+        | 0x0002a800 | 0x0002b000 | 0x0002b800 | 0x0002c000 | 0x0002c800 | 0x0002d000
+        | 0x0002d800 | 0x0002e000 | 0x0002e800 | 0x0002f000 | 0x0002f800 | 0x00030000
+        | 0x00030800 | 0x00031000 | 0x00031800 | 0x00032000 | 0x00032800 | 0x00033000
+        | 0x00033800 | 0x00034000 | 0x00034800 | 0x00035000 | 0x00035800 | 0x00036000
+        | 0x00036800 | 0x00037000 | 0x00037800 | 0x00038000 | 0x00038800 | 0x00039000
+        | 0x00039800 | 0x0003a000 | 0x0003a800 | 0x0003b000 | 0x0003b800 | 0x0003c000
+        | 0x0003c800 | 0x0003d000 | 0x0003d800 | 0x0003e000 | 0x0003e800 | 0x0003f000
+        | 0x0003f800 | 0x00040000 | 0x00040800 | 0x00041000 | 0x00041800 | 0x00042000
+        | 0x00042800 | 0x00043000 | 0x00043800 | 0x00044000 | 0x00044800 | 0x00045000
+        | 0x00045800 | 0x00046000 | 0x00046800 | 0x00047000 | 0x00047800 | 0x00048000
+        | 0x00048800 | 0x00049000 | 0x00049800 | 0x0004a000 | 0x0004a800 | 0x0004b000
+        | 0x0004b800 | 0x0004c000 | 0x0004c800 | 0x0004d000 | 0x0004d800 | 0x0004e000
+        | 0x0004e800 | 0x0004f000 | 0x0004f800 | 0x00050000 | 0x00050800 | 0x00051000
+        | 0x00051800 | 0x00052000 | 0x00052800 | 0x00053000 | 0x00053800 | 0x00054000
+        | 0x00054800 | 0x00055000 | 0x00055800 | 0x00056000 | 0x00056800 | 0x00057000
+        | 0x00057800 | 0x00058000 | 0x00058800 | 0x00059000 | 0x00059800 | 0x0005a000
+        | 0x0005a800 | 0x0005b000 | 0x0005b800 | 0x0005c000 | 0x0005c800 | 0x0005d000
+        | 0x0005d800 | 0x0005e000 | 0x0005e800 | 0x0005f000 | 0x0005f800 | 0x00060000
+        | 0x00060800 | 0x00061000 | 0x00061800 | 0x00062000 | 0x00062800 | 0x00063000
+        | 0x00063800 | 0x00064000 | 0x00064800 | 0x00065000 | 0x00065800 | 0x00066000
+        | 0x00066800 | 0x00067000 | 0x00067800 | 0x00068000 | 0x00068800 | 0x00069000
+        | 0x00069800 | 0x0006a000 | 0x0006a800 | 0x0006b000 | 0x0006b800 | 0x0006c000
+        | 0x0006c800 | 0x0006d000 | 0x0006d800 | 0x0006e000 | 0x0006e800 | 0x0006f000
+        | 0x0006f800 | 0x00070000 | 0x00070800 | 0x00071000 | 0x00071800 | 0x00072000
+        | 0x00072800 | 0x00073000 | 0x00073800 | 0x00074000 | 0x00074800 | 0x00075000
+        | 0x00075800 | 0x00076000 | 0x00076800 | 0x00077000 | 0x00077800 | 0x00078000
+        | 0x00078800 | 0x00079000 | 0x00079800 | 0x0007a000 | 0x0007a800 | 0x0007b000
+        | 0x0007b800 | 0x0007c000 | 0x0007c800 | 0x0007d000 | 0x0007d800 | 0x0007e000
+        | 0x0007e800 | 0x0007f000 | 0x0007f800 | 0x00080800 | 0x00081000 | 0x00081800
+        | 0x00082000 | 0x00082800 | 0x00083000 | 0x00083800 | 0x00084000 | 0x00084800
+        | 0x00085000 | 0x00085800 | 0x00086000 | 0x00086800 | 0x00087000 | 0x00087800
+        | 0x00088000 | 0x00088800 | 0x00089000 | 0x00089800 | 0x0008a000 | 0x0008a800
+        | 0x0008b000 | 0x0008b800 | 0x0008c000 | 0x0008c800 | 0x0008d000 | 0x0008d800
+        | 0x0008e000 | 0x0008f000 | 0x0008f800 | 0x00090800 | 0x00091000 | 0x00091800
+        | 0x00092000 | 0x00092800 | 0x00093000 | 0x00093800 | 0x00094000 | 0x00094800
+        | 0x00095000 | 0x00095800 | 0x00096000 | 0x00096800 | 0x00097000 | 0x00097800
+        | 0x00098000 | 0x00098800 | 0x00099000 | 0x00099800 | 0x0009a000 | 0x0009a800
+        | 0x0009b000 | 0x0009b800 | 0x0009c000 | 0x0009c800 | 0x0009d000 | 0x0009d800
+        | 0x0009e000 | 0x0009f000 | 0x0009f800 | 0x000a0000 | 0x000a0800 | 0x000a1000
+        | 0x000a1800 | 0x000a2000 | 0x000a2800 | 0x000a3000 | 0x000a3800 | 0x000a4000
+        | 0x000a4800 | 0x000a5000 | 0x000a5800 | 0x000a6000 | 0x000a6800 | 0x000a7000
+        | 0x000a7800 | 0x000a8000 | 0x000a8800 | 0x000a9000 | 0x000a9800 | 0x000aa000
+        | 0x000aa800 | 0x000ab000 | 0x000ab800 | 0x000ac000 | 0x000ac800 | 0x000ad000
+        | 0x000ad800 | 0x000ae000 | 0x000af000 | 0x000af800 | 0x000b0000 | 0x000b0800
+        | 0x000b1000 | 0x000b1800 | 0x000b2000 | 0x000b2800 | 0x000b3000 | 0x000b3800
+        | 0x000b4000 | 0x000b4800 | 0x000b5000 | 0x000b5800 | 0x000b6000 | 0x000b6800
+        | 0x000b7000 | 0x000b7800 | 0x000b8000 | 0x000b8800 | 0x000b9000 | 0x000b9800
+        | 0x000ba000 | 0x000ba800 | 0x000bb000 | 0x000bb800 | 0x000bc000 | 0x000bc800
+        | 0x000bd000 | 0x000bd800 | 0x000be000 | 0x000bf000 | 0x000bf800 | 0x000c0000
+        | 0x000c0800 | 0x000c1000 | 0x000c1800 | 0x000c2000 | 0x000c2800 | 0x000c3000
+        | 0x000c3800 | 0x000c4800 | 0x000c5000 | 0x000c5800 | 0x000c6000 | 0x000c6800
+        | 0x000c7000 | 0x000c7800 | 0x000c8000 | 0x000c8800 | 0x000c9000 | 0x000c9800
+        | 0x000ca000 | 0x000ca800 | 0x000cb000 | 0x000cb800 | 0x000cc000 | 0x000cc800
+        | 0x000cd000 | 0x000cd800 | 0x000ce000 | 0x000cf000 | 0x000cf800 | 0x000d0000
+        | 0x000d0800 | 0x000d1000 | 0x000d1800 | 0x000d2000 | 0x000d2800 | 0x000d3000
+        | 0x000d3800 | 0x000d4800 | 0x000d5000 | 0x000d5800 | 0x000d6000 | 0x000d6800
+        | 0x000d7000 | 0x000d7800 | 0x000d8000 | 0x000d8800 | 0x000d9000 | 0x000d9800
+        | 0x000da000 | 0x000da800 | 0x000db000 | 0x000db800 | 0x000dc000 | 0x000dc800
+        | 0x000dd000 | 0x000dd800 | 0x000de000 | 0x000df000 | 0x000df800 | 0x000e0000
+        | 0x000e0800 | 0x000e1000 | 0x000e1800 | 0x000e2000 | 0x000e2800 | 0x000e3000
+        | 0x000e3800 | 0x000e4000 | 0x000e4800 | 0x000e5000 | 0x000e5800 | 0x000e6000
+        | 0x000e6800 | 0x000e7000 | 0x000e7800 | 0x000e8000 | 0x000e8800 | 0x000e9000
+        | 0x000e9800 | 0x000ea000 | 0x000ea800 | 0x000eb000 | 0x000eb800 | 0x000ec000
+        | 0x000ec800 | 0x000ed000 | 0x000ed800 | 0x000ee000 | 0x000ef000 | 0x000ef800
+        | 0x000f0000 | 0x000f0800 | 0x000f1000 | 0x000f1800 | 0x000f2000 | 0x000f2800
+        | 0x000f3000 | 0x000f3800 | 0x000f4000 | 0x000f4800 | 0x000f5000 | 0x000f5800
+        | 0x000f6000 | 0x000f6800 | 0x000f7000 | 0x000f7800 | 0x000f8000 | 0x000f8800
+        | 0x000f9000 | 0x000f9800 | 0x000fa000 | 0x000fa800 | 0x000fb000 | 0x000fb800
+        | 0x000fc000 | 0x000fc800 | 0x000fd000 | 0x000fd800 | 0x000fe000 | 0x000fe800
+        | 0x000ff000 | 0x000ff800 | 0x00100000 | 0x00100800 | 0x00101000 | 0x00101800
+        | 0x00102000 | 0x00102800 | 0x00103000 | 0x00103800 | 0x00104800 | 0x00105000
+        | 0x00105800 | 0x00106000 | 0x00106800 | 0x00107000 | 0x00107800 | 0x00109000
+        | 0x00109800 | 0x0010a000 | 0x0010a800 | 0x0010b000 | 0x0010b800 | 0x0010c000
+        | 0x0010c800 | 0x0010d000 | 0x0010d800 | 0x0010e800 | 0x0010f000 | 0x00110000
+        | 0x00110800 | 0x00111000 | 0x00111800 | 0x00112000 | 0x00112800 | 0x00113000
+        | 0x00113800 | 0x00114800 | 0x00115000 | 0x00115800 | 0x00116000 | 0x00116800
+        | 0x00117000 | 0x00117800 | 0x00119000 | 0x00119800 | 0x0011a000 | 0x0011a800
+        | 0x0011b000 | 0x0011b800 | 0x0011c000 | 0x0011c800 | 0x0011d000 | 0x0011d800
+        | 0x0011e800 | 0x0011f000 | 0x00120800 | 0x00121000 | 0x00121800 | 0x00122000
+        | 0x00122800 | 0x00123000 | 0x00123800 | 0x00124800 | 0x00125000 | 0x00125800
+        | 0x00126000 | 0x00126800 | 0x00127000 | 0x00127800 | 0x00129000 | 0x00129800
+        | 0x0012a000 | 0x0012a800 | 0x0012b000 | 0x0012b800 | 0x0012c000 | 0x0012c800
+        | 0x0012d000 | 0x0012d800 | 0x0012e800 | 0x0012f000 | 0x00130800 | 0x00131000
+        | 0x00131800 | 0x00132000 | 0x00132800 | 0x00133000 | 0x00133800 | 0x00134800
+        | 0x00135000 | 0x00135800 | 0x00136000 | 0x00136800 | 0x00137000 | 0x00137800
+        | 0x00139000 | 0x00139800 | 0x0013a000 | 0x0013a800 | 0x0013b000 | 0x0013b800
+        | 0x0013c000 | 0x0013c800 | 0x0013d000 | 0x0013d800 | 0x0013e800 | 0x0013f000
+        | 0x00140000 | 0x00140800 | 0x00141000 | 0x00141800 | 0x00142000 | 0x00142800
+        | 0x00143000 | 0x00143800 | 0x00144000 | 0x00144800 | 0x00145000 | 0x00145800
+        | 0x00146000 | 0x00146800 | 0x00147000 | 0x00147800 | 0x00149000 | 0x00149800
+        | 0x0014a000 | 0x0014a800 | 0x0014b000 | 0x0014b800 | 0x0014c000 | 0x0014c800
+        | 0x0014d000 | 0x0014d800 | 0x0014e800 | 0x0014f000 | 0x0014f800 | 0x00150000
+        | 0x00150800 | 0x00151000 | 0x00151800 | 0x00152000 | 0x00152800 | 0x00153000
+        | 0x00153800 | 0x00154000 | 0x00154800 | 0x00155000 | 0x00155800 | 0x00156000
+        | 0x00156800 | 0x00157000 | 0x00157800 | 0x00159000 | 0x00159800 | 0x0015a000
+        | 0x0015a800 | 0x0015b000 | 0x0015b800 | 0x0015c000 | 0x0015c800 | 0x0015d000
+        | 0x0015d800 | 0x0015e800 | 0x0015f000 | 0x00160800 | 0x00161000 | 0x00161800
+        | 0x00162000 | 0x00162800 | 0x00163000 | 0x00163800 | 0x00164000 | 0x00164800
+        | 0x00165000 | 0x00165800 | 0x00166000 | 0x00166800 | 0x00167000 | 0x00167800
+        | 0x00169000 | 0x00169800 | 0x0016a000 | 0x0016a800 | 0x0016b000 | 0x0016b800
+        | 0x0016c000 | 0x0016c800 | 0x0016d000 | 0x0016d800 | 0x0016e800 | 0x0016f000
+        | 0x0016f800 | 0x00170000 | 0x00170800 | 0x00171000 | 0x00171800 | 0x00172000
+        | 0x00172800 | 0x00173000 | 0x00173800 | 0x00174000 | 0x00174800 | 0x00175000
+        | 0x00175800 | 0x00176000 | 0x00176800 | 0x00177000 | 0x00177800 | 0x00179000
+        | 0x00179800 | 0x0017a000 | 0x0017a800 | 0x0017b000 | 0x0017b800 | 0x0017c000
+        | 0x0017c800 | 0x0017d000 | 0x0017d800 | 0x0017e800 | 0x0017f000 | 0x0017f800
+        | 0x00180000 | 0x00180800 | 0x00181000 | 0x00181800 | 0x00182000 | 0x00182800
+        | 0x00183000 | 0x00183800 | 0x00184000 | 0x00184800 | 0x00185000 | 0x00185800
+        | 0x00186000 | 0x00186800 | 0x00187000 | 0x00187800 | 0x00189000 | 0x00189800
+        | 0x0018a000 | 0x0018a800 | 0x0018b000 | 0x0018b800 | 0x0018c000 | 0x0018c800
+        | 0x0018d000 | 0x0018d800 | 0x0018f000 | 0x0018f800 | 0x00190800 | 0x00191000
+        | 0x00191800 | 0x00192000 | 0x00192800 | 0x00193000 | 0x00193800 | 0x00194000
+        | 0x00194800 | 0x00195000 | 0x00195800 | 0x00196000 | 0x00196800 | 0x00197000
+        | 0x00197800 | 0x00199000 | 0x00199800 | 0x0019a000 | 0x0019a800 | 0x0019b000
+        | 0x0019b800 | 0x0019c000 | 0x0019c800 | 0x0019d000 | 0x0019d800 | 0x0019f000
+        | 0x001a0800 | 0x001a1000 | 0x001a1800 | 0x001a2000 | 0x001a2800 | 0x001a3000
+        | 0x001a3800 | 0x001a4800 | 0x001a5000 | 0x001a5800 | 0x001a6000 | 0x001a6800
+        | 0x001a7000 | 0x001a7800 | 0x001a9000 | 0x001a9800 | 0x001aa000 | 0x001aa800
+        | 0x001ab000 | 0x001ab800 | 0x001ac000 | 0x001ac800 | 0x001ad000 | 0x001ad800
+        | 0x001af000 | 0x001af800 | 0x001b0800 | 0x001b1000 | 0x001b1800 | 0x001b2000
+        | 0x001b2800 | 0x001b3000 | 0x001b3800 | 0x001b4000 | 0x001b4800 | 0x001b5000
+        | 0x001b5800 | 0x001b6000 | 0x001b6800 | 0x001b7000 | 0x001b7800 | 0x001b9000
+        | 0x001b9800 | 0x001ba000 | 0x001ba800 | 0x001bb000 | 0x001bb800 | 0x001bc000
+        | 0x001bc800 | 0x001bd000 | 0x001bd800 | 0x001bf000 | 0x001c0000 | 0x001c0800
+        | 0x001c1000 | 0x001c1800 | 0x001c2000 | 0x001c2800 | 0x001c3000 | 0x001c3800
+        | 0x001c4000 | 0x001c4800 | 0x001c5000 | 0x001c5800 | 0x001c6000 | 0x001c6800
+        | 0x001c7000 | 0x001c7800 | 0x001c9000 | 0x001c9800 | 0x001ca000 | 0x001ca800
+        | 0x001cb000 | 0x001cb800 | 0x001cc000 | 0x001cc800 | 0x001cd000 | 0x001cd800
+        | 0x001ce000 | 0x001cf000 | 0x001d0000 | 0x001d0800 | 0x001d1000 | 0x001d1800
+        | 0x001d2000 | 0x001d2800 | 0x001d3000 | 0x001d3800 | 0x001d4000 | 0x001d4800
+        | 0x001d5000 | 0x001d5800 | 0x001d6000 | 0x001d6800 | 0x001d7000 | 0x001d7800
+        | 0x001d9000 | 0x001d9800 | 0x001da000 | 0x001da800 | 0x001db000 | 0x001db800
+        | 0x001dc000 | 0x001dc800 | 0x001dd000 | 0x001dd800 | 0x001de000 | 0x001df000
+        | 0x001e0000 | 0x001e0800 | 0x001e1000 | 0x001e1800 | 0x001e2000 | 0x001e2800
+        | 0x001e3000 | 0x001e3800 | 0x001e4000 | 0x001e4800 | 0x001e5000 | 0x001e5800
+        | 0x001e6000 | 0x001e6800 | 0x001e7000 | 0x001e7800 | 0x001e9000 | 0x001e9800
+        | 0x001ea000 | 0x001ea800 | 0x001eb000 | 0x001eb800 | 0x001ec000 | 0x001ec800
+        | 0x001ed000 | 0x001ed800 | 0x001ee000 | 0x001ef000 | 0x001f0000 | 0x001f0800
+        | 0x001f1000 | 0x001f1800 | 0x001f2000 | 0x001f2800 | 0x001f3000 | 0x001f3800
+        | 0x001f4800 | 0x001f5000 | 0x001f5800 | 0x001f6000 | 0x001f6800 | 0x001f7000
+        | 0x001f7800 | 0x001f9000 | 0x001f9800 | 0x001fa000 | 0x001fa800 | 0x001fb000
+        | 0x001fb800 | 0x001fc000 | 0x001fc800 | 0x001fd000 | 0x001fd800 | 0x001fe000
+        | 0x001fe800 | 0x001ff000 | 0x001ff800 => {
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s12: bool = !s7;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00010000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let v3 = st.get(b, regs::SO);
+            let v4 = st.get(b, regs::OV);
+            let v5 = st.get(b, regs::CA);
+            let v6 = st.get(b, regs::XERBC);
+            let v7 = b.konst(Width::new(22), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = b.concat(v5, v8);
+            let v10 = b.concat(v4, v9);
+            let v11 = b.concat(v3, v10);
+            let v12 = b.konst(Width::new(32), 0x0);
+            let v13 = b.concat(v12, v11);
+            st.set_gpr(b, (s1) as u8, v13, None);
+            Ok(())
+        }
+        0x00080000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let v3 = st.get(b, regs::LR);
+            st.set_gpr(b, (s1) as u8, v3, None);
+            Ok(())
+        }
+        0x0008e800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(52));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00090000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let v3 = st.get(b, regs::CTR);
+            st.set_gpr(b, (s1) as u8, v3, None);
+            Ok(())
+        }
+        0x0009e800 | 0x0019e800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(46));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000ae800 | 0x001ae800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(47));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000be800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(53));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000c4000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let v6 = st.time_base(b);
+            let v7 = b.extract(v6, 0, Width::new(32));
+            let v8 = b.zext(v7, Width::new(64));
+            if s5 {
+                st.set_gpr(b, (s1) as u8, v8, None);
+            }
+            let s9: bool = !s5;
+            let s11: bool = st.impl64() == 0x0u128;
+            let s12: bool = s9 && s11;
+            let s13: bool = st.supervisor() == 0x0u128;
+            let s14: bool = s12 && s13;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s17: bool = !s11;
+            let s18: bool = s9 && s17;
+            if s18 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000ce800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(54));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000d4000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s6: bool = st.impl64() == 0x0u128;
+            let v7 = st.time_base(b);
+            let v8 = b.extract(v7, 32, Width::new(32));
+            let v9 = b.zext(v8, Width::new(64));
+            if s6 {
+                st.set_gpr(b, (s1) as u8, v9, None);
+            }
+            let s10: bool = !s6;
+            let s11: bool = st.impl64() == 0x0u128;
+            let s12: bool = s10 && s11;
+            let s13: bool = st.supervisor() == 0x0u128;
+            let s14: bool = s12 && s13;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s17: bool = !s11;
+            let s18: bool = s10 && s17;
+            if s18 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000de800 | 0x001de800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(50));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000ee800 | 0x001ee800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(51));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00104000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(2));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00108000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(10));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00108800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(26));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0010e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(0));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0010f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(55));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00114000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(3));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00118000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(11));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00118800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(27));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0011e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(1));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0011f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(56));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00120000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(7));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00124000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(4));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00128000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(12));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00128800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(28));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0012e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(2));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0012f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(57));
+            let v13 = b.konst(Width::new(32), 0xfffffffe);
+            let v14 = b.bin(BinOp::And, v12, v13);
+            let v15 = b.zext(v14, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v15, None);
+            }
+            let s16: bool = !s7;
+            if s16 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00130000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(6));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00134000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(5));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00138000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(13));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00138800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(29));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0013e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(3));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0013f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(58));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00148000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(14));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00148800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(30));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0014e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(4));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00158000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(15));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00158800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(31));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0015e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(5));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0015f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(59));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00160000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = b.konst(Width::new(64), 0x0);
+            let v13 = st.sup(b, 0, v12, None);
+            let v14 = b.extract(v13, 0, Width::new(32));
+            let v15 = b.zext(v14, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v15, None);
+            }
+            let s16: bool = !s7;
+            if s16 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00168000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(16));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00168800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(32));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0016e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(6));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00178000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(17));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00178800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(33));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0017e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.get(b, regs::gqr(7));
+            let v5 = b.zext(v4, Width::new(64));
+            if s3 {
+                st.set_gpr(b, (s1) as u8, v5, None);
+            }
+            let s6: bool = !s3;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s6 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00188000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(18));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00188800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(34));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0018e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s4: bool = st.impl64() == 0x0u128;
+            let v5 = st.get(b, regs::HID2);
+            let v6 = b.zext(v5, Width::new(64));
+            if s4 {
+                st.set_gpr(b, (s1) as u8, v6, None);
+            }
+            let s7: bool = !s4;
+            let s10: bool = st.impl64() == 0x0u128;
+            let s11: bool = s7 && s10;
+            let s12: bool = st.supervisor() == 0x0u128;
+            let s13: bool = s11 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s10;
+            let s17: bool = s7 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0018e800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(45));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00190000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(8));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00198000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(19));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00198800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(35));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0019e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(42));
+            let v13 = b.zext(v12, Width::new(64));
+            let v14 = st.sup(b, 4, v13, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.zext(v15, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v16, None);
+            }
+            let s17: bool = !s7;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0019f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(60));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a0000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(0));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a4000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(9));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(20));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(36));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ae000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(43));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001b0000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(1));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001b8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(21));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001b8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(37));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001be000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(44));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001be800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(48));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001bf800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(61));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001c8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(22));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001c8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(38));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ce800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(49));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001cf800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(62));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001d8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(23));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001d8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(39));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001df800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(63));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001e8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(24));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001e8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(40));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ef800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(64));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001f4000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s12: bool = st.broadway() == 0x1u128;
+            let s16: u128 = if s12 { 0x87102u128 } else { 0x83214u128 };
+            let v17 = b.konst(Width::new(64), s16);
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v17, None);
+            }
+            let s18: bool = !s7;
+            if s18 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001f8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(25));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001f8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s7: bool = st.impl64() == 0x0u128;
+            let s8: bool = st.supervisor() == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v12 = st.get(b, regs::spr(41));
+            let v13 = b.zext(v12, Width::new(64));
+            if s7 {
+                st.set_gpr(b, (s1) as u8, v13, None);
+            }
+            let s14: bool = !s7;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        _ => unreachable!(),
     }
-    let s19: bool = !s7;
-    let s20: bool = s6 == 0x8u128;
-    let s21: bool = s19 && s20;
-    let v22 = st.get(b, regs::LR);
-    if s21 {
-        st.set_gpr(b, (s1) as u8, v22, None);
-    }
-    let s23: bool = !s20;
-    let s24: bool = s19 && s23;
-    let s25: bool = s6 == 0x9u128;
-    let s26: bool = s24 && s25;
-    let v27 = st.get(b, regs::CTR);
-    if s26 {
-        st.set_gpr(b, (s1) as u8, v27, None);
-    }
-    let s28: bool = !s25;
-    let s29: bool = s24 && s28;
-    let s30: bool = st.impl64() == 0x0u128;
-    let s31: u128 = (s6 >> 3) & 0x7f;
-    let s32: bool = s31 == 0x72u128;
-    let s33: bool = s30 && s32;
-    let s34: bool = s29 && s33;
-    let s35: u128 = (s6 >> 0) & 0x7;
-    let s36: bool = s35 == 0x0u128;
-    let v38 = st.get(b, regs::gqr(0));
-    let s41: bool = s35 == 0x1u128;
-    let v43 = st.get(b, regs::gqr(1));
-    let s46: bool = s35 == 0x2u128;
-    let v48 = st.get(b, regs::gqr(2));
-    let s51: bool = s35 == 0x3u128;
-    let v53 = st.get(b, regs::gqr(3));
-    let s56: bool = s35 == 0x4u128;
-    let v58 = st.get(b, regs::gqr(4));
-    let s61: bool = s35 == 0x5u128;
-    let v63 = st.get(b, regs::gqr(5));
-    let s66: bool = s35 == 0x6u128;
-    let v68 = st.get(b, regs::gqr(6));
-    let v71 = st.get(b, regs::gqr(7));
-    let v72 = if s66 { v68 } else { v71 };
-    let v73 = if s61 { v63 } else { v72 };
-    let v74 = if s56 { v58 } else { v73 };
-    let v75 = if s51 { v53 } else { v74 };
-    let v76 = if s46 { v48 } else { v75 };
-    let v77 = if s41 { v43 } else { v76 };
-    let v78 = if s36 { v38 } else { v77 };
-    let v79 = b.zext(v78, Width::new(64));
-    if s34 {
-        st.set_gpr(b, (s1) as u8, v79, None);
-    }
-    let s80: bool = !s33;
-    let s81: bool = s29 && s80;
-    let s82: bool = st.impl64() == 0x0u128;
-    let s83: bool = s6 == 0x398u128;
-    let s84: bool = s82 && s83;
-    let s85: bool = s81 && s84;
-    let v86 = st.get(b, regs::HID2);
-    let v87 = b.zext(v86, Width::new(64));
-    if s85 {
-        st.set_gpr(b, (s1) as u8, v87, None);
-    }
-    let s88: bool = !s84;
-    let s89: bool = s81 && s88;
-    if s89 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    Ok(())
 }
 
 /// `Mtspr`.
 ///
-/// Cut: SYS, rGPR.
+/// Split on the word bits `0x001ff800`.
+///
+/// Cut: SYS, SupOp, rGPR, rSPR, wSPR.
 pub(super) fn Mtspr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Mtspr;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s1: u128 = (w >> 21) & 0x1f;
-    let s2: u128 = (w >> 11) & 0x3ff;
-    let s4: u128 = (s2 >> 0) & 0x1f;
-    let s5: u128 = (s2 >> 5) & 0x1f;
-    let s6: u128 = (s4 << 5) | s5;
-    let s7: bool = s6 == 0x1u128;
-    let v8 = st.gpr(b, (s1) as u8);
-    let v9 = b.extract(v8, 31, Width::new(1));
-    if s7 {
-        st.set(b, regs::SO, v9, None);
+    match word & 0x001ff800 {
+        0x00000000 | 0x00000800 | 0x00001000 | 0x00001800 | 0x00002000 | 0x00002800
+        | 0x00003000 | 0x00003800 | 0x00004000 | 0x00004800 | 0x00005000 | 0x00005800
+        | 0x00006000 | 0x00006800 | 0x00007000 | 0x00007800 | 0x00008000 | 0x00008800
+        | 0x00009000 | 0x00009800 | 0x0000a000 | 0x0000a800 | 0x0000b000 | 0x0000b800
+        | 0x0000c000 | 0x0000c800 | 0x0000d000 | 0x0000d800 | 0x0000e000 | 0x0000e800
+        | 0x0000f000 | 0x0000f800 | 0x00010800 | 0x00011000 | 0x00011800 | 0x00012000
+        | 0x00012800 | 0x00013000 | 0x00013800 | 0x00014000 | 0x00014800 | 0x00015000
+        | 0x00015800 | 0x00016000 | 0x00016800 | 0x00017000 | 0x00017800 | 0x00018000
+        | 0x00018800 | 0x00019000 | 0x00019800 | 0x0001a000 | 0x0001a800 | 0x0001b000
+        | 0x0001b800 | 0x0001c000 | 0x0001c800 | 0x0001d000 | 0x0001d800 | 0x0001e000
+        | 0x0001e800 | 0x0001f000 | 0x0001f800 | 0x00020000 | 0x00020800 | 0x00021000
+        | 0x00021800 | 0x00022000 | 0x00022800 | 0x00023000 | 0x00023800 | 0x00024000
+        | 0x00024800 | 0x00025000 | 0x00025800 | 0x00026000 | 0x00026800 | 0x00027000
+        | 0x00027800 | 0x00028000 | 0x00028800 | 0x00029000 | 0x00029800 | 0x0002a000
+        | 0x0002a800 | 0x0002b000 | 0x0002b800 | 0x0002c000 | 0x0002c800 | 0x0002d000
+        | 0x0002d800 | 0x0002e000 | 0x0002e800 | 0x0002f000 | 0x0002f800 | 0x00030000
+        | 0x00030800 | 0x00031000 | 0x00031800 | 0x00032000 | 0x00032800 | 0x00033000
+        | 0x00033800 | 0x00034000 | 0x00034800 | 0x00035000 | 0x00035800 | 0x00036000
+        | 0x00036800 | 0x00037000 | 0x00037800 | 0x00038000 | 0x00038800 | 0x00039000
+        | 0x00039800 | 0x0003a000 | 0x0003a800 | 0x0003b000 | 0x0003b800 | 0x0003c000
+        | 0x0003c800 | 0x0003d000 | 0x0003d800 | 0x0003e000 | 0x0003e800 | 0x0003f000
+        | 0x0003f800 | 0x00040000 | 0x00040800 | 0x00041000 | 0x00041800 | 0x00042000
+        | 0x00042800 | 0x00043000 | 0x00043800 | 0x00044000 | 0x00044800 | 0x00045000
+        | 0x00045800 | 0x00046000 | 0x00046800 | 0x00047000 | 0x00047800 | 0x00048000
+        | 0x00048800 | 0x00049000 | 0x00049800 | 0x0004a000 | 0x0004a800 | 0x0004b000
+        | 0x0004b800 | 0x0004c000 | 0x0004c800 | 0x0004d000 | 0x0004d800 | 0x0004e000
+        | 0x0004e800 | 0x0004f000 | 0x0004f800 | 0x00050000 | 0x00050800 | 0x00051000
+        | 0x00051800 | 0x00052000 | 0x00052800 | 0x00053000 | 0x00053800 | 0x00054000
+        | 0x00054800 | 0x00055000 | 0x00055800 | 0x00056000 | 0x00056800 | 0x00057000
+        | 0x00057800 | 0x00058000 | 0x00058800 | 0x00059000 | 0x00059800 | 0x0005a000
+        | 0x0005a800 | 0x0005b000 | 0x0005b800 | 0x0005c000 | 0x0005c800 | 0x0005d000
+        | 0x0005d800 | 0x0005e000 | 0x0005e800 | 0x0005f000 | 0x0005f800 | 0x00060000
+        | 0x00060800 | 0x00061000 | 0x00061800 | 0x00062000 | 0x00062800 | 0x00063000
+        | 0x00063800 | 0x00064000 | 0x00064800 | 0x00065000 | 0x00065800 | 0x00066000
+        | 0x00066800 | 0x00067000 | 0x00067800 | 0x00068000 | 0x00068800 | 0x00069000
+        | 0x00069800 | 0x0006a000 | 0x0006a800 | 0x0006b000 | 0x0006b800 | 0x0006c000
+        | 0x0006c800 | 0x0006d000 | 0x0006d800 | 0x0006e000 | 0x0006e800 | 0x0006f000
+        | 0x0006f800 | 0x00070000 | 0x00070800 | 0x00071000 | 0x00071800 | 0x00072000
+        | 0x00072800 | 0x00073000 | 0x00073800 | 0x00074000 | 0x00074800 | 0x00075000
+        | 0x00075800 | 0x00076000 | 0x00076800 | 0x00077000 | 0x00077800 | 0x00078000
+        | 0x00078800 | 0x00079000 | 0x00079800 | 0x0007a000 | 0x0007a800 | 0x0007b000
+        | 0x0007b800 | 0x0007c000 | 0x0007c800 | 0x0007d000 | 0x0007d800 | 0x0007e000
+        | 0x0007e800 | 0x0007f000 | 0x0007f800 | 0x00080800 | 0x00081000 | 0x00081800
+        | 0x00082000 | 0x00082800 | 0x00083000 | 0x00083800 | 0x00084000 | 0x00084800
+        | 0x00085000 | 0x00085800 | 0x00086000 | 0x00086800 | 0x00087000 | 0x00087800
+        | 0x00088000 | 0x00088800 | 0x00089000 | 0x00089800 | 0x0008a000 | 0x0008a800
+        | 0x0008b000 | 0x0008b800 | 0x0008c000 | 0x0008c800 | 0x0008d000 | 0x0008d800
+        | 0x0008e000 | 0x0008f000 | 0x0008f800 | 0x00090800 | 0x00091000 | 0x00091800
+        | 0x00092000 | 0x00092800 | 0x00093000 | 0x00093800 | 0x00094000 | 0x00094800
+        | 0x00095000 | 0x00095800 | 0x00096000 | 0x00096800 | 0x00097000 | 0x00097800
+        | 0x00098000 | 0x00098800 | 0x00099000 | 0x00099800 | 0x0009a000 | 0x0009a800
+        | 0x0009b000 | 0x0009b800 | 0x0009c000 | 0x0009c800 | 0x0009d000 | 0x0009d800
+        | 0x0009e000 | 0x0009f000 | 0x0009f800 | 0x000a0000 | 0x000a0800 | 0x000a1000
+        | 0x000a1800 | 0x000a2000 | 0x000a2800 | 0x000a3000 | 0x000a3800 | 0x000a4000
+        | 0x000a4800 | 0x000a5000 | 0x000a5800 | 0x000a6000 | 0x000a6800 | 0x000a7000
+        | 0x000a7800 | 0x000a8000 | 0x000a8800 | 0x000a9000 | 0x000a9800 | 0x000aa000
+        | 0x000aa800 | 0x000ab000 | 0x000ab800 | 0x000ac000 | 0x000ac800 | 0x000ad000
+        | 0x000ad800 | 0x000ae000 | 0x000af000 | 0x000af800 | 0x000b0000 | 0x000b0800
+        | 0x000b1000 | 0x000b1800 | 0x000b2000 | 0x000b2800 | 0x000b3000 | 0x000b3800
+        | 0x000b4000 | 0x000b4800 | 0x000b5000 | 0x000b5800 | 0x000b6000 | 0x000b6800
+        | 0x000b7000 | 0x000b7800 | 0x000b8000 | 0x000b8800 | 0x000b9000 | 0x000b9800
+        | 0x000ba000 | 0x000ba800 | 0x000bb000 | 0x000bb800 | 0x000bc000 | 0x000bc800
+        | 0x000bd000 | 0x000bd800 | 0x000be000 | 0x000bf000 | 0x000bf800 | 0x000c0000
+        | 0x000c0800 | 0x000c1000 | 0x000c1800 | 0x000c2000 | 0x000c2800 | 0x000c3000
+        | 0x000c3800 | 0x000c4000 | 0x000c4800 | 0x000c5000 | 0x000c5800 | 0x000c6000
+        | 0x000c6800 | 0x000c7000 | 0x000c7800 | 0x000c8000 | 0x000c8800 | 0x000c9000
+        | 0x000c9800 | 0x000ca000 | 0x000ca800 | 0x000cb000 | 0x000cb800 | 0x000cc000
+        | 0x000cc800 | 0x000cd000 | 0x000cd800 | 0x000ce000 | 0x000cf000 | 0x000cf800
+        | 0x000d0000 | 0x000d0800 | 0x000d1000 | 0x000d1800 | 0x000d2000 | 0x000d2800
+        | 0x000d3000 | 0x000d3800 | 0x000d4000 | 0x000d4800 | 0x000d5000 | 0x000d5800
+        | 0x000d6000 | 0x000d6800 | 0x000d7000 | 0x000d7800 | 0x000d8000 | 0x000d8800
+        | 0x000d9000 | 0x000d9800 | 0x000da000 | 0x000da800 | 0x000db000 | 0x000db800
+        | 0x000dc000 | 0x000dc800 | 0x000dd000 | 0x000dd800 | 0x000de000 | 0x000df000
+        | 0x000df800 | 0x000e0000 | 0x000e0800 | 0x000e1000 | 0x000e1800 | 0x000e2000
+        | 0x000e2800 | 0x000e3000 | 0x000e3800 | 0x000e4000 | 0x000e4800 | 0x000e5000
+        | 0x000e5800 | 0x000e6000 | 0x000e6800 | 0x000e7000 | 0x000e7800 | 0x000e8000
+        | 0x000e8800 | 0x000e9000 | 0x000e9800 | 0x000ea000 | 0x000ea800 | 0x000eb000
+        | 0x000eb800 | 0x000ec000 | 0x000ec800 | 0x000ed000 | 0x000ed800 | 0x000ee000
+        | 0x000ef000 | 0x000ef800 | 0x000f0000 | 0x000f0800 | 0x000f1000 | 0x000f1800
+        | 0x000f2000 | 0x000f2800 | 0x000f3000 | 0x000f3800 | 0x000f4000 | 0x000f4800
+        | 0x000f5000 | 0x000f5800 | 0x000f6000 | 0x000f6800 | 0x000f7000 | 0x000f7800
+        | 0x000f8000 | 0x000f8800 | 0x000f9000 | 0x000f9800 | 0x000fa000 | 0x000fa800
+        | 0x000fb000 | 0x000fb800 | 0x000fc000 | 0x000fc800 | 0x000fd000 | 0x000fd800
+        | 0x000fe000 | 0x000fe800 | 0x000ff000 | 0x000ff800 | 0x00100000 | 0x00100800
+        | 0x00101000 | 0x00101800 | 0x00102000 | 0x00102800 | 0x00103000 | 0x00103800
+        | 0x00104800 | 0x00105000 | 0x00105800 | 0x00106000 | 0x00106800 | 0x00107000
+        | 0x00107800 | 0x00109000 | 0x00109800 | 0x0010a000 | 0x0010a800 | 0x0010b000
+        | 0x0010b800 | 0x0010c000 | 0x0010c800 | 0x0010d000 | 0x0010d800 | 0x0010e800
+        | 0x0010f000 | 0x00110000 | 0x00110800 | 0x00111000 | 0x00111800 | 0x00112000
+        | 0x00112800 | 0x00113000 | 0x00113800 | 0x00114800 | 0x00115000 | 0x00115800
+        | 0x00116000 | 0x00116800 | 0x00117000 | 0x00117800 | 0x00119000 | 0x00119800
+        | 0x0011a000 | 0x0011a800 | 0x0011b000 | 0x0011b800 | 0x0011c000 | 0x0011c800
+        | 0x0011d000 | 0x0011d800 | 0x0011e800 | 0x0011f000 | 0x00120800 | 0x00121000
+        | 0x00121800 | 0x00122000 | 0x00122800 | 0x00123000 | 0x00123800 | 0x00124800
+        | 0x00125000 | 0x00125800 | 0x00126000 | 0x00126800 | 0x00127000 | 0x00127800
+        | 0x00129000 | 0x00129800 | 0x0012a000 | 0x0012a800 | 0x0012b000 | 0x0012b800
+        | 0x0012c000 | 0x0012c800 | 0x0012d000 | 0x0012d800 | 0x0012e800 | 0x0012f000
+        | 0x00130800 | 0x00131000 | 0x00131800 | 0x00132000 | 0x00132800 | 0x00133000
+        | 0x00133800 | 0x00134800 | 0x00135000 | 0x00135800 | 0x00136000 | 0x00136800
+        | 0x00137000 | 0x00137800 | 0x00139000 | 0x00139800 | 0x0013a000 | 0x0013a800
+        | 0x0013b000 | 0x0013b800 | 0x0013c000 | 0x0013c800 | 0x0013d000 | 0x0013d800
+        | 0x0013e800 | 0x0013f000 | 0x00140000 | 0x00140800 | 0x00141000 | 0x00141800
+        | 0x00142000 | 0x00142800 | 0x00143000 | 0x00143800 | 0x00144000 | 0x00144800
+        | 0x00145000 | 0x00145800 | 0x00146000 | 0x00146800 | 0x00147000 | 0x00147800
+        | 0x00149000 | 0x00149800 | 0x0014a000 | 0x0014a800 | 0x0014b000 | 0x0014b800
+        | 0x0014c000 | 0x0014c800 | 0x0014d000 | 0x0014d800 | 0x0014e800 | 0x0014f000
+        | 0x0014f800 | 0x00150000 | 0x00150800 | 0x00151000 | 0x00151800 | 0x00152000
+        | 0x00152800 | 0x00153000 | 0x00153800 | 0x00154000 | 0x00154800 | 0x00155000
+        | 0x00155800 | 0x00156000 | 0x00156800 | 0x00157000 | 0x00157800 | 0x00159000
+        | 0x00159800 | 0x0015a000 | 0x0015a800 | 0x0015b000 | 0x0015b800 | 0x0015c000
+        | 0x0015c800 | 0x0015d000 | 0x0015d800 | 0x0015e800 | 0x0015f000 | 0x00160800
+        | 0x00161000 | 0x00161800 | 0x00162000 | 0x00162800 | 0x00163000 | 0x00163800
+        | 0x00164000 | 0x00164800 | 0x00165000 | 0x00165800 | 0x00166000 | 0x00166800
+        | 0x00167000 | 0x00167800 | 0x00169000 | 0x00169800 | 0x0016a000 | 0x0016a800
+        | 0x0016b000 | 0x0016b800 | 0x0016c000 | 0x0016c800 | 0x0016d000 | 0x0016d800
+        | 0x0016e800 | 0x0016f000 | 0x0016f800 | 0x00170000 | 0x00170800 | 0x00171000
+        | 0x00171800 | 0x00172000 | 0x00172800 | 0x00173000 | 0x00173800 | 0x00174000
+        | 0x00174800 | 0x00175000 | 0x00175800 | 0x00176000 | 0x00176800 | 0x00177000
+        | 0x00177800 | 0x00179000 | 0x00179800 | 0x0017a000 | 0x0017a800 | 0x0017b000
+        | 0x0017b800 | 0x0017c000 | 0x0017c800 | 0x0017d000 | 0x0017d800 | 0x0017e800
+        | 0x0017f000 | 0x0017f800 | 0x00180000 | 0x00180800 | 0x00181000 | 0x00181800
+        | 0x00182000 | 0x00182800 | 0x00183000 | 0x00183800 | 0x00184000 | 0x00184800
+        | 0x00185000 | 0x00185800 | 0x00186000 | 0x00186800 | 0x00187000 | 0x00187800
+        | 0x00189000 | 0x00189800 | 0x0018a000 | 0x0018a800 | 0x0018b000 | 0x0018b800
+        | 0x0018c000 | 0x0018c800 | 0x0018d000 | 0x0018d800 | 0x0018f000 | 0x0018f800
+        | 0x00190800 | 0x00191000 | 0x00191800 | 0x00192000 | 0x00192800 | 0x00193000
+        | 0x00193800 | 0x00194000 | 0x00194800 | 0x00195000 | 0x00195800 | 0x00196000
+        | 0x00196800 | 0x00197000 | 0x00197800 | 0x00199000 | 0x00199800 | 0x0019a000
+        | 0x0019a800 | 0x0019b000 | 0x0019b800 | 0x0019c000 | 0x0019c800 | 0x0019d000
+        | 0x0019d800 | 0x0019f000 | 0x001a0800 | 0x001a1000 | 0x001a1800 | 0x001a2000
+        | 0x001a2800 | 0x001a3000 | 0x001a3800 | 0x001a4800 | 0x001a5000 | 0x001a5800
+        | 0x001a6000 | 0x001a6800 | 0x001a7000 | 0x001a7800 | 0x001a9000 | 0x001a9800
+        | 0x001aa000 | 0x001aa800 | 0x001ab000 | 0x001ab800 | 0x001ac000 | 0x001ac800
+        | 0x001ad000 | 0x001ad800 | 0x001af000 | 0x001af800 | 0x001b0800 | 0x001b1000
+        | 0x001b1800 | 0x001b2000 | 0x001b2800 | 0x001b3000 | 0x001b3800 | 0x001b4000
+        | 0x001b4800 | 0x001b5000 | 0x001b5800 | 0x001b6000 | 0x001b6800 | 0x001b7000
+        | 0x001b7800 | 0x001b9000 | 0x001b9800 | 0x001ba000 | 0x001ba800 | 0x001bb000
+        | 0x001bb800 | 0x001bc000 | 0x001bc800 | 0x001bd000 | 0x001bd800 | 0x001bf000
+        | 0x001c0000 | 0x001c0800 | 0x001c1000 | 0x001c1800 | 0x001c2000 | 0x001c2800
+        | 0x001c3000 | 0x001c3800 | 0x001c4800 | 0x001c5000 | 0x001c5800 | 0x001c6000
+        | 0x001c6800 | 0x001c7000 | 0x001c7800 | 0x001c9000 | 0x001c9800 | 0x001ca000
+        | 0x001ca800 | 0x001cb000 | 0x001cb800 | 0x001cc000 | 0x001cc800 | 0x001cd000
+        | 0x001cd800 | 0x001ce000 | 0x001cf000 | 0x001d0000 | 0x001d0800 | 0x001d1000
+        | 0x001d1800 | 0x001d2000 | 0x001d2800 | 0x001d3000 | 0x001d3800 | 0x001d4800
+        | 0x001d5000 | 0x001d5800 | 0x001d6000 | 0x001d6800 | 0x001d7000 | 0x001d7800
+        | 0x001d9000 | 0x001d9800 | 0x001da000 | 0x001da800 | 0x001db000 | 0x001db800
+        | 0x001dc000 | 0x001dc800 | 0x001dd000 | 0x001dd800 | 0x001de000 | 0x001df000
+        | 0x001e0000 | 0x001e0800 | 0x001e1000 | 0x001e1800 | 0x001e2000 | 0x001e2800
+        | 0x001e3000 | 0x001e3800 | 0x001e4000 | 0x001e4800 | 0x001e5000 | 0x001e5800
+        | 0x001e6000 | 0x001e6800 | 0x001e7000 | 0x001e7800 | 0x001e9000 | 0x001e9800
+        | 0x001ea000 | 0x001ea800 | 0x001eb000 | 0x001eb800 | 0x001ec000 | 0x001ec800
+        | 0x001ed000 | 0x001ed800 | 0x001ee000 | 0x001ef000 | 0x001f0000 | 0x001f0800
+        | 0x001f1000 | 0x001f1800 | 0x001f2000 | 0x001f2800 | 0x001f3000 | 0x001f3800
+        | 0x001f4800 | 0x001f5000 | 0x001f5800 | 0x001f6000 | 0x001f6800 | 0x001f7000
+        | 0x001f7800 | 0x001f9000 | 0x001f9800 | 0x001fa000 | 0x001fa800 | 0x001fb000
+        | 0x001fb800 | 0x001fc000 | 0x001fc800 | 0x001fd000 | 0x001fd800 | 0x001fe000
+        | 0x001fe800 | 0x001ff000 | 0x001ff800 => {
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s5 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00010000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let v3 = st.gpr(b, (s1) as u8);
+            let v4 = b.extract(v3, 31, Width::new(1));
+            st.set(b, regs::SO, v4, None);
+            let v5 = b.extract(v3, 30, Width::new(1));
+            st.set(b, regs::OV, v5, None);
+            let v6 = b.extract(v3, 29, Width::new(1));
+            st.set(b, regs::CA, v6, None);
+            let v7 = b.extract(v3, 0, Width::new(7));
+            st.set(b, regs::XERBC, v7, None);
+            Ok(())
+        }
+        0x00080000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let v3 = st.gpr(b, (s1) as u8);
+            st.set(b, regs::LR, v3, None);
+            Ok(())
+        }
+        0x0008e800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(52), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00090000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let v3 = st.gpr(b, (s1) as u8);
+            st.set(b, regs::CTR, v3, None);
+            Ok(())
+        }
+        0x0009e800 | 0x000ae800 | 0x000de800 | 0x000ee800 | 0x001f4000 => {
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000be800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(53), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x000ce800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(54), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00104000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(2), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00108000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(10), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00108800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(26), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0010e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(0), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0010f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = b.konst(Width::new(32), 0xfffff7ff);
+            let v13 = b.bin(BinOp::And, v11, v12);
+            if s5 {
+                st.set(b, regs::spr(55), v13, None);
+            }
+            let v14 = b.extract(v11, 11, Width::new(1));
+            let v15 = b.konst(Width::new(1), 0x1);
+            let v16 = b.cmp(CmpOp::Eq, v14, v15);
+            let v17 = b.konst(Width::new(64), 0x0);
+            let v18 = st.sup(b, 8, v17, Some(v16));
+            let s20: bool = !s5;
+            if s20 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00114000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(3), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00118000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(11), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00118800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(27), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0011e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(1), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0011f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = b.konst(Width::new(32), 0xf8000000);
+            let v13 = b.bin(BinOp::And, v11, v12);
+            if s5 {
+                st.set(b, regs::spr(56), v13, None);
+            }
+            let s14: bool = !s5;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00120000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(7), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00124000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(4), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00128000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(12), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00128800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(28), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0012e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(2), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0012f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(57), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00130000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(6), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00134000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(5), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00138000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(13), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00138800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(29), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0013e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(3), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0013f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(58), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00148000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(14), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00148800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(30), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0014e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(4), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00158000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(15), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00158800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(31), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0015e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(5), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0015f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(59), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00160000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = b.zext(v11, Width::new(64));
+            let v13 = st.sup(b, 1, v12, None);
+            let s14: bool = !s5;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00168000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(16), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00168800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(32), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0016e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(6), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00178000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(17), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00178800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(33), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0017e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s3: bool = st.impl64() == 0x0u128;
+            let v4 = st.gpr(b, (s1) as u8);
+            let v5 = b.extract(v4, 0, Width::new(32));
+            if s3 {
+                st.set(b, regs::gqr(7), v5, None);
+            }
+            let s6: bool = !s3;
+            let s8: bool = st.impl64() == 0x0u128;
+            let s9: bool = s6 && s8;
+            let s10: bool = st.supervisor() == 0x0u128;
+            let s11: bool = s9 && s10;
+            if s11 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = !s8;
+            let s17: bool = s6 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00188000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(18), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00188800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(34), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0018e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s4: bool = st.impl64() == 0x0u128;
+            let v5 = st.gpr(b, (s1) as u8);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = b.konst(Width::new(32), 0xf0ff0000);
+            let v8 = b.bin(BinOp::And, v6, v7);
+            let v9 = st.get(b, regs::HID2);
+            let v10 = b.konst(Width::new(32), 0xf000000);
+            let v11 = b.bin(BinOp::And, v9, v10);
+            let v12 = b.bin(BinOp::Or, v8, v11);
+            if s4 {
+                st.set(b, regs::HID2, v12, None);
+            }
+            let s13: bool = !s4;
+            let s14: bool = st.impl64() == 0x0u128;
+            let s15: bool = s13 && s14;
+            let s16: bool = st.supervisor() == 0x0u128;
+            let s17: bool = s15 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            if s15 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s22: bool = !s14;
+            let s23: bool = s13 && s22;
+            if s23 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0018e800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(45), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00190000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(8), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00198000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(19), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x00198800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(35), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0019e000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(42), v11, None);
+            }
+            let v12 = b.zext(v11, Width::new(64));
+            let v13 = st.sup(b, 5, v12, None);
+            let s14: bool = !s5;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0019e800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(46), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x0019f800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(60), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a0000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(0), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a4000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(9), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(20), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001a8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(36), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ae000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(43), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ae800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(47), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001b0000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(1), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001b8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(21), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001b8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(37), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001be000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = st.get(b, regs::spr(43));
+            let v13 = b.concat(v12, v11);
+            let v14 = st.sup(b, 6, v13, None);
+            let v15 = b.konst(Width::new(32), 0xfffffffd);
+            let v16 = b.bin(BinOp::And, v11, v15);
+            if s5 {
+                st.set(b, regs::spr(44), v16, None);
+            }
+            let s17: bool = !s5;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001be800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(48), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001bf800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(61), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001c4000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = b.zext(v11, Width::new(64));
+            let v13 = st.sup(b, 2, v12, None);
+            let s14: bool = !s5;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001c8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(22), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001c8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(38), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ce800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(49), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001cf800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(62), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001d4000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            let v12 = b.zext(v11, Width::new(64));
+            let v13 = st.sup(b, 3, v12, None);
+            let s14: bool = !s5;
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001d8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(23), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001d8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(39), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001de800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(50), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001df800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(63), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001e8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(24), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001e8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(40), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ee800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(51), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001ef800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(64), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001f8000 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(25), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        0x001f8800 => {
+            let s1: u128 = (w >> 21) & 0x1f;
+            let s5: bool = st.impl64() == 0x0u128;
+            let s6: bool = st.supervisor() == 0x0u128;
+            let s7: bool = s5 && s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v10 = st.gpr(b, (s1) as u8);
+            let v11 = b.extract(v10, 0, Width::new(32));
+            if s5 {
+                st.set(b, regs::spr(41), v11, None);
+            }
+            let s12: bool = !s5;
+            if s12 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            Ok(())
+        }
+        _ => unreachable!(),
     }
-    let v10 = b.extract(v8, 30, Width::new(1));
-    if s7 {
-        st.set(b, regs::OV, v10, None);
-    }
-    let v11 = b.extract(v8, 29, Width::new(1));
-    if s7 {
-        st.set(b, regs::CA, v11, None);
-    }
-    let v12 = b.extract(v8, 0, Width::new(7));
-    if s7 {
-        st.set(b, regs::XERBC, v12, None);
-    }
-    let s13: bool = !s7;
-    let s14: bool = s6 == 0x8u128;
-    let s15: bool = s13 && s14;
-    let v16 = st.gpr(b, (s1) as u8);
-    if s15 {
-        st.set(b, regs::LR, v16, None);
-    }
-    let s17: bool = !s14;
-    let s18: bool = s13 && s17;
-    let s19: bool = s6 == 0x9u128;
-    let s20: bool = s18 && s19;
-    let v21 = st.gpr(b, (s1) as u8);
-    if s20 {
-        st.set(b, regs::CTR, v21, None);
-    }
-    let s22: bool = !s19;
-    let s23: bool = s18 && s22;
-    let s24: bool = st.impl64() == 0x0u128;
-    let s25: u128 = (s6 >> 3) & 0x7f;
-    let s26: bool = s25 == 0x72u128;
-    let s27: bool = s24 && s26;
-    let s28: bool = s23 && s27;
-    let s29: u128 = (s6 >> 0) & 0x7;
-    let v30 = st.gpr(b, (s1) as u8);
-    let v31 = b.extract(v30, 0, Width::new(32));
-    let s32: bool = s29 == 0x0u128;
-    let s33: bool = s28 && s32;
-    if s33 {
-        st.set(b, regs::gqr(0), v31, None);
-    }
-    let s34: bool = !s32;
-    let s35: bool = s28 && s34;
-    let s36: bool = s29 == 0x1u128;
-    let s37: bool = s35 && s36;
-    if s37 {
-        st.set(b, regs::gqr(1), v31, None);
-    }
-    let s38: bool = !s36;
-    let s39: bool = s35 && s38;
-    let s40: bool = s29 == 0x2u128;
-    let s41: bool = s39 && s40;
-    if s41 {
-        st.set(b, regs::gqr(2), v31, None);
-    }
-    let s42: bool = !s40;
-    let s43: bool = s39 && s42;
-    let s44: bool = s29 == 0x3u128;
-    let s45: bool = s43 && s44;
-    if s45 {
-        st.set(b, regs::gqr(3), v31, None);
-    }
-    let s46: bool = !s44;
-    let s47: bool = s43 && s46;
-    let s48: bool = s29 == 0x4u128;
-    let s49: bool = s47 && s48;
-    if s49 {
-        st.set(b, regs::gqr(4), v31, None);
-    }
-    let s50: bool = !s48;
-    let s51: bool = s47 && s50;
-    let s52: bool = s29 == 0x5u128;
-    let s53: bool = s51 && s52;
-    if s53 {
-        st.set(b, regs::gqr(5), v31, None);
-    }
-    let s54: bool = !s52;
-    let s55: bool = s51 && s54;
-    let s56: bool = s29 == 0x6u128;
-    let s57: bool = s55 && s56;
-    if s57 {
-        st.set(b, regs::gqr(6), v31, None);
-    }
-    let s58: bool = !s56;
-    let s59: bool = s55 && s58;
-    if s59 {
-        st.set(b, regs::gqr(7), v31, None);
-    }
-    let s60: bool = !s27;
-    let s61: bool = s23 && s60;
-    let s62: bool = st.impl64() == 0x0u128;
-    let s63: bool = s6 == 0x398u128;
-    let s64: bool = s62 && s63;
-    let s65: bool = s61 && s64;
-    let v66 = st.gpr(b, (s1) as u8);
-    let v67 = b.extract(v66, 0, Width::new(32));
-    if s65 {
-        st.set(b, regs::HID2, v67, None);
-    }
-    let s68: bool = !s64;
-    let s69: bool = s61 && s68;
-    if s69 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    Ok(())
 }
 
 /// `Mfcr`.
@@ -29837,11 +33168,24 @@ pub(super) fn Dcbtst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
 
 /// `Icbi`.
 ///
-/// Cut: .
+/// Cut: SupOp, rGPR.
 pub(super) fn Icbi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Icbi;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let s5: bool = s2 == 0x0u128;
+    let v7 = st.gpr(b, (s2) as u8);
+    let v8 = b.konst(Width::new(64), 0x0);
+    let v9 = if s5 { v8 } else { v7 };
+    let v10 = st.gpr(b, (s3) as u8);
+    let v11 = b.bin(BinOp::Add, v9, v10);
+    let s12: bool = st.mode64() == 0x1u128;
+    let v14 = b.extract(v11, 0, Width::new(32));
+    let v15 = b.zext(v14, Width::new(64));
+    let v16 = if s12 { v11 } else { v15 };
+    let v17 = st.sup(b, 7, v16, None);
     Ok(())
 }
 
@@ -57137,6 +60481,218 @@ pub(super) fn PsqStux(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
         st.store(b, v358, 2, v600, Some(v494));
     }
     st.set_gpr(b, (s2) as u8, v15, None);
+    Ok(())
+}
+
+/// `Mfmsr`.
+///
+/// Cut: SYS, wGPR.
+pub(super) fn Mfmsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Mfmsr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s4: bool = st.supervisor() == 0x0u128;
+    if s4 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let v6 = st.get(b, regs::MSR);
+    let v7 = b.zext(v6, Width::new(64));
+    st.set_gpr(b, (s1) as u8, v7, None);
+    Ok(())
+}
+
+/// `Mtmsr`.
+///
+/// Cut: SYS, rGPR.
+pub(super) fn Mtmsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Mtmsr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s4: bool = st.supervisor() == 0x0u128;
+    if s4 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let v6 = st.gpr(b, (s1) as u8);
+    let v7 = b.extract(v6, 0, Width::new(32));
+    st.set(b, regs::MSR, v7, None);
+    Ok(())
+}
+
+/// `Rfi`.
+///
+/// Cut: BranchTo, SYS, rSPR.
+pub(super) fn Rfi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rfi;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s3: bool = st.supervisor() == 0x0u128;
+    if s3 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let v5 = st.get(b, regs::MSR);
+    let v6 = b.konst(Width::new(32), 0x783f0000);
+    let v7 = b.bin(BinOp::And, v5, v6);
+    let v8 = st.get(b, regs::spr(1));
+    let v9 = b.konst(Width::new(32), 0x87c0ffff);
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.bin(BinOp::Or, v7, v10);
+    let v12 = b.konst(Width::new(32), 0xfffbffff);
+    let v13 = b.bin(BinOp::And, v11, v12);
+    st.set(b, regs::MSR, v13, None);
+    let v14 = st.get(b, regs::spr(0));
+    let v15 = b.konst(Width::new(32), 0xfffffffc);
+    let v16 = b.bin(BinOp::And, v14, v15);
+    let v17 = b.zext(v16, Width::new(64));
+    st.branch(b, Target::Dynamic(v17), None);
+    Ok(())
+}
+
+/// `Mtsr`.
+///
+/// Cut: rGPR, wSR.
+pub(super) fn Mtsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Mtsr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0xf;
+    let s5: bool = st.supervisor() == 0x0u128;
+    if s5 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let v7 = st.gpr(b, (s1) as u8);
+    let v8 = b.extract(v7, 0, Width::new(32));
+    st.set(b, regs::sr((s2) as u8), v8, None);
+    Ok(())
+}
+
+/// `Mfsr`.
+///
+/// Cut: rSR, wGPR.
+pub(super) fn Mfsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Mfsr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0xf;
+    let s5: bool = st.supervisor() == 0x0u128;
+    if s5 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let v7 = st.get(b, regs::sr((s2) as u8));
+    let v8 = b.zext(v7, Width::new(64));
+    st.set_gpr(b, (s1) as u8, v8, None);
+    Ok(())
+}
+
+/// `Dcbi`.
+///
+/// Cut: .
+pub(super) fn Dcbi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Dcbi;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s5: bool = st.supervisor() == 0x0u128;
+    if s5 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    Ok(())
+}
+
+/// `Tlbie`.
+///
+/// Cut: .
+pub(super) fn Tlbie(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Tlbie;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s4: bool = st.supervisor() == 0x0u128;
+    if s4 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    Ok(())
+}
+
+/// `Tlbsync`.
+///
+/// Cut: .
+pub(super) fn Tlbsync(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Tlbsync;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s3: bool = st.supervisor() == 0x0u128;
+    if s3 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    Ok(())
+}
+
+/// `Dcbzl`.
+///
+/// Cut: Alignment, Illegal, MEMw, SYS, rGPR, rSPR.
+pub(super) fn Dcbzl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Dcbzl;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let v5 = st.get(b, regs::HID2);
+    let v6 = b.extract(v5, 28, Width::new(1));
+    let v7 = b.konst(Width::new(1), 0x0);
+    let v8 = b.cmp(CmpOp::Eq, v6, v7);
+    st.illegal(b, Some(v8));
+    let v10 = st.get(b, regs::spr(55));
+    let v11 = b.extract(v10, 14, Width::new(1));
+    let v12 = b.konst(Width::new(1), 0x0);
+    let v13 = b.cmp(CmpOp::Eq, v11, v12);
+    st.alignment(b, Some(v13));
+    let s15: bool = s2 == 0x0u128;
+    let v17 = st.gpr(b, (s2) as u8);
+    let v18 = b.konst(Width::new(64), 0x0);
+    let v19 = if s15 { v18 } else { v17 };
+    let v20 = st.gpr(b, (s3) as u8);
+    let v21 = b.bin(BinOp::Add, v19, v20);
+    let s22: bool = st.mode64() == 0x1u128;
+    let v24 = b.extract(v21, 0, Width::new(32));
+    let v25 = b.zext(v24, Width::new(64));
+    let v26 = if s22 { v21 } else { v25 };
+    let v27 = b.extract(v26, 5, Width::new(59));
+    let v28 = b.konst(Width::new(5), 0x0);
+    let v29 = b.concat(v27, v28);
+    let v30 = b.konst(Width::new(64), 0x0);
+    let v31 = b.bin(BinOp::Add, v29, v30);
+    let v32 = b.konst(Width::new(32), 0x0);
+    st.store(b, v31, 4, v32, None);
+    let v33 = b.konst(Width::new(64), 0x4);
+    let v34 = b.bin(BinOp::Add, v29, v33);
+    let v35 = b.konst(Width::new(32), 0x0);
+    st.store(b, v34, 4, v35, None);
+    let v36 = b.konst(Width::new(64), 0x8);
+    let v37 = b.bin(BinOp::Add, v29, v36);
+    let v38 = b.konst(Width::new(32), 0x0);
+    st.store(b, v37, 4, v38, None);
+    let v39 = b.konst(Width::new(64), 0xc);
+    let v40 = b.bin(BinOp::Add, v29, v39);
+    let v41 = b.konst(Width::new(32), 0x0);
+    st.store(b, v40, 4, v41, None);
+    let v42 = b.konst(Width::new(64), 0x10);
+    let v43 = b.bin(BinOp::Add, v29, v42);
+    let v44 = b.konst(Width::new(32), 0x0);
+    st.store(b, v43, 4, v44, None);
+    let v45 = b.konst(Width::new(64), 0x14);
+    let v46 = b.bin(BinOp::Add, v29, v45);
+    let v47 = b.konst(Width::new(32), 0x0);
+    st.store(b, v46, 4, v47, None);
+    let v48 = b.konst(Width::new(64), 0x18);
+    let v49 = b.bin(BinOp::Add, v29, v48);
+    let v50 = b.konst(Width::new(32), 0x0);
+    st.store(b, v49, 4, v50, None);
+    let v51 = b.konst(Width::new(64), 0x1c);
+    let v52 = b.bin(BinOp::Add, v29, v51);
+    let v53 = b.konst(Width::new(32), 0x0);
+    st.store(b, v52, 4, v53, None);
     Ok(())
 }
 
@@ -126840,6 +130396,15 @@ pub(super) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::PsqLux => PsqLux,
         Encoding::PsqStx => PsqStx,
         Encoding::PsqStux => PsqStux,
+        Encoding::Mfmsr => Mfmsr,
+        Encoding::Mtmsr => Mtmsr,
+        Encoding::Rfi => Rfi,
+        Encoding::Mtsr => Mtsr,
+        Encoding::Mfsr => Mfsr,
+        Encoding::Dcbi => Dcbi,
+        Encoding::Tlbie => Tlbie,
+        Encoding::Tlbsync => Tlbsync,
+        Encoding::Dcbzl => Dcbzl,
         Encoding::Vaddubm => Vaddubm,
         Encoding::Vadduhm => Vadduhm,
         Encoding::Vadduwm => Vadduwm,

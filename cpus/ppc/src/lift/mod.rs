@@ -33,6 +33,19 @@ pub const TRAP: u32 = 0x200;
 /// a report naming the instruction and the operand.
 pub const FP_UNKNOWN: u32 = 0x300;
 
+/// The guard code of an instruction the CPU treats as illegal in its
+/// current state (`dcbz_l` with HID2[LCE] clear): the program interrupt.
+pub const ILLEGAL: u32 = 0x500;
+
+/// The guard code of the alignment interrupt (`dcbz_l` with HID0[DCE]
+/// clear).
+pub const ALIGNMENT: u32 = 0x600;
+
+/// The intrinsic of a supervisor operation on run-time state:
+/// `ppc.sup(op, a, cond) -> u64`, the guest layer's `rl_ppc_sup`, run when
+/// `cond` is 1 (see `system.sail` for the operations).
+pub const SUP: &str = "ppc.sup";
+
 /// The intrinsic that gives the time base: `() -> u64`.
 pub const TIME_BASE: &str = "ppc_timebase";
 
@@ -58,6 +71,10 @@ pub struct Options {
     /// with the profile's own mode ([`Profile::mode64`]); 64-bit Linux
     /// programs run with SF = 1.
     pub mode64: bool,
+    /// MSR[PR] = 0: the program runs privileged (a console's), so the
+    /// supervisor instructions lift; user programs (Linux) leave it clear
+    /// and those instructions are undefined.
+    pub supervisor: bool,
 }
 
 impl Options {
@@ -66,6 +83,7 @@ impl Options {
         Options {
             profile,
             mode64: profile.mode64(),
+            supervisor: false,
         }
     }
 }
@@ -123,6 +141,7 @@ pub fn lift_word(word: u32, pc: u64, opts: &Options) -> Result<Lifted, LiftError
     let template = generated::template(enc).ok_or(LiftError::Unsupported(enc))?;
     let mut b = Builder::new(regs::regs(), Width::W64, pc);
     let mut st = St::new(pc, opts.profile, opts.mode64 && opts.profile.is_64());
+    st.supervisor = opts.supervisor;
     template(word, &mut b, &mut st)?;
     if let Some(e) = st.bad {
         return Err(LiftError::Cut(e));
