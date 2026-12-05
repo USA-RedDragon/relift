@@ -11,6 +11,7 @@
 #include <dirent.h>
 #include <sys/syscall.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -533,16 +534,132 @@ int mac_getdirentries64(uint64_t fd, uint64_t buf, uint64_t size, uint64_t basep
     return 0;
 }
 
+/**
+ * @brief getattrlistbulk (BSD 461) for the attributes /bin/ls's fts asks (runtime/tools/macos/bulkcap.c on the M2,
+ * bulkcap.txt): common RETURNED_ATTRS, NAME, DEVID, OBJTYPE, FILEID and file LINKCOUNT. Each entry is its length, the
+ * returned attribute set, then the attributes in bit order, the file attributes only for an object that is not a
+ * directory, the name last; padded to 8 bytes. "." and ".." are left out; the answer is how many entries, 0 at the end.
+ * Any other attribute is not answered (ENOSYS) and named.
+ */
 int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2])
 {
-    (void)r;
+    enum { RETURNED = 0x80000000u, FILEID = 0x02000000u, LINKCOUNT = 0x1u };
+    const uint32_t cmn_ok = RETURNED | FILEID | ATTR_CMN_OBJTYPE | ATTR_CMN_DEVID | ATTR_CMN_NAME;
     uint8_t al[24] = { 0 };
     rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
     uint32_t w[5];
     memcpy(w, al + 4, sizeof w);
-    rl_report_unknown(0x42554c4b00000000ull ^ w[0] ^ ((uint64_t)w[3] << 32), "macos",
-                      "getattrlistbulk common 0x%x volume 0x%x dir 0x%x file 0x%x fork 0x%x options 0x%llx is not "
-                      "answered (ENOSYS)",
-                      w[0], w[1], w[2], w[3], w[4], (unsigned long long)a[4]);
-    return 78;
+    uint64_t fd = a[0], buf = a[2], size = a[3], opts = a[4];
+    if ((w[0] & ~cmn_ok) || w[1] || w[2] || (w[3] & ~LINKCOUNT) || w[4] || !(w[0] & RETURNED) ||
+        (opts & ~(uint64_t)(FSOPT_NOFOLLOW | 0x8))) {
+        rl_report_unknown(0x42554c4b00000000ull ^ w[0] ^ ((uint64_t)w[3] << 32), "macos",
+                          "getattrlistbulk common 0x%x volume 0x%x dir 0x%x file 0x%x fork 0x%x options 0x%llx is not "
+                          "answered (ENOSYS)",
+                          w[0], w[1], w[2], w[3], w[4], (unsigned long long)opts);
+        return 78;
+    }
+    if (fd >= MAC_FDS || !mac.fds[fd].used)
+        return 9;
+    int h = mac.fds[fd].host;
+    if (h < 0)
+        return 20;
+    if (size > (1u << 20) || !rl_vm_contains(&mac.vm, buf, size))
+        return MAC_EFAULT;
+    uint8_t *out = calloc(1, size ? size : 1);
+    if (!out)
+        return 12;
+    uint8_t in[32768];
+    uint64_t used = 0, count = 0;
+    bool full = false;
+    off_t resume = lseek(h, 0, SEEK_CUR);
+    while (!full) {
+        long n = syscall(SYS_getdents64, h, in, sizeof in);
+        if (n < 0) {
+            int e = errno;
+            free(out);
+            return mac_errno(e);
+        }
+        if (n == 0)
+            break;
+        for (long at = 0; at < n;) {
+            uint16_t len;
+            int64_t off;
+            memcpy(&off, in + at + 8, 8);
+            memcpy(&len, in + at + 16, 2);
+            const char *name = (const char *)in + at + 19;
+            at += len;
+            if (!strcmp(name, ".") || !strcmp(name, "..")) {
+                resume = off;
+                continue;
+            }
+            struct stat st;
+            if (fstatat(h, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+                resume = off;
+                continue;
+            }
+            bool dir = S_ISDIR(st.st_mode);
+            uint32_t file = dir ? 0 : (w[3] & LINKCOUNT);
+            uint32_t body = 24;
+            body += (w[0] & ATTR_CMN_NAME) ? 8 : 0;
+            body += (w[0] & ATTR_CMN_DEVID) ? 4 : 0;
+            body += (w[0] & ATTR_CMN_OBJTYPE) ? 4 : 0;
+            body += (w[0] & FILEID) ? 8 : 0;
+            body += file ? 4 : 0;
+            uint32_t namelen = (uint32_t)strlen(name) + 1;
+            uint32_t total = (body + ((w[0] & ATTR_CMN_NAME) ? namelen : 0) + 7) & ~7u;
+            if (used + total > size) {
+                full = true;
+                break;
+            }
+            uint8_t *e = out + used;
+            uint32_t set[5] = { w[0], 0, 0, file, 0 };
+            memcpy(e, &total, 4);
+            memcpy(e + 4, set, sizeof set);
+            uint32_t p = 24;
+            uint32_t name_ref = 0;
+            if (w[0] & ATTR_CMN_NAME) {
+                name_ref = p;
+                p += 8;
+            }
+            if (w[0] & ATTR_CMN_DEVID) {
+                int32_t dev = (int32_t)st.st_dev;
+                memcpy(e + p, &dev, 4);
+                p += 4;
+            }
+            if (w[0] & ATTR_CMN_OBJTYPE) {
+                uint32_t t = dir ? VDIR : S_ISLNK(st.st_mode) ? VLNK : S_ISBLK(st.st_mode) ? 3u : S_ISCHR(st.st_mode) ? 4u
+                           : S_ISSOCK(st.st_mode) ? 6u : S_ISFIFO(st.st_mode) ? 7u : VREG;
+                memcpy(e + p, &t, 4);
+                p += 4;
+            }
+            if (w[0] & FILEID) {
+                uint64_t ino = st.st_ino;
+                memcpy(e + p, &ino, 8);
+                p += 8;
+            }
+            if (file) {
+                uint32_t links = (uint32_t)st.st_nlink;
+                memcpy(e + p, &links, 4);
+                p += 4;
+            }
+            if (w[0] & ATTR_CMN_NAME) {
+                int32_t rel = (int32_t)(p - name_ref);
+                memcpy(e + name_ref, &rel, 4);
+                memcpy(e + name_ref + 4, &namelen, 4);
+                memcpy(e + p, name, namelen);
+            }
+            used += total;
+            count++;
+            resume = off;
+        }
+    }
+    if (full && count == 0) {
+        free(out);
+        return MAC_ERANGE;
+    }
+    lseek(h, resume, SEEK_SET);
+    rl_vm_kernel_write(&mac.vm, buf, out, used);
+    free(out);
+    r[0] = count;
+    return 0;
 }

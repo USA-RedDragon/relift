@@ -151,7 +151,7 @@ int mac_fstatfs(uint64_t fd, uint64_t buf);
 /** @brief getdirentries64 (BSD 344) in the Mac's record layout (fs.c). */
 int mac_getdirentries64(uint64_t fd, uint64_t buf, uint64_t size, uint64_t basep, uint64_t r[2]);
 
-/** @brief getattrlistbulk (BSD 461): not answered yet; names the attribute list it was asked for. */
+/** @brief getattrlistbulk (BSD 461) for the attributes /bin/ls asks (fs.c); others ENOSYS, named. */
 int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2]);
 
 /** @brief The name of the one POSIX shared memory object the layer serves: the Mac's feature flags, read-only, from
