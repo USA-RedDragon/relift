@@ -11,6 +11,8 @@
  */
 #include "arch.h"
 #include "hostio.h"
+#include "compat.h"
+#include "gorder.h"
 #include "linux_priv.h"
 
 #include <stdlib.h>
@@ -192,7 +194,7 @@ int64_t lx_futex_wait(uint64_t a, uint32_t val, int64_t timeout_ns, uint32_t bit
         return -L_EFAULT;
     waiter me = { .addr = a, .bits = bits };
     lx_mutex_lock(&fx_lock);
-    uint32_t cur = __atomic_load_n((uint32_t *)(rl_mem_base() + a), __ATOMIC_SEQ_CST);
+    uint32_t cur = lx_g32(__atomic_load_n((uint32_t *)(rl_mem_base() + a), __ATOMIC_SEQ_CST));
     if (cur != val) {
         lx_mutex_unlock(&fx_lock);
         return -L_EAGAIN;
@@ -309,9 +311,9 @@ int64_t lx_sys_clone(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     lx.live++;
     lx_mutex_unlock(&lx_big);
     if (flags & L_CLONE_PARENT_SETTID)
-        lx_put(a[2], &t->tid, 4);
+        lx_put_u32(a[2], (uint32_t)t->tid);
     if (flags & L_CLONE_CHILD_SETTID)
-        lx_put(a[lx_arch_clone_ctid_arg()], &t->tid, 4);
+        lx_put_u32(a[lx_arch_clone_ctid_arg()], (uint32_t)t->tid);
     if (flags & L_CLONE_CHILD_CLEARTID)
         t->clear_child_tid = a[lx_arch_clone_ctid_arg()];
     if (rl_thread_spawn(rt, thread_body) != 0) {

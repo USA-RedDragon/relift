@@ -7,6 +7,7 @@
 #include "hostio.h"
 #include "arch.h"
 #include "compat.h"
+#include "gorder.h"
 #include "linux_priv.h"
 
 #include <string.h>
@@ -105,7 +106,7 @@ static int64_t sys_getresuid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     uint32_t id = hio_uid();
     for (int i = 0; i < 3; i++)
-        if (!lx_put(a[i], &id, 4))
+        if (!lx_put_u32(a[i], id))
             return -L_EFAULT;
     return 0;
 }
@@ -116,7 +117,7 @@ static int64_t sys_getresgid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     uint32_t id = hio_gid();
     for (int i = 0; i < 3; i++)
-        if (!lx_put(a[i], &id, 4))
+        if (!lx_put_u32(a[i], id))
             return -L_EFAULT;
     return 0;
 }
@@ -157,7 +158,7 @@ static int64_t sys_sched_setaffinity(rl_ctx *c, uint8_t *mem, const uint64_t a[6
     uint64_t mask = 0;
     if (a[1] < 8)
         return -L_EINVAL;
-    if (!lx_get(&mask, a[2], 8))
+    if (!lx_get_bitmap(a[2], &mask, 8))
         return -L_EFAULT;
     uint32_t n = hio_cpu_count();
     uint64_t have = n >= 64 ? ~0ull : ((1ull << n) - 1);
@@ -238,8 +239,8 @@ static int64_t sys_gettimeofday(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EFAULT;
     }
     if (a[1]) {
-        int32_t tz[2] = { 0, 0 };
-        if (!lx_put(a[1], tz, sizeof tz))
+        uint32_t tz[2] = { 0, 0 };
+        if (!lx_put_u32s(a[1], tz, 2))
             return -L_EFAULT;
     }
     return 0;
@@ -320,8 +321,9 @@ static int64_t sys_sched_getaffinity(rl_ctx *c, uint8_t *mem, const uint64_t a[6
     uint8_t buf[128] = { 0 };
     if (size > sizeof buf)
         size = sizeof buf;
-    memcpy(buf, &mask, 8);
-    return lx_put(a[2], buf, size) ? (int64_t)size : -L_EFAULT;
+    if (!lx_put(a[2], buf, size) || !lx_put_bitmap(a[2], &mask, 8))
+        return -L_EFAULT;
+    return (int64_t)size;
 }
 
 static int64_t sys_uname(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -358,7 +360,7 @@ static int64_t rlimit_get(uint32_t res, uint64_t out)
 {
     if (res >= L_RLIM_NLIMITS)
         return -L_EINVAL;
-    return (lx_rlim32 ? lx_put_ulongs(out, lx.rlim[res], 2) : lx_put(out, lx.rlim[res], 16)) ? 0 : -L_EFAULT;
+    return (lx_rlim32 ? lx_put_ulongs(out, lx.rlim[res], 2) : lx_put_u64s(out, lx.rlim[res], 2)) ? 0 : -L_EFAULT;
 }
 
 static int64_t rlimit_set(uint32_t res, uint64_t in)
@@ -366,7 +368,7 @@ static int64_t rlimit_set(uint32_t res, uint64_t in)
     if (res >= L_RLIM_NLIMITS)
         return -L_EINVAL;
     uint64_t v[2];
-    if (!(lx_rlim32 ? lx_get_longs(in, (int64_t *)v, 2) : lx_get(v, in, sizeof v)))
+    if (!(lx_rlim32 ? lx_get_longs(in, (int64_t *)v, 2) : lx_get_u64s(in, v, 2)))
         return -L_EFAULT;
     if (v[0] > v[1])
         return -L_EINVAL;
@@ -529,7 +531,7 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     case L_FUTEX_CMP_REQUEUE: {
         if (cmd == L_FUTEX_CMP_REQUEUE) {
             uint32_t cur;
-            if (!lx_get(&cur, a[0], 4))
+            if (!lx_get_u32(a[0], &cur))
                 return -L_EFAULT;
             if (cur != (uint32_t)a[5])
                 return -L_EAGAIN;
@@ -538,7 +540,7 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     case L_FUTEX_WAKE_OP: {
         uint32_t v, op2 = (uint32_t)a[5];
-        if (!lx_get(&v, a[4], 4))
+        if (!lx_get_u32(a[4], &v))
             return -L_EFAULT;
         uint32_t oparg = (op2 >> 12) & 0xfff, cmparg = op2 & 0xfff;
         if (op2 & (8u << 28))
@@ -552,7 +554,7 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         case 4: nv = v ^ oparg; break;
         default: return -L_ENOSYS;
         }
-        if (!lx_put(a[4], &nv, 4))
+        if (!lx_put_u32(a[4], nv))
             return -L_EFAULT;
         int woke = lx_futex_wake(a[0], (uint32_t)a[2], ~0u);
         bool hit;

@@ -6,6 +6,7 @@
  */
 #include "arch.h"
 #include "compat.h"
+#include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
 
@@ -173,7 +174,7 @@ static int64_t sys_sendfile(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (in < 0 || lx_host_fd((int)a[0]) < 0)
         return -L_EBADF;
     int64_t off = -1;
-    if (a[2] && !lx_get(&off, a[2], 8))
+    if (a[2] && !lx_get_u64(a[2], (uint64_t *)&off))
         return -L_EFAULT;
     if (a[2] && off < 0)
         return -L_EINVAL;
@@ -207,7 +208,7 @@ static int64_t sys_sendfile(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
     }
     free(buf);
-    if (a[2] && !lx_put(a[2], &off, 8))
+    if (a[2] && !lx_put_u64(a[2], (uint64_t)off))
         return -L_EFAULT;
     return done ? (int64_t)done : rc;
 }
@@ -228,7 +229,7 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     memset(in, 0, sizeof in);
     memset(out, 0, sizeof out);
     for (int s = 0; s < 3; s++)
-        if (a[1 + s] && bytes && !lx_get(in[s], a[1 + s], bytes))
+        if (a[1 + s] && bytes && !lx_get_bitmap(a[1 + s], in[s], bytes))
             return -L_EFAULT;
     int64_t timeout = -1;
     if (a[4]) {
@@ -279,7 +280,7 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_ERESTARTNOHAND;
     }
     for (int s = 0; s < 3; s++)
-        if (a[1 + s] && bytes && !lx_put(a[1 + s], out[s], bytes))
+        if (a[1 + s] && bytes && !lx_put_bitmap(a[1 + s], out[s], bytes))
             return -L_EFAULT;
     return ready;
 }
@@ -287,11 +288,14 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 /** @brief How long a blocking lock waits between tries; a signal ends the wait at the next one. */
 #define LOCK_POLL_NS 2000000
 
+/** @brief The field layout of the guest's struct flock: type, whence, padding, start, len, pid, padding. */
+#define FLOCK_LAYOUT "2h4b2qw4b"
+
 int64_t lx_record_lock(int h, uint32_t cmd, uint64_t addr)
 {
     /* struct flock of the guest: type, whence, 4 bytes of padding, start, len, pid. */
     uint8_t f[32];
-    if (!lx_get(f, addr, sizeof f))
+    if (!lx_get_as(f, addr, FLOCK_LAYOUT))
         return -L_EFAULT;
     int16_t type, whence;
     int64_t start, len;
@@ -317,7 +321,7 @@ int64_t lx_record_lock(int h, uint32_t cmd, uint64_t addr)
     memcpy(f + 8, &start, 8);
     memcpy(f + 16, &len, 8);
     memcpy(f + 24, &pid, 4);
-    return lx_put(addr, f, sizeof f) ? 0 : -L_EFAULT;
+    return lx_put_as(addr, f, FLOCK_LAYOUT) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_flock(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

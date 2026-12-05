@@ -6,6 +6,8 @@
  * reaches it.
  */
 #include "arm64.h"
+#include "compat.h"
+#include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
@@ -302,6 +304,122 @@ TEST(fstat_reports_the_aarch64_layout)
     CHECK_EQ(offsetof(l_stat, st_size), 48);
     CHECK_EQ(offsetof(l_stat, st_blksize), 56);
     CHECK_EQ(offsetof(l_stat, st_atime_sec), 72);
+}
+
+/** @brief The bytes at guest address a, as a host array. */
+static const uint8_t *gbytes(uint64_t a) { return rl_mem_base() + a; }
+
+/** @brief Whether the n bytes at guest address a are want, most significant first when big, else least first. */
+static bool holds(uint64_t a, uint64_t want, unsigned n, bool big)
+{
+    for (unsigned i = 0; i < n; i++) {
+        unsigned shift = 8 * (big ? n - 1 - i : i);
+        if (gbytes(a)[i] != (uint8_t)(want >> shift))
+            return false;
+    }
+    return true;
+}
+
+TEST(the_guest_byte_order_layer_writes_and_reads_both_orders)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t at = 0x401000;
+    for (int big = 0; big < 2; big++) {
+        lx_guest_big = big;
+        CHECK(lx_put_u16(at, 0x1234));
+        CHECK(holds(at, 0x1234, 2, big));
+        CHECK(lx_put_u32(at, 0x11223344u));
+        CHECK(holds(at, 0x11223344u, 4, big));
+        CHECK(lx_put_u64(at, 0x0102030405060708ull));
+        CHECK(holds(at, 0x0102030405060708ull, 8, big));
+        uint16_t h;
+        uint32_t w;
+        uint64_t q;
+        CHECK(lx_get_u64(at, &q));
+        CHECK_EQ(q, 0x0102030405060708ull);
+        CHECK(lx_get_u32(at, &w));
+        CHECK_EQ(w, big ? 0x01020304u : 0x05060708u);
+        CHECK(lx_get_u16(at, &h));
+        CHECK_EQ(h, big ? 0x0102 : 0x0708);
+
+        CHECK_EQ(lx_layout_bytes("q2w4b"), 20);
+        CHECK_EQ(lx_layout_bytes("2q4w3q2w7q2w"), sizeof(l_stat));
+        CHECK_EQ(lx_layout_bytes("z"), 0);
+        struct {
+            uint64_t q;
+            uint32_t w[2];
+            uint8_t b[4];
+            uint16_t h[2];
+        } s = { 0xa1a2a3a4a5a6a7a8ull, { 0xb1b2b3b4u, 0xc1c2c3c4u }, { 1, 2, 3, 4 }, { 0xd1d2, 0xe1e2 } }, back;
+        CHECK(lx_put_as(at, &s, "q2w4b2h"));
+        CHECK(holds(at, s.q, 8, big));
+        CHECK(holds(at + 8, s.w[0], 4, big));
+        CHECK(holds(at + 12, s.w[1], 4, big));
+        CHECK(memcmp(gbytes(at + 16), s.b, 4) == 0);
+        CHECK(holds(at + 20, 0xd1d2, 2, big));
+        CHECK(holds(at + 22, 0xe1e2, 2, big));
+        CHECK(lx_get_as(&back, at, "q2w4b2h"));
+        CHECK(memcmp(&back, &s, 24) == 0);
+
+        CHECK(lx_put_timespec(at, 5, 6));
+        CHECK(holds(at, 5, 8, big));
+        CHECK(holds(at + 8, 6, 8, big));
+        l_timespec ts;
+        CHECK(lx_get_timespec(at, &ts));
+        CHECK_EQ(ts.sec, 5);
+        CHECK_EQ(ts.nsec, 6);
+
+        CHECK(lx_put_sigset(at, 0x8000000000000001ull));
+        CHECK(holds(at, 0x8000000000000001ull, 8, big));
+        uint64_t bits[2] = { 0x5ull, 0x1ull << 63 }, bits_back[2];
+        CHECK(lx_put_bitmap(at, bits, 16));
+        CHECK(holds(at + 8, 0x1ull << 63, 8, big));
+        CHECK(lx_get_bitmap(at, bits_back, 16));
+        CHECK_EQ(bits_back[0], bits[0]);
+        CHECK_EQ(bits_back[1], bits[1]);
+
+        l_stat st;
+        memset(&st, 0, sizeof st);
+        st.st_ino = 0x77;
+        st.st_mode = L_S_IFREG | 0644;
+        st.st_size = 0x123456789ll;
+        st.st_blksize = 4096;
+        st.st_mtime_ns = 999;
+        CHECK(lx_put_stat(at, &st));
+        CHECK(holds(at + offsetof(l_stat, st_ino), 0x77, 8, big));
+        CHECK(holds(at + offsetof(l_stat, st_mode), L_S_IFREG | 0644, 4, big));
+        CHECK(holds(at + offsetof(l_stat, st_size), 0x123456789ull, 8, big));
+        CHECK(holds(at + offsetof(l_stat, st_blksize), 4096, 4, big));
+        CHECK(holds(at + offsetof(l_stat, st_mtime_ns), 999, 8, big));
+
+        int32_t head[3] = { L_SIGUSR1, 0, L_SI_TKILL };
+        CHECK(lx_put_siginfo(at, head, 42, 1000));
+        CHECK(holds(at, L_SIGUSR1, 4, big));
+        CHECK(holds(at + 8, (uint32_t)L_SI_TKILL, 4, big));
+        CHECK(holds(at + lx_siginfo_union_offset(), 42, 4, big));
+        CHECK(holds(at + lx_siginfo_union_offset() + 4, 1000, 4, big));
+
+        CHECK_EQ(sys(c, NR_pipe2, at, 0, 0, 0, 0, 0), 0);
+        uint32_t fds[2];
+        CHECK(lx_get_u32s(at, fds, 2));
+        CHECK(holds(at, fds[0], 4, big));
+        CHECK(fds[0] > 2 && fds[1] == fds[0] + 1);
+        CHECK_EQ(sys(c, NR_fstat, fds[0], at + 0x100, 0, 0, 0, 0), 0);
+        uint32_t mode;
+        CHECK(lx_get_u32(at + 0x100 + offsetof(l_stat, st_mode), &mode));
+        CHECK_EQ(mode & L_S_IFMT, L_S_IFIFO);
+        CHECK(lx_put_sigset(at + 0x200, 1ull << (L_SIGUSR2 - 1)));
+        CHECK_EQ(sys(c, NR_rt_sigprocmask, L_SIG_SETMASK, at + 0x200, at + 0x208, 8, 0, 0), 0);
+        CHECK_EQ(sys(c, NR_rt_sigprocmask, L_SIG_BLOCK, 0, at + 0x208, 8, 0, 0), 0);
+        uint64_t mask;
+        CHECK(lx_get_sigset(at + 0x208, &mask));
+        CHECK_EQ(mask, 1ull << (L_SIGUSR2 - 1));
+        CHECK(holds(at + 0x208, 1ull << (L_SIGUSR2 - 1), 8, big));
+        CHECK_EQ(sys(c, NR_close, fds[0], 0, 0, 0, 0, 0), 0);
+        CHECK_EQ(sys(c, NR_close, fds[1], 0, 0, 0, 0, 0), 0);
+    }
+    lx_guest_big = false;
 }
 
 TEST(mmap_brk_mprotect_and_munmap_follow_linux)

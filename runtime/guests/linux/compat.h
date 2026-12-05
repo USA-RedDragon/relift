@@ -13,6 +13,7 @@
 #include "abi.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /**
@@ -97,5 +98,26 @@ bool lx_get_stack_t(uint64_t addr, uint64_t *sp, int32_t *flags, uint64_t *size)
 bool lx_put_stack_t(uint64_t addr, uint64_t sp, int32_t flags, uint64_t size);
 /** @brief Bytes of a siginfo's header up to the union: where si_pid sits is 12 on i386 and 16 on aarch64; this returns that offset. */
 uint32_t lx_siginfo_union_offset(void);
+/**
+ * @brief Reads a guest sigset_t (64 signals): one 64-bit number on a 64-bit
+ * guest, two 32-bit numbers, low word first, on a 32-bit one (which is how
+ * the kernel's compat sigset keeps it in either byte order).
+ */
+bool lx_get_sigset(uint64_t addr, uint64_t *set);
+/**
+ * @brief Reads bytes bytes (whole guest `long`s) of a guest bit array made of
+ * `long`s (an fd_set, a CPU mask) into 64-bit words: bit n of the result is
+ * bit n % (8 * long) of long n / (8 * long), whatever the guest's byte order
+ * and long size. Touches no guest byte past bytes.
+ */
+bool lx_get_bitmap(uint64_t addr, uint64_t *w, size_t bytes);
+/** @brief Writes bytes bytes of such a bit array. */
+bool lx_put_bitmap(uint64_t addr, const uint64_t *w, size_t bytes);
+/** @brief Writes a guest sigset_t. */
+bool lx_put_sigset(uint64_t addr, uint64_t set);
+/** @brief Fills the 128-byte siginfo at info in guest order: si_signo, si_errno, si_code, then si_pid and si_uid at the union. */
+void lx_fill_siginfo(uint8_t *info, const int32_t head[3], uint32_t pid, uint32_t uid);
+/** @brief Writes a siginfo (lx_fill_siginfo) to the guest at addr. */
+bool lx_put_siginfo(uint64_t addr, const int32_t head[3], uint32_t pid, uint32_t uid);
 
 #endif

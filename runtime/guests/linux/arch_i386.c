@@ -9,6 +9,7 @@
  */
 #include "abi_i386.h"
 #include "arch.h"
+#include "gorder.h"
 #include "compat.h"
 #include "vdso_i386.h"
 #include "x86.h"
@@ -17,6 +18,7 @@
 
 const char lx_arch_name[] = "i386";
 const unsigned lx_arch_word = 4;
+const bool lx_arch_big = false;
 const char lx_arch_platform[] = "i686";
 
 enum {

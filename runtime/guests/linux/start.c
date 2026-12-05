@@ -13,6 +13,7 @@
 #include <relift/window.h>
 
 #include "hostio.h"
+#include "gorder.h"
 #include "linux_priv.h"
 #include "arch.h"
 #include "compat.h"
@@ -168,8 +169,9 @@ static uint64_t push_str(uint64_t *sp, const char *s) { return push_bytes(sp, s,
 static uint64_t put_words(uint64_t at, const uint64_t *w, uint64_t n)
 {
     for (uint64_t i = 0; i < n; i++) {
-        uint32_t w32 = (uint32_t)w[i];
-        rl_vm_kernel_write(&lx.vm, at, lx_arch_word == 8 ? (const void *)&w[i] : (const void *)&w32, lx_arch_word);
+        uint32_t w32 = lx_g32((uint32_t)w[i]);
+        uint64_t w64 = lx_g64(w[i]);
+        rl_vm_kernel_write(&lx.vm, at, lx_arch_word == 8 ? (const void *)&w64 : (const void *)&w32, lx_arch_word);
         at += lx_arch_word;
     }
     return at;
@@ -394,6 +396,7 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
 {
     memset(&lx, 0, sizeof lx);
     lx.prog = p;
+    lx_guest_big = lx_arch_big;
     if (!rl_cfg()->loaded)
         rl_config_load();
     hio_init();

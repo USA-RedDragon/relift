@@ -7,6 +7,7 @@
 #include "alsa.h"
 #include "arch.h"
 #include "compat.h"
+#include "gorder.h"
 #include "linux_priv.h"
 
 #include <errno.h>
@@ -842,6 +843,22 @@ static int64_t virt_read(const rl_linux_module *m, uint8_t *dst, uint64_t n, uin
     return (int64_t)n;
 }
 
+/** @brief Puts what a read gave (n bytes at b) in the guest's order by the descriptor's records kind: a count, or inotify events. */
+static void records_order(uint8_t records, uint8_t *b, uint64_t n)
+{
+    if (records == LX_RECORDS_U64) {
+        for (uint64_t at = 0; at + 8 <= n; at += 8)
+            lx_order(b + at, "q");
+    } else if (records == LX_RECORDS_INOTIFY) {
+        for (uint64_t at = 0; at + 16 <= n;) {
+            uint32_t len;
+            memcpy(&len, b + at + 12, 4);
+            lx_order(b + at, "4w");
+            at += 16 + (uint64_t)len;
+        }
+    }
+}
+
 static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -865,7 +882,10 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t w = wait_readable((int)a[0], h);
     if (w < 0)
         return w;
-    return hio_read(h, mem + a[1], n);
+    int64_t r = hio_read(h, mem + a[1], n);
+    if (r > 0)
+        records_order(lx.fds[a[0]].records, mem + a[1], (uint64_t)r);
+    return r;
 }
 
 /**
@@ -922,6 +942,12 @@ static int64_t sys_write(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         n = 0x7ffff000u;
     if (!lx_ok(a[1], n, RL_VM_R))
         return -L_EFAULT;
+    if (lx.fds[a[0]].records == LX_RECORDS_U64 && n >= 8) {
+        uint64_t v;
+        memcpy(&v, mem + a[1], 8);
+        v = lx_g64(v);
+        return hio_write(h, &v, 8);
+    }
     int64_t r = write_interruptible((int)a[0], h, mem + a[1], n);
     epipe(r);
     return r;
@@ -1143,6 +1169,9 @@ static int64_t sys_newfstatat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 static uint32_t dev_major(uint64_t d) { return (uint32_t)(((d >> 8) & 0xfff) | ((d >> 32) & ~0xfffull)); }
 static uint32_t dev_minor(uint64_t d) { return (uint32_t)((d & 0xff) | ((d >> 12) & ~0xffull)); }
 
+/** @brief The field layout of struct statx, 256 bytes: the header, four timestamps, the device numbers, the mount id and the spare words. */
+#define STATX_LAYOUT "2wq3w2h4qq2wq2wq2wq2w4wq2w12q"
+
 static void put32(uint8_t *b, size_t o, uint32_t v) { memcpy(b + o, &v, 4); }
 static void put64(uint8_t *b, size_t o, uint64_t v) { memcpy(b + o, &v, 8); }
 
@@ -1167,8 +1196,8 @@ static int64_t sys_statx(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     put32(x, 16, st.st_nlink);
     put32(x, 20, st.st_uid);
     put32(x, 24, st.st_gid);
-    x[28] = (uint8_t)st.st_mode;
-    x[29] = (uint8_t)(st.st_mode >> 8);
+    uint16_t mode = (uint16_t)st.st_mode;
+    memcpy(x + 28, &mode, 2);
     put64(x, 32, st.st_ino);
     put64(x, 40, (uint64_t)st.st_size);
     put64(x, 48, (uint64_t)st.st_blocks);
@@ -1179,7 +1208,7 @@ static int64_t sys_statx(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     put32(x, 132, dev_minor(st.st_rdev));
     put32(x, 136, dev_major(st.st_dev));
     put32(x, 140, dev_minor(st.st_dev));
-    return lx_put(a[4], x, sizeof x) ? 0 : -L_EFAULT;
+    return lx_put_as(a[4], x, STATX_LAYOUT) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_ioctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -1189,7 +1218,7 @@ static int64_t sys_ioctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int h = lx_host_fd((int)a[0]);
     if (h < 0)
         return -L_EBADF;
-    if (lx_arch_word == 4 && lx_alsa_request((uint32_t)a[1]))
+    if (lx_arch_word == 4 && !lx_guest_big && lx_alsa_request((uint32_t)a[1]))
         return lx_alsa_ioctl(h, mem, (uint32_t)a[1], a[2]);
     switch ((uint32_t)a[1]) {
     case L_TIOCGWINSZ: {
@@ -1197,18 +1226,18 @@ static int64_t sys_ioctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         int64_t rc = hio_winsize(h, ws);
         if (rc < 0)
             return rc;
-        return lx_put(a[2], ws, sizeof ws) ? 0 : -L_EFAULT;
+        return lx_put_as(a[2], ws, "4h") ? 0 : -L_EFAULT;
     }
     case L_FIONREAD: {
         int32_t n;
         int64_t rc = hio_nread(h, &n);
         if (rc < 0)
             return rc;
-        return lx_put(a[2], &n, sizeof n) ? 0 : -L_EFAULT;
+        return lx_put_u32(a[2], (uint32_t)n) ? 0 : -L_EFAULT;
     }
     case L_FIONBIO: {
-        int32_t on;
-        if (!lx_get(&on, a[2], sizeof on))
+        uint32_t on;
+        if (!lx_get_u32(a[2], &on))
             return -L_EFAULT;
         return hio_set_nonblock(h, on != 0);
     }
@@ -1329,8 +1358,8 @@ static int64_t sys_pipe2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)r });
         return w;
     }
-    int32_t fds[2] = { (int32_t)r, (int32_t)w };
-    if (!lx_put(a[0], fds, sizeof fds)) {
+    uint32_t fds[2] = { (uint32_t)r, (uint32_t)w };
+    if (!lx_put_u32s(a[0], fds, 2)) {
         sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)r });
         sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)w });
         return -L_EFAULT;
@@ -1465,6 +1494,9 @@ static int64_t sys_mknodat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
 }
 
+/** @brief The field layout of l_statfs, 120 bytes. */
+#define STATFS_LAYOUT "7q2w7q"
+
 static int64_t sys_statfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -1478,7 +1510,7 @@ static int64_t sys_statfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     l_statfs st;
     if (rc == 0)
         rc = hio_statfs(-1, hp, &st);
-    return rc < 0 ? rc : lx_put(a[1], &st, sizeof st) ? 0 : -L_EFAULT;
+    return rc < 0 ? rc : lx_put_as(a[1], &st, STATFS_LAYOUT) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_fstatfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -1494,7 +1526,7 @@ static int64_t sys_fstatfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         rc = hio_statfs(-1, "/", &st);
     else
         rc = -L_EBADF;
-    return rc < 0 ? rc : lx_put(a[1], &st, sizeof st) ? 0 : -L_EFAULT;
+    return rc < 0 ? rc : lx_put_as(a[1], &st, STATFS_LAYOUT) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_renameat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -1691,6 +1723,7 @@ static int64_t sys_getdents64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             out[at + 18] = type;
             memcpy(out + at + 19, name, len + 1);
             memset(out + at + 19 + len + 1, 0, reclen - 19 - len - 1);
+            lx_order(out + at, "2qh");
             at += reclen;
             v->virt_pos++;
         }
@@ -1745,6 +1778,7 @@ static int64_t sys_getdents64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         out[at + 18] = f->stash_type;
         memcpy(out + at + 19, f->stash_name, len + 1);
         memset(out + at + 19 + len + 1, 0, reclen - 19 - len - 1);
+        lx_order(out + at, "2qh");
         at += reclen;
         f->has_stash = false;
     }
@@ -1761,6 +1795,7 @@ static int64_t poll_run(uint64_t fds_addr, uint64_t n, int64_t timeout)
     } p[LX_MAX_FDS];
     if (!lx_get(p, fds_addr, n * 8))
         return -L_EFAULT;
+    lx_order_n(p, "w2h", n);
     int64_t end = timeout < 0 ? 0 : (int64_t)rl_clock_ns() + timeout;
     int64_t ready = 0;
     for (;;) {
@@ -1796,6 +1831,7 @@ static int64_t poll_run(uint64_t fds_addr, uint64_t n, int64_t timeout)
         if (w == -L_EINTR)
             return -L_ERESTARTNOHAND;
     }
+    lx_order_n(p, "w2h", n);
     if (!lx_put(fds_addr, p, n * 8))
         return -L_EFAULT;
     return ready;

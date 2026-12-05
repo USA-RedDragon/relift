@@ -41,6 +41,8 @@ typedef struct lx_fd {
     int64_t snd_timeout_ns;
     /** @brief 0 not looked at yet, 1 a regular file or directory (never blocks), 3 a pipe or FIFO, 4 a socket, 2 anything else. */
     uint8_t kind;
+    /** @brief What read and write carry on this descriptor in the guest's byte order: LX_RECORDS_BYTES, _U64 or _INOTIFY. */
+    uint8_t records;
     /** @brief Whether an entry read from the stream waits in stash_*, because it did not fit the last buffer. */
     bool has_stash;
     /** @brief The waiting entry's type. */
@@ -50,6 +52,13 @@ typedef struct lx_fd {
     /** @brief The waiting entry's name. */
     char stash_name[256];
 } lx_fd;
+
+/** @brief A descriptor's read and write data is bytes (files, pipes, sockets). */
+#define LX_RECORDS_BYTES 0
+/** @brief It is one 64-bit count (eventfd, timerfd), in the guest's order. */
+#define LX_RECORDS_U64 1
+/** @brief It is struct inotify_event records: four 32-bit words and a name. */
+#define LX_RECORDS_INOTIFY 2
 
 /** @brief One signal's disposition. */
 typedef struct lx_sigaction {

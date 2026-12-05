@@ -14,6 +14,8 @@
  */
 #include "compat.h"
 #include "hostio.h"
+#include "compat.h"
+#include "gorder.h"
 #include "linux_priv.h"
 
 #include <stdio.h>
