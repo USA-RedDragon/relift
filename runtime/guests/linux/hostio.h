@@ -224,6 +224,11 @@ int64_t hio_getpgid(int32_t pid);
 int64_t hio_getsid(int32_t pid);
 /** @brief The absolute host path of the running executable, false when unknown. */
 bool hio_self_exe(char *buf, size_t n);
+/**
+ * @brief A path that execs the running executable: /proc/self/exe on Linux, which still runs the program after its
+ * file was replaced or deleted (hio_self_exe then names "<path> (deleted)"), else hio_self_exe's.
+ */
+bool hio_self_exec_path(char *buf, size_t n);
 /** @brief The canonical absolute host path of path (symbolic links resolved), false when it does not exist. */
 bool hio_realpath(const char *path, char *buf, size_t n);
 /**

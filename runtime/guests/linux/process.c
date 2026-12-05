@@ -149,7 +149,7 @@ static const char *field(const char *s, const char *key)
 
 void lx_process_start(lx_thread *main_thread)
 {
-    if (!hio_self_exe(g_self, sizeof g_self))
+    if (!hio_self_exec_path(g_self, sizeof g_self))
         g_self[0] = 0;
     char hp[PATH_CAP];
     g_prog[0] = 0;

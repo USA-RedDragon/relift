@@ -279,7 +279,7 @@ TEST(nvn_pool_without_a_device_child)
 TEST(nvn_a_pool_without_a_host_device_is_mapped_at_its_guest_address)
 {
     char exe[PATH_MAX], none[PATH_MAX + 32];
-    CHECK(rl_exe_path(exe, sizeof exe));
+    CHECK(rl_exe_self(exe, sizeof exe));
     const char *base = getenv("TMPDIR");
     snprintf(none, sizeof none, "%s/relift-no-icd.json", base && *base ? base : "/tmp");
     fflush(stdout);

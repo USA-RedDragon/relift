@@ -3218,7 +3218,7 @@ TEST(nvn_an_image_past_the_old_array_size_keeps_its_own_slot)
     snprintf(dir, sizeof dir, "%s/relift-img-XXXXXX", base && *base ? base : "/tmp");
     CHECK(mkdtemp(dir) != NULL);
     CHECK(write_image_iface(dir, 32 + 8 * 5 + 3));
-    CHECK(rl_exe_path(exe, sizeof exe));
+    CHECK(rl_exe_self(exe, sizeof exe));
     fflush(stdout);
     fflush(stderr);
     pid_t pid = fork();

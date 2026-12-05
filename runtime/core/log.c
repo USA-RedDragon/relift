@@ -327,6 +327,18 @@ bool rl_exe_path(char *buf, size_t n)
     return true;
 }
 
+bool rl_exe_self(char *buf, size_t n)
+{
+#if defined(__linux__) || defined(__ANDROID__)
+    static const char self[] = "/proc/self/exe";
+    if (access(self, X_OK) == 0 && n > sizeof self) {
+        memcpy(buf, self, sizeof self);
+        return true;
+    }
+#endif
+    return rl_exe_path(buf, n);
+}
+
 bool rl_exe_dir(char *buf, size_t n)
 {
     if (!rl_exe_path(buf, n))
