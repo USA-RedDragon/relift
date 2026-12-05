@@ -1211,8 +1211,49 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  macos-relift-e2e-tools:
+    name: the end-to-end tests that need LLVM's tools (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Put LLVM's tools on PATH for the programs built from source
+        run: scripts/ci/macos-llvm.sh
+
+      - name: the end-to-end tests that need LLVM's tools (macOS)
+        run: scripts/ci/tests.sh e2e-tools
+        env:
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   macos-relift-e2e-linux:
-    name: the Linux corpus, mods and tools end-to-end tests of relift (macOS)
+    name: the Linux corpus and mods end-to-end tests of relift (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -1249,7 +1290,7 @@ jobs:
       - name: Install the pinned zig for the static corpus programs
         run: scripts/ci/install-zig.sh
 
-      - name: the Linux corpus, mods and tools end-to-end tests of relift (macOS)
+      - name: the Linux corpus and mods end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-linux
         env:
           RELIFT_CI: "1"
