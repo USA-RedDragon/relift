@@ -124,6 +124,20 @@ main() {
   done
 
   CI_MAC=${CI_MAC-mac}
+  # mac_clear_scratch: the test scratch every cache dir's target holds (test
+  # programs, lifted projects and their builds) goes before this run counts
+  # the Mac's free space, so what an earlier run left (one whose mac jobs
+  # refused to start too) never keeps this one out. It takes the mac lock the
+  # mac phase holds for its whole length: no run's mac job is using it then.
+  # The cargo builds stay.
+  mac_clear_scratch() {
+    local lock=${CI_MAC_LOCK:-$HOME/.cache/relift/mac.lock}
+    mkdir -p "$(dirname "$lock")"
+    (
+      flock 7
+      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; true'
+    ) 7>"$lock"
+  }
   mac_dir="relift-ci/$(basename "$ROOT")-$(printf %s "$ROOT" | sha256sum | cut -c1-8)"
   mac_skip=
   mac_refuse=
@@ -134,6 +148,8 @@ main() {
     mac_skip="CI_MAC is empty"
   elif ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$CI_MAC" true 2>/dev/null; then
     mac_skip="ssh $CI_MAC is unreachable"
+  elif ! mac_clear_scratch; then
+    mac_skip="could not clear the test scratch on $CI_MAC"
   elif mac_free=$(ssh -o BatchMode=yes "$CI_MAC" 'df -Pk "$HOME" | awk "NR==2 {print \$4}"; du -sk "$HOME/relift-ci/cache" 2>/dev/null | cut -f1' |
     awk -v budget="${CI_MAC_CACHE_GB:-8}" 'NR==1 {free=$1} NR==2 {over=$1 - budget * 1048576} END {if (over > 0) free += over; print int(free / 1048576)}') &&
     [ "${mac_free:-0}" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
@@ -324,7 +340,7 @@ main() {
       # out: the test scratch the jobs left in the cache's target dirs (test
       # programs, lifted projects and their builds; 6 GB after one run) goes,
       # as on a runner. The cargo builds stay.
-      ssh -o BatchMode=yes "$CI_MAC" 'rm -rf "$HOME"/relift-ci/cache/*/target/tmp' || true
+      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; true' || true
     ) &
     mac_holder=$!
   fi
