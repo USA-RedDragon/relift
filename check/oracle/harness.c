@@ -144,6 +144,10 @@ static uint32_t *ctx_fpcr(ucontext_t *uc) { return &fpsimd_of(uc)->fpcr; }
 
 /* The PSTATE bits a state carries: N, Z, C, V (31 to 28) and DIT (24). */
 #define FLAGS_MASK 0xf1000000u
+#define DIT_BIT 0x01000000u
+/* The DIT entry stub's page (16 KiB, the larger of the two hosts' pages). */
+#define STUB_SIZE 0x4000u
+#define DIT_STUB (CODE_MAP - STUB_SIZE)
 
 static void capture(ucontext_t *uc)
 {
@@ -167,7 +171,7 @@ static void on_signal(int sig, siginfo_t *si, void *ctx)
         for (int i = 0; i < 31; i++)
             ctx_set_x(uc, i, g_in.x[i]);
         CTX_SP(uc) = g_in.sp;
-        CTX_PC(uc) = g_in.pc;
+        CTX_PC(uc) = DIT_STUB;
         CTX_PSTATE(uc) = (CTX_PSTATE(uc) & ~(uint64_t)FLAGS_MASK) | (g_in.nzcv & FLAGS_MASK);
         *ctx_fpsr(uc) = g_in.fpsr;
         *ctx_fpcr(uc) = g_in.fpcr;
@@ -198,6 +202,25 @@ static void on_signal(int sig, siginfo_t *si, void *ctx)
 
 static uint8_t *g_code;
 static uint8_t *g_data;
+static uint32_t *g_stub;
+
+/* macOS ignores PSTATE.DIT in a signal context on return (check/oracle/README.md), so every run enters through this
+ * stub, one page below the code region (no branch target of a generated state lies there): MSR DIT with the state's
+ * bit, and a branch to the first word. */
+static void set_stub(uint64_t to, int dit)
+{
+    if (mprotect(g_stub, STUB_SIZE, PROT_READ | PROT_WRITE))
+        proto_die("mprotect stub rw");
+    g_stub[0] = 0xd503405fu | ((uint32_t)dit << 8);
+    g_stub[1] = 0x14000000u | (uint32_t)(((int64_t)to - (int64_t)(DIT_STUB + 4)) / 4 & 0x03ffffff);
+    if (mprotect(g_stub, STUB_SIZE, PROT_READ | PROT_EXEC))
+        proto_die("mprotect stub rx");
+#if defined(__APPLE__)
+    sys_icache_invalidate(g_stub, 8);
+#else
+    __builtin___clear_cache((char *)g_stub, (char *)g_stub + 8);
+#endif
+}
 
 static void place(const uint32_t *words, unsigned from, unsigned n)
 {
@@ -219,6 +242,7 @@ static int run(void)
 {
     struct itimerval t = {{0, 0}, {0, 50000}}, off = {{0, 0}, {0, 0}};
     g_sig = 0;
+    set_stub(g_in.pc, (g_in.nzcv & DIT_BIT) != 0);
     if (sigsetjmp(g_env, 1) == 0) {
         setitimer(ITIMER_REAL, &t, NULL);
         g_phase = 1;
@@ -268,7 +292,9 @@ int main(void)
 
     g_code = mmap((void *)(uintptr_t)CODE_MAP, CODE_SIZE, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
     g_data = mmap((void *)(uintptr_t)DATA, DATA_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (g_code != (uint8_t *)(uintptr_t)CODE_MAP || g_data != (uint8_t *)(uintptr_t)DATA) {
+    g_stub = mmap((void *)(uintptr_t)DIT_STUB, STUB_SIZE, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (g_code != (uint8_t *)(uintptr_t)CODE_MAP || g_data != (uint8_t *)(uintptr_t)DATA ||
+        g_stub != (uint32_t *)(uintptr_t)DIT_STUB) {
         fprintf(stderr, "harness: could not map the code and data regions at their addresses\n");
         return 1;
     }
