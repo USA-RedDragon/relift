@@ -76,8 +76,10 @@ for b in $list; do
     esac
     if ! (cd "$proj" && rm -f relift.toml && "$relift" import $flags "$out/$b" >import.log 2>&1 && RELIFT_EMIT_TRAMPOLINE=$forced RELIFT_EMIT_COLD=$cold "$relift" build ${RELIFT_BUILD_FLAGS:-} >build.log 2>&1); then
         echo "FAIL $tag: build (see $proj/build.log)"
-        # CI keeps no work folder: the end of the logs is the record.
-        [ -z "${CI:-}" ] || tail -n 30 "$proj/import.log" "$proj/build.log" 2>/dev/null | sed "s/^/    /"
+        # A work folder is often gone by the time someone reads the
+        # failure (CI keeps none, local runs clear it): the end of the
+        # logs is the record.
+        tail -n 30 "$proj/import.log" "$proj/build.log" 2>/dev/null | sed "s/^/    /"
         failed=1
         continue
     fi
