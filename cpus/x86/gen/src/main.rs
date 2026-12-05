@@ -352,13 +352,13 @@ fn flatten(code: &str) -> String {
     if let Some(m) = vmax {
         out.push_str(&format!(
             "    let mut v = vec![relift_ir::Value(0); {}];\n",
-            m + 1
+            (m + 1).next_power_of_two()
         ));
     }
     for (ty, m) in &smax {
         out.push_str(&format!(
             "    let mut s_{ty}: Vec<{ty}> = vec![Default::default(); {}];\n",
-            m + 1
+            (m + 1).next_power_of_two()
         ));
     }
     out.push_str(&body);

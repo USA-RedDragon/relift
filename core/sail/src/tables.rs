@@ -338,11 +338,13 @@ fn starts_stmt(spec: &Spec, t: &str) -> bool {
     t.starts_with("v[") || (spec.state && (t.starts_with("st.set(b,") || t.starts_with("st.used(")))
 }
 
-/// `s` without whitespace and without the trailing comma rustfmt writes
-/// after the last argument of a call it breaks over lines.
+/// `s` without whitespace, without the trailing comma rustfmt writes after
+/// the last argument of a call it breaks over lines, and with a helper's
+/// masked slot (`v[usize::from(i_v[N]) & m_v]`, the same slot for the
+/// power-of-two arrays the templates pass) written as its plain form.
 fn compact(s: &str) -> String {
     let c: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    c.replace(",)", ")")
+    c.replace(",)", ")").replace(")&m_v]", ")]")
 }
 
 /// The table entry of compact statement `s` and whether its slots are a
@@ -630,6 +632,18 @@ mod tests {
         let out = tables(&PLAIN, "f.rs", text).expect("tables");
         assert!(out.contains("    tab::run(b, st, &mut v, &T0);\n}"));
         assert!(out.contains("[Op::Get(1, regs::CF), Op::Set(regs::ZF, 1)];"));
+    }
+
+    #[test]
+    fn a_helper_s_masked_slots_read_as_its_slots() {
+        let spec = Spec {
+            run_at: Some("tab::run_at(b, st, v, i_v, "),
+            ..PLAIN
+        };
+        let text = "use rt::x;\n\npub fn h0(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 2]) {\n    let m_v = v.len().wrapping_sub(1);\n    v[usize::from(i_v[1]) & m_v] = b.not(v[usize::from(i_v[0]) & m_v]);\n    v[usize::from(i_v[0]) & m_v] = b.not(v[usize::from(i_v[1]) & m_v]);\n}\n";
+        let out = tables(&spec, "f.rs", text).expect("tables");
+        assert!(out.contains("    tab::run_at(b, st, v, i_v, &T0);\n}"));
+        assert!(out.contains("[Op::Not(1, 0), Op::Not(0, 1)];"));
     }
 
     #[test]
