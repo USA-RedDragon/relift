@@ -1009,6 +1009,55 @@ TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames) { framegen_r
 
 TEST(framegen_presenter_makes_no_frame_across_a_hitch) { framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000); }
 
+/** @brief Presents one RGB frame on the offscreen window, through rl_window_present_rgb as a CPU-drawn guest does. */
+static int offscreen_rgb_body(void *arg)
+{
+    int *failures = arg;
+    enum { W = 48, H = 24 };
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b && b->open ? b->open("rgb", W, H) : NULL;
+    if (!win || !rl_window_presenter(win)) {
+        printf("    (no Vulkan with headless surfaces: the presenter is not run)\n");
+        if (win)
+            b->close(win);
+        return 0;
+    }
+    static uint8_t rgb[W * H * 3], rgba[W * H * 4];
+    stripes(rgba, W, H, 0);
+    for (size_t i = 0; i < (size_t)W * H; i++)
+        memcpy(rgb + 3 * i, rgba + 4 * i, 3);
+    EXPECT(rl_window_present_rgb(win, rgb, W, H));
+    rl_sleep_ns(200000000);
+    b->close(win);
+    uint32_t w = 0, h = 0;
+    uint8_t *d1 = pc_draw(1, &w, &h);
+    EXPECT(d1 && w == W && h == H);
+    int off = 0;
+    for (size_t i = 0; d1 && i < (size_t)W * H; i++)
+        off += memcmp(d1 + 4 * i, rgba + 4 * i, 3) != 0;
+    printf("    an RGB frame on the offscreen window: captured %d, pixels off %d\n", d1 != NULL, off);
+    EXPECT(off == 0);
+    free(d1);
+    pc_clean();
+    return 0;
+}
+
+TEST(an_rgb_frame_on_the_offscreen_window_reaches_the_presenter)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("present.capture", pc_folder()) == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.filter", "integer") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    int failures = 0;
+    CHECK_EQ(rl_window_main(offscreen_rgb_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
 #ifdef RL_HOST_VIDEO
 static int sdl_body(void *arg)
 {
