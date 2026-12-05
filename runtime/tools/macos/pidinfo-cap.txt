@@ -1,0 +1,9 @@
+-- no tty
+ret 64 pid 60823 ppid 60819 pgid 60819 status 2 comm 'pidinfo' flags 0x404010 uid 501 gid 20 ruid 501 rgid 20 svuid 501 svgid 20 rfu 0
+getsid 60819 getpgrp 60819 isatty0 0
+-- setsid-like: in a new session via script
+^Dret 64 pid 60826 ppid 60824 pgid 60826 status 2 comm 'pidinfo' flags 0x404090 uid 501 gid 20 ruid 501 rgid 20 svuid 501 svgid 20 rfu 0
+getsid 60826 getpgrp 60826 isatty0 1
+-- background in tty session
+^Dret 64 pid 60829 ppid 60827 pgid 60829 status 2 comm 'pidinfo' flags 0x404090 uid 501 gid 20 ruid 501 rgid 20 svuid 501 svgid 20 rfu 0
+getsid 60829 getpgrp 60829 isatty0 1

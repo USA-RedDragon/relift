@@ -97,6 +97,22 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
 /** @brief A fresh port name, the kernel's way (index << 8 | generation 3). */
 uint32_t mac_new_port(void);
 
+/** @brief proc_info (BSD 336): dyld's image list (call 0xf) and PROC_PIDT_SHORTBSDINFO (call 2); others ENOSYS, named. */
+int mac_proc_info(const uint64_t a[8], uint64_t r[2]);
+
+/** @brief The image-list address dyld registered with proc_info call 0xf, or 0. */
+uint64_t mac_dyld_images(void);
+
+/** @brief The pbsi_flags this process reports: LP64, EXEC, IMPORTANCE_DONOR, CONTROLT with a controlling terminal,
+ * TRACED under a debugger (runtime/tools/macos/pidinfo.c). */
+uint32_t mac_shortbsdinfo_flags(void);
+
+/** @brief csrctl (BSD 483): CSR_SYSCALL_CHECK answers EPERM, System Integrity Protection on, as on the Mac. */
+int mac_csrctl(const uint64_t a[8]);
+
+/** @brief crossarch_trap (BSD 38): ENOTSUP, a process that is not translated. */
+int mac_crossarch_trap(void);
+
 /** @brief A Mach trap the layer answers: the xnu name of the trap and its handler. */
 typedef struct mac_trap {
     const char *name;
