@@ -323,6 +323,17 @@ pub fn module(img: &Image) -> Module {
     }
     let functions = pe.runtime_functions();
     for f in &functions {
+        // A chained entry (UNW_FLAG_CHAININFO) describes a fragment of its
+        // parent function: MSVC's hot/cold and shrink-wrap splitting. It is
+        // no entry: the parent's code reaches it, and rooting it cuts the
+        // parent apart (Unity's Mono has 8485 of 19004 entries chained; one
+        // split a jump table from its bounds check).
+        if pe
+            .unwind_info(f.unwind)
+            .is_some_and(|u| u.chained.is_some())
+        {
+            continue;
+        }
         add(base + u64::from(f.begin), RootKind::Unwind, None);
     }
     if let Some(t) = pe.tls() {
@@ -393,6 +404,83 @@ mod tests {
                 len: 5,
                 addr: pe.image_base + 0x30,
             }]
+        );
+    }
+
+    /// A PE with one code section at RVA 0x1000 and two exception entries:
+    /// a function at 0x1000 and a fragment of it at 0x1010 whose unwind
+    /// information is chained to the function's (UNW_FLAG_CHAININFO).
+    fn chained_pe() -> Vec<u8> {
+        let mut f = vec![0u8; 0x600];
+        f[0] = b'M';
+        f[1] = b'Z';
+        f[0x3C] = 0x80;
+        f[0x80..0x84].copy_from_slice(b"PE\0\0");
+        let fh = 0x84;
+        f[fh..fh + 2].copy_from_slice(&pe::MACHINE_AMD64.to_le_bytes());
+        f[fh + 2..fh + 4].copy_from_slice(&1u16.to_le_bytes());
+        f[fh + 16..fh + 18].copy_from_slice(&240u16.to_le_bytes());
+        f[fh + 18..fh + 20].copy_from_slice(&0x22u16.to_le_bytes());
+        let o = fh + 20;
+        f[o..o + 2].copy_from_slice(&0x20Bu16.to_le_bytes());
+        f[o + 24..o + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
+        f[o + 32..o + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[o + 36..o + 40].copy_from_slice(&0x200u32.to_le_bytes());
+        f[o + 56..o + 60].copy_from_slice(&0x2000u32.to_le_bytes());
+        f[o + 60..o + 64].copy_from_slice(&0x200u32.to_le_bytes());
+        f[o + 108..o + 112].copy_from_slice(&16u32.to_le_bytes());
+        // the exception directory (index 3): two entries at RVA 0x1200
+        f[o + 112 + 24..o + 116 + 24].copy_from_slice(&0x1200u32.to_le_bytes());
+        f[o + 116 + 24..o + 120 + 24].copy_from_slice(&24u32.to_le_bytes());
+        let s = o + 240;
+        f[s..s + 5].copy_from_slice(b".text");
+        f[s + 8..s + 12].copy_from_slice(&0x400u32.to_le_bytes());
+        f[s + 12..s + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[s + 16..s + 20].copy_from_slice(&0x400u32.to_le_bytes());
+        f[s + 20..s + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        f[s + 36..s + 40].copy_from_slice(&0x6000_0020u32.to_le_bytes());
+        let at = |rva: u32| 0x200 + (rva - 0x1000) as usize;
+        // code: the function (nops, a jump to the fragment), the fragment (ret)
+        for b in &mut f[at(0x1000)..at(0x1010)] {
+            *b = 0x90;
+        }
+        f[at(0x100B)..at(0x1010)].copy_from_slice(&[0xE9, 0, 0, 0, 0]);
+        f[at(0x1010)] = 0xC3;
+        // unwind info: version 1, no flags, no codes; the chained one has
+        // flags 4 and the parent's RUNTIME_FUNCTION after its (empty) codes
+        f[at(0x1100)] = 0x01;
+        f[at(0x1110)] = 0x01 | (4 << 3);
+        let rf = |f: &mut Vec<u8>, a: usize, b: u32, e: u32, u: u32| {
+            f[a..a + 4].copy_from_slice(&b.to_le_bytes());
+            f[a + 4..a + 8].copy_from_slice(&e.to_le_bytes());
+            f[a + 8..a + 12].copy_from_slice(&u.to_le_bytes());
+        };
+        rf(&mut f, at(0x1114), 0x1000, 0x1010, 0x1100);
+        rf(&mut f, at(0x1200), 0x1000, 0x1010, 0x1100);
+        rf(&mut f, at(0x1200) + 12, 0x1010, 0x1011, 0x1110);
+        f
+    }
+
+    #[test]
+    fn a_chained_exception_entry_is_no_function_root() {
+        let img = Image::parse("chained.dll", chained_pe()).expect("parses");
+        let rf = img.pe.runtime_functions();
+        assert_eq!(rf.len(), 2, "the fixture has two exception entries");
+        assert!(
+            img.pe
+                .unwind_info(rf[1].unwind)
+                .and_then(|u| u.chained)
+                .is_some(),
+            "the second entry is chained"
+        );
+        let roots: Vec<u64> = module(&img).roots.iter().map(|r| r.addr).collect();
+        assert!(
+            roots.contains(&0x1_4000_1000),
+            "the function is a root: {roots:x?}"
+        );
+        assert!(
+            !roots.contains(&0x1_4000_1010),
+            "the fragment is not: {roots:x?}"
         );
     }
 
