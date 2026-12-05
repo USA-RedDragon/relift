@@ -60,6 +60,7 @@ relift-linux = { path = "guests/linux/guest" }
 relift-linux-thunkgen = { path = "guests/linux/thunkgen" }
 relift-windows = { path = "guests/windows/guest" }
 relift-n64 = { path = "guests/n64/guest" }
+relift-ps1 = { path = "guests/ps1/guest" }
 relift-n64-analyze = { path = "guests/n64/analyze" }
 relift-n64-formats = { path = "guests/n64/formats" }
 relift-n64-tools = { path = "guests/n64/tools" }

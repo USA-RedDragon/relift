@@ -105,11 +105,10 @@ impl Profile for St {
 }
 
 /// Where the twins of a program's code are. A twin is the copy of an
-/// instruction that runs with a load of one register in flight; it sits at
-/// the instruction's address moved up by its register's slot, so that one
-/// dispatch table covers code and twins. The code is `span` bytes from
-/// `lo`; the twins of the register at index `k` of `regs` start at
-/// `TWIN_BASE + k * span`.
+/// instruction that runs with a load of one register in flight. The code is
+/// `span` bytes from `lo`; the twins of the register at index `k` of `regs`
+/// are the same bytes `(k + 1) * span` above, so one dispatch table and one
+/// module image cover code and twins.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Twins {
     /// The registers that have twins.
@@ -119,10 +118,6 @@ pub struct Twins {
     /// The bytes of code, a multiple of 4.
     pub span: u32,
 }
-
-/// The first address of the twins' space: the RAM mirror above the first
-/// 2 MiB, where no program of the console keeps code.
-pub const TWIN_BASE: u32 = 0x8020_0000;
 
 impl Twins {
     /// No twins, for code at `lo` and `span` bytes long.
@@ -140,7 +135,7 @@ impl Twins {
     }
 
     fn offset(&self, k: u32) -> u32 {
-        TWIN_BASE + k * self.span - self.lo
+        (k + 1) * self.span
     }
 
     /// The address of the twin of the instruction at `pc` for a load of
@@ -155,28 +150,13 @@ impl Twins {
     /// the load in flight when `pc` is a twin's.
     #[must_use]
     pub fn resolve(&self, pc: u32) -> (u32, Option<u8>) {
-        let d = pc.wrapping_sub(TWIN_BASE);
-        if self.span != 0 && d < self.span * self.regs.len() as u32 {
+        let d = pc.wrapping_sub(self.lo);
+        if self.span != 0 && d >= self.span && d < self.span * (self.regs.len() as u32 + 1) {
             let k = d / self.span;
-            return (self.lo + d % self.span, Some(self.regs[k as usize]));
+            return (self.lo + d % self.span, Some(self.regs[k as usize - 1]));
         }
         (pc, None)
     }
-}
-
-/// Lifts the instruction `word` at `pc`; when it has a delay slot, `slot`
-/// (the word at `pc + 4`) is lifted into the same block. Addresses are 32
-/// bits. No load is in flight when the block starts, and a load the block
-/// leaves in flight stays in `LoadReg` and `LoadVal`.
-pub fn lift(pc: u32, word: u32, slot: u32) -> Result<Lifted, LiftError> {
-    lift_with(St::new(u64::from(pc)), pc, word, slot)
-}
-
-/// [`lift`] for a block entered with a load of general register `reg` (1
-/// to 31) in flight: its value is in `LoadVal`, and the block applies it
-/// after its first instruction.
-pub fn lift_pending(pc: u32, word: u32, slot: u32, reg: u8) -> Result<Lifted, LiftError> {
-    lift_with(St::with_pending(u64::from(pc), reg), pc, word, slot)
 }
 
 /// The block at `pc` (an instruction's address, or its twin's) of a program
