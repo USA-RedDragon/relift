@@ -5,6 +5,11 @@
 //! from 0 to [`crate::LS_SIZE`]: the runtime runs the block with the
 //! SPU thread's local store as its memory, so an access is the SPU's own
 //! 16-byte aligned quadword, big-endian.
+//!
+//! The block's exit is the branch the template recorded (a known target, a
+//! computed one, or either under a condition), a trap for `stop` and
+//! `stopd`, or the next instruction. `brsl`, `brasl` and `bisl` are calls;
+//! `bi` through r0, the ABI's link register, is a return.
 
 mod generated;
 pub mod rt;
@@ -15,13 +20,41 @@ use relift_ir::{Block, Builder, Exit, Flow, Next, Width};
 
 use crate::decode::{DecodeError, Encoding, decode};
 use crate::regs;
-use rt::St;
+use rt::{St, Target};
+
+/// The trap code of `stop` and `stopd`: `STOP | signal`, where the signal
+/// is the instruction's 14-bit stop and signal type, or [`STOPD`] for
+/// `stopd`. The SPU stops after the instruction.
+pub const STOP: u32 = 0x1_0000;
+
+/// The signal of `stopd` within [`STOP`]'s trap code, apart from every
+/// stop and signal type.
+pub const STOPD: u32 = 0x4000;
+
+/// The guard code of a halt instruction whose condition holds: the SPU
+/// stops at the instruction.
+pub const HALT: u32 = 0x300;
+
+/// `spu.rdch(ca: u8) -> u128`: reads channel `ca` (may wait).
+pub const RDCH: &str = "spu.rdch";
+/// `spu.wrch(ca: u8, v: u128)`: writes channel `ca` (may wait).
+pub const WRCH: &str = "spu.wrch";
+/// `spu.rchcnt(ca: u8) -> u32`: the count of channel `ca`.
+pub const RCHCNT: &str = "spu.rchcnt";
+/// `spu.ext_cond() -> u1`: 1 when an SPU event is pending (`bisled`).
+pub const EXT_COND: &str = "spu.ext_cond";
+/// `spu.set_interrupts(taken: u8, enable: u8)`: when `taken` is 1,
+/// enables (1) or disables (0) interrupts at the branch target.
+pub const SET_INTERRUPTS: &str = "spu.set_interrupts";
 
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {
     /// The word did not decode.
     Decode(DecodeError),
+    /// The model leaves the encoding undefined (an indirect branch with
+    /// both E and D set).
+    Undefined(Encoding),
     /// A combination the templates cannot express.
     Unsupported(Encoding),
     /// The template did something the lifter cannot express.
@@ -32,6 +65,7 @@ impl fmt::Display for LiftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LiftError::Decode(e) => e.fmt(f),
+            LiftError::Undefined(e) => write!(f, "{e:?} with these fields is undefined"),
             LiftError::Unsupported(e) => write!(f, "{e:?} with these fields is not lifted"),
             LiftError::Cut(what) => write!(f, "{what} is not lifted"),
         }
@@ -72,9 +106,42 @@ pub fn lift_word(word: u32, pc: u32) -> Result<Lifted, LiftError> {
         return Err(LiftError::Cut(e));
     }
     let after = u64::from(pc.wrapping_add(4) & (crate::LS_SIZE - 1));
-    let exit = Exit {
-        next: Next::Const(after),
-        flow: Flow::Jump,
+    let exit = if let Some(sig) = st.stop {
+        Exit {
+            next: Next::Const(after),
+            flow: Flow::Trap(STOP | sig),
+        }
+    } else {
+        match st.branch {
+            None => Exit {
+                next: Next::Const(after),
+                flow: Flow::Jump,
+            },
+            Some((t, g)) => {
+                let next = match (t, g) {
+                    (Target::Const(c), None) => Next::Const(u64::from(c)),
+                    (Target::Dynamic(v), None) => Next::Dynamic(b.zext(v, Width::W64)),
+                    (Target::Const(c), Some(g)) => Next::Select {
+                        cond: g,
+                        taken: u64::from(c),
+                        not_taken: after,
+                    },
+                    (Target::Dynamic(v), Some(g)) => {
+                        let v = b.zext(v, Width::W64);
+                        let n = b.konst(Width::W64, u128::from(after));
+                        Next::Dynamic(b.select(g, v, n))
+                    }
+                };
+                let call = matches!(enc, Encoding::Brsl | Encoding::Brasl | Encoding::Bisl);
+                let ret = enc == Encoding::Bi && (word >> 7) & 0x7F == 0;
+                let flow = match g {
+                    None if call => Flow::Call { ret: after },
+                    None if ret => Flow::Return,
+                    _ => Flow::Jump,
+                };
+                Exit { next, flow }
+            }
+        }
     };
     let block = relift_ir::dce(&relift_ir::simplify(&b.finish(4, exit)));
     Ok(Lifted {

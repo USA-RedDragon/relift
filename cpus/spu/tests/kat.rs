@@ -5,7 +5,11 @@
 //! transfer language, independently of the Sail model, over random and
 //! edge-case operands.
 
+use relift_cpu_spu::lift::{
+    EXT_COND, HALT, LiftError, RCHCNT, RDCH, SET_INTERRUPTS, STOP, STOPD, WRCH,
+};
 use relift_cpu_spu::{Encoding, decode, lift_word, regs};
+use relift_ir::Flow;
 use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
 
 struct NoIntrinsics;
@@ -13,6 +17,26 @@ struct NoIntrinsics;
 impl Intrinsics for NoIntrinsics {
     fn call(&mut self, name: &'static str, _a: &[u128]) -> Result<u128, Error> {
         Err(Error::UnknownIntrinsic(name))
+    }
+}
+
+/// The channel interface as a test sees it: every call recorded.
+#[derive(Default)]
+struct Channels {
+    calls: Vec<(&'static str, Vec<u128>)>,
+    event: bool,
+}
+
+impl Intrinsics for Channels {
+    fn call(&mut self, name: &'static str, a: &[u128]) -> Result<u128, Error> {
+        self.calls.push((name, a.to_vec()));
+        Ok(match name {
+            RDCH => 0xAAAA_0000_0000_0000_0000_0000_0000_0000 | a[0],
+            RCHCNT => 0x40 + a[0],
+            EXT_COND => u128::from(self.event),
+            WRCH | SET_INTERRUPTS => 0,
+            _ => return Err(Error::UnknownIntrinsic(name)),
+        })
     }
 }
 
@@ -52,11 +76,15 @@ impl Spu {
 
     /// Runs `word` at `pc`; gives the next PC.
     fn run(&mut self, word: u32, pc: u32) -> u64 {
+        self.exit(word, pc, &mut NoIntrinsics).0
+    }
+
+    /// Runs `word` at `pc` with `rt`; gives the next PC and the exit kind.
+    fn exit(&mut self, word: u32, pc: u32, rt: &mut dyn Intrinsics) -> (u64, Flow) {
         let l = lift_word(word, pc).unwrap_or_else(|e| panic!("{word:#010x}: {e}"));
         l.block.verify().expect("verifies");
-        interp::run(&l.block, &mut self.st, &mut self.mem, &mut NoIntrinsics)
-            .expect("runs")
-            .next
+        let o = interp::run(&l.block, &mut self.st, &mut self.mem, rt).expect("runs");
+        (o.next, o.flow)
     }
 }
 
@@ -492,6 +520,34 @@ fn reference(enc: Encoding, imm: u32, a: u128, bb: u128, c: u128, t: u128) -> Op
         E::Rotqbyi => rot_q_bytes(a, i7 & 0xF),
         E::Rotqmbii => a >> (0u32.wrapping_sub(i7) & 7),
         E::Rotqmbyi => shr_q_bytes(a, 0u32.wrapping_sub(i7) & 0x1F),
+        E::Ceqb => bw(|x, y| if x == y { 0xFF } else { 0 }, None),
+        E::Ceqh => hw(|x, y| if x == y { 0xFFFF } else { 0 }, None),
+        E::Ceq => ww(|x, y| if x == y { u32::MAX } else { 0 }, None),
+        E::Cgtb => bw(|x, y| if x as i8 > y as i8 { 0xFF } else { 0 }, None),
+        E::Cgth => hw(|x, y| if x as i16 > y as i16 { 0xFFFF } else { 0 }, None),
+        E::Cgt => ww(|x, y| if x as i32 > y as i32 { u32::MAX } else { 0 }, None),
+        E::Clgtb => bw(|x, y| if x > y { 0xFF } else { 0 }, None),
+        E::Clgth => hw(|x, y| if x > y { 0xFFFF } else { 0 }, None),
+        E::Clgt => ww(|x, y| if x > y { u32::MAX } else { 0 }, None),
+        // The byte immediates take I10's low 8 bits (ISA page 157).
+        E::Ceqbi => bw(|x, y| if x == y { 0xFF } else { 0 }, Some(i10 as u8)),
+        E::Ceqhi => hw(|x, y| if x == y { 0xFFFF } else { 0 }, Some(i10 as u16)),
+        E::Ceqi => ww(|x, y| if x == y { u32::MAX } else { 0 }, Some(i10)),
+        E::Cgtbi => bw(
+            |x, y| if x as i8 > y as i8 { 0xFF } else { 0 },
+            Some(i10 as u8),
+        ),
+        E::Cgthi => hw(
+            |x, y| if x as i16 > y as i16 { 0xFFFF } else { 0 },
+            Some(i10 as u16),
+        ),
+        E::Cgti => ww(
+            |x, y| if x as i32 > y as i32 { u32::MAX } else { 0 },
+            Some(i10),
+        ),
+        E::Clgtbi => bw(|x, y| if x > y { 0xFF } else { 0 }, Some(i10 as u8)),
+        E::Clgthi => hw(|x, y| if x > y { 0xFFFF } else { 0 }, Some(i10 as u16)),
+        E::Clgti => ww(|x, y| if x > y { u32::MAX } else { 0 }, Some(i10)),
         _ => return None,
     })
 }
@@ -568,13 +624,248 @@ fn every_register_instruction_matches_the_isa() {
         }
         checked += 1;
     }
-    // The memory and constant forms have their own tests above.
+    // The memory, constant, branch, halt, hint, control and channel forms
+    // have their own tests.
     for (enc, class) in &skipped {
         assert!(
-            matches!(*class, "ldst" | "const"),
+            matches!(
+                *class,
+                "ldst" | "const" | "branch" | "halt" | "hint" | "control" | "channel"
+            ),
             "{enc:?} ({class}) has no reference"
         );
     }
-    assert_eq!(checked + skipped.len(), 112);
-    assert_eq!(skipped.len(), 14);
+    assert_eq!(checked + skipped.len(), 166);
+    assert_eq!(checked, 116);
+}
+// Branches, halts, stops and channels (ISA chapters 7, 8, 10 and 11).
+
+fn pref(x: u32) -> u128 {
+    u128::from(x) << 96
+}
+
+#[test]
+fn relative_and_absolute_branches() {
+    let mut s = Spu::new();
+    // br +8 words from 0x100; br -1 word from 0 wraps to the top of LS.
+    assert_eq!(
+        s.exit(ri16(0b001100100, 8, 0), 0x100, &mut NoIntrinsics),
+        (0x120, Flow::Jump)
+    );
+    assert_eq!(
+        s.exit(ri16(0b001100100, 0xFFFF, 0), 0, &mut NoIntrinsics).0,
+        0x3_FFFC
+    );
+    // bra: I16 || 0b00 sign-extended, masked by LSLR.
+    assert_eq!(s.run(ri16(0b001100000, 0x0400, 0), 0x500), 0x1000);
+    assert_eq!(s.run(ri16(0b001100000, 0xFFFF, 0), 0x500), 0x3_FFFC);
+    // brsl: link in RT's preferred slot, the rest zero; a call.
+    s.set(0, u128::MAX);
+    assert_eq!(
+        s.exit(ri16(0b001100110, 0x10, 0), 0x200, &mut NoIntrinsics),
+        (0x240, Flow::Call { ret: 0x204 })
+    );
+    assert_eq!(s.r(0), pref(0x204));
+    // brasl from the last word: the link wraps to 0.
+    assert_eq!(
+        s.exit(ri16(0b001100010, 0x40, 9), 0x3_FFFC, &mut NoIntrinsics),
+        (0x100, Flow::Call { ret: 0 })
+    );
+    assert_eq!(s.r(9), 0);
+}
+
+#[test]
+fn conditional_branches_test_the_preferred_slot() {
+    // brz, brnz on the word; brhz, brhnz on its rightmost halfword.
+    let cases: &[(u32, u128, bool)] = &[
+        (0b001000000, 0, true),
+        (0b001000000, pref(1), false),
+        (0b001000000, 1, true), // only the preferred slot counts
+        (0b001000010, pref(0x8000_0000), true),
+        (0b001000010, 0, false),
+        (0b001000100, pref(0x1234_0000), true),
+        (0b001000100, pref(0x0000_0001), false),
+        (0b001000110, pref(0x0000_8000), true),
+        (0b001000110, pref(0xFFFF_0000), false),
+    ];
+    for &(op, rt, taken) in cases {
+        let mut s = Spu::new();
+        s.set(7, rt);
+        let want = if taken { 0x80 } else { 0x104 };
+        assert_eq!(
+            s.run(ri16(op, 0xFFE0, 7), 0x100),
+            want,
+            "op {op:#b} rt {rt:#x}"
+        );
+    }
+}
+
+#[test]
+fn indirect_branches() {
+    let bi = |op: u32, de: u32, ra: u8, rt: u8| {
+        (op << 21) | (de << 18) | (u32::from(ra) << 7) | u32::from(rt)
+    };
+    let mut s = Spu::new();
+    // bi: RA's preferred slot, word aligned, in local store.
+    s.set(3, pref(0x0004_1237));
+    assert_eq!(
+        s.exit(bi(0b00110101000, 0, 3, 0), 0x100, &mut NoIntrinsics),
+        (0x1234, Flow::Jump)
+    );
+    // bi through r0 is a return.
+    s.set(0, pref(0x400));
+    assert_eq!(
+        s.exit(bi(0b00110101000, 0, 0, 0), 0x100, &mut NoIntrinsics),
+        (0x400, Flow::Return)
+    );
+    // bisl: a call with the link.
+    assert_eq!(
+        s.exit(bi(0b00110101001, 0, 3, 5), 0x100, &mut NoIntrinsics),
+        (0x1234, Flow::Call { ret: 0x104 })
+    );
+    assert_eq!(s.r(5), pref(0x104));
+    // biz, binz, bihz, bihnz.
+    for (op, rt, taken) in [
+        (0b00100101000u32, 0u128, true),
+        (0b00100101000, pref(5), false),
+        (0b00100101001, pref(5), true),
+        (0b00100101010, pref(0x5_0000), true),
+        (0b00100101011, pref(0x5_0000), false),
+    ] {
+        s.set(6, rt);
+        let want = if taken { 0x1234 } else { 0x104 };
+        assert_eq!(s.run(bi(op, 0, 3, 6), 0x100), want, "op {op:#b}");
+    }
+    // E enables and D disables interrupts at the target, when taken.
+    let mut ch = Channels::default();
+    s.set(6, 0);
+    s.exit(bi(0b00100101000, 0b001, 3, 6), 0x100, &mut ch);
+    s.exit(bi(0b00110101000, 0b010, 3, 0), 0x100, &mut ch);
+    assert_eq!(
+        ch.calls,
+        vec![(SET_INTERRUPTS, vec![1, 1]), (SET_INTERRUPTS, vec![1, 0])]
+    );
+    // E and D both set is reserved.
+    assert!(matches!(
+        lift_word(bi(0b00110101000, 0b011, 3, 0), 0),
+        Err(LiftError::Undefined(Encoding::Bi))
+    ));
+}
+
+#[test]
+fn bisled_takes_the_branch_on_an_event() {
+    let w = (0b00110101011u32 << 21) | (3 << 7) | 4;
+    for event in [false, true] {
+        let mut s = Spu::new();
+        s.set(3, pref(0x2000));
+        let mut ch = Channels {
+            event,
+            ..Channels::default()
+        };
+        let (next, _) = s.exit(w, 0x300, &mut ch);
+        assert_eq!(next, if event { 0x2000 } else { 0x304 });
+        assert_eq!(s.r(4), pref(0x304), "the link is written either way");
+    }
+}
+
+#[test]
+fn iret_returns_to_srr0() {
+    let mut s = Spu::new();
+    s.st.regs[regs::SRR0.index()] = 0x1230;
+    assert_eq!(s.run(0b00110101010 << 21, 0x100), 0x1230);
+}
+
+#[test]
+fn halts_stop_at_the_instruction_when_the_condition_holds() {
+    // heq, hgt (signed), hlgt (unsigned) on the preferred slots; heqi,
+    // hgti, hlgti against I10. RT is a false target.
+    let cases: &[(u32, u128, u128, bool)] = &[
+        (rr(0b01111011000, 4, 3, 9), pref(7), pref(7), true),
+        (rr(0b01111011000, 4, 3, 9), pref(7), pref(8), false),
+        (
+            rr(0b01001011000, 4, 3, 9),
+            pref(0xFFFF_FFFF),
+            pref(1),
+            false,
+        ),
+        (rr(0b01011011000, 4, 3, 9), pref(0xFFFF_FFFF), pref(1), true),
+        (ri10(0b01111111, 0x3FF, 3, 9), pref(0xFFFF_FFFF), 0, true),
+        (ri10(0b01001111, 0x3FF, 3, 9), pref(0), 0, true),
+        (ri10(0b01011111, 0x3FF, 3, 9), pref(0), 0, false),
+    ];
+    for &(w, a, b, halts) in cases {
+        let mut s = Spu::new();
+        s.set(3, a);
+        s.set(4, b);
+        s.set(9, 0x55);
+        let (next, flow) = s.exit(w, 0x100, &mut NoIntrinsics);
+        if halts {
+            assert_eq!((next, flow), (0x100, Flow::Trap(HALT)), "{w:#010x}");
+        } else {
+            assert_eq!((next, flow), (0x104, Flow::Jump), "{w:#010x}");
+        }
+        assert_eq!(s.r(9), 0x55);
+    }
+}
+
+#[test]
+fn stops_trap_after_the_instruction_with_the_signal() {
+    let mut s = Spu::new();
+    assert_eq!(
+        s.exit(0x2000, 0x100, &mut NoIntrinsics),
+        (0x104, Flow::Trap(STOP | 0x2000))
+    );
+    assert_eq!(
+        s.exit(0x3FFF, 0x3_FFFC, &mut NoIntrinsics),
+        (0, Flow::Trap(STOP | 0x3FFF))
+    );
+    assert_eq!(
+        s.exit(0b00101000000 << 21, 0x100, &mut NoIntrinsics),
+        (0x104, Flow::Trap(STOP | STOPD))
+    );
+}
+
+#[test]
+fn hints_nops_and_sprs_change_nothing_but_mfspr() {
+    let mut s = Spu::new();
+    for r in 0..128 {
+        s.set(r, u128::from(r) * 0x0101_0101_0101_0101);
+    }
+    let before = s.st.regs.clone();
+    for w in [
+        (0b00110101100u32 << 21) | 0x1_FFFF, // hbr
+        (0b0001000 << 25) | 0x1FF_FFFF,      // hbra
+        (0b0001001 << 25) | 0x1FF_FFFF,      // hbrr
+        0b00000000001 << 21,                 // lnop
+        0b01000000001 << 21,                 // nop
+        0b00000000010 << 21,                 // sync
+        0b00000000011 << 21,                 // dsync
+        (0b00100001100 << 21) | 5,           // mtspr
+    ] {
+        assert_eq!(s.run(w, 0x100), 0x104, "{w:#010x}");
+    }
+    assert_eq!(s.st.regs, before);
+    // mfspr gives zero: the Cell BE's SPU defines no SPRs.
+    s.run((0b00000001100 << 21) | (3 << 7) | 5, 0x100);
+    assert_eq!(s.r(5), 0);
+}
+
+#[test]
+fn channel_instructions_call_the_runtime() {
+    let mut s = Spu::new();
+    let mut ch = Channels::default();
+    s.set(8, 0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00);
+    s.exit((0b00000001101 << 21) | (29 << 7) | 4, 0, &mut ch); // rdch $4, 29
+    assert_eq!(s.r(4), 0xAAAA_0000_0000_0000_0000_0000_0000_001D);
+    s.exit((0b00000001111 << 21) | (21 << 7) | 5, 0, &mut ch); // rchcnt $5, 21
+    assert_eq!(s.r(5), pref(0x40 + 21));
+    s.exit((0b00100001101 << 21) | (28 << 7) | 8, 0, &mut ch); // wrch 28, $8
+    assert_eq!(
+        ch.calls,
+        vec![
+            (RDCH, vec![29]),
+            (RCHCNT, vec![21]),
+            (WRCH, vec![28, 0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00]),
+        ]
+    );
 }

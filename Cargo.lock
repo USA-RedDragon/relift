@@ -1287,6 +1287,7 @@ dependencies = [
 name = "relift-cpu-spu-gen"
 version = "0.1.0"
 dependencies = [
+ "relift-cpu-spu",
  "relift-sail",
 ]
 

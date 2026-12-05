@@ -539,11 +539,3 @@ function clause execute (QShiftI(I7, RA, RT, op)) = {
   let c : bits(32) = EXTS(I7);
   wGPR(RT, QOp(op, rGPR(RA), c))
 }
-
-/* Decode and execute one word (relift's driver, not part of the ISA). */
-
-val spu_run : option(ast) -> unit
-function spu_run(x) = match x {
-  Some(a) => execute(a),
-  None() => throw(Error_Undefined())
-}

@@ -1,6 +1,7 @@
-//! The SPU register file: the 128 registers `r0` to `r127` of 128 bits.
-//! The PC is not a slot: a block's exit gives it. Channels, the MFC and
-//! the floating-point status register are the runtime's.
+//! The SPU register file: the 128 registers `r0` to `r127` of 128 bits and
+//! SRR0, the interrupt return address. The PC is not a slot: a block's exit
+//! gives it. Channels, the MFC and the floating-point status register are
+//! the runtime's.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -9,7 +10,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 128] = [
+pub static DECLS: [RegDecl; 129] = [
     decl("r0", Width::W128),
     decl("r1", Width::W128),
     decl("r2", Width::W128),
@@ -138,6 +139,7 @@ pub static DECLS: [RegDecl; 128] = [
     decl("r125", Width::W128),
     decl("r126", Width::W128),
     decl("r127", Width::W128),
+    decl("srr0", Width::W32),
 ];
 
 /// The register file.
@@ -150,3 +152,5 @@ pub fn gpr(n: u8) -> Reg {
     assert!(n < 128, "r{n} is not an SPU register");
     Reg(u16::from(n))
 }
+/// The interrupt return address.
+pub const SRR0: Reg = Reg(128);
