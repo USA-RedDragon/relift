@@ -12,12 +12,17 @@ conversions and moves, and what an enabled invalid or zero-divide
 exception leaves unwritten. The IEEE arithmetic of finite operands, rounded
 once in FPSCR's rounding mode, is the cut `FpCore` (`cpus/ppc/src/fpcore.rs`).
 
-Not modeled: enabled overflow and underflow (OE, UE) and non-IEEE mode
-(NI), which leave through `FpSlow` before any effect; the program
-interrupt of an enabled exception (MSR FE0 and FE1 are 0 in user code);
-`fres` and `frsqrte` (their estimates are tables of each CPU), with the
-paired singles. Results the ISA leaves undefined come from the profile
-through `Impl64` (the high word of `fctiw` and `mffs`).
+Enabled overflow and underflow (OE, UE) give the ISA's exponent-adjusted
+results and non-IEEE mode (NI) flushes tiny results to zero, in the core
+(`FpCtl` passes the bits; `cpus/ppc/src/fpcore.rs` says what each does).
+NI is the 750's (Dolphin's hardware test `cputest/ni.cpp`); Xenon is taken
+to flush the same way, not yet checked. The program interrupt of an
+enabled exception is not modeled (MSR FE0 and FE1 are 0 in user code).
+`fres` and `frsqrte` take their estimates from each CPU's tables in the
+core; where no source gives a CPU's value (`FpCore` bit 68) the
+instruction leaves through `FpUnknown`. Results the ISA leaves undefined
+come from the profile through `Impl64` (the high word of `fctiw` and
+`mffs`).
 
 Bit 11 of FPSCR is reserved and reads 0: the FPSCR moves never set it
 (Dolphin's FPSCR mask, from its hardware tests; QEMU does the same).
@@ -116,14 +121,6 @@ function FpCR1() = {
   wCRField(0b001, f[31 .. 28])
 }
 
-/* Leaves for the runtime's slow path when FPSCR asks for what the model
-   does not cover: enabled overflow or underflow, or non-IEEE mode. */
-val FpCheck : unit -> unit
-function FpCheck() = {
-  let f : bits(32) = FPSCR;
-  if and_vec(f, 0x00000064) != zeros(32) then FpSlow()
-}
-
 /* Ends an arithmetic instruction: `exc` are the exceptions it raises,
    `fr` and `fi` the rounding outcome. An invalid operation with VE = 1 or
    a zero divide with ZE = 1 leaves FRT and FPRF unchanged and clears FR
@@ -144,11 +141,12 @@ function FpCommit(FRT, res, exc, fr, fi, single, Rc) = {
   if Rc == 0b1 then FpCR1()
 }
 
-/* The rounding control of the core: RN, and single precision. */
-val FpCtl : bool -> bits(3)
+/* The control of the core: RN, single precision, OE, UE, NI and the CPU's
+   estimate tables (Xenon's or the 750's). */
+val FpCtl : bool -> bits(7)
 function FpCtl(single) = {
   let f : bits(32) = FPSCR;
-  Bit(single) @ f[1 .. 0]
+  Impl64 @ f[2 .. 2] @ f[5 .. 5] @ f[6 .. 6] @ Bit(single) @ f[1 .. 0]
 }
 
 /* The overflow and underflow bits of a core result. */
@@ -162,7 +160,6 @@ function FpNegIf(x, n) = if n then FpNeg(x) else x
 /* Add or subtract: a + b, or a - b when `sub`. */
 val FpAddSub : (bits(5), bits(5), bits(5), bool, bool, bits(1)) -> unit
 function FpAddSub(FRT, FRA, FRB, sub, single, Rc) = {
-  FpCheck();
   let a : bits(64) = rFPR(FRA);
   let b : bits(64) = rFPR(FRB);
   let bs : bits(64) = if sub then FpNeg(b) else b;
@@ -180,7 +177,6 @@ function FpAddSub(FRT, FRA, FRB, sub, single, Rc) = {
 
 val FpMul : (bits(5), bits(5), bits(5), bool, bits(1)) -> unit
 function FpMul(FRT, FRA, FRC, single, Rc) = {
-  FpCheck();
   let a : bits(64) = rFPR(FRA);
   let c : bits(64) = rFPR(FRC);
   let core : bits(69) = FpCore(0x2, a, zeros(64), c, FpCtl(single));
@@ -197,7 +193,6 @@ function FpMul(FRT, FRA, FRC, single, Rc) = {
 
 val FpDiv : (bits(5), bits(5), bits(5), bool, bits(1)) -> unit
 function FpDiv(FRT, FRA, FRB, single, Rc) = {
-  FpCheck();
   let a : bits(64) = rFPR(FRA);
   let b : bits(64) = rFPR(FRB);
   let core : bits(69) = FpCore(0x3, a, b, zeros(64), FpCtl(single));
@@ -218,7 +213,6 @@ function FpDiv(FRT, FRA, FRB, single, Rc) = {
 
 val FpSqrt : (bits(5), bits(5), bool, bits(1)) -> unit
 function FpSqrt(FRT, FRB, single, Rc) = {
-  FpCheck();
   let b : bits(64) = rFPR(FRB);
   let core : bits(69) = FpCore(0x4, zeros(64), b, zeros(64), FpCtl(single));
   let snan : bool = FpIsSNaN(b);
@@ -235,7 +229,6 @@ function FpSqrt(FRT, FRB, single, Rc) = {
    its sign). */
 val FpMulAdd : (bits(5), bits(5), bits(5), bits(5), bool, bool, bool, bits(1)) -> unit
 function FpMulAdd(FRT, FRA, FRB, FRC, sub, neg, single, Rc) = {
-  FpCheck();
   let a : bits(64) = rFPR(FRA);
   let b : bits(64) = rFPR(FRB);
   let c : bits(64) = rFPR(FRC);
@@ -260,7 +253,6 @@ function FpMulAdd(FRT, FRA, FRB, FRC, sub, neg, single, Rc) = {
 /* frsp: FRB rounded to single precision. */
 val FpRoundSingle : (bits(5), bits(5), bits(1)) -> unit
 function FpRoundSingle(FRT, FRB, Rc) = {
-  FpCheck();
   let b : bits(64) = rFPR(FRB);
   let core : bits(69) = FpCore(0x7, zeros(64), b, zeros(64), FpCtl(true));
   let exc : bits(32) = if FpIsSNaN(b) then FPSCR_VXSNAN else zeros(32);
@@ -277,11 +269,10 @@ function FpRoundSingle(FRT, FRB, Rc) = {
    hardware tests). */
 val FpToInt : (bits(5), bits(5), bool, bool, bits(1)) -> unit
 function FpToInt(FRT, FRB, wide, zero, Rc) = {
-  FpCheck();
   let b : bits(64) = rFPR(FRB);
   let f : bits(32) = FPSCR;
   let rn : bits(2) = if zero then 0b01 else f[1 .. 0];
-  let core : bits(69) = FpCore(if wide then 0x9 else 0x8, zeros(64), b, zeros(64), 0b0 @ rn);
+  let core : bits(69) = FpCore(if wide then 0x9 else 0x8, zeros(64), b, zeros(64), 0b00000 @ rn);
   let nan : bool = FpIsNaN(b);
   let cvi : bool = nan | core[68] == bitone;
   let exc : bits(32) =
@@ -306,7 +297,6 @@ function FpToInt(FRT, FRB, wide, zero, Rc) = {
 /* fcfid: the 64-bit integer FRB to double. */
 val FpFromInt : (bits(5), bits(5), bits(1)) -> unit
 function FpFromInt(FRT, FRB, Rc) = {
-  FpCheck();
   let core : bits(69) = FpCore(0xA, zeros(64), rFPR(FRB), zeros(64), FpCtl(false));
   FpCommit(FRT, core[63 .. 0], zeros(32), core[65 .. 65], core[64 .. 64], false, Rc)
 }
@@ -377,6 +367,54 @@ function FpSingle(x) = {
     let m : bits(53) = shift_bits_right(sig, n);
     x[63 .. 63] @ 0x00 @ m[52 .. 30]
   }
+}
+
+
+/* fres and frsqrte: special operands by the ISA and the 750 (Dolphin's
+   interpreter and hardware tests; a NaN keeps its double payload, quieted);
+   a finite operand's
+   estimate from the core. FR and FI are cleared for special operands and
+   left unchanged otherwise, as the 750 does. */
+val FpEstCommit : (bits(5), bits(64), bits(32), bool, bool, bits(1)) -> unit
+function FpEstCommit(FRT, res, exc, clear, single, Rc) = {
+  let f : bits(32) = FPSCR;
+  let vx : bool = and_vec(exc, FPSCR_VXALL) != zeros(32);
+  let zx : bool = and_vec(exc, FPSCR_ZX) != zeros(32);
+  let keep : bool = (vx & f[7] == bitone) | (zx & f[4] == bitone);
+  let g : bits(32) = FpscrRaise(f, exc);
+  let frfi : bits(2) = if clear then 0b00 else g[18 .. 17];
+  let fprf : bits(5) = if keep then g[16 .. 12] else FpClass(res, single);
+  FPSCR = g[31 .. 19] @ frfi @ fprf @ g[11 .. 0];
+  if not_bool(keep) then wFPR(FRT, res);
+  if Rc == 0b1 then FpCR1()
+}
+
+val FpRecipEst : (bits(5), bits(5), bits(1)) -> unit
+function FpRecipEst(FRT, FRB, Rc) = {
+  let b : bits(64) = rFPR(FRB);
+  let core : bits(69) = FpCore(0xB, zeros(64), b, zeros(64), FpCtl(true));
+  let special : bool = FpIsZero(b) | FpIsNaN(b) | FpIsInf(b);
+  if not_bool(special) & core[68] == bitone then FpUnknown();
+  if FpIsZero(b) then FpEstCommit(FRT, b[63 .. 63] @ 0x7FF0000000000000[62 .. 0], FPSCR_ZX, true, true, Rc)
+  else if FpIsSNaN(b) then FpEstCommit(FRT, FpQuiet(b), FPSCR_VXSNAN, true, true, Rc)
+  else if FpIsNaN(b) then FpEstCommit(FRT, b, zeros(32), true, true, Rc)
+  else if FpIsInf(b) then FpEstCommit(FRT, b[63 .. 63] @ zeros(63), zeros(32), true, true, Rc)
+  else FpEstCommit(FRT, core[63 .. 0], zeros(32), false, true, Rc)
+}
+
+val FpRsqrtEst : (bits(5), bits(5), bits(1)) -> unit
+function FpRsqrtEst(FRT, FRB, Rc) = {
+  let b : bits(64) = rFPR(FRB);
+  let core : bits(69) = FpCore(0xC, zeros(64), b, zeros(64), FpCtl(false));
+  let neg : bool = b[63] == bitone & not_bool(FpIsZero(b)) & not_bool(FpIsNaN(b));
+  let special : bool = neg | FpIsZero(b) | FpIsNaN(b) | FpIsInf(b);
+  if not_bool(special) & core[68] == bitone then FpUnknown();
+  if neg then FpEstCommit(FRT, FP_QNAN, FPSCR_VXSQRT, true, false, Rc)
+  else if FpIsZero(b) then FpEstCommit(FRT, b[63 .. 63] @ 0x7FF0000000000000[62 .. 0], FPSCR_ZX, true, false, Rc)
+  else if FpIsSNaN(b) then FpEstCommit(FRT, FpQuiet(b), FPSCR_VXSNAN, true, false, Rc)
+  else if FpIsNaN(b) then FpEstCommit(FRT, b, zeros(32), true, false, Rc)
+  else if FpIsInf(b) then FpEstCommit(FRT, zeros(64), zeros(32), true, false, Rc)
+  else FpEstCommit(FRT, core[63 .. 0], zeros(32), false, false, Rc)
 }
 
 /* FPSCR moves */
@@ -517,6 +555,14 @@ function clause execute (Fsel(FRT, FRA, FRB, FRC, Rc)) = {
   wFPR(FRT, if ge then rFPR(FRC) else rFPR(FRB));
   if Rc == 0b1 then FpCR1()
 }
+
+union clause ast = Fres : (bits(5), bits(5), bits(1))
+function clause decode (0b111011 @ FRT : bits(5) @ _ : bits(5) @ FRB : bits(5) @ _ : bits(5) @ 0b11000 @ Rc : bits(1)) = Some(Fres(FRT, FRB, Rc))
+function clause execute (Fres(FRT, FRB, Rc)) = FpRecipEst(FRT, FRB, Rc)
+
+union clause ast = Frsqrte : (bits(5), bits(5), bits(1))
+function clause decode (0b111111 @ FRT : bits(5) @ _ : bits(5) @ FRB : bits(5) @ _ : bits(5) @ 0b11010 @ Rc : bits(1)) = Some(Frsqrte(FRT, FRB, Rc))
+function clause execute (Frsqrte(FRT, FRB, Rc)) = FpRsqrtEst(FRT, FRB, Rc)
 
 /* Rounding, conversion, compare and move */
 

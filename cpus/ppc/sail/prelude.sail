@@ -92,8 +92,8 @@ val Trap : unit -> unit
 val TimeBase : unit -> bits(64)
 val rFPR : bits(5) -> bits(64)
 val wFPR : (bits(5), bits(64)) -> unit
-val FpCore : (bits(4), bits(64), bits(64), bits(64), bits(3)) -> bits(69)
-val FpSlow : unit -> unit
+val FpCore : (bits(4), bits(64), bits(64), bits(64), bits(7)) -> bits(69)
+val FpUnknown : unit -> unit
 val SystemCall : unit -> unit
 val PPC_Div : forall 'n. (bits('n), bits('n), bool) -> bits('n)
 val UndefDiv : forall 'n. (bits('n), bits('n), bool) -> bits('n)

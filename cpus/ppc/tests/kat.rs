@@ -239,6 +239,57 @@ fn fpscr_rules_qemu_does_not_model() {
     assert_eq!(fpscr(&c) & 0x800, 0, "bit 11 is reserved");
 }
 
+/// Enabled overflow and underflow, non-IEEE mode and the estimates, through
+/// the lifted instructions and FPSCR.
+#[test]
+fn fpscr_modes_and_estimates() {
+    let fpscr = |c: &Cpu| c.st.regs[regs::FPSCR.index()] as u32;
+    let fmul = 0xfc61_00b2;
+    let mut c = Cpu::new(Profile::Gekko);
+    c.st.regs[regs::FPSCR.index()] = 0x40;
+    c.set_fpr(1, f64::MAX.to_bits());
+    c.set_fpr(2, 4.0f64.to_bits());
+    c.run(&[fmul]).expect("fmul");
+    assert_eq!(c.fpr(3), 0x200f_ffff_ffff_ffff, "OE: exponent - 1536");
+    assert_eq!(fpscr(&c), 0xd000_4040, "FX FEX OX, a positive normal");
+
+    let mut c = Cpu::new(Profile::Gekko);
+    c.st.regs[regs::FPSCR.index()] = 0x4;
+    c.set_fpr(1, 0x0010_0000_0000_0000);
+    c.set_fpr(2, 0x3fef_ffff_ffff_ffff);
+    c.run(&[fmul]).expect("fmul");
+    assert_eq!(c.fpr(3), 0, "NI flushes (Dolphin's cputest/ni.cpp)");
+
+    let fres = 0xec60_0830;
+    let frsqrte = 0xfc60_0834;
+    for (p, res, rsq) in [
+        (Profile::Gekko, 0.49993896484375, 0.99981689453125),
+        (Profile::Xenon, 0.498046875, 0.970703125),
+    ] {
+        let mut c = Cpu::new(p);
+        c.st.regs[regs::FPSCR.index()] = 0x4;
+        c.set_fpr(1, 2.0f64.to_bits());
+        c.run(&[fres]).expect("fres");
+        assert_eq!(f64::from_bits(c.fpr(3)), res, "{p:?} fres");
+        c.set_fpr(1, 1.0f64.to_bits());
+        c.run(&[frsqrte]).expect("frsqrte");
+        assert_eq!(f64::from_bits(c.fpr(3)), rsq, "{p:?} frsqrte");
+    }
+    let mut c = Cpu::new(Profile::Gekko);
+    c.set_fpr(1, 0);
+    c.run(&[fres]).expect("fres");
+    assert_eq!(c.fpr(3), 0x7ff0_0000_0000_0000);
+    assert_eq!(fpscr(&c) & 0x8400_0000, 0x8400_0000, "ZX");
+    let mut c = Cpu::new(Profile::Xenon);
+    c.set_fpr(1, 1);
+    let (next, flow) = c.run(&[fres]).expect("fres");
+    assert_eq!(
+        (next, flow),
+        (PC, Flow::Trap(relift_cpu_ppc::lift::FP_UNKNOWN)),
+        "no source gives Xenon's value"
+    );
+}
+
 #[test]
 fn decodes_known_words() {
     for (w, e) in [

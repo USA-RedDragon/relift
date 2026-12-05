@@ -214,6 +214,8 @@ const FORMS: &[(&str, &[&str], &str, bool)] = &[
     ("Fsqrt", &["Fsqrt", "Fsqrts"], "fp", true),
     ("Fmadd", &["Fmadd", "Fmadds"], "fp", false),
     ("Fsel", &["Fsel"], "fp", false),
+    ("Fres", &["Fres"], "fp", false),
+    ("Frsqrte", &["Frsqrte"], "fp", false),
     ("Frsp", &["Frsp"], "fp", false),
     ("Fctiw", &["Fctiw", "Fctiwz"], "fp", false),
     ("Fctid", &["Fctid", "Fctidz"], "fp", true),

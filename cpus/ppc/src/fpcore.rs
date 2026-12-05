@@ -17,10 +17,22 @@
 
 /// The name of the intrinsic: `(op, a, b, c, ctl) -> result`.
 ///
-/// `ctl` is the rounding mode (FPSCR RN, bits 1:0) and the single-precision
-/// flag (bit 2). The result is the 64-bit value (a double, or a single
-/// widened to double) in bits 63:0, then FI (64), FR (65), overflow (66),
-/// underflow (67) and, for a conversion to an integer, out of range (68).
+/// `ctl` is the rounding mode (FPSCR RN, bits 1:0), the single-precision
+/// flag (bit 2), FPSCR OE (bit 3), UE (bit 4) and NI (bit 5), and the
+/// estimate tables of Xenon rather than the 750 (bit 6). The result is the
+/// 64-bit value (a double, or a single widened to double) in bits 63:0,
+/// then FI (64), FR (65), overflow (66), underflow (67) and, for a
+/// conversion to an integer, out of range (68); for an estimate, bit 68
+/// says the CPU's value for that operand is not known.
+///
+/// Enabled exceptions follow Power ISA 2.02 Book I 4.4: with OE an
+/// overflowing result is rounded with an unbounded exponent and its
+/// exponent lowered by 1536 (192 in single precision); with UE a result
+/// tiny before rounding is scaled up by the same amount before it is
+/// rounded, and UX is set even when it is exact. Non-IEEE mode (NI, the 750
+/// only) flushes a result tiny before rounding to a zero of its sign and
+/// keeps the operands, as Dolphin's hardware test `cputest/ni.cpp` shows;
+/// UE takes precedence over NI.
 pub const FCORE: &str = "ppc.pure_fcore";
 
 /// `a + b`.
@@ -39,6 +51,11 @@ pub const MADD: u8 = 5;
 pub const MSUB: u8 = 6;
 /// `b` rounded to the target precision (`frsp`).
 pub const ROUND: u8 = 7;
+/// The reciprocal estimate of `b` (`fres`), a finite nonzero operand.
+pub const RES: u8 = 11;
+/// The reciprocal square root estimate of `b` (`frsqrte`), a positive
+/// finite nonzero operand.
+pub const RSQRTE: u8 = 12;
 /// `b` to a 32-bit signed integer in the rounding mode, saturated.
 pub const TO_I32: u8 = 8;
 /// `b` to a 64-bit signed integer in the rounding mode, saturated.
@@ -54,7 +71,8 @@ pub const FR: u128 = 1 << 65;
 pub const OX: u128 = 1 << 66;
 /// Underflow (tiny before rounding and inexact).
 pub const UX: u128 = 1 << 67;
-/// A conversion's operand is out of the integer's range.
+/// A conversion's operand is out of the integer's range, or an estimate's
+/// value is not known for the CPU.
 pub const RANGE: u128 = 1 << 68;
 
 /// A finite value: `(-1)^neg × sig × 2^exp`, plus `sticky` for a nonzero
@@ -229,16 +247,68 @@ fn format(single: bool) -> (i32, i32, i32) {
     }
 }
 
+/// What rounding takes from `ctl`.
+#[derive(Clone, Copy)]
+struct Mode {
+    rn: u8,
+    single: bool,
+    oe: bool,
+    ue: bool,
+    ni: bool,
+}
+
+impl Mode {
+    fn of(ctl: u8) -> Mode {
+        Mode {
+            rn: ctl & 3,
+            single: ctl & 4 != 0,
+            oe: ctl & 8 != 0,
+            ue: ctl & 16 != 0,
+            ni: ctl & 32 != 0,
+        }
+    }
+}
+
 /// Rounds `x` (nonzero, or zero with its sign) to the format; gives the
 /// double bits and the outcome flags.
-fn round(x: Exact, rn: u8, single: bool) -> u128 {
-    let (p, emin, emax) = format(single);
+fn round(x: Exact, m: Mode) -> u128 {
+    let (p, emin, emax) = format(m.single);
+    let adj = if m.single { 192 } else { 1536 };
     let sign = u128::from(x.neg) << 63;
     if x.sig == 0 && !x.sticky {
         return sign;
     }
-    let big = x.sig.max(1);
-    let top = x.exp + bitlen(big) - 1;
+    let top = x.exp + bitlen(x.sig.max(1)) - 1;
+    if top < emin {
+        if m.ue {
+            let r = round_in(
+                Exact {
+                    exp: x.exp + adj,
+                    ..x
+                },
+                m.rn,
+                m.single,
+                p,
+                emin,
+                emax,
+                0,
+            );
+            return r | UX;
+        }
+        if m.ni {
+            return sign | FI | UX;
+        }
+    }
+    let oe = if m.oe { adj } else { 0 };
+    round_in(x, m.rn, m.single, p, emin, emax, oe)
+}
+
+/// Rounds `x` to `p` bits with normal exponents `emin` to `emax`; an
+/// overflow saturates by the rounding mode, or, with `oe` nonzero, keeps
+/// the rounded value with its exponent lowered by `oe`.
+fn round_in(x: Exact, rn: u8, single: bool, p: i32, emin: i32, emax: i32, oe: i32) -> u128 {
+    let sign = u128::from(x.neg) << 63;
+    let top = x.exp + bitlen(x.sig.max(1)) - 1;
     let tiny = top < emin;
     let q = (top - (p - 1)).max(emin - (p - 1));
     let shift = q - x.exp;
@@ -282,6 +352,16 @@ fn round(x: Exact, rn: u8, single: bool) -> u128 {
         flags |= UX;
     }
     if keep != 0 && q + bitlen(keep) - 1 > emax {
+        if oe != 0 {
+            let e = q + p - 1 - oe;
+            let frac = (keep & ((1u128 << (p - 1)) - 1)) as u64;
+            let bits = if single {
+                widen(x.neg, e, frac)
+            } else {
+                sign | (((e + 1023) as u128) << 52) | u128::from(frac)
+            };
+            return bits | flags | OX;
+        }
         let to_inf = match rn {
             0 => true,
             1 => false,
@@ -311,6 +391,193 @@ fn round(x: Exact, rn: u8, single: bool) -> u128 {
         sign | (be << 52) | frac
     };
     bits | flags
+}
+
+/// The 750's `fres` estimate: base and step per 1/32 of the single
+/// significand (`fres_expected` of Dolphin's hardware tests,
+/// `Common/FloatUtils.h`; `cputest/reciprocal.cpp` checks it on the console
+/// for every double whose low word is zero, which covers every index).
+const RES_750: [(i64, i64); 32] = [
+    (0xfff000, -0x3e1),
+    (0xf07000, -0x3a7),
+    (0xe1d400, -0x371),
+    (0xd41000, -0x340),
+    (0xc71000, -0x313),
+    (0xbac400, -0x2ea),
+    (0xaf2000, -0x2c4),
+    (0xa41000, -0x2a0),
+    (0x999000, -0x27f),
+    (0x8f9400, -0x261),
+    (0x861000, -0x245),
+    (0x7d0000, -0x22a),
+    (0x745800, -0x212),
+    (0x6c1000, -0x1fb),
+    (0x642800, -0x1e5),
+    (0x5c9400, -0x1d1),
+    (0x555000, -0x1be),
+    (0x4e5800, -0x1ac),
+    (0x47ac00, -0x19b),
+    (0x413c00, -0x18b),
+    (0x3b1000, -0x17c),
+    (0x352000, -0x16e),
+    (0x2f5c00, -0x15b),
+    (0x29f000, -0x15b),
+    (0x248800, -0x143),
+    (0x1f7c00, -0x143),
+    (0x1a7000, -0x12d),
+    (0x15bc00, -0x12d),
+    (0x110800, -0x11a),
+    (0x0ca000, -0x11a),
+    (0x083800, -0x108),
+    (0x041800, -0x106),
+];
+
+/// The 750's `frsqrte` estimate: base and (negative) step per 1/16 of the
+/// significand, for odd and even exponents (`frsqrte_expected` of Dolphin's
+/// hardware tests, reordered as Dolphin's interpreter has it; checked on the
+/// console by `cputest/reciprocal.cpp` for every double whose low word is
+/// zero).
+const RSQRTE_750: [(i64, i64); 32] = [
+    (0x1a7e800, -0x568),
+    (0x17cb800, -0x4f3),
+    (0x1552800, -0x48d),
+    (0x130c000, -0x435),
+    (0x10f2000, -0x3e7),
+    (0x0eff000, -0x3a2),
+    (0x0d2e000, -0x365),
+    (0x0b7c000, -0x32e),
+    (0x09e5000, -0x2fc),
+    (0x0867000, -0x2d0),
+    (0x06ff000, -0x2a8),
+    (0x05ab800, -0x283),
+    (0x046a000, -0x261),
+    (0x0339800, -0x243),
+    (0x0218800, -0x226),
+    (0x0105800, -0x20b),
+    (0x3ffa000, -0x7a4),
+    (0x3c29000, -0x700),
+    (0x38aa000, -0x670),
+    (0x3572000, -0x5f2),
+    (0x3279000, -0x584),
+    (0x2fb7000, -0x524),
+    (0x2d26000, -0x4cc),
+    (0x2ac0000, -0x47e),
+    (0x2881000, -0x43a),
+    (0x2665000, -0x3fa),
+    (0x2468000, -0x3c2),
+    (0x2287000, -0x38e),
+    (0x20c1000, -0x35e),
+    (0x1f12000, -0x332),
+    (0x1d79000, -0x30a),
+    (0x1bf4000, -0x2e6),
+];
+
+/// Xenon's `fres` significands by the top 7 bits of the operand's (the
+/// Cell PPE's, from RPCS3's `ppu_fres_mantissas`; Xenon's core is the same
+/// IBM design).
+const RES_XENON: [u32; 128] = [
+    0x7f0000, 0x7d0800, 0x7b1800, 0x793000, 0x775000, 0x757000, 0x73a000, 0x71e000, 0x700000,
+    0x6e4000, 0x6ca000, 0x6ae000, 0x694000, 0x678000, 0x660000, 0x646000, 0x62c000, 0x614000,
+    0x5fc000, 0x5e4000, 0x5cc000, 0x5b4000, 0x59c000, 0x584000, 0x570000, 0x558000, 0x540000,
+    0x52c000, 0x518000, 0x500000, 0x4ec000, 0x4d8000, 0x4c0000, 0x4b0000, 0x498000, 0x488000,
+    0x474000, 0x460000, 0x44c000, 0x438000, 0x428000, 0x418000, 0x400000, 0x3f0000, 0x3e0000,
+    0x3d0000, 0x3bc000, 0x3ac000, 0x398000, 0x388000, 0x378000, 0x368000, 0x358000, 0x348000,
+    0x338000, 0x328000, 0x318000, 0x308000, 0x2f8000, 0x2ec000, 0x2e0000, 0x2d0000, 0x2c0000,
+    0x2b0000, 0x2a0000, 0x298000, 0x288000, 0x278000, 0x26c000, 0x260000, 0x250000, 0x244000,
+    0x238000, 0x228000, 0x220000, 0x210000, 0x200000, 0x1f8000, 0x1e8000, 0x1e0000, 0x1d0000,
+    0x1c8000, 0x1b8000, 0x1b0000, 0x1a0000, 0x198000, 0x190000, 0x180000, 0x178000, 0x168000,
+    0x160000, 0x158000, 0x148000, 0x140000, 0x138000, 0x128000, 0x120000, 0x118000, 0x108000,
+    0x100000, 0x0f8000, 0x0f0000, 0x0e0000, 0x0d8000, 0x0d0000, 0x0c8000, 0x0b8000, 0x0b0000,
+    0x0a8000, 0x0a0000, 0x098000, 0x090000, 0x080000, 0x078000, 0x070000, 0x068000, 0x060000,
+    0x058000, 0x050000, 0x048000, 0x040000, 0x038000, 0x030000, 0x028000, 0x020000, 0x018000,
+    0x010000, 0x000000,
+];
+
+/// Xenon's `frsqrte` high fraction bits by the exponent's low bit and the
+/// top 3 bits of the significand (the Cell PPE's, from RPCS3's
+/// `ppu_frsqrte_mantissas`; they give the two values Xenia's disabled
+/// `instr_frsqrte.s` records as Xenon's, 0.9707 for 1.0 and 1.375 for 0.5).
+const RSQRTE_XENON: [u64; 16] = [
+    0xf1000, 0xd8000, 0xc0000, 0xa8000, 0x98000, 0x88000, 0x80000, 0x70000, 0x60000, 0x4c000,
+    0x3c000, 0x30000, 0x20000, 0x18000, 0x10000, 0x08000,
+];
+
+/// The 750's `fres` of the finite nonzero `b` under NI (`fres_expected`
+/// of Dolphin's hardware tests). The console test runs with NI = 1; the
+/// NI = 0 range, where large operands give single subnormals, is the same
+/// model's and is not checked on the console.
+fn res_750(b: u64, ni: bool) -> u128 {
+    let sign = (b >> 32) as u32 & 0x8000_0000;
+    let dexp = (b >> 52) & 0x7FF;
+    let single = |bits: u32| u128::from(f64::from(f32::from_bits(bits)).to_bits());
+    if dexp <= 0x37E {
+        return single(sign | 0x7F7F_FFFF);
+    }
+    let max = if ni { 0x47D } else { 0x494 };
+    if dexp >= max {
+        return u128::from(b & (1 << 63));
+    }
+    let m = ((b >> 29) & 0x7F_FFFF) as i64;
+    let e = 253 - (dexp as i64 - 0x380);
+    let (base, step) = RES_750[(m >> 18) as usize];
+    let nm = ((base + step * ((m >> 8) & 0x3FF)) as u32) >> 1;
+    let bits = if e <= 0 {
+        if ni {
+            sign
+        } else {
+            sign | (((1u32 << 23) | nm) >> (1 + (-e) as u32))
+        }
+    } else {
+        sign | ((e as u32) << 23) | nm
+    };
+    single(bits)
+}
+
+/// The 750's `frsqrte` of the positive finite nonzero `b`.
+fn rsqrte_750(b: u64) -> u128 {
+    let mut mant = (b & ((1 << 52) - 1)) as i64;
+    let mut exp = (b & (0x7FF << 52)) as i64;
+    if exp == 0 {
+        loop {
+            exp -= 1 << 52;
+            mant <<= 1;
+            if mant & (1 << 52) != 0 {
+                break;
+            }
+        }
+        mant &= (1 << 52) - 1;
+        exp += 1 << 52;
+    }
+    let lsb = exp & (1 << 52);
+    let e = ((0x3FFi64 << 52) - ((exp - (0x3FEi64 << 52)) / 2)) & (0x7FF << 52);
+    let i = (lsb | mant) >> 37;
+    let (base, dec) = RSQRTE_750[(i / 2048) as usize];
+    u128::from((e | ((base + dec * (i % 2048)) << 26)) as u64)
+}
+
+/// Xenon's `fres` of the finite nonzero `b`, or [`RANGE`] where no source
+/// gives the CPU's value: double subnormals, and operands whose estimate
+/// is not a normal single.
+fn res_xenon(b: u64) -> u128 {
+    let sign = b & (1 << 63);
+    let e = (b >> 52) & 0x7FF;
+    if !(0x37F..=0x47C).contains(&e) {
+        return RANGE;
+    }
+    let i = ((b >> 45) & 0x7F) as usize;
+    u128::from(sign | ((0x7FD - e) << 52) | (u64::from(RES_XENON[i]) << 29))
+}
+
+/// Xenon's `frsqrte` of the positive finite nonzero `b`, or [`RANGE`] for a
+/// subnormal, where no source gives the CPU's value.
+fn rsqrte_xenon(b: u64) -> u128 {
+    let e = (b >> 52) & 0x7FF;
+    if e == 0 {
+        return RANGE;
+    }
+    let exp = 0x3FE0_0000u64.wrapping_sub(((e + 0x1C01) >> 1) << 20) & 0xFFFF_FFFF;
+    let idx = 8 ^ ((b >> 49) & 0xF) as usize;
+    u128::from((RSQRTE_XENON[idx] | exp) << 32)
 }
 
 /// The double bits of the single `(-1)^neg × 1.frac × 2^e` (or the
@@ -401,7 +668,7 @@ fn to_int(b: u64, rn: u8, bits: u32) -> u128 {
     v | flags
 }
 
-fn from_i64(b: u64, rn: u8, single: bool) -> u128 {
+fn from_i64(b: u64, m: Mode) -> u128 {
     let neg = (b as i64) < 0;
     let mag = if neg { (b as i64).unsigned_abs() } else { b };
     round(
@@ -411,8 +678,7 @@ fn from_i64(b: u64, rn: u8, single: bool) -> u128 {
             exp: 0,
             sticky: false,
         },
-        rn,
-        single,
+        m,
     )
 }
 
@@ -421,14 +687,19 @@ fn from_i64(b: u64, rn: u8, single: bool) -> u128 {
 /// a result.
 pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
     let op = op & 0xF;
-    let rn = ctl & 3;
-    let single = ctl & 4 != 0;
+    let m = Mode::of(ctl);
+    let xenon = ctl & 64 != 0;
     match op {
-        TO_I32 => return to_int(b, rn, 32),
-        TO_I64 => return to_int(b, rn, 64),
-        FROM_I64 => return from_i64(b, rn, single),
+        TO_I32 => return to_int(b, m.rn, 32),
+        TO_I64 => return to_int(b, m.rn, 64),
+        FROM_I64 => return from_i64(b, m),
+        RES if xenon => return res_xenon(b),
+        RES => return res_750(b, m.ni),
+        RSQRTE if xenon => return rsqrte_xenon(b),
+        RSQRTE => return rsqrte_750(b),
         _ => {}
     }
+    let rn = m.rn;
     let (Some(xa), Some(xb), Some(xc)) = (unpack(a), unpack(b), unpack(c)) else {
         return 0;
     };
@@ -454,12 +725,87 @@ pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
         ROUND => xb,
         _ => return 0,
     };
-    round(x, rn, single)
+    round(x, m)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const X: u8 = 64;
+    const NI: u8 = 32;
+    const UE: u8 = 16;
+    const OE: u8 = 8;
+    const S: u8 = 4;
+
+    #[test]
+    fn enabled_overflow_and_underflow_scale_the_exponent() {
+        let r = eval(MUL, f(f64::MAX), 0, f(4.0), OE);
+        assert_eq!(
+            r as u64, 0x200F_FFFF_FFFF_FFFF,
+            "2^1025 x (2 - ulp), exponent - 1536"
+        );
+        assert!(r & OX != 0 && r & FI == 0);
+        let r = eval(MUL, f(f64::from(f32::MAX)), 0, f(2.0), OE | S);
+        assert_eq!(val(r), f64::from(f32::MAX) * 2.0 / 2f64.powi(192));
+        let r = eval(MUL, f(f64::MIN_POSITIVE), 0, f(0.5), UE);
+        assert_eq!(r as u64, 0x6000_0000_0000_0000, "2^-1023, exponent + 1536");
+        assert!(
+            r & UX != 0 && r & FI == 0,
+            "UE sets UX for an exact tiny result"
+        );
+        let r = eval(MUL, f(f64::MIN_POSITIVE), 0, f(0.5), 0);
+        assert!(
+            r & UX == 0,
+            "without UE an exact tiny result is not an underflow"
+        );
+    }
+
+    /// Dolphin's hardware test `cputest/ni.cpp`, every case.
+    #[test]
+    fn non_ieee_mode_flushes_tiny_results_but_not_operands() {
+        for ni in [0, NI] {
+            let flush = ni != 0;
+            let r = eval(MUL, 1, 0, 0x7fef_ffff_ffff_ffff, ni);
+            assert_eq!(r as u64, 0x3ccf_ffff_ffff_ffff, "denormal operand kept");
+            let r = eval(DIV, 0x0010_0000_0000_0000, 0x4330_0000_0000_0000, 0, ni);
+            assert_eq!(r as u64, if flush { 0 } else { 1 });
+            let r = eval(MUL, 0x0010_0000_0000_0000, 0, 0x3fef_ffff_ffff_ffff, ni);
+            assert_eq!(r as u64, if flush { 0 } else { 0x0010_0000_0000_0000 });
+            let a = f64::from(f32::from_bits(0x0080_0000)).to_bits();
+            let c = f64::from(f32::from_bits(0x3f7f_ffff)).to_bits();
+            let r = eval(MUL, a, 0, c, ni | S);
+            let want = if flush {
+                0
+            } else {
+                f64::from(f32::from_bits(0x0080_0000)).to_bits()
+            };
+            assert_eq!(r as u64, want, "single");
+        }
+    }
+
+    /// Spot values of each CPU's estimates: the 750's computed by the
+    /// hardware tests' own `frsqrte_expected` and `fres_expected`, Xenon's
+    /// by RPCS3's tables and, for `frsqrte`, the values Xenia records.
+    #[test]
+    fn estimates_follow_each_cpu() {
+        assert_eq!(val(eval(RSQRTE, 0, f(1.0), 0, X)), 0.970703125);
+        assert_eq!(val(eval(RSQRTE, 0, f(0.5), 0, X)), 1.375);
+        assert_eq!(val(eval(RSQRTE, 0, f(64.0), 0, X)), 0.121337890625);
+        assert_eq!(val(eval(RSQRTE, 0, f(1.0), 0, 0)), 0.99981689453125);
+        assert_eq!(val(eval(RSQRTE, 0, f(4.0), 0, 0)), 0.499908447265625);
+        assert_eq!(val(eval(RES, 0, f(2.0), 0, NI)), 0.49993896484375);
+        assert_eq!(val(eval(RES, 0, f(-2.0), 0, NI)), -0.49993896484375);
+        assert_eq!(val(eval(RES, 0, f(1e-300), 0, NI)), f64::from(f32::MAX));
+        assert_eq!(eval(RES, 0, f(1e38), 0, NI) as u64, 0);
+        assert_eq!(
+            val(eval(RES, 0, f(1e38), 0, 0)),
+            f64::from(f32::from_bits(0x006ce609)),
+            "a single subnormal without NI"
+        );
+        assert_eq!(val(eval(RES, 0, f(2.0), 0, X)), 0.498046875);
+        assert!(eval(RES, 0, 1, 0, X) & RANGE != 0);
+    }
 
     fn f(x: f64) -> u64 {
         x.to_bits()
