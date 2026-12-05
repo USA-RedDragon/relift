@@ -25,10 +25,10 @@ pub const SC_TRAP: u32 = 0x100;
 /// runtime raises the program interrupt at the instruction.
 pub const TRAP: u32 = 0x200;
 
-/// The guard code of a floating-point instruction run while FPSCR enables
-/// overflow or underflow exceptions or sets non-IEEE mode: the runtime's
-/// slow path runs the instruction.
-pub const FP_SLOW: u32 = 0x300;
+/// The guard code of a floating-point estimate (`fres`, `frsqrte`) of an
+/// operand whose result on the CPU no source gives: the runtime stops with
+/// a report naming the instruction and the operand.
+pub const FP_UNKNOWN: u32 = 0x300;
 
 /// The intrinsic that gives the time base: `() -> u64`.
 pub const TIME_BASE: &str = "ppc_timebase";

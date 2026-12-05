@@ -377,6 +377,10 @@ pub enum Encoding {
     Fmadds,
     /// `fsel`.
     Fsel,
+    /// `fres`.
+    Fres,
+    /// `frsqrte`.
+    Frsqrte,
     /// `frsp`.
     Frsp,
     /// `fctiw`.
@@ -603,6 +607,8 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str, bool)] = &[
     (Encoding::Fmadd, 0xfc000038, 0xfc000038, "fp", false),
     (Encoding::Fmadds, 0xfc000038, 0xec000038, "fp", false),
     (Encoding::Fsel, 0xfc00003e, 0xfc00002e, "fp", false),
+    (Encoding::Fres, 0xfc00003e, 0xec000030, "fp", false),
+    (Encoding::Frsqrte, 0xfc00003e, 0xfc000034, "fp", false),
     (Encoding::Frsp, 0xfc0007fe, 0xfc000018, "fp", false),
     (Encoding::Fctiw, 0xfc0007fe, 0xfc00001c, "fp", false),
     (Encoding::Fctiwz, 0xfc0007fe, 0xfc00001e, "fp", false),

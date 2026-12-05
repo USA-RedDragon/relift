@@ -125,14 +125,14 @@ impl St {
         b.intrinsic(crate::fpcore::FCORE, &[k, x, y, z, c], Some(Width::new(69)))
     }
 
-    /// Leaves for the slow path [`super::FP_SLOW`] when `g` holds (or
-    /// always): FPSCR asks for what the model does not cover.
-    pub fn fp_slow(&mut self, b: &mut Builder, g: Option<Value>) {
+    /// Leaves through [`super::FP_UNKNOWN`] when `g` holds (or always): no
+    /// source gives the CPU's result for this operand.
+    pub fn fp_unknown(&mut self, b: &mut Builder, g: Option<Value>) {
         let c = match g {
             Some(g) => g,
             None => b.konst(Width::W1, 1),
         };
-        b.guard(c, super::FP_SLOW);
+        b.guard(c, super::FP_UNKNOWN);
     }
 
     /// Condition register bit `i` (ISA bit `32 + i`).

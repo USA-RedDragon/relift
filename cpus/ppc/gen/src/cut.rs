@@ -15,8 +15,8 @@
 //! - TB: `TimeBase`, the time base the runtime keeps.
 //! - FPR: `rFPR` and `wFPR`, the floating-point registers.
 //! - FPCORE: `FpCore`, IEEE arithmetic on finite operands
-//!   (`cpus/ppc/src/fpcore.rs`), and `FpSlow`, the slow path of FPSCR
-//!   settings the model does not cover.
+//!   (`cpus/ppc/src/fpcore.rs`), and `FpUnknown`, an exit for an operand
+//!   whose result on the CPU no source gives.
 //! - DIV: `PPC_Div`, a division whose divisor the model has checked.
 //! - UNDEF: `UndefDiv` and `UndefHigh`, the profile's values where the ISA
 //!   leaves a result undefined.
@@ -84,7 +84,7 @@ const CUT: &[&str] = &[
     "rFPR",
     "wFPR",
     "FpCore",
-    "FpSlow",
+    "FpUnknown",
 ];
 
 impl Cpu for Ppc {
@@ -269,9 +269,9 @@ fn cut(g: &mut Gen<'_, Ppc>, name: &str, a: &[V]) -> R<Option<V>> {
                 format!("st.fp_core(b, ({op}) as u8, {x}, {y}, {z}, {ctl})"),
             )
         }
-        "FpSlow" => {
+        "FpUnknown" => {
             let gd = g.gd();
-            g.effect(format!("st.fp_slow(b, {gd});"));
+            g.effect(format!("st.fp_unknown(b, {gd});"));
             V::Unit
         }
         "UndefHigh" => {

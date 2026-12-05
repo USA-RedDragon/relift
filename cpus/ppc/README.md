@@ -38,9 +38,18 @@ with FPSCR exact (every exception bit, FR, FI, FPRF, the four rounding
 modes, the ISA's NaN rules, what an enabled exception leaves unwritten).
 IEEE arithmetic on finite operands is the cut `FpCore`, the pure intrinsic
 `ppc.pure_fcore` (`src/fpcore.rs`, rounded once from the exact result).
-Enabled overflow and underflow (OE, UE) and non-IEEE mode (NI) leave
-through the guard `FP_SLOW` to the runtime. Not yet: `fres`, `frsqrte`,
-paired singles, VMX and VMX128, supervisor instructions. The plan is in
+Enabled overflow and underflow (OE, UE) give the ISA's exponent-adjusted
+results, and non-IEEE mode (NI) flushes tiny results to zero and keeps
+operands (Dolphin's hardware test `cputest/ni.cpp`; Xenon's NI is taken
+to be the same, not checked). `fres` and `frsqrte` use each CPU's own
+tables: the 750's from Dolphin's hardware tests (`Common/FloatUtils.h`,
+checked on the console by `cputest/reciprocal.cpp`), Xenon's from RPCS3's
+Cell PPE tables (the same IBM core; they give the values Xenia records,
+but are not checked on a Xenon). For an operand where no source gives
+Xenon's value (subnormals, `fres` results outside the normal single
+range), the instruction leaves through the guard `FP_UNKNOWN`, so the
+runtime stops with a report instead of guessing. Not yet: paired
+singles, VMX and VMX128, supervisor instructions. The plan is in
 `.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
 runtime CPU layer.
 
