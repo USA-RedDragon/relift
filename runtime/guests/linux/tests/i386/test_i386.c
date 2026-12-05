@@ -1026,3 +1026,54 @@ TEST(alsa_control_values_widen_by_element_type_and_unknown_requests_are_enotty)
     CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(2, 'A', 0x00, 4), 0x08049000), 0);
     CHECK_EQ(host.req, ioc(2, 'A', 0x00, 4));
 }
+
+TEST(the_interval_timer_calls_take_four_4_byte_longs)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    /* struct itimerval of i386: interval (sec, usec), then value (sec, usec), 32-bit each. */
+    wr32(0x08049000, 0);
+    wr32(0x08049004, 250000);
+    wr32(0x08049008, 30);
+    wr32(0x0804900c, 0);
+    memset(at(0x08049100), 0xee, 20);
+    CHECK_EQ(sys(c, I386_setitimer, 0, 0x08049000, 0x08049100, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049100), 0);
+    CHECK_EQ(rd32(0x0804910c), 0);
+    CHECK_EQ(rd32(0x08049110), 0xeeeeeeeeu);
+    memset(at(0x08049200), 0xee, 20);
+    CHECK_EQ(sys(c, I386_getitimer, 0, 0x08049200, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049200), 0);
+    CHECK_EQ(rd32(0x08049204), 250000);
+    CHECK(rd32(0x08049208) == 29 || rd32(0x08049208) == 30);
+    CHECK(rd32(0x0804920c) < 1000000);
+    CHECK_EQ(rd32(0x08049210), 0xeeeeeeeeu);
+    memset(at(0x08049000), 0, 16);
+    CHECK_EQ(sys(c, I386_setitimer, 0, 0x08049000, 0, 0, 0, 0), 0);
+}
+
+TEST(pselect6_takes_4_byte_fd_set_words_and_its_time64_form_a_16_byte_timespec)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, I386_pipe, 0x08049000, 0, 0, 0, 0, 0), 0);
+    uint32_t fd = rd32(0x08049000), wfd = rd32(0x08049004);
+    CHECK(fd < 32);
+    put_str(0x08049300, "x");
+    CHECK_EQ(sys(c, I386_write, wfd, 0x08049300, 1, 0, 0, 0), 1);
+    /* A one-long set: the word after it is not the set's and stays. */
+    wr32(0x08049100, 1u << fd);
+    wr32(0x08049104, 0xeeeeeeeeu);
+    wr32(0x08049200, 0);
+    wr32(0x08049204, 0);
+    wr32(0x08049208, 0xeeeeeeeeu);
+    CHECK_EQ(sys(c, I386_pselect6, fd + 1, 0x08049100, 0, 0, 0x08049200, 0), 1);
+    CHECK_EQ(rd32(0x08049100), 1u << fd);
+    CHECK_EQ(rd32(0x08049104), 0xeeeeeeeeu);
+    /* The time64 form reads a 16-byte timespec: nanoseconds at +8. */
+    wr32(0x08049100, 1u << fd);
+    memset(at(0x08049200), 0, 16);
+    CHECK_EQ(sys(c, I386_pselect6_time64, fd + 1, 0x08049100, 0, 0, 0x08049200, 0), 1);
+    wr32(0x08049208, 1000000000u);
+    CHECK_EQ(sys(c, I386_pselect6_time64, fd + 1, 0x08049100, 0, 0, 0x08049200, 0), -L_EINVAL);
+}
