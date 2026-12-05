@@ -113,6 +113,26 @@ int mac_csrctl(const uint64_t a[8]);
 /** @brief crossarch_trap (BSD 38): ENOTSUP, a process that is not translated. */
 int mac_crossarch_trap(void);
 
+/** @brief The link info map_with_linking_np passes (struct mwl_info_hdr, version 7), parsed; it points into the
+ * caller's copy. */
+typedef struct mac_link {
+    uint16_t page_size;
+    uint16_t format;
+    uint64_t slide;
+    uint64_t image;
+    const uint8_t *binds;
+    uint32_t bind_count;
+    const uint8_t *chains;
+    uint32_t chains_size;
+} mac_link;
+
+/** @brief Parses size bytes of link info; 0, or EINVAL as xnu answers a header it does not take. */
+int mac_link_parse(const uint8_t *info, uint64_t size, mac_link *l);
+
+/** @brief Applies the chained fixups of every chain page in [lo, hi) to guest memory; 0, or EINVAL for a chain that
+ * leaves its page or names a bind it does not have. */
+int mac_link_apply(const mac_link *l, uint64_t lo, uint64_t hi);
+
 /** @brief A Mach trap the layer answers: the xnu name of the trap and its handler. */
 typedef struct mac_trap {
     const char *name;

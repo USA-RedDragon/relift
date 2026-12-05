@@ -298,3 +298,91 @@ TEST(csrctl_check_is_refused_and_crossarch_is_not_translated)
     CHECK_EQ(mac_csrctl(check), 1);
     CHECK_EQ(mac_crossarch_trap(), 45);
 }
+
+/** @brief Link info in the layout of hello's call on the M2 (sccap-hello.txt): one segment at image offset 0x4000,
+ * one page, the chain starting at page offset start, binds bind[0..n). */
+static size_t link_info(uint8_t *b, uint16_t format, uint16_t start, const uint64_t *bind, uint32_t n)
+{
+    memset(b, 0, 256);
+    uint32_t h32[6] = { 7, 0x4000u | (uint32_t)format << 16, 0x48, n, 0x28, 0x20 };
+    memcpy(b, h32, sizeof h32);
+    uint64_t image = 0x100000000ull;
+    memcpy(b + 32, &image, 8);
+    uint32_t starts[2] = { 1, 8 };
+    memcpy(b + 0x28, starts, 8);
+    uint8_t seg[24] = { 0x18, 0, 0, 0, 0x00, 0x40, (uint8_t)format, 0, 0x00, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
+    seg[22] = (uint8_t)start;
+    seg[23] = (uint8_t)(start >> 8);
+    memcpy(b + 0x30, seg, sizeof seg);
+    memcpy(b + 0x48, bind, 8 * n);
+    return 0x48 + 8 * n;
+}
+
+static uint64_t link_mem(void)
+{
+    static const rl_guest_desc guest = { .name = "macos", .page_size = MAC_PAGE, .address_bits = 47, .tick_hz = 24000000 };
+    if (!mac.vm.base && (rl_core_init(&guest, rl_arm64_cpu()) != 0 || rl_vm_init(&mac.vm, MAC_RESERVE_BITS, 0) != 0))
+        return 0;
+    if (rl_vm_set(&mac.vm, 0x100004000ull, MAC_PAGE, RL_VM_RW, 1, RL_VM_FRESH) != 0)
+        return 0;
+    return 0x100004000ull;
+}
+
+TEST(chained_fixups_64_offset_rebase_and_bind)
+{
+    uint64_t page = link_mem();
+    CHECK(page != 0);
+    const uint64_t binds[3] = { 0x1ef0732b0ull, 0x185bb63c4ull, 0x185bb6fd0ull };
+    uint8_t b[256];
+    size_t n = link_info(b, 6, 0x10, binds, 3);
+    uint64_t w0 = 0x4020ull | (2ull << 51), w1 = (1ull << 63) | 2u | (5ull << 24) | (2ull << 51), w2 = 0x3f00ull | (0x5aull << 36);
+    rl_vm_kernel_write(&mac.vm, page + 0x10, &w0, 8);
+    rl_vm_kernel_write(&mac.vm, page + 0x18, &w1, 8);
+    rl_vm_kernel_write(&mac.vm, page + 0x20, &w2, 8);
+    mac_link l;
+    CHECK_EQ(mac_link_parse(b, n, &l), 0);
+    CHECK_EQ(mac_link_apply(&l, page, page + MAC_PAGE), 0);
+    uint64_t v;
+    rl_vm_kernel_read(&mac.vm, &v, page + 0x10, 8);
+    CHECK_EQ(v, 0x100004020ull);
+    rl_vm_kernel_read(&mac.vm, &v, page + 0x18, 8);
+    CHECK_EQ(v, 0x185bb6fd5ull);
+    rl_vm_kernel_read(&mac.vm, &v, page + 0x20, 8);
+    CHECK_EQ(v, 0x5a00000100003f00ull);
+    CHECK_EQ(mac_link_parse(b, 0x47, &l), 22);
+    b[0] = 6;
+    CHECK_EQ(mac_link_parse(b, n, &l), 22);
+}
+
+TEST(chained_fixups_arm64e_auth_rebase_is_signed_at_its_address)
+{
+    uint64_t page = link_mem();
+    CHECK(page != 0);
+    const uint64_t binds[1] = { 0x185bb63c4ull };
+    uint8_t b[256];
+    size_t n = link_info(b, 12, 0x20, binds, 1);
+    uint64_t w0 = (1ull << 63) | 0x4100ull | (0x1234ull << 32) | (1ull << 48) | (0ull << 49) | (1ull << 51);
+    uint64_t w1 = (1ull << 63) | (1ull << 62) | (0x77ull << 32) | (2ull << 49);
+    rl_vm_kernel_write(&mac.vm, page + 0x20, &w0, 8);
+    rl_vm_kernel_write(&mac.vm, page + 0x28, &w1, 8);
+    static const uint64_t keys[10] = { 0x2eb2b0d2211b2edfull, 0x4c784dc6d2cffebaull, 0x38ea6ed4fec13473ull,
+                                       0xaec0a83517b149adull, 0xfd9c03e50d7dbd1bull, 0xbf4f98672ac72be8ull,
+                                       0x5403f1228efd5e06ull, 0x0ed7a156a4b6fb36ull, 0x0b90a9ee150d85bfull,
+                                       0x08740121ed5065d6ull };
+    uint64_t saved[10];
+    rl_pac_cipher mode = rl_pac_mode;
+    memcpy(saved, rl_pac_keys, sizeof saved);
+    rl_pac_setup(RL_PAC_QARMA5, keys);
+    mac_link l;
+    CHECK_EQ(mac_link_parse(b, n, &l), 0);
+    CHECK_EQ(mac_link_apply(&l, page, page + MAC_PAGE), 0);
+    uint64_t v;
+    rl_vm_kernel_read(&mac.vm, &v, page + 0x20, 8);
+    CHECK(v != 0x100004100ull);
+    CHECK(v != mac_pac_sign(0x100004100ull, 0x1234, 0));
+    CHECK_EQ(v, mac_pac_sign(0x100004100ull, ((page + 0x20) & 0xffffffffffffull) | (0x1234ull << 48), 0));
+    rl_vm_kernel_read(&mac.vm, &v, page + 0x28, 8);
+    CHECK_EQ(v, mac_pac_sign(0x185bb63c4ull, 0x77, 2));
+    CHECK(v != 0x185bb63c4ull);
+    rl_pac_setup(mode, saved);
+}

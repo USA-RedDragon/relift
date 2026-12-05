@@ -519,6 +519,49 @@ static int do_mac_syscall(uint64_t policy_at, uint64_t call, uint64_t arg)
     return D_ENOSYS;
 }
 
+/**
+ * @brief map_with_linking_np (BSD 550): maps each region (struct mwl_region: fd, protections, file offset, address,
+ * size) at its address over what is there, then applies the link info's chained fixups to the pages mapped, as xnu's
+ * dyld pager does when they are first touched.
+ */
+static int do_map_with_linking(const uint64_t a[8])
+{
+    uint64_t regions = a[0], count = a[1], info_at = a[2], info_size = a[3];
+    if (count == 0 || count > 8 || info_size < 40 || info_size > (1u << 20))
+        return D_EINVAL;
+    uint8_t *info = malloc(info_size);
+    if (!info)
+        return D_ENOMEM;
+    rl_vm_kernel_read(&mac.vm, info, info_at, info_size);
+    mac_link l;
+    int err = mac_link_parse(info, info_size, &l);
+    for (uint64_t i = 0; !err && i < count; i++) {
+        uint8_t rg[32];
+        rl_vm_kernel_read(&mac.vm, rg, regions + 32 * i, sizeof rg);
+        int32_t fd;
+        uint32_t prot;
+        uint64_t off, at, size;
+        memcpy(&fd, rg, 4);
+        memcpy(&prot, rg + 4, 4);
+        memcpy(&off, rg + 8, 8);
+        memcpy(&at, rg + 16, 8);
+        memcpy(&size, rg + 24, 8);
+        if ((at | size | off) & (MAC_PAGE - 1)) {
+            err = D_EINVAL;
+            break;
+        }
+        const uint64_t m[8] = { at, size, prot | 3u, D_MAP_FIXED, (uint64_t)(int64_t)fd, off, 0, 0 };
+        uint64_t r[2];
+        err = do_mmap(m, r);
+        if (!err)
+            err = mac_link_apply(&l, at, at + size);
+        if (!err)
+            rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_KEEP);
+    }
+    free(info);
+    return err;
+}
+
 int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend)
 {
     (void)mem;
@@ -708,6 +751,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         *pend = 1;
         return rl_pend_exit_process(c, 128 + MAC_SIGABRT), 0;
     }
+    case 550:
+        r[0] = 0;
+        return do_map_with_linking(a);
     case 336:
         return mac_proc_info(a, r);
     case 483:
