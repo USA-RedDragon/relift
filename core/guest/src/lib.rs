@@ -252,6 +252,16 @@ pub trait Frontend {
         None
     }
 
+    /// The value of intrinsic `name` on `args` for analysis, which runs
+    /// lifted blocks in the `relift-ir` interpreter on one thread with no
+    /// runtime: `Some` for an intrinsic that has no effect such a run can
+    /// see (an event hint, cache maintenance, a branch-target check that
+    /// only decides whether the landing faults), `None` for every other.
+    fn analysis_intrinsic(&self, name: &'static str, args: &[u128]) -> Option<u128> {
+        let _ = (name, args);
+        None
+    }
+
     /// Whether intrinsic `name` charges the clock through the function's
     /// budget local ([`BUDGET`]) itself and stores and reloads it around
     /// any runtime call of its own, so the emitter neither stores nor

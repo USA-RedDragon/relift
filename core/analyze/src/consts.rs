@@ -65,7 +65,11 @@ fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) 
 /// one, and neither is the address a call to the next instruction stores
 /// (x86's `call 1f; 1: pop reg`, which reads the program counter): it is
 /// data the code pops, and an entry there would cut the function at the
-/// very instruction that needs what comes before it.
+/// very instruction that needs what comes before it. For the same reason an
+/// instruction that sets a register to its own address is reading the
+/// program counter, not naming a function: arm64e's jump tables take their
+/// base that way (`adr x17, .; add x16, x17, x16; br x16`), and an entry at
+/// the `adr` would cut the table's load off from its jump.
 pub(crate) fn code_addresses(
     module: &Module,
     granule: u64,
@@ -126,6 +130,7 @@ pub(crate) fn code_addresses(
                     };
                     if let Some(a) = k.and_then(is_addr)
                         && Some(a) != ret
+                        && a != pc
                     {
                         out.insert(a);
                     }

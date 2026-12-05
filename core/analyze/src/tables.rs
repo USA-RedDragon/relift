@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use relift_guest::{Frontend, Module};
-use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, NoIntrinsics, State};
+use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, State};
 use relift_ir::{Block, Flow, Next, Op, Reg, Value};
 
 use crate::consts;
@@ -163,14 +163,31 @@ impl GuestMemory for Image<'_> {
     }
 }
 
+/// The intrinsics a table run evaluates: the ones the frontend answers for
+/// analysis ([`Frontend::analysis_intrinsic`]); any other stops the run.
+struct Answers<'f>(&'f dyn Frontend);
+
+impl interp::Intrinsics for Answers<'_> {
+    fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, interp::Error> {
+        self.0
+            .analysis_intrinsic(name, args)
+            .ok_or(interp::Error::UnknownIntrinsic(name))
+    }
+}
+
 /// Runs `blocks` in order from `state` whether or not they follow each
 /// other (the check, with independent instructions left out); the address
 /// after the last one, or `None` when an instruction faults.
-fn run_seq(blocks: &[Arc<Block>], state: &mut State, mem: &mut Image<'_>) -> Option<u64> {
+fn run_seq(
+    blocks: &[Arc<Block>],
+    state: &mut State,
+    mem: &mut Image<'_>,
+    fe: &dyn Frontend,
+) -> Option<u64> {
     let mut next = None;
     for b in blocks {
         next = Some(
-            interp::run_verified(b, state, mem, &mut NoIntrinsics, &mut NoDevices)
+            interp::run_verified(b, state, mem, &mut Answers(fe), &mut NoDevices)
                 .ok()?
                 .next,
         );
@@ -203,7 +220,13 @@ fn reads(blocks: &[Arc<Block>]) -> BTreeSet<Reg> {
 /// back stops once both come from one register (a copy of a loaded value,
 /// `movzx ecx, [eax]; mov esi, ecx`); a window block before that point that
 /// loads or touches memory makes it false.
-fn same_value(window: &[Arc<Block>], a: Reg, b: Reg, mem: &mut Image<'_>) -> bool {
+fn same_value(
+    window: &[Arc<Block>],
+    a: Reg,
+    b: Reg,
+    mem: &mut Image<'_>,
+    fe: &dyn Frontend,
+) -> bool {
     let mut needed: BTreeSet<Reg> = [a, b].into_iter().collect();
     let mut kept = Vec::new();
     for blk in window.iter().rev() {
@@ -247,7 +270,7 @@ fn same_value(window: &[Arc<Block>], a: Reg, b: Reg, mem: &mut Image<'_>) -> boo
                 full & ((1u128 << bits) - 1)
             };
         }
-        if run_seq(&kept, &mut st, mem).is_none() || st.regs[a.index()] != st.regs[b.index()] {
+        if run_seq(&kept, &mut st, mem, fe).is_none() || st.regs[a.index()] != st.regs[b.index()] {
             return false;
         }
     }
@@ -525,7 +548,7 @@ pub(crate) fn resolve(
                                     && !seeds.contains_key(&q)
                                     && check[0].regs.width(q).bits() > 1
                             })
-                            .find(|&q| same_value(&window, q, r, &mut mem))
+                            .find(|&q| same_value(&window, q, r, &mut mem, fe))
                         else {
                             break 'chk None;
                         };
@@ -535,7 +558,7 @@ pub(crate) fn resolve(
                     let mut bound = None;
                     for idx in 0..=MAX_ENTRIES {
                         reset(&mut st, &check_base, tested, idx);
-                        let Some(after) = run_seq(&check, &mut st, &mut mem) else {
+                        let Some(after) = run_seq(&check, &mut st, &mut mem, fe) else {
                             break 'chk None;
                         };
                         if after != start {
@@ -555,7 +578,7 @@ pub(crate) fn resolve(
             let mut targets = Vec::new();
             for idx in 0..bound {
                 reset(&mut st, &body_base, r, idx);
-                let Some(t) = run_seq(&body, &mut st, &mut mem) else {
+                let Some(t) = run_seq(&body, &mut st, &mut mem, fe) else {
                     continue 'cand;
                 };
                 if !module.is_code(t) || t % granule != 0 {

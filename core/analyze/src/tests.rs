@@ -186,6 +186,36 @@ fn roots_outside_code_or_misaligned_are_ignored() {
 }
 
 #[test]
+fn an_instruction_that_reads_its_own_address_names_no_entry() {
+    let m = module(
+        &[
+            word(0x04, 1, 0x1000), // 0x00 li r1, 0x1000 (a page base, skipped)
+            word(0x04, 0, 0x1008), // 0x04 li r0, 0x1008
+            word(0x04, 2, 0x1008), // 0x08 li r2, 0x1008: its own address
+            word(0x03, 0, 0),      // 0x0c ret
+        ],
+        &[],
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(entries(&a), [BASE, BASE + 8]);
+    let m = module(
+        &[
+            word(0x04, 1, 0x1000),
+            word(0x03, 0, 0),
+            word(0x04, 2, 0x1008),
+            word(0x03, 0, 0),
+        ],
+        &[],
+        &[BASE, BASE + 8],
+    );
+    assert!(
+        consts::code_addresses(&m, 4, &discover(&Toy, &m).functions[&(BASE + 8)].insts, &[])
+            .is_empty()
+    );
+}
+
+#[test]
 fn jump_tables_are_resolved_into_the_function() {
     // r1 = index; if r1 == 0 skip... toy has no compare-with-bound, so the
     // bound comes from cmpz on a derived value: r2 = r1 - 3 (bz when r1 == 3
