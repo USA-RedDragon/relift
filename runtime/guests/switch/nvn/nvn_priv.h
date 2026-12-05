@@ -141,6 +141,13 @@ int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bo
 /** @brief Batches submitted to the host device so far, and the count of them known finished (nvn_vk.c). */
 uint64_t nvn_vk_submitted(void);
 uint64_t nvn_vk_finished(void);
+/** @brief Tests only: submits one empty batch on the host device and returns its sequence number (0 with no device). */
+uint64_t nvn_vk_test_submit_batch(void);
+/**
+ * @brief Whether nvnSyncWait may wait for the device alone (RELIFT_NVN_SYNC_DIRECT): no queued job signals the sync
+ * (queued false) and its sequence number seq names batches already handed to the device (at most submitted).
+ */
+bool nvn_sync_wait_direct(bool queued, uint64_t seq, uint64_t submitted);
 /**
  * @brief Checks that a submit runs while the caller goes on: a long batch that ends by writing a buffer is submitted
  * with nvn_vk_submit, which must return before the device finished it, and after nvn_vk_settle the CPU must read

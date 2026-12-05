@@ -797,6 +797,71 @@ TEST(nvn_a_sync_wait_waits_for_a_posted_event_pump)
     nvn_render_thread_force(-1);
 }
 
+TEST(nvn_sync_wait_direct_needs_an_unqueued_signal_on_submitted_batches)
+{
+    CHECK(nvn_sync_wait_direct(false, 5, 5));
+    CHECK(nvn_sync_wait_direct(false, 4, 9));
+    CHECK(!nvn_sync_wait_direct(true, 4, 9));
+    CHECK(!nvn_sync_wait_direct(false, 6, 5));
+    CHECK(!nvn_sync_wait_direct(false, 0, 5));
+}
+
+static struct {
+    rl_ctx *c;
+    uint64_t sync;
+    _Atomic int done;
+    uint64_t rc;
+} sd;
+
+static void *sync_direct_waiter(void *arg)
+{
+    (void)arg;
+    sd.rc = call(sd.c, nvnh_nvnSyncWait, sd.sync, 1000000000ull, 0, 0) == RET ? sd.c->x[0] : 99;
+    atomic_store(&sd.done, 1);
+    return NULL;
+}
+
+/**
+ * The render thread is busy with a job posted before the wait (a later frame's submit, held here): nvnSyncWait on a
+ * sync signaled at a batch already on the device returns once the device finished that batch, without waiting for the
+ * render thread (FE waited ~35 ms per present for the replay of the frame it had just submitted).
+ */
+TEST(nvn_sync_wait_on_submitted_batches_does_not_wait_for_later_render_thread_jobs)
+{
+    uint64_t seq = nvn_vk_test_submit_batch();
+    if (!seq) {
+        fprintf(stderr, "nvn_sync_wait_on_submitted_batches_does_not_wait_for_later_render_thread_jobs: no host Vulkan device, skipped\n");
+        return;
+    }
+    nvn_async_drain();
+    nvn_render_thread_force(1);
+    sd.c = t_boot(NULL);
+    uint64_t heap = t_heap(sd.c, 0x200000);
+    sd.sync = heap + 0x400;
+    CHECK_EQ(call(sd.c, nvnh_nvnSyncInitialize, sd.sync, heap, 0, 0), RET);
+    seq = nvn_vk_test_submit_batch();
+    CHECK(seq != 0);
+    nvn_sync_signal_at(sd.sync, seq);
+    atomic_store(&tex_gate, 0);
+    atomic_store(&sd.done, 0);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", tex_hold, NULL));
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, sync_direct_waiter, NULL), 0);
+    for (int i = 0; i < 2000 && !atomic_load(&sd.done); i++) {
+        struct timespec ts = { 0, 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    bool returned = atomic_load(&sd.done) != 0;
+    CHECK(nvn_async_pending() >= 1u);
+    atomic_store(&tex_gate, 1);
+    pthread_join(th, NULL);
+    CHECK(returned);
+    CHECK(sd.rc == 0 || sd.rc == 1);
+    nvn_async_drain();
+    CHECK_EQ(call(sd.c, nvnh_nvnSyncFinalize, sd.sync, 0, 0, 0), RET);
+    nvn_render_thread_force(-1);
+}
+
 TEST(nvn_device_modes_read_back_what_was_set)
 {
     rl_ctx *c = t_boot(NULL);
