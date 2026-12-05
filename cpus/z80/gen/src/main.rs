@@ -6,7 +6,11 @@
 //! ```text
 //! relift-cpu-z80-gen gen SAIL_LIB MODEL > OUT
 //! relift-cpu-z80-gen try SAIL_LIB MODEL OPCODE...
+//! relift-cpu-z80-gen tables FILE
 //! ```
+//!
+//! `tables` rewrites the formatted output of `gen` in place in the data form
+//! the lifter runs (`tables.rs`).
 //!
 //! `SAIL_LIB` is the `lib` directory of the Sail compiler sources, as
 //! `cpus/arm64/gen/fetch-sail.sh` downloads it; `MODEL` is
@@ -17,6 +21,7 @@
 //! `lonedd`.
 
 mod cut;
+mod tables;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -288,9 +293,27 @@ fn generate(m: &Model) -> Result<String, String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let usage = || {
-        eprintln!("usage: relift-cpu-z80-gen gen SAIL_LIB MODEL | try SAIL_LIB MODEL OPCODE...");
+        eprintln!(
+            "usage: relift-cpu-z80-gen gen SAIL_LIB MODEL | try SAIL_LIB MODEL OPCODE... | tables FILE"
+        );
         ExitCode::from(2)
     };
+    if let (Some("tables"), Some(path)) = (args.get(1).map(String::as_str), args.get(2)) {
+        let done = std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| tables::tables(&t))
+            .and_then(|t| {
+                relift_cache::write_if_changed(Path::new(path), t.as_bytes())
+                    .map_err(|e| e.to_string())
+            });
+        return match done {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{path}: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.len() < 4 {
         return usage();
     }
