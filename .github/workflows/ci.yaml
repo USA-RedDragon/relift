@@ -77,9 +77,15 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-workspace:
-    name: tests of every crate but relift and the GB devices, SPIR-V validation
+    name: tests of every crate but relift and the GB devices, SPIR-V validation (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The parts and their crates are listed in tests-workspace.sh, which
+        # puts every crate in exactly one of them and fails otherwise.
+        part: [cpus, switch, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,7 +101,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
           cache-workspace-crates: true
-          key: tests-workspace
+          key: tests-workspace-${{ matrix.part }}
           workspaces: |
             .
 
@@ -140,7 +146,7 @@ jobs:
           echo "RELIFT_THUNKGEN_SDL2=$CI_WORK/thunkgen-sdl2" >> "$GITHUB_ENV"
 
       - name: tests of every crate but relift and the GB devices, SPIR-V validation
-        run: scripts/ci/tests-workspace.sh
+        run: scripts/ci/tests-workspace.sh "${{ matrix.part }}"
 
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()
