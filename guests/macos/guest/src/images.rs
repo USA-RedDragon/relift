@@ -49,9 +49,9 @@ pub fn reached(cache: &Cache, roots: &[&str]) -> Result<Vec<Image>, String> {
     let mut starts: std::collections::BTreeMap<usize, BTreeSet<u64>> =
         std::collections::BTreeMap::new();
     let mut is_start = |k: usize, a: u64| -> Result<bool, String> {
-        if !starts.contains_key(&k) {
+        if let std::collections::btree_map::Entry::Vacant(e) = starts.entry(k) {
             let t = cache.tables(cache.images[k].addr)?;
-            starts.insert(k, t.function_starts.into_iter().collect());
+            e.insert(t.function_starts.into_iter().collect());
         }
         Ok(starts.get(&k).is_some_and(|s| s.contains(&a)))
     };
@@ -79,8 +79,8 @@ pub fn reached(cache: &Cache, roots: &[&str]) -> Result<Vec<Image>, String> {
             let code = cache
                 .read(s.addr, s.size)
                 .ok_or_else(|| format!("{}: __text is not mapped", cache.images[i].path))?;
-            for (k, w) in code.chunks_exact(4).enumerate() {
-                let w = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+            for (k, w) in code.as_chunks::<4>().0.iter().enumerate() {
+                let w = u32::from_le_bytes(*w);
                 if w & 0x7c00_0000 == 0x1400_0000 {
                     let off = (i64::from(((w & 0x03ff_ffff) << 6) as i32) >> 4) as u64;
                     let t = (s.addr + 4 * k as u64).wrapping_add(off);

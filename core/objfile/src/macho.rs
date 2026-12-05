@@ -773,8 +773,10 @@ pub fn parse_from(header: &[u8], src: &(impl Source + ?Sized)) -> Result<MachO, 
             && let Some(b) = m.object.read(s.addr, s.size as usize)
         {
             m.init_offsets = b
-                .chunks_exact(4)
-                .map(|w| base + u64::from(u32::from_le_bytes(w.try_into().unwrap_or([0; 4]))))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|w| base + u64::from(u32::from_le_bytes(*w)))
                 .collect();
         }
         if s.segment == "__TEXT" && s.name == "__eh_frame" {
@@ -814,7 +816,7 @@ pub fn parse_from(header: &[u8], src: &(impl Source + ?Sized)) -> Result<MachO, 
         let strs = src
             .bytes(u64::from(stroff), u64::from(strsize))
             .ok_or_else(|| Error("the string table lies outside the file".into()))?;
-        for e in table.chunks_exact(16) {
+        for e in table.as_chunks::<16>().0 {
             let strx = u32_at(e, 0).unwrap_or(0) as usize;
             let ty = e[4];
             let sect = e[5];

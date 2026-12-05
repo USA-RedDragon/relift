@@ -366,13 +366,11 @@ impl Cache {
                         } else {
                             target | (((w >> 34) & 0xff) << 56)
                         },
-                        auth: auth.then(|| {
-                            (
-                                if (w >> 51) & 1 == 1 { 2 } else { 0 },
-                                (w >> 50) & 1 == 1,
-                                ((w >> 34) & 0xffff) as u16,
-                            )
-                        }),
+                        auth: auth.then_some((
+                            if (w >> 51) & 1 == 1 { 2 } else { 0 },
+                            (w >> 50) & 1 == 1,
+                            ((w >> 34) & 0xffff) as u16,
+                        )),
                     });
                     let next = (w >> 52) & 0x7ff;
                     if next == 0 {

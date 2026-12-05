@@ -127,12 +127,12 @@ pub fn resolver_helpers(addr: u64, bytes: &[u8]) -> Vec<u64> {
     const BRAAZ_X16: u32 = 0xd61f_0a1f;
     let mut out = Vec::new();
     let mut start = true;
-    for (i, w) in bytes.chunks_exact(4).enumerate() {
+    for (i, w) in bytes.as_chunks::<4>().0.iter().enumerate() {
         let at = addr + 4 * i as u64;
         if start {
             out.push(at);
         }
-        let w = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        let w = u32::from_le_bytes(*w);
         start = w == BR_X16 || w == BRAAZ_X16;
     }
     out
