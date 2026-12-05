@@ -566,3 +566,22 @@ TEST(the_feature_flags_object_serves_the_imported_bytes)
     mac.fds[fd].used = false;
     mac.prog = saved;
 }
+
+TEST(fixed_mappings_above_the_window_are_refused_not_moved)
+{
+    CHECK(fs_mem() != 0);
+    const uint64_t high = 1ull << 40;
+    CHECK(mac_beyond_window(high, MAC_PAGE));
+    CHECK(mac_beyond_window((1ull << MAC_RESERVE_BITS) - MAC_PAGE, 2 * MAC_PAGE));
+    CHECK(!mac_beyond_window(0x240000000ull, MAC_PAGE));
+    CHECK_EQ(mac_map_anon(high, MAC_PAGE, 0, 0, 3), 0u);
+    rl_vm_kernel_write(&mac.vm, 0x230000000ull, &high, 8);
+    const uint64_t va[8] = { 0x103, 0x230000000ull, MAC_PAGE, 0, 0, 0, 0, 0 };
+    CHECK_EQ(mac_mach(NULL, NULL, 10, va), 3u);
+    uint64_t back = 0;
+    rl_vm_kernel_read(&mac.vm, &back, 0x230000000ull, 8);
+    CHECK_EQ(back, high);
+    uint64_t r[2] = { 0, 0 };
+    const uint64_t mm[8] = { high, MAC_PAGE, 3, 0x1012, (uint64_t)-1, 0, 0, 0 };
+    CHECK_EQ(mac_bsd(NULL, NULL, 197, mm, r, &(int){ 0 }), 12);
+}

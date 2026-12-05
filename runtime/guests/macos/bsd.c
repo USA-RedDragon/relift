@@ -292,6 +292,8 @@ static int do_mmap(const uint64_t a[8], uint64_t r[2])
     uint64_t size = (len + MAC_PAGE - 1) & ~(MAC_PAGE - 1), at;
     if (flags & D_MAP_FIXED) {
         at = addr;
+        if (mac_beyond_window(at, size))
+            return D_ENOMEM;
         if (rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH) != 0)
             return D_ENOMEM;
     } else {

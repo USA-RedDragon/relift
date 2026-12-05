@@ -176,7 +176,8 @@ static uint64_t t_vm_allocate(rl_ctx *c, const uint64_t a[8])
     rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
     if (!(a[3] & 1) && at) {
         uint64_t size = (a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-        rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH);
+        if (mac_beyond_window(at, size) || rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH) != 0)
+            return 3;
     } else {
         at = mac_alloc(a[2], 3);
         if (!at)
