@@ -70,7 +70,6 @@ const NONE: &[&str] = &[];
 const STANDALONE: &[&str] = &[
     "relift-cpu-arm32",
     "relift-cpu-mips",
-    "relift-cpu-ppc",
     "relift-cpu-x86",
     "relift-cpu-z80",
     "relift-cpu-rsp",
@@ -779,6 +778,7 @@ const CHARTERS: &[Charter] = &[
         normal: &[
             "relift-analyze",
             "relift-cpu-arm64",
+            "relift-cpu-ppc",
             "relift-cpu-x86",
             "relift-emit",
             "relift-guest",

@@ -29,6 +29,7 @@ fn main() {
                 discover(&lift::frontend(relift_linux::cpu::GuestCpu::CortexA57), &m)
             }
             relift_linux::cpu::Arch::I386 => discover(&lift::frontend_i386(), &m),
+            relift_linux::cpu::Arch::Ppc => discover(&lift::frontend_ppc(), &m),
         };
         let name = path.rsplit('/').next().unwrap_or(&path);
         for (e, f) in &a.functions {

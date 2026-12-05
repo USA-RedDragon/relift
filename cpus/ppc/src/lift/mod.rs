@@ -130,6 +130,10 @@ pub fn lift_word(word: u32, pc: u64, opts: &Options) -> Result<Lifted, LiftError
     } else {
         after & 0xFFFF_FFFF
     };
+    if st.syscall {
+        let next = b.konst(Width::W64, u128::from(after));
+        b.set(regs::PC, next);
+    }
     let link = word & 1 == 1
         && matches!(
             enc,

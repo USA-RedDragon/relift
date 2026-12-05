@@ -52,6 +52,11 @@ RL_RUNTIME_API void rl_ppc_set_timebase_hz(uint64_t hz);
 /** @brief Installs the function a preemption check calls so the guest layer can deliver signals or interrupts there. */
 RL_RUNTIME_API void rl_ppc_set_safepoint_hook(int (*hook)(rl_ctx *c, uint8_t *mem));
 
+/** @brief Sets whether the build was emitted in trampoline mode (every return through dispatch). */
+RL_RUNTIME_API void rl_ppc_set_trampoline(int on);
+/** @brief Whether the build returns through dispatch. */
+RL_RUNTIME_API bool rl_ppc_trampoline(void);
+
 /** @brief Counters for tests and --stats. */
 typedef struct rl_ppc_stats {
     /** @brief Dispatch misses that reached the core. */

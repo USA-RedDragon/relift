@@ -208,6 +208,7 @@ mod tests {
             (regs::HID2, "c->hid2"),
             (regs::vr(127), "c->v[127]"),
             (regs::VSCR, "c->vscr"),
+            (regs::PC, "c->pc"),
         ];
         for (r, h) in want {
             assert_eq!(f.home(r), Home::Field(h.into()));

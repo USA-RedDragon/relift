@@ -1,0 +1,686 @@
+/**
+ * @file arch_ppc.c
+ * @brief The Linux layer on 32-bit PowerPC: `sc` entry (number in r0,
+ * arguments in r3 to r8, the result in r3 with CR0.SO set and r3 the
+ * positive errno on failure), the PowerPC system call numbers mapped to the
+ * layer's ids with the 32-bit layouts compat.h packs, the thread pointer in
+ * r2, the 32-bit rt signal frame, a 32-bit initial stack and a 4 GiB guest
+ * address space. Guest memory is big-endian: every structure goes through
+ * the byte-order layer (gorder.h). Registers are reached through the
+ * context of relift/ppc/abi.h.
+ */
+#include "abi_ppc.h"
+#include "arch.h"
+#include "compat.h"
+#include "gorder.h"
+#include "ppc.h"
+
+#include <string.h>
+#include <time.h>
+
+const char lx_arch_name[] = "ppc";
+const unsigned lx_arch_word = 4;
+const bool lx_arch_big = true;
+const char lx_arch_platform[] = "ppc";
+
+/** @brief CR0.SO in the context's condition register bytes. */
+#define CR0_SO 3
+
+static const rl_guest_desc linux_guest = {
+    .name = "linux",
+    .page_size = L_PAGE,
+    .address_bits = 32,
+    .tick_hz = 1000000000,
+};
+
+int lx_arch_core_init(void) { return rl_core_init(&linux_guest, rl_ppc_cpu()); }
+
+int lx_arch_vm_init(rl_vm *vm) { return rl_vm_init_size(vm, 1ull << 32, 0); }
+
+/** @brief The trap hook of lifted code: `sc` is a system call; a trap instruction or an unknown estimate stops the program with a report. */
+static int trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
+{
+    if (code == RL_PPC_TRAP_SC)
+        return lx_syscall_entry(c, mem);
+    return rl_guest_fatal(c, "trap", "trap 0x%x (word 0x%08x) at guest pc 0x%08llx is not a system call", code, insn,
+                          (unsigned long long)c->pc);
+}
+
+void lx_arch_install_hooks(void)
+{
+    rl_ppc_set_safepoint_hook(lx_safepoint);
+    rl_ppc_set_trap_hook(trap);
+}
+
+bool lx_arch_trampoline(void) { return rl_ppc_trampoline(); }
+
+int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call_guest(c, mem, entry); }
+
+void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6])
+{
+    *nr = (uint32_t)c->r[0];
+    for (int i = 0; i < 6; i++)
+        a[i] = (uint32_t)c->r[3 + i];
+}
+
+void lx_arch_sys_result(rl_ctx *c, int64_t r)
+{
+    bool fail = r < 0 && r > -4096;
+    c->r[3] = (uint32_t)(fail ? -r : r);
+    c->cr[CR0_SO] = fail;
+}
+
+void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
+{
+    c->r[0] = nr;
+    c->r[3] = a[0];
+    c->cr[CR0_SO] = 0;
+    rl_clrex(&c->excl);
+}
+
+void lx_arch_sys_begin(rl_ctx *c) { rl_clrex(&c->excl); }
+
+bool lx_arch_traces_path(uint32_t nr) { return nr == PPC_open || nr == PPC_openat || nr == PPC_access || nr == PPC_stat64; }
+
+uint64_t lx_arch_trap_bias(void) { return 0; }
+
+uint64_t lx_arch_sp(const rl_ctx *c) { return c->r[1]; }
+
+void lx_arch_set_sp(rl_ctx *c, uint64_t sp) { c->r[1] = (uint32_t)sp; }
+
+uint64_t lx_arch_pc(const rl_ctx *c) { return c->pc; }
+
+void lx_arch_set_pc(rl_ctx *c, uint64_t pc) { c->pc = (uint32_t)pc; }
+
+uint64_t lx_arch_after_trap(const rl_ctx *c) { return c->pc; }
+
+size_t lx_arch_aux_extra(const rl_linux_program *p, uint64_t (*out)[2])
+{
+    size_t n = 0;
+    out[n][0] = L_AT_HWCAP;
+    out[n++][1] = p->hwcap;
+    out[n][0] = L_AT_HWCAP2;
+    out[n++][1] = 0;
+    out[n][0] = PPC_AT_DCACHEBSIZE;
+    out[n++][1] = 32;
+    out[n][0] = PPC_AT_ICACHEBSIZE;
+    out[n++][1] = 32;
+    out[n][0] = PPC_AT_UCACHEBSIZE;
+    out[n++][1] = 0;
+    return n;
+}
+
+int lx_arch_map_extra(void) { return 0; }
+
+uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size; }
+
+uint64_t lx_arch_frame_bytes(void) { return PPC_FRAME_BYTES + PPC_SIGNAL_FRAMESIZE + 16; }
+
+uint64_t lx_arch_frame_place(uint64_t sp) { return (sp - PPC_FRAME_BYTES) & ~15ull; }
+
+/** @brief Writes v as a guest word at p. */
+static void put32(uint8_t *p, uint32_t v)
+{
+    v = lx_g32(v);
+    memcpy(p, &v, 4);
+}
+
+/** @brief Writes v as a guest doubleword at p. */
+static void put64(uint8_t *p, uint64_t v)
+{
+    v = lx_g64(v);
+    memcpy(p, &v, 8);
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return lx_g32(v);
+}
+
+static uint64_t get64(const uint8_t *p)
+{
+    uint64_t v;
+    memcpy(&v, p, 8);
+    return lx_g64(v);
+}
+
+int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const lx_pending_sig *p, const lx_sigaction *act, uint64_t resume)
+{
+    uint8_t *f = mem + frame;
+    memset(f, 0, PPC_FRAME_BYTES);
+    int32_t head[3] = { sig, 0, p->code };
+    lx_fill_siginfo(f + PPC_FRAME_INFO, head, (uint32_t)p->pid, p->uid);
+    uint8_t *uc = f + PPC_FRAME_UC;
+    int32_t ss_flags = lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE);
+    put32(uc + PPC_UC_STACK, (uint32_t)lx_cur()->altstack_sp);
+    put32(uc + PPC_UC_STACK + 4, (uint32_t)ss_flags);
+    put32(uc + PPC_UC_STACK + 8, (uint32_t)lx_cur()->altstack_size);
+    uint64_t mc_addr = frame + PPC_FRAME_UC + PPC_UC_MCONTEXT;
+    put32(uc + PPC_UC_REGS, (uint32_t)mc_addr);
+    put32(uc + PPC_UC_SIGMASK, (uint32_t)lx_cur()->blocked);
+    put32(uc + PPC_UC_SIGMASK + 4, (uint32_t)(lx_cur()->blocked >> 32));
+    uint8_t *mc = uc + PPC_UC_MCONTEXT;
+    for (int i = 0; i < 32; i++)
+        put32(mc + PPC_MC_GREGS + 4 * i, (uint32_t)c->r[i]);
+    put32(mc + 4 * PPC_PT_NIP, (uint32_t)resume);
+    put32(mc + 4 * PPC_PT_MSR, 0xD032u);
+    put32(mc + 4 * PPC_PT_ORIG_R3, (uint32_t)c->r[3]);
+    put32(mc + 4 * PPC_PT_CTR, (uint32_t)c->ctr);
+    put32(mc + 4 * PPC_PT_LNK, (uint32_t)c->lr);
+    put32(mc + 4 * PPC_PT_XER, rl_ppc_xer(c));
+    put32(mc + 4 * PPC_PT_CCR, rl_ppc_cr(c));
+    for (int i = 0; i < 32; i++)
+        put64(mc + PPC_MC_FREGS + 8 * i, c->f[i]);
+    put64(mc + PPC_MC_FREGS + 8 * 32, c->fpscr);
+    uint64_t sp = c->r[1];
+    uint64_t newsp = frame - PPC_SIGNAL_FRAMESIZE;
+    put32(mem + newsp, (uint32_t)sp);
+    c->r[1] = newsp;
+    c->r[3] = (uint32_t)sig;
+    c->r[4] = (uint32_t)(frame + PPC_FRAME_INFO);
+    c->r[5] = (uint32_t)(frame + PPC_FRAME_UC);
+    c->r[6] = (uint32_t)frame;
+    c->lr = (act->flags & L_SA_RESTORER) ? (uint32_t)act->restorer : 0;
+    return 0;
+}
+
+uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t *mask)
+{
+    const uint8_t *uc = mem + frame + PPC_FRAME_UC;
+    const uint8_t *mc = uc + PPC_UC_MCONTEXT;
+    for (int i = 0; i < 32; i++)
+        c->r[i] = get32(mc + PPC_MC_GREGS + 4 * i);
+    c->ctr = get32(mc + 4 * PPC_PT_CTR);
+    c->lr = get32(mc + 4 * PPC_PT_LNK);
+    rl_ppc_set_xer(c, get32(mc + 4 * PPC_PT_XER));
+    rl_ppc_set_cr(c, get32(mc + 4 * PPC_PT_CCR));
+    for (int i = 0; i < 32; i++)
+        c->f[i] = get64(mc + PPC_MC_FREGS + 8 * i);
+    c->fpscr = (uint32_t)get64(mc + PPC_MC_FREGS + 8 * 32);
+    *mask = get32(uc + PPC_UC_SIGMASK) | (uint64_t)get32(uc + PPC_UC_SIGMASK + 4) << 32;
+    return get32(mc + 4 * PPC_PT_NIP);
+}
+
+void lx_arch_redirect(rl_ctx *c, uint64_t resume_from) { c->pc = (uint32_t)resume_from; }
+
+int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6])
+{
+    memcpy(n->r, c->r, sizeof n->r);
+    memcpy(n->f, c->f, sizeof n->f);
+    memcpy(n->ps1, c->ps1, sizeof n->ps1);
+    memcpy(n->gqr, c->gqr, sizeof n->gqr);
+    memcpy(n->cr, c->cr, sizeof n->cr);
+    n->fpscr = c->fpscr;
+    n->hid2 = c->hid2;
+    n->lr = c->lr;
+    n->ctr = c->ctr;
+    n->so = c->so;
+    n->ov = c->ov;
+    n->ca = c->ca;
+    n->xerbc = c->xerbc;
+    if (flags & L_CLONE_SETTLS)
+        n->r[2] = (uint32_t)a[3];
+    n->r[3] = 0;
+    n->cr[CR0_SO] = 0;
+    if (a[1])
+        n->r[1] = (uint32_t)a[1];
+    n->pc = c->pc;
+    return 0;
+}
+
+unsigned lx_arch_clone_ctid_arg(void) { return 4; }
+
+int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
+{
+    if (flags & L_CLONE_SETTLS)
+        c->r[2] = (uint32_t)a[3];
+    if (a[1])
+        c->r[1] = (uint32_t)a[1];
+    return 0;
+}
+
+bool lx_arch_has_guarded_pages(const rl_linux_program *p)
+{
+    (void)p;
+    return false;
+}
+
+void lx_arch_set_guarded(uint64_t addr, uint64_t size, bool on)
+{
+    (void)addr;
+    (void)size;
+    (void)on;
+}
+
+void lx_arch_copy_guarded(uint64_t dst, uint64_t src, uint64_t size)
+{
+    (void)dst;
+    (void)src;
+    (void)size;
+}
+
+void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
+{
+    memset(c->r, 0, sizeof c->r);
+    c->r[1] = (uint32_t)sp;
+    c->lr = 0;
+    c->ctr = 0;
+    memset(c->cr, 0, sizeof c->cr);
+    c->pc = (uint32_t)entry;
+}
+
+const struct rl_gdb_cpu *lx_arch_gdb(void) { return NULL; }
+
+static uint32_t open_flags(uint32_t f)
+{
+    uint32_t o = f & ~(uint32_t)(PPC_O_DIRECT | PPC_O_LARGEFILE | PPC_O_DIRECTORY | PPC_O_NOFOLLOW);
+    if (f & PPC_O_DIRECT)
+        o |= L_O_DIRECT;
+    if (f & PPC_O_LARGEFILE)
+        o |= L_O_LARGEFILE;
+    if (f & PPC_O_DIRECTORY)
+        o |= L_O_DIRECTORY;
+    if (f & PPC_O_NOFOLLOW)
+        o |= L_O_NOFOLLOW;
+    return o;
+}
+
+static uint32_t open_flags_back(uint32_t f)
+{
+    uint32_t o = f & ~(uint32_t)(L_O_DIRECT | L_O_LARGEFILE | L_O_DIRECTORY | L_O_NOFOLLOW);
+    if (f & L_O_DIRECT)
+        o |= PPC_O_DIRECT;
+    if (f & L_O_LARGEFILE)
+        o |= PPC_O_LARGEFILE;
+    if (f & L_O_DIRECTORY)
+        o |= PPC_O_DIRECTORY;
+    if (f & L_O_NOFOLLOW)
+        o |= PPC_O_NOFOLLOW;
+    return o;
+}
+
+/** @brief The mmap flags in the layer's (generic) values. */
+static uint64_t map_flags(uint64_t f)
+{
+    uint64_t o = f & ~(uint64_t)(PPC_MAP_NORESERVE | PPC_MAP_LOCKED);
+    if (f & PPC_MAP_NORESERVE)
+        o |= L_MAP_NORESERVE;
+    if (f & PPC_MAP_LOCKED)
+        o |= L_MAP_LOCKED_GENERIC;
+    return o;
+}
+
+/** @brief The generic ioctl request of a PowerPC one. */
+static uint64_t ioctl_request(uint64_t req)
+{
+    switch ((uint32_t)req) {
+    case PPC_TIOCGWINSZ: return L_TIOCGWINSZ;
+    case PPC_FIONREAD: return L_FIONREAD;
+    case PPC_FIONBIO: return L_FIONBIO;
+    default: return req;
+    }
+}
+
+static uint64_t sx(uint64_t v) { return (uint64_t)(int64_t)(int32_t)v; }
+
+/** @brief A 64-bit argument passed in a register pair, high word first, starting at an odd register (r5 and r6 for the third argument pair). */
+static uint64_t pair(uint64_t hi, uint64_t lo) { return (hi << 32) | (lo & 0xffffffffu); }
+
+int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
+{
+    uint64_t b[6];
+    memcpy(b, a, sizeof b);
+    uint32_t id = NR_unmapped | nr;
+    const uint64_t cwd = (uint64_t)(int64_t)L_AT_FDCWD;
+    switch (nr) {
+    case PPC_exit: id = NR_exit; break;
+    case PPC_exit_group: id = NR_exit_group; break;
+    case PPC_read: id = NR_read; break;
+    case PPC_write: id = NR_write; break;
+    case PPC_close: id = NR_close; break;
+    case PPC_open:
+        id = NR_openat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = open_flags((uint32_t)a[1]);
+        b[3] = a[2];
+        break;
+    case PPC_openat:
+        id = NR_openat;
+        b[0] = sx(a[0]);
+        b[2] = open_flags((uint32_t)a[2]);
+        break;
+    case PPC_lseek:
+        id = NR_lseek;
+        b[1] = sx(a[1]);
+        break;
+    case PPC_llseek: {
+        b[1] = pair(a[1], a[2]);
+        b[2] = a[4];
+        int64_t r = lx_dispatch(c, mem, NR_lseek, b);
+        if (r < 0)
+            return r;
+        return lx_put_u64(a[3], (uint64_t)r) ? 0 : -L_EFAULT;
+    }
+    case PPC_pread64:
+    case PPC_pwrite64:
+        id = nr == PPC_pread64 ? NR_pread64 : NR_pwrite64;
+        b[3] = pair(a[4], a[5]);
+        break;
+    case PPC_ftruncate64:
+        id = NR_ftruncate;
+        b[1] = pair(a[2], a[3]);
+        break;
+    case PPC_readv: id = NR_readv; break;
+    case PPC_writev: id = NR_writev; break;
+    case PPC_stat64:
+    case PPC_lstat64:
+        id = NR_newfstatat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = nr == PPC_lstat64 ? L_AT_SYMLINK_NOFOLLOW : 0;
+        break;
+    case PPC_fstat64: id = NR_fstat; break;
+    case PPC_fstatat64:
+        id = NR_newfstatat;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_statx:
+        id = NR_statx;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_access:
+        id = NR_faccessat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = 0;
+        break;
+    case PPC_faccessat:
+        id = NR_faccessat;
+        b[0] = sx(a[0]);
+        b[3] = 0;
+        break;
+    case PPC_mkdir:
+        id = NR_mkdirat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        break;
+    case PPC_mkdirat:
+        id = NR_mkdirat;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_unlink:
+    case PPC_rmdir:
+        id = NR_unlinkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = nr == PPC_rmdir ? L_AT_REMOVEDIR : 0;
+        break;
+    case PPC_unlinkat:
+        id = NR_unlinkat;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_rename:
+        id = NR_renameat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = cwd;
+        b[3] = a[1];
+        break;
+    case PPC_renameat:
+        id = NR_renameat;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case PPC_readlink:
+        id = NR_readlinkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        break;
+    case PPC_readlinkat:
+        id = NR_readlinkat;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_chmod:
+        id = NR_fchmodat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = 0;
+        break;
+    case PPC_fchmod: id = NR_fchmod; break;
+    case PPC_fchmodat:
+        id = NR_fchmodat;
+        b[0] = sx(a[0]);
+        b[3] = 0;
+        break;
+    case PPC_fchmodat2:
+        id = NR_fchmodat2;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_chdir: id = NR_chdir; break;
+    case PPC_getcwd: id = NR_getcwd; break;
+    case PPC_dup: id = NR_dup; break;
+    case PPC_dup2:
+        if (a[0] == a[1])
+            return lx_dispatch(c, mem, NR_fcntl, (uint64_t[6]){ a[0], L_F_GETFD, 0, 0, 0, 0 }) < 0 ? -L_EBADF : (int64_t)a[1];
+        id = NR_dup3;
+        b[2] = 0;
+        break;
+    case PPC_dup3: id = NR_dup3; break;
+    case PPC_pipe:
+        id = NR_pipe2;
+        b[1] = 0;
+        break;
+    case PPC_pipe2: id = NR_pipe2; break;
+    case PPC_ioctl:
+        id = NR_ioctl;
+        b[1] = ioctl_request(a[1]);
+        break;
+    case PPC_umask: id = NR_umask; break;
+    case PPC_fsync: id = NR_fsync; break;
+    case PPC_fdatasync: id = NR_fdatasync; break;
+    case PPC_flock: id = NR_flock; break;
+    case PPC_getdents64: id = NR_getdents64; break;
+    case PPC_fcntl: {
+        id = NR_fcntl;
+        if (a[1] == L_F_SETFL)
+            b[2] = open_flags((uint32_t)a[2]);
+        int64_t r = lx_dispatch(c, mem, id, b);
+        return a[1] == L_F_GETFL && r >= 0 ? (int64_t)open_flags_back((uint32_t)r) : r;
+    }
+    case PPC_poll: id = NR_poll_ms; break;
+    case PPC_ppoll:
+        lx_ts32 = true;
+        id = NR_ppoll;
+        break;
+    case PPC_ppoll_time64: id = NR_ppoll; break;
+    case PPC_pselect6:
+        lx_ts32 = true;
+        id = NR_pselect6;
+        break;
+    case PPC_pselect6_time64: id = NR_pselect6; break;
+    case PPC_brk: id = NR_brk; break;
+    case PPC_munmap: id = NR_munmap; break;
+    case PPC_mprotect: id = NR_mprotect; break;
+    case PPC_mremap: id = NR_mremap; break;
+    case PPC_madvise: id = NR_madvise; break;
+    case PPC_mmap:
+        id = NR_mmap;
+        b[3] = map_flags(a[3]);
+        break;
+    case PPC_mmap2:
+        id = NR_mmap;
+        b[3] = map_flags(a[3]);
+        b[5] = a[5] << 12;
+        break;
+    case PPC_clone: id = NR_clone; break;
+    case PPC_fork:
+        id = NR_clone;
+        b[0] = L_SIGCHLD;
+        b[1] = 0;
+        break;
+    case PPC_vfork:
+        id = NR_clone;
+        b[0] = L_CLONE_VM | L_CLONE_VFORK | L_SIGCHLD;
+        b[1] = 0;
+        break;
+    case PPC_execve: id = NR_execve; break;
+    case PPC_pause:
+        id = NR_ppoll;
+        b[0] = b[1] = b[2] = b[3] = 0;
+        b[4] = 8;
+        break;
+    case PPC_waitpid:
+        id = NR_wait4;
+        b[3] = 0;
+        break;
+    case PPC_wait4: id = NR_wait4; break;
+    case PPC_socket: id = NR_socket; break;
+    case PPC_socketpair: id = NR_socketpair; break;
+    case PPC_bind: id = NR_bind; break;
+    case PPC_connect: id = NR_connect; break;
+    case PPC_listen: id = NR_listen; break;
+    case PPC_accept: id = NR_accept; break;
+    case PPC_accept4: id = NR_accept4; break;
+    case PPC_getsockopt: id = NR_getsockopt; break;
+    case PPC_setsockopt: id = NR_setsockopt; break;
+    case PPC_getsockname: id = NR_getsockname; break;
+    case PPC_getpeername: id = NR_getpeername; break;
+    case PPC_sendto: id = NR_sendto; break;
+    case PPC_sendmsg: id = NR_sendmsg; break;
+    case PPC_recvfrom: id = NR_recvfrom; break;
+    case PPC_recvmsg: id = NR_recvmsg; break;
+    case PPC_shutdown: id = NR_shutdown; break;
+    case PPC_sendfile: id = NR_sendfile; break;
+    case PPC_clone3: id = NR_clone3; break;
+    case PPC_close_range: id = NR_close_range; break;
+    case PPC_memfd_create: id = NR_memfd_create; break;
+    case PPC_rseq: id = NR_rseq; break;
+    case PPC_sigreturn:
+    case PPC_rt_sigreturn: id = NR_rt_sigreturn; break;
+    case PPC_rt_sigaction: id = NR_rt_sigaction; break;
+    case PPC_rt_sigprocmask: id = NR_rt_sigprocmask; break;
+    case PPC_rt_sigpending: id = NR_rt_sigpending; break;
+    case PPC_rt_sigsuspend: id = NR_rt_sigsuspend; break;
+    case PPC_rt_sigtimedwait:
+        lx_ts32 = true;
+        id = NR_rt_sigtimedwait;
+        break;
+    case PPC_rt_sigtimedwait_time64: id = NR_rt_sigtimedwait; break;
+    case PPC_sigaltstack: id = NR_sigaltstack; break;
+    case PPC_kill: id = NR_kill; break;
+    case PPC_tkill: id = NR_tkill; break;
+    case PPC_tgkill: id = NR_tgkill; break;
+    case PPC_getpid: id = NR_getpid; break;
+    case PPC_getppid: id = NR_getppid; break;
+    case PPC_gettid: id = NR_gettid; break;
+    case PPC_getuid: id = NR_getuid; break;
+    case PPC_geteuid: id = NR_geteuid; break;
+    case PPC_getgid: id = NR_getgid; break;
+    case PPC_getegid: id = NR_getegid; break;
+    case PPC_getresuid: id = NR_getresuid; break;
+    case PPC_getresgid: id = NR_getresgid; break;
+    case PPC_setpgid: id = NR_setpgid; break;
+    case PPC_getpgid: id = NR_getpgid; break;
+    case PPC_setsid: id = NR_setsid; break;
+    case PPC_getsid: id = NR_getsid; break;
+    case PPC_getpriority: id = NR_getpriority; break;
+    case PPC_setpriority: id = NR_setpriority; break;
+    case PPC_uname: id = NR_uname; break;
+    case PPC_sysinfo: id = NR_sysinfo; break;
+    case PPC_times: id = NR_times; break;
+    case PPC_getrusage: id = NR_getrusage; break;
+    case PPC_getrandom: id = NR_getrandom; break;
+    case PPC_prctl: id = NR_prctl; break;
+    case PPC_sched_yield: id = NR_sched_yield; break;
+    case PPC_sched_getscheduler: id = NR_sched_getscheduler; break;
+    case PPC_sched_getaffinity: id = NR_sched_getaffinity; break;
+    case PPC_sched_setaffinity: id = NR_sched_setaffinity; break;
+    case PPC_set_tid_address: id = NR_set_tid_address; break;
+    case PPC_set_robust_list: id = NR_set_robust_list; break;
+    case PPC_get_robust_list: id = NR_get_robust_list; break;
+    case PPC_getrlimit:
+    case PPC_ugetrlimit:
+        lx_rlim32 = true;
+        id = NR_getrlimit;
+        break;
+    case PPC_setrlimit:
+        lx_rlim32 = true;
+        id = NR_setrlimit;
+        break;
+    case PPC_prlimit64: id = NR_prlimit64; break;
+    case PPC_getitimer: id = NR_getitimer; break;
+    case PPC_setitimer: id = NR_setitimer; break;
+    case PPC_gettimeofday: id = NR_gettimeofday; break;
+    case PPC_time: {
+        int64_t t = (int64_t)time(NULL);
+        if (a[0] && !lx_put_u32(a[0], (uint32_t)t))
+            return -L_EFAULT;
+        return (int32_t)t;
+    }
+    case PPC_clock_gettime:
+        lx_ts32 = true;
+        id = NR_clock_gettime;
+        break;
+    case PPC_clock_gettime64: id = NR_clock_gettime; break;
+    case PPC_clock_getres:
+        lx_ts32 = true;
+        id = NR_clock_getres;
+        break;
+    case PPC_clock_getres_time64: id = NR_clock_getres; break;
+    case PPC_nanosleep:
+        lx_ts32 = true;
+        id = NR_nanosleep;
+        break;
+    case PPC_clock_nanosleep:
+        lx_ts32 = true;
+        id = NR_clock_nanosleep;
+        break;
+    case PPC_clock_nanosleep_time64: id = NR_clock_nanosleep; break;
+    case PPC_futex:
+        lx_ts32 = true;
+        id = NR_futex;
+        break;
+    case PPC_futex_time64: id = NR_futex; break;
+    case PPC_utimensat:
+        lx_ts32 = true;
+        id = NR_utimensat;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_utimensat_time64:
+        id = NR_utimensat;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_epoll_create1: id = NR_epoll_create1; break;
+    case PPC_epoll_ctl: id = NR_epoll_ctl; break;
+    case PPC_epoll_wait:
+        id = NR_epoll_pwait;
+        b[4] = 0;
+        b[5] = 0;
+        break;
+    case PPC_epoll_pwait: id = NR_epoll_pwait; break;
+    case PPC_eventfd2: id = NR_eventfd2; break;
+    case PPC_inotify_init1: id = NR_inotify_init1; break;
+    case PPC_timerfd_create: id = NR_timerfd_create; break;
+    case PPC_timerfd_settime:
+        lx_ts32 = true;
+        id = NR_timerfd_settime;
+        break;
+    case PPC_timerfd_settime64: id = NR_timerfd_settime; break;
+    case PPC_timerfd_gettime:
+        lx_ts32 = true;
+        id = NR_timerfd_gettime;
+        break;
+    case PPC_timerfd_gettime64: id = NR_timerfd_gettime; break;
+    default: break;
+    }
+    return lx_dispatch(c, mem, id, b);
+}

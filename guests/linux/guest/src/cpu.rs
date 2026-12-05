@@ -87,6 +87,9 @@ pub enum Arch {
     I386,
     /// 64-bit x86, the kernel's `x86_64` ABI (`syscall`).
     X64,
+    /// 32-bit big-endian PowerPC, the kernel's `ppc` ABI (`sc`), lifted
+    /// for the 750 (the CPU `qemu-ppc` models by default).
+    Ppc,
 }
 
 impl Arch {
@@ -96,6 +99,7 @@ impl Arch {
             relift_objfile::Machine::Aarch64 => Some(Arch::Aarch64),
             relift_objfile::Machine::X86 => Some(Arch::I386),
             relift_objfile::Machine::X86_64 => Some(Arch::X64),
+            relift_objfile::Machine::Ppc => Some(Arch::Ppc),
             _ => None,
         }
     }
@@ -106,6 +110,7 @@ impl Arch {
             Arch::Aarch64 => relift_objfile::Machine::Aarch64,
             Arch::I386 => relift_objfile::Machine::X86,
             Arch::X64 => relift_objfile::Machine::X86_64,
+            Arch::Ppc => relift_objfile::Machine::Ppc,
         }
     }
 
@@ -115,16 +120,19 @@ impl Arch {
             Arch::Aarch64 => "aarch64",
             Arch::I386 => "i386",
             Arch::X64 => "x86_64",
+            Arch::Ppc => "ppc",
         }
     }
 
     /// Where a position-independent executable loads: its lowest address.
-    /// The i386 value is the kernel's `ELF_ET_DYN_BASE` for 32-bit tasks.
+    /// The i386 value is the kernel's `ELF_ET_DYN_BASE` for 32-bit tasks;
+    /// PowerPC's is `0x400000`.
     pub fn pie_base(self) -> u64 {
         match self {
             Arch::Aarch64 => 0x4000_0000,
             Arch::I386 => 0x5655_5000,
             Arch::X64 => 0x4000_0000,
+            Arch::Ppc => 0x0040_0000,
         }
     }
 
@@ -135,16 +143,18 @@ impl Arch {
             Arch::Aarch64 => 1 << 36,
             Arch::I386 => 0xc000_0000,
             Arch::X64 => 1 << 36,
+            Arch::Ppc => 0xc000_0000,
         }
     }
 
     /// The `AT_HWCAP` word: the CPU `cpu`'s features on aarch64, `CPUID.1:EDX` on
-    /// i386.
+    /// i386, the 750's `PPC_FEATURE_*` bits on PowerPC.
     pub fn hwcap(self, cpu: GuestCpu) -> u64 {
         match self {
             Arch::Aarch64 => cpu.hwcap(),
             Arch::I386 => I386_CPUID_EDX,
             Arch::X64 => X64_CPUID_EDX,
+            Arch::Ppc => PPC_HWCAP_750,
         }
     }
 }
@@ -170,6 +180,10 @@ pub const I386_CPUID_EDX: u64 = (1 << 0)
     | (1 << 24)
     | (1 << 25)
     | (1 << 26);
+
+/// `AT_HWCAP` of a 750: `PPC_FEATURE_32`, `PPC_FEATURE_HAS_FPU` and
+/// `PPC_FEATURE_HAS_MMU` (the kernel's `cputable.c` entry for the 750).
+pub const PPC_HWCAP_750: u64 = 0x8C00_0000;
 
 /// `CPUID.1:EDX` of the x86-64 CPU, which is what `AT_HWCAP` carries there:
 /// the same feature bits as the i386 CPU (x86-64 requires FPU, TSC, MSR,
@@ -287,7 +301,7 @@ mod tests {
     #[test]
     fn an_architecture_maps_to_its_machine_and_back() {
         use relift_objfile::Machine;
-        for a in [Arch::Aarch64, Arch::I386, Arch::X64] {
+        for a in [Arch::Aarch64, Arch::I386, Arch::X64, Arch::Ppc] {
             assert_eq!(Arch::of(a.machine()), Some(a));
         }
         assert_eq!(Arch::of(Machine::Other(8)), None);
