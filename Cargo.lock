@@ -1113,6 +1113,7 @@ dependencies = [
  "relift-analyze",
  "relift-build",
  "relift-cache",
+ "relift-cpu-arm32-analyze",
  "relift-cpu-arm64",
  "relift-cpu-sm83",
  "relift-cpu-x86",

@@ -1736,6 +1736,14 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
     if loops_back(cx, b) {
         s.push_str("    RL_LOOP_FENCE();\n");
     }
+    if matches!(flow, Flow::Return | Flow::Jump)
+        && let Some(ft) = b.fall_through()
+        && cx.inside(ft.addr)
+    {
+        let c = val(ft.cond);
+        let test = if ft.when { c } else { format!("!({c})") };
+        let _ = writeln!(s, "    if ({test}) {{ {} }}", cx.jump(ft.addr));
+    }
     match flow {
         Flow::Return => {
             s.push_str(&Ctx::line(&out_store, "    "));

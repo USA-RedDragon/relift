@@ -1115,3 +1115,32 @@ fn a_call_keeps_the_stack_pointer_and_a_callee_is_checked_on_its_own() {
         }]
     );
 }
+/// A conditional computed transfer (`beqlr`: `select(cond, LR, next)`)
+/// falls through to its constant arm, which is a successor in the function.
+#[test]
+fn a_conditional_computed_transfer_falls_through_to_its_constant_arm() {
+    use relift_ir::{Builder, CmpOp, Exit, Flow, Next, Width};
+    let mut b = Builder::new(Toy.regs(), Width::W64, 0x1000);
+    let lr = b.get(Reg(1));
+    let x = b.get(Reg(0));
+    let zero = b.konst(Width::W64, 0);
+    let cond = b.cmp(CmpOp::Eq, x, zero);
+    let next = b.konst(Width::W64, 0x1004);
+    let t = b.select(cond, lr, next);
+    let blk = b.finish(
+        4,
+        Exit {
+            next: Next::Dynamic(t),
+            flow: Flow::Jump,
+        },
+    );
+    assert_eq!(select_targets(&blk), [0x1004]);
+    let m = module(&[word(0x03, 0, 0), word(0x03, 0, 0)], &[], &[0x1000]);
+    let insn = Insn::Lifted(std::sync::Arc::new(blk));
+    assert_eq!(
+        successors(&m, &BTreeSet::from([0x1000]), 0x1000, &insn),
+        [0x1004]
+    );
+    let plain = Toy.lift(&word(0x03, 0, 0), 0x1000).unwrap();
+    assert!(select_targets(&plain).is_empty(), "no computed transfer");
+}

@@ -163,7 +163,7 @@ pub(crate) fn code_addresses(
             known.clear();
         }
         let falls = match (b.exit.flow, b.exit.next) {
-            (Flow::Return, _) => false,
+            (Flow::Return, _) => b.fall_through().is_some_and(|f| f.addr == end),
             (Flow::Call { ret }, _) => ret == end,
             (_, Next::Const(t)) => t == end,
             (_, Next::Select { not_taken, .. }) => not_taken == end,
@@ -229,7 +229,7 @@ pub(crate) fn in_states(
             out.retain(|r, _| preserved.contains(r));
         }
         match (b.exit.flow, b.exit.next) {
-            (Flow::Return, _) => {}
+            (Flow::Return, _) => succ.extend(b.select_targets()),
             (Flow::Call { ret }, _) => succ.push(ret),
             (_, Next::Const(t)) => succ.push(t),
             (
@@ -241,7 +241,10 @@ pub(crate) fn in_states(
                 succ.push(taken);
                 succ.push(not_taken);
             }
-            (_, Next::Dynamic(_)) => succ.extend(tables.get(&pc).into_iter().flatten()),
+            (_, Next::Dynamic(_)) => {
+                succ.extend(tables.get(&pc).into_iter().flatten());
+                succ.extend(b.select_targets());
+            }
         }
         for s in succ {
             if !insts.contains_key(&s) {
@@ -449,9 +452,13 @@ pub(crate) fn stack_frames(
             out.regs.retain(|r, _| preserved.contains(r));
         }
         let succ: Vec<u64> = match (b.exit.flow, b.exit.next) {
-            (Flow::Return, _) => Vec::new(),
+            (Flow::Return, _) => b.select_targets(),
             (Flow::Call { ret }, _) => vec![ret],
-            (_, Next::Dynamic(_)) => tables.get(&pc).cloned().unwrap_or_default(),
+            (_, Next::Dynamic(_)) => {
+                let mut t = tables.get(&pc).cloned().unwrap_or_default();
+                t.extend(b.select_targets());
+                t
+            }
             (_, Next::Const(t)) => vec![t],
             (
                 _,

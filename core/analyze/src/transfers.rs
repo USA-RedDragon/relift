@@ -95,7 +95,7 @@ fn predecessors(f: &Function) -> Preds {
         };
         let mut add = |t: u64, call: bool| out.entry(t).or_default().push((pc, call));
         match (b.exit.flow, b.exit.next) {
-            (Flow::Return, _) => {}
+            (Flow::Return, _) => b.select_targets().into_iter().for_each(|t| add(t, false)),
             (Flow::Call { ret }, _) => add(ret, true),
             (_, Next::Const(t)) => add(t, false),
             (

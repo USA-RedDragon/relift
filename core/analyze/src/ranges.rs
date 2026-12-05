@@ -232,7 +232,7 @@ pub(crate) fn in_states(
         }
         let mut succ = Vec::new();
         match (b.exit.flow, b.exit.next) {
-            (Flow::Return, _) => {}
+            (Flow::Return, _) => succ.extend(b.select_targets()),
             (Flow::Call { ret }, _) => succ.push(ret),
             (_, Next::Const(t)) => succ.push(t),
             (
@@ -244,7 +244,10 @@ pub(crate) fn in_states(
                 succ.push(taken);
                 succ.push(not_taken);
             }
-            (_, Next::Dynamic(_)) => succ.extend(tables.get(&pc).into_iter().flatten()),
+            (_, Next::Dynamic(_)) => {
+                succ.extend(tables.get(&pc).into_iter().flatten());
+                succ.extend(b.select_targets());
+            }
         }
         for s in succ {
             if !insts.contains_key(&s) {

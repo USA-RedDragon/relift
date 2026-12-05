@@ -427,3 +427,27 @@ fn dce_of_a_pure_block_leaves_only_what_the_exit_needs() {
     assert!(d.insts.is_empty());
     same(&block, &d);
 }
+
+#[test]
+fn a_conditional_return_round_trips_and_keeps_its_fall_through() {
+    let mut b = Builder::new(file(), Width::W64, 0x1000);
+    let z = b.get(Reg(2));
+    let lr = b.get(Reg(1));
+    let next = b.konst(Width::W64, 0x1004);
+    let t = b.select(z, lr, next);
+    let blk = b.finish(
+        4,
+        Exit {
+            next: Next::Dynamic(t),
+            flow: Flow::Return,
+        },
+    );
+    roundtrip(&blk);
+    let back = parse(&blk.to_string(), &files()).expect("parses");
+    let ft = back.fall_through().expect("a conditional return");
+    assert_eq!(
+        (ft.addr, ft.when, ft.cond, ft.other),
+        (0x1004, false, z, lr)
+    );
+    assert_eq!(back.select_targets(), vec![0x1004]);
+}
