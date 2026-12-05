@@ -153,6 +153,10 @@ int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2]);
  * any other name, or a write or create, is not answered (ENOSYS) and named. */
 int mac_shm_open(const char *name, uint64_t oflag, uint64_t r[2]);
 
+/** @brief Whether a fixed mapping of size bytes at at reaches above the guest window (2^MAC_RESERVE_BITS); names it
+ * when it does. The caller refuses it, as GAPS.md says, and never maps it elsewhere. */
+bool mac_beyond_window(uint64_t at, uint64_t size);
+
 /** @brief A Mach trap the layer answers: the xnu name of the trap and its handler. */
 typedef struct mac_trap {
     const char *name;

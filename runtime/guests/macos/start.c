@@ -72,13 +72,25 @@ uint32_t mac_vm_perm(uint32_t prot)
     return p;
 }
 
+bool mac_beyond_window(uint64_t at, uint64_t size)
+{
+    const uint64_t top = 1ull << MAC_RESERVE_BITS;
+    if (at < top && size <= top - at)
+        return false;
+    rl_report_unknown(0x5749444500000000ull ^ (at >> MAC_RESERVE_BITS), "macos",
+                      "a fixed mapping at 0x%llx (0x%llx bytes) lies above relift's 2^%u guest window; it is refused, "
+                      "not placed elsewhere (GAPS.md: fixed mappings above the window)",
+                      (unsigned long long)at, (unsigned long long)size, MAC_RESERVE_BITS);
+    return true;
+}
+
 uint64_t mac_map_anon(uint64_t at, uint64_t size, uint64_t mask, int anywhere, uint32_t prot)
 {
     size = (size + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
     if (size == 0)
         return 0;
     if (!anywhere) {
-        if (at & (MAC_PAGE - 1) || rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_FRESH) != 0)
+        if (at & (MAC_PAGE - 1) || mac_beyond_window(at, size) || rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_FRESH) != 0)
             return 0;
         return at;
     }

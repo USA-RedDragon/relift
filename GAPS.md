@@ -424,6 +424,13 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Where: whatever adds signal delivery or preemption to `runtime/guests/macos`; read the ranges with `mac_rr_get`.
 - Verify: `macos_tests` `restartable_ranges_are_kept_and_read_back` stays green; add a test that a signal delivered inside a range resumes at `location + recovery_offs`.
 
+#### Fixed mappings above the arm64 Mac guest's 2^39 window (small until a program needs one)
+
+- Missing: the arm64 Mac guest reserves 2^39 bytes (`MAC_RESERVE_BITS`, `runtime/guests/macos/mac_priv.h`); a fixed mapping above that (`mmap` with `MAP_FIXED`, `mach_vm_allocate` or `mach_vm_map` with a fixed address, as JITs and some engines do) succeeds on a Mac up to its user limit but cannot be placed by relift.
+- What relift does: `mac_beyond_window` refuses it with the error the call gives for an address it cannot use (ENOMEM for `mmap`, KERN_NO_SPACE for the Mach calls) and names it once in the unknown-call report; it is never mapped at another address.
+- Fix when a real program needs it: the shared address table (a per-guest build-time choice, built for the x86_64 Mac guest, whose shared cache and commpage sit at 0x7ff8... and 0x7fffffe00000), which gives guests 47-bit addresses on hosts that cannot reserve them.
+- Verify: `macos_tests` `fixed_mappings_above_the_window_are_refused_not_moved` stays green; with the table, it maps and reads back at 2^40.
+
 #### The guest's file namespace is the host's (medium, owed by a shared design for all guests)
 
 - Missing: a macOS program opens any host path (`runtime/guests/macos/bsd.c`, `do_open` and `mac_host_path`: only the shared cache's Preboot path is redirected). The Linux and Windows guests do the same. Which files a program may see needs one design shared by every guest, not a macOS-only filter.
