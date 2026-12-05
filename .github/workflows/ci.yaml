@@ -799,10 +799,16 @@ jobs:
           if-no-files-found: error
 
   windows-corpus:
-    name: Windows guest corpus under Wine (every program, D3D11 and Vulkan)
+    name: Windows guest corpus under Wine (D3D11 and Vulkan, part ${{ matrix.part }})
     needs: [cross, windows-lavapipe]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-corpus.sh deals the programs to the parts by name, every
+        # program to exactly one.
+        part: [1/2, 2/2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -850,7 +856,7 @@ jobs:
       - name: Lift and run every corpus program under Wine, compare with expected/
         env:
           RELIFT: ${{ runner.temp }}/relift/relift
-        run: scripts/ci/windows-corpus.sh
+        run: scripts/ci/windows-corpus.sh "${{ matrix.part }}"
 
   gb-corpus:
     name: Game Boy corpus subset through relift (${{ matrix.part }})

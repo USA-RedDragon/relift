@@ -4,7 +4,8 @@
 # WINVM_DIR and VM_SCRIPTS are set, in the Windows test VM, and compares
 # each run's output with expected/<name>.out (recorded from the native
 # programs, identical under Wine and on Windows). A lifted run must also
-# report no call through the safety net (RELIFT_STATS=1).
+# report no call through the safety net (RELIFT_STATS=1). With PROGRAMS set
+# (names, separated by spaces), only those are lifted, run and compared.
 #   check.sh WORKDIR
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,10 +13,19 @@ work=$1
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
 "$here/build.sh" "$work/native" || exit 1
+wanted() {
+    [ -z "${PROGRAMS:-}" ] && return 0
+    case " $PROGRAMS " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+for exe in "$work/native"/*.exe; do
+    wanted "$(basename "$exe" .exe)" || rm -f "$exe"
+done
 "$here/lift.sh" "$work/native" "$work/lifted" || exit 1
 fail=0
 compare() {
     for want in "$here"/expected/*.out; do
+        wanted "$(basename "$want" .out)" || continue
         name=$(basename "$want")
         got=$1/$name
         if cmp -s "$want" "$got"; then
@@ -38,6 +48,7 @@ if [ -n "${WINVM_DIR:-}" ] && [ -n "${VM_SCRIPTS:-}" ]; then
     RELIFT_STATS=1 "$here/vm-run.sh" "$work/lifted/bin" "$work/vm" lifted
     compare "$work/vm" vm
     for want in "$here"/expected/*.out; do
+        wanted "$(basename "$want" .out)" || continue
         name=$(basename "$want")
         cmp -s "$work/wine/$name" "$work/vm/$name" || { echo "FAIL wine and vm differ: $name"; fail=1; }
     done
