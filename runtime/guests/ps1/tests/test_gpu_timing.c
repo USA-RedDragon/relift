@@ -1,0 +1,57 @@
+/**
+ * @file test_gpu_timing.c
+ * @brief GPU draw timing: the busy bits while a fill draws (rate from the
+ * ps1-tests gpu/bandwidth hardware log) and the time of SyncMode 1 GPU DMA
+ * against the ps1-tests dma/chopping hardware log.
+ */
+#include "runner.h"
+
+#include "ps1.h"
+
+#include <relift/sched.h>
+
+/** A 320x240 fill keeps bits 26 and 28 clear for 76800 * 88 / 1024 = 6600 cycles. */
+TEST(gpu_fill_holds_the_busy_bits_for_its_time)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_set_now(m, 1000);
+    CHECK_EQ(rl_ps1_gpustat(m) & 0x14000000u, 0x14000000u);
+    rl_ps1_gp0(m, 0x02000000u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 240u << 16 | 320u);
+    CHECK_EQ(rl_ps1_gpustat(m) & 0x14000000u, 0u);
+    rl_ps1_set_now(m, 1000 + 6599);
+    CHECK_EQ(rl_ps1_gpustat(m) & 0x14000000u, 0u);
+    rl_ps1_set_now(m, 1000 + 6600);
+    CHECK_EQ(rl_ps1_gpustat(m) & 0x14000000u, 0x14000000u);
+    rl_ps1_destroy(m);
+}
+
+/** dma/chopping, SyncMode 1, 8192 bytes: the console took 22819 cycles with 1-word blocks, 3607 with 16 and 2471 with 128; the model is within 2%. */
+TEST(gpu_slice_dma_time_follows_the_chopping_log)
+{
+    static const uint32_t bs[3] = {1, 16, 128};
+    static const uint32_t want[3] = {22819, 3607, 2471};
+    for (int i = 0; i < 3; i++) {
+        rl_ps1 *m = rl_ps1_create();
+        rl_sched *s = rl_sched_create(NULL);
+        CHECK(m && s);
+        rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+        CHECK(k);
+        rl_ps1_attach(m, s, k);
+        rl_ps1_gp0(m, 0xA0000000u);
+        rl_ps1_gp0(m, 0);
+        rl_ps1_gp0(m, 64u << 16 | 64u);
+        rl_ps1_write(m, 0x1F8010F0u, 4, 0x07654B21u);
+        rl_ps1_write(m, 0x1F8010A0u, 4, 0x10000);
+        rl_ps1_write(m, 0x1F8010A4u, 4, (2048u / bs[i]) << 16 | bs[i]);
+        uint64_t c0 = rl_sched_cycles(k);
+        rl_ps1_write(m, 0x1F8010A8u, 4, 0x01000201u);
+        uint64_t took = rl_sched_cycles(k) - c0;
+        CHECK(took * 100 >= want[i] * 98ull - 0);
+        CHECK(took * 100 <= want[i] * 102ull);
+        rl_ps1_destroy(m);
+        rl_sched_destroy(s);
+    }
+}
