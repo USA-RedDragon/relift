@@ -10,7 +10,8 @@
 #   e2e-gb     the Game Boy end-to-end target (seven cartridge builds)
 #   e2e-tiny   the end-to-end targets of the hand-assembled Switch programs
 #   e2e-rest   the other end-to-end targets
-#   e2e-linux  the Linux corpus, the mods and the tools end-to-end targets (on
+#   e2e-tools  the end-to-end targets that need LLVM's tools and gdb
+#   e2e-linux  the Linux corpus and the mods end-to-end targets (on
 #              macOS the corpus's dynamic programs are skipped, so it stays
 #              small); apart from e2e-rest, which with them took 15.5 minutes
 #              on a hosted macOS runner
@@ -23,6 +24,7 @@ case ${1:-} in
   e2e-gb) scripts/ci/tests-relift-e2e.sh gb ;;
   e2e-tiny) scripts/ci/tests-relift-e2e.sh tiny ;;
   e2e-rest) scripts/ci/tests-relift-e2e.sh rest ;;
-  e2e-linux) scripts/ci/tests-relift-e2e.sh linux && scripts/ci/tests-relift-e2e.sh mods && scripts/ci/tests-relift-e2e.sh tools ;;
-  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|workspace x86|relift|e2e-slow|e2e-gb|e2e-tiny|e2e-rest|e2e-linux" >&2; exit 2 ;;
+  e2e-tools) scripts/ci/tests-relift-e2e.sh tools ;;
+  e2e-linux) scripts/ci/tests-relift-e2e.sh linux && scripts/ci/tests-relift-e2e.sh mods ;;
+  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|workspace x86|relift|e2e-slow|e2e-gb|e2e-tiny|e2e-tools|e2e-rest|e2e-linux" >&2; exit 2 ;;
 esac
