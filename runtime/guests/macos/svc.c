@@ -169,113 +169,195 @@ uint32_t mac_new_port(void)
     return n;
 }
 
-/** @brief The semaphore traps: 33 signal, 34 signal_all, 36 wait, 37 wait_signal, 38 timedwait, 39 timedwait_signal
- * (sec and nsec as the trap passes them). */
-static uint64_t sem_trap(uint32_t nr, const uint64_t a[8])
+static uint64_t t_vm_allocate(rl_ctx *c, const uint64_t a[8])
 {
-    uint32_t p = (uint32_t)a[0];
-    switch (nr) {
-    case 33:
-        return mac_sem_signal(p, false);
-    case 34:
-        return mac_sem_signal(p, true);
-    case 36:
-        return mac_sem_wait(p, -1);
-    case 37: {
-        uint32_t kr = mac_sem_signal((uint32_t)a[1], false);
-        return kr ? kr : mac_sem_wait(p, -1);
+    (void)c;
+    uint64_t at = 0;
+    rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
+    if (!(a[3] & 1) && at) {
+        uint64_t size = (a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
+        rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH);
+    } else {
+        at = mac_alloc(a[2], 3);
+        if (!at)
+            return 3;
     }
-    case 38:
-        return mac_sem_wait(p, (int64_t)(uint32_t)a[1] * 1000000000 + (int64_t)(uint32_t)a[2]);
-    default: {
-        uint32_t kr = mac_sem_signal((uint32_t)a[1], false);
-        return kr ? kr : mac_sem_wait(p, (int64_t)(uint32_t)a[2] * 1000000000 + (int64_t)(uint32_t)a[3]);
-    }
-    }
+    put64(a[1], at);
+    return 0;
+}
+
+static uint64_t t_vm_map(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    uint64_t at = 0;
+    rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
+    at = mac_map_anon(at, a[2], a[3], (int)(a[4] & 1), (uint32_t)a[5]);
+    if (!at)
+        return 3;
+    put64(a[1], at);
+    return 0;
+}
+
+static uint64_t t_vm_protect(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    uint64_t lo = a[1] & ~(MAC_PAGE - 1), hi = (a[1] + a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
+    rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[4]), 1, RL_VM_KEEP);
+    return 0;
+}
+
+static uint64_t t_port_allocate(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    put32(a[2], mac_new_port());
+    return 0;
+}
+
+static uint64_t t_port_construct(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    put32(a[3], mac_new_port());
+    return 0;
+}
+
+/** @brief A trap the layer answers with success and nothing else: port references and guards (no port rights are
+ * tracked yet, GAPS.md), vm_deallocate (pages stay mapped), and the scheduling hints. */
+static uint64_t t_success(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    (void)a;
+    return 0;
+}
+
+static uint64_t t_new_port(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    (void)a;
+    return mac_new_port();
+}
+
+static uint64_t t_thread_self(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    (void)a;
+    return 0x203;
+}
+
+static uint64_t t_task_self(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    (void)a;
+    return 0x103;
+}
+
+static uint64_t t_host_self(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    (void)a;
+    return 0x303;
+}
+
+static uint64_t t_sem_signal(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    return mac_sem_signal((uint32_t)a[0], false);
+}
+
+static uint64_t t_sem_signal_all(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    return mac_sem_signal((uint32_t)a[0], true);
+}
+
+static uint64_t t_sem_wait(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    return mac_sem_wait((uint32_t)a[0], -1);
+}
+
+static uint64_t t_sem_wait_signal(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    uint32_t kr = mac_sem_signal((uint32_t)a[1], false);
+    return kr ? kr : mac_sem_wait((uint32_t)a[0], -1);
+}
+
+/** @brief semaphore_timedwait_trap: sec and nsec as the trap passes them. */
+static uint64_t t_sem_timedwait(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    return mac_sem_wait((uint32_t)a[0], (int64_t)(uint32_t)a[1] * 1000000000 + (int64_t)(uint32_t)a[2]);
+}
+
+static uint64_t t_sem_timedwait_signal(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    uint32_t kr = mac_sem_signal((uint32_t)a[1], false);
+    return kr ? kr : mac_sem_wait((uint32_t)a[0], (int64_t)(uint32_t)a[2] * 1000000000 + (int64_t)(uint32_t)a[3]);
+}
+
+static uint64_t t_mach_msg2(rl_ctx *c, const uint64_t a[8])
+{
+    return mac_mach_msg2(c, a);
+}
+
+static uint64_t t_timebase_info(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    put32(a[0], 125);
+    put32(a[0] + 4, 3);
+    return 0;
+}
+
+/** @brief The Mach traps the layer answers, by trap number: one handler per number, each entry naming the xnu trap it
+ * answers (tests/test_macos.c checks every name against names.c, from xnu's mach_trap_table). */
+static const mac_trap mach_traps[] = {
+    [10] = { "_kernelrpc_mach_vm_allocate_trap", t_vm_allocate },
+    [12] = { "_kernelrpc_mach_vm_deallocate_trap", t_success },
+    [14] = { "_kernelrpc_mach_vm_protect_trap", t_vm_protect },
+    [15] = { "_kernelrpc_mach_vm_map_trap", t_vm_map },
+    [16] = { "_kernelrpc_mach_port_allocate_trap", t_port_allocate },
+    [18] = { "_kernelrpc_mach_port_deallocate_trap", t_success },
+    [19] = { "_kernelrpc_mach_port_mod_refs_trap", t_success },
+    [21] = { "_kernelrpc_mach_port_insert_right_trap", t_success },
+    [24] = { "_kernelrpc_mach_port_construct_trap", t_port_construct },
+    [25] = { "_kernelrpc_mach_port_destruct_trap", t_success },
+    [26] = { "mach_reply_port", t_new_port },
+    [27] = { "thread_self_trap", t_thread_self },
+    [28] = { "task_self_trap", t_task_self },
+    [29] = { "host_self_trap", t_host_self },
+    [33] = { "semaphore_signal_trap", t_sem_signal },
+    [34] = { "semaphore_signal_all_trap", t_sem_signal_all },
+    [35] = { "semaphore_signal_thread_trap", t_success },
+    [36] = { "semaphore_wait_trap", t_sem_wait },
+    [37] = { "semaphore_wait_signal_trap", t_sem_wait_signal },
+    [38] = { "semaphore_timedwait_trap", t_sem_timedwait },
+    [39] = { "semaphore_timedwait_signal_trap", t_sem_timedwait_signal },
+    [41] = { "_kernelrpc_mach_port_guard_trap", t_success },
+    [42] = { "_kernelrpc_mach_port_unguard_trap", t_success },
+    [47] = { "mach_msg2_trap", t_mach_msg2 },
+    [50] = { "thread_get_special_reply_port", t_new_port },
+    [59] = { "swtch_pri", t_success },
+    [61] = { "thread_switch", t_success },
+    [89] = { "mach_timebase_info_trap", t_timebase_info },
+};
+
+const mac_trap *mac_mach_trap(uint32_t nr)
+{
+    if (nr >= sizeof mach_traps / sizeof *mach_traps || !mach_traps[nr].fn)
+        return NULL;
+    return &mach_traps[nr];
 }
 
 uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
 {
-    (void)c;
     (void)mem;
-    switch (nr) {
-    case 26:
-    case 50:
-        return mac_new_port();
-    case 27:
-        return 0x203;
-    case 28:
-        return 0x103;
-    case 29:
-        return 0x303;
-    case 10: {
-        uint64_t at = 0;
-        rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
-        if (!(a[3] & 1) && at) {
-            uint64_t size = (a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-            rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH);
-        } else {
-            at = mac_alloc(a[2], 3);
-            if (!at)
-                return 3;
-        }
-        put64(a[1], at);
-        return 0;
-    }
-    case 15: {
-        uint64_t at = 0;
-        rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
-        at = mac_map_anon(at, a[2], a[3], (int)(a[4] & 1), (uint32_t)a[5]);
-        if (!at)
-            return 3;
-        put64(a[1], at);
-        return 0;
-    }
-    case 12:
-        return 0;
-    case 14: {
-        uint64_t lo = a[1] & ~(MAC_PAGE - 1), hi = (a[1] + a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-        rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[4]), 1, RL_VM_KEEP);
-        return 0;
-    }
-    case 16: {
-        uint32_t n = mac_new_port();
-        put32(a[2], n);
-        return 0;
-    }
-    case 24: {
-        uint32_t n = mac_new_port();
-        put32(a[3], n);
-        return 0;
-    }
-    case 18:
-    case 33:
-    case 34:
-    case 36:
-    case 37:
-    case 38:
-    case 39:
-        return sem_trap(nr, a);
-    case 19:
-    case 21:
-    case 25:
-    case 35:
-    case 41:
-    case 42:
-    case 59:
-    case 61:
-        return 0;
-    case 47:
-        return mac_mach_msg2(c, a);
-    case 89:
-        put32(a[0], 125);
-        put32(a[0] + 4, 3);
-        return 0;
-    default:
-        if (rl_report_unknown(0x4d41430000000000ull | nr, "macos", "Mach trap %u (%s) is not implemented (returns KERN_FAILURE)", nr,
-                              mac_mach_name(nr) ? mac_mach_name(nr) : "?"))
-            rl_log(RL_LOG_WARN, "macos", "arguments 0x%llx 0x%llx 0x%llx", (unsigned long long)a[0], (unsigned long long)a[1],
-                   (unsigned long long)a[2]);
-        return KERN_FAILURE;
-    }
+    const mac_trap *t = mac_mach_trap(nr);
+    if (t)
+        return t->fn(c, a);
+    if (rl_report_unknown(0x4d41430000000000ull | nr, "macos", "Mach trap %u (%s) is not implemented (returns KERN_FAILURE)", nr,
+                          mac_mach_name(nr) ? mac_mach_name(nr) : "?"))
+        rl_log(RL_LOG_WARN, "macos", "arguments 0x%llx 0x%llx 0x%llx", (unsigned long long)a[0], (unsigned long long)a[1],
+               (unsigned long long)a[2]);
+    return KERN_FAILURE;
 }

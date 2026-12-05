@@ -97,6 +97,15 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
 /** @brief A fresh port name, the kernel's way (index << 8 | generation 3). */
 uint32_t mac_new_port(void);
 
+/** @brief A Mach trap the layer answers: the xnu name of the trap and its handler. */
+typedef struct mac_trap {
+    const char *name;
+    uint64_t (*fn)(rl_ctx *c, const uint64_t a[8]);
+} mac_trap;
+
+/** @brief The handler of Mach trap nr, or NULL when the layer does not answer it. */
+const mac_trap *mac_mach_trap(uint32_t nr);
+
 
 /** @brief A new semaphore with value (sem.c): its fresh port name, or 0 (table full or value negative). */
 uint32_t mac_sem_create(int32_t value);
