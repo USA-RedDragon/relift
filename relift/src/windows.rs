@@ -661,16 +661,16 @@ mod tests {
             );
         }
         for line in abi.lines() {
-            if let Some(at) = line.find("RL_RUNTIME_API") {
-                if let Some(n) = line[at..].find("rl_x86_") {
-                    let rest = &line[at + n..];
-                    let name = &rest[..rest.find('(').unwrap_or(0)];
-                    if !name.is_empty() {
-                        assert!(
-                            text.contains(&format!("{name}(")),
-                            "{name} is declared but defined nowhere"
-                        );
-                    }
+            if let Some(at) = line.find("RL_RUNTIME_API")
+                && let Some(n) = line[at..].find("rl_x86_")
+            {
+                let rest = &line[at + n..];
+                let name = &rest[..rest.find('(').unwrap_or(0)];
+                if !name.is_empty() {
+                    assert!(
+                        text.contains(&format!("{name}(")),
+                        "{name} is declared but defined nowhere"
+                    );
                 }
             }
         }
