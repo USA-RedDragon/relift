@@ -10,6 +10,8 @@
 #include "core.h"
 #include "gc.h"
 
+#include <relift/sched.h>
+
 #include <relift/gc/run.h>
 
 /**
@@ -75,6 +77,35 @@ int rl_gc_code_init(const rl_unit *const *units, uint32_t count, const rl_gc_cod
  * from its BS2 emulation), the state its interpreter compares against.
  */
 void rl_gc_boot_cpu(rl_ctx *c);
+
+/** @brief Counters of the run layer. */
+typedef struct rl_gc_run_stats {
+    /** @brief Interrupts entered. */
+    uint64_t irqs;
+    /** @brief Interrupt handlers that left to another context (a thread switch at an interrupt). */
+    uint64_t switches;
+    /** @brief Entries at a physical address run by the lifted code of its cached-window alias. */
+    uint64_t physical;
+} rl_gc_run_stats;
+
+/** @brief The run layer's counters (reset by rl_gc_run_attach). */
+const rl_gc_run_stats *rl_gc_run_get_stats(void);
+
+/**
+ * @brief Runs the time base and the decrementer on scheduler CPU k (the CPU
+ * clock over 12) and makes rl_gc_irq its interrupt hook. Call after
+ * rl_gc_run_attach. NULL keeps the host clock (tests).
+ */
+void rl_gc_run_clock(rl_sched_cpu *k);
+
+/**
+ * @brief The interrupt hook: with MSR[EE] set, enters the external (0x500,
+ * PI INTSR & INTMR) or decrementer (0x900) vector as the 750 does and runs
+ * the handler as a nested call until its rfi; an rfi to next returns
+ * RL_NO_IRQ, one elsewhere sets a redirect there (a thread switch) and
+ * returns RL_IRQ_REDIRECT.
+ */
+uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next);
 
 /** @brief Empties the dispatch slots of the lifted functions whose extent touches guest [lo, lo+n). */
 void rl_gc_code_invalidate(uint32_t lo, uint32_t n);

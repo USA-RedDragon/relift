@@ -32,6 +32,16 @@ struct rl_gc {
     void *uart_user;
     uint8_t *uart;
     size_t uart_len, uart_cap;
+    /** @brief PI INTSR and INTMR. */
+    uint32_t intsr, intmr;
+    /** @brief The time base now, set by the run layer before each device access. */
+    uint64_t now;
+    /** @brief Whether a DSP mail waits, its value and the time base it arrives at. */
+    bool dsp_mail;
+    uint32_t dsp_mail_value;
+    uint64_t dsp_mail_at;
+    /** @brief The stored registers of the devices not modelled yet (RL_GC_HW_BASE up, 64 KiB). */
+    uint8_t stored[0x10000];
 };
 
 /** @brief Whether a falls in EXI's registers. */

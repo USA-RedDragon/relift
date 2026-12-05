@@ -130,7 +130,7 @@ TEST(gc_the_ipl_chips_uart_takes_writes_to_its_address)
     CHECK(memcmp(b, "hi!\r", 4) == 0);
     CHECK_EQ(seen, 4);
     CHECK_EQ(rl_gc_unmapped(m), 0);
-    CHECK_EQ(rl_gc_read(m, 0xCC003000u, 4), 0);
+    CHECK_EQ(rl_gc_read(m, 0xCC008000u, 4), 0); /* the gather pipe: not mapped */
     CHECK_EQ(rl_gc_unmapped(m), 1);
     rl_gc_destroy(m);
 }
@@ -160,5 +160,33 @@ TEST(gc_the_locked_cache_is_its_own_store_and_dma_moves_lines)
     CHECK_EQ(rl_gc_lc(m)[0xFFF], mem1[0x10FFF]);
     CHECK_EQ(rl_gc_lc_dma(m, 0x017FFFE0u, 0xE0000000u | 1u << 2 | 0x10u | 2u), 0);
     CHECK_EQ(rl_gc_lc_dma(m, 0x01800000u, 0xE0000000u | 1u << 2 | 0x10u | 2u), -1);
+    rl_gc_destroy(m);
+}
+
+TEST(gc_the_dsp_boot_mail_arrives_after_its_delay)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_set_now(m, 1000);
+    rl_gc_write(m, 0xCC00500Au, 2, 0x08ADu);
+    CHECK_EQ(rl_gc_read(m, 0xCC00500Au, 2) & 1u, 0);
+    CHECK_EQ(rl_gc_read(m, 0xCC005004u, 2), 0);
+    rl_gc_set_now(m, 1000 + RL_GC_DSP_BOOT_DELAY - 1);
+    CHECK_EQ(rl_gc_read(m, 0xCC005004u, 2), 0);
+    rl_gc_set_now(m, 1000 + RL_GC_DSP_BOOT_DELAY);
+    CHECK_EQ(rl_gc_read(m, 0xCC005004u, 2), 0x8071);
+    CHECK_EQ(rl_gc_read(m, 0xCC005006u, 2), 0xFEED);
+    CHECK_EQ(rl_gc_read(m, 0xCC005004u, 2), 0);
+    rl_gc_destroy(m);
+}
+
+TEST(gc_the_pi_raises_the_external_line_for_a_masked_in_cause)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    CHECK(!rl_gc_external(m));
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, 0x80u);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTMR, 4), 0x80u);
+    CHECK(!rl_gc_external(m));
     rl_gc_destroy(m);
 }

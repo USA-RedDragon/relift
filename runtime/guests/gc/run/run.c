@@ -10,22 +10,61 @@
 #include "ppc.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 static rl_gc *g_m;
+static rl_gc_run_stats g_stats;
+/* The scheduler's CPU, when the program runs on one (rl_gc_main); tests
+ * without one count the time base by the guest clock. */
+static rl_sched_cpu *g_k;
 
-/* The time base: the guest clock at the bus clock / 4 plus the offset the
- * guest's last write set; the decrementer counts down at the same rate from
- * the value written, at the time base it was written at. */
+/* CPU cycles per time base tick: 486 MHz over the bus clock / 4. */
+#define TB_CYCLES (RL_GC_CPU_HZ / (RL_GC_BUS_HZ / 4u))
+
+/* The time base: the CPU clock over TB_CYCLES (one cycle per instruction,
+ * inferred) plus the offset the guest's last write set; the decrementer
+ * counts down at the same rate from the value written, at the raw time base
+ * it was written at, whatever the guest writes to the time base after. */
 static int64_t g_tb_offset;
 static uint32_t g_dec;
 static uint64_t g_dec_at;
+static bool g_dec_pending;
+static rl_event g_dec_event;
 
-static uint64_t tb_raw(void) { return (uint64_t)((unsigned __int128)rl_guest_clock_ns() * (RL_GC_BUS_HZ / 4u) / 1000000000u); }
+static uint64_t tb_raw(void)
+{
+    if (g_k)
+        return rl_sched_cycles(g_k) / TB_CYCLES;
+    return (uint64_t)((unsigned __int128)rl_guest_clock_ns() * (RL_GC_BUS_HZ / 4u) / 1000000000u);
+}
 
 static uint64_t timebase(rl_ctx *c)
 {
     (void)c;
     return tb_raw() + (uint64_t)g_tb_offset;
+}
+
+/* The decrementer's interrupt: requested when DEC passes from 0 to -1, that
+ * is g_dec + 1 ticks after the write when bit 31 was clear (750CL manual,
+ * section 2.1.2.5); the request stays until taken. */
+static void dec_fire(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    (void)e;
+    (void)when;
+    g_dec_pending = true;
+    rl_sched_break(g_k);
+}
+
+static void dec_post(void)
+{
+    if (!g_k)
+        return;
+    rl_sched_cancel(rl_sched_of(g_k), &g_dec_event);
+    if (g_dec & 0x80000000u)
+        return;
+    uint64_t at = (g_dec_at + g_dec + 1u) * TB_CYCLES;
+    rl_sched_post(rl_sched_of(g_k), &g_dec_event, at);
 }
 
 /* Lifted code bound at run time (docs/abi.md section 6.1). Every lifted
@@ -122,6 +161,25 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
             return f->e->fn;
         }
     }
+    /* Code run with translation off (MSR[IR] clear: libogc's PPCEarlyInit
+     * rfi's to PPCEarlyInitImpl at its physical address) is the same MEM1
+     * bytes as the cached window's: the lifted code at 0x80000000 | target
+     * runs it, unbound each time (the alias is not cached, so icbi and the
+     * hash checks of the cached address keep covering it). Inferred: the
+     * lifted code computes link addresses in the cached window, which
+     * aliases the same memory; a program that compares a link register with
+     * a physical address would see the difference. */
+    if (target < RL_GC_MEM1_SIZE) {
+        uint64_t alias = RL_GC_MEM1_CACHED | target;
+        rl_fn fn = rl_dispatch_find(alias);
+        if (!fn)
+            fn = miss(c, alias);
+        if (fn) {
+            g_stats.physical++;
+            c->pc = alias;
+            return fn;
+        }
+    }
     return NULL;
 }
 
@@ -130,10 +188,13 @@ static uint64_t sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a)
     (void)mem;
     switch (op) {
     case RL_PPC_SUP_DEC_READ:
-        return (uint32_t)(g_dec - (uint32_t)(timebase(c) - g_dec_at));
+        (void)c;
+        return (uint32_t)(g_dec - (uint32_t)(tb_raw() - g_dec_at));
     case RL_PPC_SUP_DEC_WRITE:
         g_dec = (uint32_t)a;
-        g_dec_at = timebase(c);
+        g_dec_at = tb_raw();
+        g_dec_pending = false;
+        dec_post();
         return 0;
     case RL_PPC_SUP_TBL_WRITE:
     case RL_PPC_SUP_TBU_WRITE: {
@@ -166,6 +227,17 @@ static uint64_t sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a)
 
 rl_gc *rl_gc_run_machine(void) { return g_m; }
 
+const rl_gc_run_stats *rl_gc_run_get_stats(void) { return &g_stats; }
+
+void rl_gc_run_clock(rl_sched_cpu *k)
+{
+    g_k = k;
+    g_dec_event.fire = dec_fire;
+    g_dec_event.opaque = NULL;
+    if (k)
+        rl_sched_set_irq(k, rl_gc_irq);
+}
+
 /* The n low bytes of v reversed: a register value (host order) to memory
  * order with the first byte low, and back. */
 static uint64_t swap(uint64_t v, uint32_t n)
@@ -178,7 +250,7 @@ static uint64_t swap(uint64_t v, uint32_t n)
 
 uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
-    (void)c;
+    rl_gc_set_now(g_m, timebase(c));
     (void)mem;
     uint32_t a = (uint32_t)addr;
     int64_t off = rl_gc_mem1_offset(a, size);
@@ -194,7 +266,7 @@ uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 
 void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
 {
-    (void)c;
+    rl_gc_set_now(g_m, timebase(c));
     (void)mem;
     uint32_t a = (uint32_t)addr;
     int64_t off = rl_gc_mem1_offset(a, size);
@@ -254,12 +326,90 @@ void rl_gc_boot_cpu(rl_ctx *c)
         c->spr[spr_slot(boot[i].spr)] = boot[i].v;
 }
 
+/* MSR[EE]. */
+#define MSR_EE 0x8000u
+
+/* An interrupt's entry as the 750 makes it (750CL manual, section 4.4):
+ * SRR0 the next instruction, SRR1 the MSR's bits 0x87C0FFFF (no cause bits
+ * for these two), and MSR with POW, EE, PR, FP, ME is kept, FE0, SE, BE,
+ * FE1, IR, DR and RI clear, LE from ILE. */
+static void enter(rl_ctx *c, uint64_t next)
+{
+    uint32_t msr = c->msr;
+    c->spr[spr_slot(26)] = (uint32_t)next;
+    c->spr[spr_slot(27)] = msr & 0x87C0FFFFu;
+    const uint32_t cleared = 0x00040000u | 0x8000u | 0x4000u | 0x2000u | 0x800u | 0x400u | 0x200u | 0x100u | 0x30u | 0x2u | 0x1u;
+    c->msr = (msr & ~cleared) | (msr >> 16 & 1u);
+}
+
+/* Most interrupt entries open at once (a handler that never returns to the
+ * code it interrupted and never switches threads). */
+#define IRQ_DEPTH 32u
+static uint32_t g_irq_depth;
+
+uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    if (!(c->msr & MSR_EE))
+        return RL_NO_IRQ;
+    uint64_t vector;
+    if (rl_gc_external(g_m))
+        vector = 0x500u;
+    else if (g_dec_pending) {
+        g_dec_pending = false;
+        vector = 0x900u;
+    } else
+        return RL_NO_IRQ;
+    if (g_irq_depth >= IRQ_DEPTH) {
+        rl_guest_fatal(c, "gc", "%u interrupt entries are open at once; a handler neither returns nor switches threads", g_irq_depth);
+        return RL_IRQ_REDIRECT;
+    }
+    g_stats.irqs++;
+    enter(c, next);
+    /* The handler runs as a nested call. Its rfi is a return (the Gekko
+     * frontend lifts it so): to next closes the entry; anywhere else is a
+     * thread switch, which drops every host frame above the run loop and goes
+     * on at the target (docs/abi.md, "The Gekko"). */
+    g_irq_depth++;
+    uint64_t pc = vector;
+    uint64_t to;
+    for (;;) {
+        c->pc = pc;
+        to = rl_lookup(c, pc)(c, mem);
+        if (to == RL_PENDING && c->pend.kind == RL_PEND_REDIRECT) {
+            pc = c->pend.pc;
+            c->pend.kind = RL_PEND_NONE;
+            continue;
+        }
+        break;
+    }
+    g_irq_depth--;
+    if (to == RL_PENDING)
+        return RL_IRQ_REDIRECT;
+    if (to == next) {
+        c->pc = next;
+        if (rl_gc_external(g_m) || g_dec_pending)
+            rl_sched_break(g_k);
+        return RL_NO_IRQ;
+    }
+    g_stats.switches++;
+    g_irq_depth = 0;
+    c->pend.kind = RL_PEND_REDIRECT;
+    c->pend.pc = to;
+    c->pend.sp = RL_SP_NONE;
+    c->pend.code = 0;
+    return RL_IRQ_REDIRECT;
+}
+
 void rl_gc_run_attach(rl_gc *m)
 {
     g_m = m;
+    g_k = NULL;
     g_tb_offset = 0;
     g_dec = 0;
     g_dec_at = 0;
+    g_dec_pending = false;
+    g_irq_depth = 0;
+    memset(&g_stats, 0, sizeof g_stats);
     rl_ppc_set_trap_hook(trap);
     rl_ppc_set_timebase_hook(timebase);
     rl_ppc_set_sup_hook(sup);
