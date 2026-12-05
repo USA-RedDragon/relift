@@ -305,6 +305,12 @@ pub const RECORD_BASE_RANGE: u32 = 20;
 /// strip) in the low byte and the invocations per input primitive over it.
 pub const RECORD_GS_COMPUTE: u32 = 21;
 
+/// Record kind: every store and atomic of the compute program through its
+/// compute bases sets the bits of the words it writes in the written-word
+/// mask (`Interface::word_mask`; the push constant layout at
+/// `PUSH_WORD_MASK`). Absent when one writes less than a word.
+pub const RECORD_WORD_MASK: u32 = 21;
+
 /// The transform feedback layout of each program the scan's xfb JSON names
 /// (empty for none), as the driver programs it ([`XfbLayout::from_glslc`]).
 fn xfb_layouts(json: &[u8]) -> Result<HashMap<[u8; 32], XfbLayout>, BoxError> {
@@ -1096,6 +1102,9 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
     }
     if i.bound_stores {
         recs.push([RECORD_BOUND_STORE, u32::from(i.bound_stores_marked), 0, 0]);
+    }
+    if i.word_mask && !i.word_mask_partial {
+        recs.push([RECORD_WORD_MASK, 0, 0, 0]);
     }
     if i.bindless {
         recs.push([RECORD_BINDLESS, 0, 0, 0]);

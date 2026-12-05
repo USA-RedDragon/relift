@@ -46,7 +46,9 @@ pub use io::xfb::{
     SKIP as XFB_SKIP, XfbMemory, record_layout as xfb_record_layout,
 };
 pub use io::{A2C_SPEC, ALPHA_FUNC_SPEC};
-pub use io::{PUSH_FIRST_TASKS, PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS};
+pub use io::{
+    PUSH_FIRST_TASKS, PUSH_WORD_MASK, PUSH_WORD_WINDOW, PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS,
+};
 
 /// [`Interface::unmarked_stores`]: a store or atomic through a buffer
 /// device address (an address no slot or pool holds, every global write of
@@ -192,6 +194,15 @@ pub struct Interface {
     /// the bitmap names in the program's slots and bases, not their whole
     /// ranges.
     pub bound_stores_marked: bool,
+    /// Every store and atomic through a compute base also sets the bits of
+    /// the words it writes in the written-word mask (see
+    /// [`io::PUSH_WORD_MASK`]); false when the program has none, or when
+    /// one writes less than a word (`word_mask_partial`).
+    pub word_mask: bool,
+    /// A store or atomic through a compute base writes less than a whole
+    /// word: its word holds bytes the program did not write, so the mask
+    /// cannot name what to copy back.
+    pub word_mask_partial: bool,
     /// The highest constant shared memory offset an access reaches
     /// (compute), rounded up to a word. A lower bound, never the size:
     /// register-indexed accesses go past it, so the runtime sizes the array
