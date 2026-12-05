@@ -25,7 +25,7 @@ int main(void)
     printf("float %.9f %.9f %.9f\n", f, f * f, sqrtf(f));
     printf("poly=%.12f\n", poly(0.37));
     printf("inf=%f -inf=%f nan=%f\n", INFINITY, -INFINITY, NAN);
-    printf("int conv: %d %d %ld %u\n", (int)3.99, (int)-3.99, (long)1e18, (unsigned)4e9);
+    printf("int conv: %d %d %lld %u\n", (int)3.99, (int)-3.99, (long long)1e18, (unsigned)4e9);
     printf("strtod: %.6f %.6f\n", strtod("2.5e3", NULL), strtod("-0.000123", NULL));
     char buf[64];
     snprintf(buf, sizeof buf, "%08.3f|%+.2e|%#g", 3.14159, 12345.678, 2.0);
