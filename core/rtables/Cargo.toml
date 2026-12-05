@@ -1,0 +1,17 @@
+[package]
+name = "relift-rtables"
+description = "The data form of the Sail lifting templates and its interpreter: tables of builder and state operations that a CPU's lifter runs while relift lifts, in place of generated code. Lift time only; nothing in emitted code or the runtime uses it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[dependencies]
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

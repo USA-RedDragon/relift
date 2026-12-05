@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 relift-ir = { workspace = true }
+relift-rtables = { workspace = true }
 
 [lints]
 workspace = true

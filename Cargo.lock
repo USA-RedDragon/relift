@@ -1214,6 +1214,7 @@ version = "0.1.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
+ "relift-rtables",
 ]
 
 [[package]]
@@ -1327,6 +1328,7 @@ name = "relift-cpu-x86-rt"
 version = "0.1.0"
 dependencies = [
  "relift-ir",
+ "relift-rtables",
 ]
 
 [[package]]
@@ -1990,6 +1992,13 @@ dependencies = [
  "skrifa",
  "toml",
  "write-fonts",
+]
+
+[[package]]
+name = "relift-rtables"
+version = "0.1.0"
+dependencies = [
+ "relift-ir",
 ]
 
 [[package]]
