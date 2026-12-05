@@ -9,11 +9,12 @@ This file and the port use Sail's `dec` order: bit 0 is the least
 significant. A model slice `x[a .. b]` of a 64-bit `x` is `x[63 - a .. 63 -
 b]` here, and the CR bit the ISA calls `CR[32 + i]` is `rCR(i)`.
 
-Modes. `Mode64` is MSR[SF], a lift-time value of the profile: 0 for every
-profile relift has. Xbox 360 titles run Xenon with SF = 0, so carries,
-overflows, CR0, the CTR test of a branch and effective addresses use the
-low word while the 64-bit registers keep their high words; Gekko and
-Broadway are 32-bit implementations, whose cut keeps the high words zero.
+Modes. `Impl64` says the CPU is a 64-bit implementation (Xenon) and
+`Mode64` is MSR[SF], both lift-time values. Xbox 360 titles run Xenon with
+SF = 0, so carries, overflows, CR0, the CTR test of a branch and effective
+addresses use the low word while the 64-bit registers keep their high
+words; 64-bit Linux runs with SF = 1. Gekko and Broadway are 32-bit
+implementations, whose cut keeps the high words zero.
 
 Changes from the original model, besides the syntax and bit order:
 - carry and overflow follow the mode (AddFlags): the original always took
@@ -21,6 +22,12 @@ Changes from the original model, besides the syntax and bit order:
   wrong when the first overflowed and the second came back;
 - shifts and rotates by a register amount use shifts instead of `MASK` and
   `ROTL` with a run-time integer, with the same results;
+- `dcbz` zeroes its block (the original made it a no-op), and the
+  other cache hints stay no-ops; `sync` with L = 1 is `lwsync`;
+- `lswi`, `stswi`, `lmw` and `stmw` move one word or byte per access, in
+  the ISA's order, instead of one wide access;
+- `mtocrf` and `mfocrf` with other than one FXM bit are undefined
+  encodings (the ISA leaves the result undefined);
 - division goes through `PPC_Div`, which the cut makes an IR division of a
   divisor never zero, and results the ISA leaves undefined (division by
   zero and overflow, the high word of `mulhw`, `mulhwu`, `divw`, `divwu`)
@@ -65,6 +72,7 @@ register XERBC : bits(7)
 /* Lift-time values: the instruction's address and the profile's mode. */
 register CIA : bits(64)
 register Mode64 : bits(1)
+register Impl64 : bits(1)
 
 val rGPR : bits(5) -> bits(64)
 val wGPR : (bits(5), bits(64)) -> unit
@@ -73,6 +81,14 @@ val wCR : (bits(5), bits(1)) -> unit
 val MEMr : forall 'n, 'n in {1, 2, 4, 8}. (bits(64), int('n)) -> bits(8 * 'n)
 val MEMw : forall 'n, 'n in {1, 2, 4, 8}. (bits(64), int('n), bits(8 * 'n)) -> unit
 val BranchTo : bits(64) -> unit
+val MEMr_reserve : forall 'n, 'n in {4, 8}. (bits(64), int('n)) -> bits(8 * 'n)
+val MEMw_conditional : forall 'n, 'n in {4, 8}. (bits(64), int('n), bits(8 * 'n)) -> bits(1)
+val H_Sync : unit -> unit
+val LW_Sync : unit -> unit
+val EIEIO_Sync : unit -> unit
+val I_Sync : unit -> unit
+val Trap : unit -> unit
+val TimeBase : unit -> bits(64)
 val SystemCall : unit -> unit
 val PPC_Div : forall 'n. (bits('n), bits('n), bool) -> bits('n)
 val UndefDiv : forall 'n. (bits('n), bits('n), bool) -> bits('n)
@@ -119,6 +135,14 @@ function ROTL32R(v, n) = {
   let r : bits(32) = shift_bits_right(v, sub_bits(0b00000, n));
   let x : bits(32) = if n == 0b00000 then v else or_vec(l, r);
   x @ x
+}
+
+/* ROTL64 by a run-time amount of 0 to 63. */
+val ROTLR : (bits(64), bits(6)) -> bits(64)
+function ROTLR(v, n) = {
+  let l : bits(64) = shift_bits_left(v, n);
+  let r : bits(64) = shift_bits_right(v, sub_bits(0b000000, n));
+  if n == 0b000000 then v else or_vec(l, r)
 }
 
 /* x + y + c with the carry and signed overflow of the current mode. */
@@ -174,6 +198,24 @@ val rCRAll : unit -> bits(32)
 function rCRAll() =
   rCRField(0b000) @ rCRField(0b001) @ rCRField(0b010) @ rCRField(0b011) @
   rCRField(0b100) @ rCRField(0b101) @ rCRField(0b110) @ rCRField(0b111)
+
+/* mfcr: the whole CR in the low word. */
+val MfcrAll : bits(5) -> unit
+function MfcrAll(RT) = wGPR(RT, EXTZ(rCRAll()))
+
+/* mtcrf: the CR fields FXM selects from the low word of RS. */
+val MtcrfAll : (bits(5), bits(8)) -> unit
+function MtcrfAll(RS, FXM) = {
+  let v : bits(32) = rGPR(RS)[31 .. 0];
+  if FXM[7] == bitone then wCRField(0b000, v[31 .. 28]);
+  if FXM[6] == bitone then wCRField(0b001, v[27 .. 24]);
+  if FXM[5] == bitone then wCRField(0b010, v[23 .. 20]);
+  if FXM[4] == bitone then wCRField(0b011, v[19 .. 16]);
+  if FXM[3] == bitone then wCRField(0b100, v[15 .. 12]);
+  if FXM[2] == bitone then wCRField(0b101, v[11 .. 8]);
+  if FXM[1] == bitone then wCRField(0b110, v[7 .. 4]);
+  if FXM[0] == bitone then wCRField(0b111, v[3 .. 0])
+}
 
 val rXER : unit -> bits(64)
 function rXER() = zeros(32) @ SO @ OV @ CA @ zeros(22) @ XERBC

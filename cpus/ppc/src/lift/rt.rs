@@ -21,6 +21,7 @@ pub enum Target {
 pub struct St {
     pc: u64,
     profile: Profile,
+    mode64: bool,
     cur: Vec<Option<Value>>,
     pub(super) branch: Option<(Target, Option<Value>)>,
     pub(super) syscall: bool,
@@ -28,11 +29,13 @@ pub struct St {
 }
 
 impl St {
-    /// The state of the instruction at `pc` on `profile`.
-    pub fn new(pc: u64, profile: Profile) -> St {
+    /// The state of the instruction at `pc` on `profile`, in 64-bit mode
+    /// when `mode64`.
+    pub fn new(pc: u64, profile: Profile, mode64: bool) -> St {
         St {
             pc,
             profile,
+            mode64,
             cur: Vec::new(),
             branch: None,
             syscall: false,
@@ -47,7 +50,12 @@ impl St {
 
     /// 1 when the profile runs in 64-bit mode.
     pub fn mode64(&self) -> u128 {
-        u128::from(self.profile.mode64())
+        u128::from(self.mode64)
+    }
+
+    /// 1 when the CPU is a 64-bit implementation.
+    pub fn impl64(&self) -> u128 {
+        u128::from(self.profile.is_64())
     }
 
     /// The current value of slot `r`.
@@ -119,6 +127,65 @@ impl St {
             return;
         }
         b.store(addr, v, Endian::Big, Order::Plain);
+    }
+
+    /// `lwarx` and `ldarx`: a big-endian load of `n` bytes at `addr` that
+    /// sets the reservation (the IR's exclusive monitor).
+    pub fn load_reserve(
+        &mut self,
+        b: &mut Builder,
+        addr: Value,
+        n: i128,
+        g: Option<Value>,
+    ) -> Value {
+        let w = Width::new(8 * n as u32);
+        if g.is_some() {
+            self.bad = Some("a load and reserve under a run-time condition");
+            return b.konst(w, 0);
+        }
+        b.load_exclusive(addr, w, Endian::Big, Order::Plain)
+    }
+
+    /// `stwcx.` and `stdcx.`: stores when the reservation holds; 1 when it
+    /// stored. Either way the reservation is cleared.
+    pub fn store_conditional(
+        &mut self,
+        b: &mut Builder,
+        addr: Value,
+        n: i128,
+        v: Value,
+        g: Option<Value>,
+    ) -> Value {
+        debug_assert_eq!(b.width(v).bits(), 8 * n as u32);
+        if g.is_some() {
+            self.bad = Some("a store conditional under a run-time condition");
+            return b.konst(Width::W1, 0);
+        }
+        b.store_exclusive(addr, v, Endian::Big, Order::Plain)
+    }
+
+    /// `sync`, `lwsync`, `eieio` and `isync`.
+    pub fn fence(&mut self, b: &mut Builder, order: Order, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a fence under a run-time condition");
+            return;
+        }
+        b.fence(order);
+    }
+
+    /// A trap instruction whose condition holds (`g`, or always): the
+    /// program interrupt, a guard to the runtime with [`super::TRAP`].
+    pub fn trap(&mut self, b: &mut Builder, g: Option<Value>) {
+        let c = match g {
+            Some(g) => g,
+            None => b.konst(Width::W1, 1),
+        };
+        b.guard(c, super::TRAP);
+    }
+
+    /// The time base, which the runtime keeps.
+    pub fn time_base(&mut self, b: &mut Builder) -> Value {
+        b.intrinsic(super::TIME_BASE, &[], Some(Width::W64))
     }
 
     /// A write of NIA: a branch to `t`, taken when `g` is 1.

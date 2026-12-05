@@ -1,0 +1,78 @@
+/*!
+Instructions the Sail POWER model lacks, written by relift from the Power
+ISA books (2.02 Book I and II) for the CPUs relift targets. Part of relift,
+MIT licensed.
+
+- Traps (`tw`, `twi`, `td`, `tdi`): a trap leaves through `Trap`, the
+  program interrupt the runtime takes.
+- `eieio` and `isync`.
+- `dcbz` zeroes the 32-byte block holding its address; Xenon's
+  `dcbz128` (the `dcbz` encoding with bit 21 set) zeroes 128 bytes.
+- On a 32-bit implementation (the 750 family) bit 11 of `mtcrf` and `mfcr`
+  is reserved and ignored, so the `mtocrf` and `mfocrf` encodings are
+  `mtcrf` and `mfcr` there (Dolphin's interpreter, checked by its hardware
+  tests); `power.sail`'s `Mtocrf` and `Mfocrf` defer to `MtcrfAll` and
+  `MfcrAll` when `Impl64` is 0.
+- `mftb`: the time base the runtime keeps; TBL gives all 64 bits on a
+  64-bit implementation and the low word on a 32-bit one.
+*/
+
+val TrapIf : (bits(5), bits(64), bits(64)) -> unit
+function TrapIf(TO, a, b) = {
+  let t : bool =
+    (TO[4] == bitone & a <_s b) | (TO[3] == bitone & a >_s b) | (TO[2] == bitone & a == b) |
+    (TO[1] == bitone & a <_u b) | (TO[0] == bitone & a >_u b);
+  if t then Trap()
+}
+
+union clause ast = Tw : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ TO : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0000000100 @ _ : bits(1)) = Some(Tw(TO, RA, RB))
+function clause execute (Tw(TO, RA, RB)) = TrapIf(TO, EXTS(rGPR(RA)[31 .. 0]), EXTS(rGPR(RB)[31 .. 0]))
+
+union clause ast = Twi : (bits(5), bits(5), bits(16))
+function clause decode (0b000011 @ TO : bits(5) @ RA : bits(5) @ SI : bits(16)) = Some(Twi(TO, RA, SI))
+function clause execute (Twi(TO, RA, SI)) = TrapIf(TO, EXTS(rGPR(RA)[31 .. 0]), EXTS(SI))
+
+union clause ast = Td : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ TO : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b0001000100 @ _ : bits(1)) = Some(Td(TO, RA, RB))
+function clause execute (Td(TO, RA, RB)) = TrapIf(TO, rGPR(RA), rGPR(RB))
+
+union clause ast = Tdi : (bits(5), bits(5), bits(16))
+function clause decode (0b000010 @ TO : bits(5) @ RA : bits(5) @ SI : bits(16)) = Some(Tdi(TO, RA, SI))
+function clause execute (Tdi(TO, RA, SI)) = TrapIf(TO, rGPR(RA), EXTS(SI))
+
+union clause ast = Eieio : unit
+function clause decode (0b011111 @ _ : bits(5) @ _ : bits(5) @ _ : bits(5) @ 0b1101010110 @ _ : bits(1)) = Some(Eieio())
+function clause execute (Eieio()) = EIEIO_Sync()
+
+union clause ast = Isync : unit
+function clause decode (0b010011 @ _ : bits(5) @ _ : bits(5) @ _ : bits(5) @ 0b0010010110 @ _ : bits(1)) = Some(Isync())
+function clause execute (Isync()) = I_Sync()
+
+union clause ast = Dcbz : (bits(1), bits(5), bits(5))
+function clause decode (0b011111 @ _ : bits(4) @ L : bits(1) @ RA : bits(5) @ RB : bits(5) @ 0b1111110110 @ _ : bits(1)) = Some(Dcbz(L, RA, RB))
+function clause execute (Dcbz(L, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea = EA(add_bits(b, rGPR(RB)));
+  if L == 0b1 & Impl64 == 0b1 then {
+    let base : bits(64) = ea[63 .. 7] @ 0b0000000;
+    foreach (k from 0 to 15) {
+      MEMw(add_bits(base, get_slice_int(64, 8 * k, 0)), 8, zeros(64))
+    }
+  } else {
+    let base : bits(64) = ea[63 .. 5] @ 0b00000;
+    foreach (k from 0 to 3) {
+      MEMw(add_bits(base, get_slice_int(64, 8 * k, 0)), 8, zeros(64))
+    }
+  }
+}
+
+union clause ast = Mftb : (bits(5), bits(10))
+function clause decode (0b011111 @ RT : bits(5) @ tbr : bits(10) @ 0b0101110011 @ _ : bits(1)) = Some(Mftb(RT, tbr))
+function clause execute (Mftb(RT, tbr)) = {
+  let n : bits(10) = tbr[4 .. 0] @ tbr[9 .. 5];
+  let tb : bits(64) = TimeBase();
+  if n == 0b0100001100 then wGPR(RT, if Impl64 == 0b1 then tb else EXTZ(tb[31 .. 0]))
+  else if n == 0b0100001101 then wGPR(RT, EXTZ(tb[63 .. 32]))
+  else throw(Error_Undefined())
+}

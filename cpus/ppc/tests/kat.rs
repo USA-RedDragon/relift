@@ -45,9 +45,7 @@ impl Cpu {
 
     /// Runs `words` from `PC` straight through; gives where the last went.
     fn run(&mut self, words: &[u32]) -> Result<(u64, Flow), LiftError> {
-        let opts = Options {
-            profile: self.profile,
-        };
+        let opts = Options::new(self.profile);
         let mut pc = PC;
         let mut last = (PC, Flow::Jump);
         for w in words {
@@ -62,8 +60,7 @@ impl Cpu {
     }
 }
 
-/// Every Xenia test whose instructions are all in the lifted subset gives
-/// its answers; the rest are counted, and the count may only fall.
+/// Every Xenia general-register test lifts and gives its answers.
 #[test]
 fn xenia_corpus_integer_tests_pass_on_xenon() {
     let mut passed = 0;
@@ -101,17 +98,13 @@ fn xenia_corpus_integer_tests_pass_on_xenon() {
         wrong.join("\n")
     );
     assert!(
-        outside.len() <= OUTSIDE_SUBSET,
-        "{} tests use instructions outside the subset (ceiling {OUTSIDE_SUBSET}):\n{}",
+        outside.is_empty(),
+        "{} tests use instructions outside the lifted set:\n{}",
         outside.len(),
         outside.join("\n")
     );
     assert!(passed > 0);
 }
-
-/// Xenia tests that use instructions not lifted yet (FPU, VMX, traps and
-/// the rest of the model): a ratchet that only falls.
-const OUTSIDE_SUBSET: usize = 352;
 
 #[test]
 fn decodes_known_words() {
@@ -187,6 +180,53 @@ fn division_by_zero_gives_the_750_results() {
         c.set_gpr(5, 0);
         c.run(&[w]).expect("lifts");
         assert_eq!(c.gpr(3), want, "{w:#010x} {a:#x}");
+    }
+}
+
+#[test]
+fn a_trap_whose_condition_holds_leaves_through_its_guard() {
+    let twgt = 0x7d03_2008;
+    for (a, b, trapped) in [(5u64, 3u64, true), (3, 5, false)] {
+        let mut c = Cpu::new(Profile::Gekko);
+        c.set_gpr(3, a);
+        c.set_gpr(4, b);
+        let (next, flow) = c.run(&[twgt]).expect("tw");
+        if trapped {
+            assert_eq!((next, flow), (PC, Flow::Trap(relift_cpu_ppc::lift::TRAP)));
+        } else {
+            assert_eq!((next, flow), (PC + 4, Flow::Jump));
+        }
+    }
+}
+
+#[test]
+fn dcbz128_clears_128_bytes_on_xenon_and_dcbz_32_on_gekko() {
+    for (p, n) in [(Profile::Xenon, 128usize), (Profile::Gekko, 32)] {
+        let mut c = Cpu::new(p);
+        c.mem.bytes[0xF00..0x1200].fill(0xAA);
+        c.set_gpr(4, 0x1044);
+        c.run(&[0x7c20_27ec]).expect("dcbz with L = 1");
+        let base = 0x1044 & !(n - 1);
+        assert!(c.mem.bytes[base..base + n].iter().all(|b| *b == 0), "{p:?}");
+        assert_eq!(c.mem.bytes[base + n], 0xAA, "{p:?}");
+        assert_eq!(c.mem.bytes[base - 1], 0xAA, "{p:?}");
+    }
+}
+
+#[test]
+fn mfocrf_is_mfcr_on_the_750() {
+    let mfocrf_cr4 = 0x7c70_8026;
+    for (p, want) in [
+        (Profile::Xenon, 0x0000_a000u64),
+        (Profile::Gekko, 0x8000_a000),
+    ] {
+        let mut c = Cpu::new(p);
+        c.st.regs[regs::cr(0).index()] = 1;
+        for (i, b) in [1u8, 0, 1, 0].iter().enumerate() {
+            c.st.regs[regs::cr(16 + i as u8).index()] = u128::from(*b);
+        }
+        c.run(&[mfocrf_cr4]).expect("mfocrf");
+        assert_eq!(c.gpr(3), want, "{p:?}");
     }
 }
 

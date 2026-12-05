@@ -21,11 +21,32 @@ use rt::{St, Target};
 /// The trap code of `sc`; the runtime finds the call number in r0.
 pub const SC_TRAP: u32 = 0x100;
 
+/// The guard code of a trap instruction whose condition holds: the
+/// runtime raises the program interrupt at the instruction.
+pub const TRAP: u32 = 0x200;
+
+/// The intrinsic that gives the time base: `() -> u64`.
+pub const TIME_BASE: &str = "ppc_timebase";
+
 /// What lifting needs to know besides the word.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     /// The CPU.
     pub profile: Profile,
+    /// MSR[SF]: 64-bit mode, only on a 64-bit implementation. Games run
+    /// with the profile's own mode ([`Profile::mode64`]); 64-bit Linux
+    /// programs run with SF = 1.
+    pub mode64: bool,
+}
+
+impl Options {
+    /// The options of code on `profile` in the profile's own mode.
+    pub fn new(profile: Profile) -> Options {
+        Options {
+            profile,
+            mode64: profile.mode64(),
+        }
+    }
 }
 
 /// Why an instruction was not lifted.
@@ -80,13 +101,13 @@ pub fn lift_word(word: u32, pc: u64, opts: &Options) -> Result<Lifted, LiftError
     let enc = decode(word, opts.profile)?;
     let template = generated::template(enc).ok_or(LiftError::Unsupported(enc))?;
     let mut b = Builder::new(regs::regs(), Width::W64, pc);
-    let mut st = St::new(pc, opts.profile);
+    let mut st = St::new(pc, opts.profile, opts.mode64 && opts.profile.is_64());
     template(word, &mut b, &mut st)?;
     if let Some(e) = st.bad {
         return Err(LiftError::Cut(e));
     }
     let after = pc.wrapping_add(4);
-    let after = if opts.profile.mode64() {
+    let after = if opts.mode64 && opts.profile.is_64() {
         after
     } else {
         after & 0xFFFF_FFFF

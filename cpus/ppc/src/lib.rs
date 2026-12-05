@@ -29,10 +29,11 @@ impl Profile {
         matches!(self, Profile::Xenon)
     }
 
-    /// Whether code runs in 64-bit mode (MSR[SF] = 1). No profile does:
-    /// Xbox 360 titles run with SF = 0, so carries, overflows, CR0, branch
-    /// counts and effective addresses use the low word while the
+    /// Whether the profile's games run in 64-bit mode (MSR[SF] = 1): none
+    /// do. Xbox 360 titles run with SF = 0, so carries, overflows, CR0,
+    /// branch counts and effective addresses use the low word while the
     /// registers keep all 64 bits (Xenia's PowerPC test corpus shows it).
+    /// [`lift::Options::mode64`] overrides it for other code on Xenon.
     pub fn mode64(self) -> bool {
         false
     }

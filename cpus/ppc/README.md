@@ -15,18 +15,24 @@ hand.
 | `Gekko` | GameCube: 32-bit 750CXe derivative | 32-bit |
 | `Broadway` | Wii: 32-bit 750CL | 32-bit |
 
-Every profile runs with MSR[SF] = 0: carries, overflows, CR0, the CTR
+Games run with MSR[SF] = 0 (`lift::Options::mode64` sets SF = 1 for
+64-bit Linux programs on Xenon): carries, overflows, CR0, the CTR
 test of a branch and effective addresses use the low word. Xenon keeps
 64-bit registers and the 64-bit-only instructions (Xbox 360 titles run
 this way, as Xenia's corpus shows); a 32-bit profile refuses those
 instructions at decode and keeps the high words of the registers zero.
 
-State: the integer, rotate and shift, compare, condition register,
-branch, load and store, multiply and divide, `mfspr`/`mtspr` (XER, LR,
-CTR), `mfcr`/`mtcrf` and `sc` instructions (113 encodings). Not yet: the
-FPU, VMX and VMX128, paired singles, traps, atomics, cache and
-supervisor instructions. The plan is in `.work/design/ppc-guests.md`. No
-guest uses the crate yet, and there is no runtime CPU layer.
+State: every general-register instruction the 750 family and Xenon run
+in user mode (155 encodings): integer and extended arithmetic, rotates and
+shifts, compares, condition register logic and moves, branches, every load
+and store form (update, indexed, byte-reversed, multiple, string
+immediate), load and reserve with store conditional, traps, `sc`, `mftb`,
+the fences and the cache instructions (`dcbz` and Xenon's `dcbz128` zero
+their block). Most come from the Sail POWER model; what it lacks is
+relift's own Sail in `sail/ext.sail`. Not yet: the FPU, VMX and VMX128,
+paired singles and supervisor instructions. The plan is in
+`.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
+runtime CPU layer.
 
 ```sh
 cargo test -p relift-cpu-ppc
@@ -36,15 +42,20 @@ Tests:
 
 - `tests/kat.rs`: Xenia's PowerPC test corpus (`tests/xenia_kat.rs`, the
   1,078 tests on general registers only, BSD-3-Clause) on the Xenon
-  profile: the 726 whose instructions are lifted all pass, and the count
-  of the rest (352) is a ratchet that only falls; the
+  profile, all of them; the
   32-bit profile's mode rules; branch kinds; the 750's results for a
   division by zero.
-- `tests/program.rs`: `tests/prog/kat.c`, built for 32-bit and 64-bit
+- `tests/program.rs`: `tests/prog/kat.c` (compiled C) and
+  `tests/prog/gpr.c` (inline assembly for the instructions compilers
+  rarely emit), built for 32-bit and 64-bit
   big-endian PowerPC Linux by `tests/prog/build.sh` (clang and ld.lld, no
   libc), lifted one instruction at a time and run on the IR interpreter;
   its output must equal QEMU's (`tests/prog/expected.txt`, from
   `qemu-ppc`, `qemu-ppc -cpu 750cl` and `qemu-ppc64`).
+
+On the 750 family the `mtocrf` and `mfocrf` encodings are `mtcrf` and
+`mfcr` (bit 11 is reserved there; Dolphin's interpreter, checked by its
+hardware tests).
 
 Undefined results. Where the ISA leaves a result undefined, the profile
 gives the CPU's: a division by zero or a signed overflow gives all ones
