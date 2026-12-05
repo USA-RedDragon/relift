@@ -127,6 +127,34 @@ TEST(nvn_a_missing_native_table_goes_to_the_table_maker)
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
+TEST(nvn_native_math_of_the_profile_reads_the_exact_tables_when_there_is_no_native_table)
+{
+    char dir[PATH_MAX], why[512] = "";
+    CHECK(make_scratch(dir));
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    unsetenv("RELIFT_GPU_MATH");
+    write_stamp(dir, "0123456789abcdef\n");
+    rl_nvn_set_table_stamp("0123456789abcdef");
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_profile("gpu.math", "native") == RL_SETTING_OK);
+    CHECK(rl_setting_source_of("gpu.math") == RL_SOURCE_DEFAULT);
+    nvn_shader_tables_repick();
+    CHECK(!nvn_shader_math_native());
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    write_named(dir, "table-native.rlspv", "RLSPV002");
+    write_named(dir, "table-native.stamp", "0123456789abcdef-native\n");
+    nvn_shader_tables_repick();
+    CHECK(nvn_shader_math_native());
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    CHECK(rl_settings_profile("gpu.math", "exact") == RL_SETTING_OK);
+    rl_nvn_set_table_stamp(NULL);
+    nvn_shader_tables_repick();
+    unsetenv("RELIFT_NVN_TABLES");
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
 TEST(nvn_tables_of_the_expected_translator_are_accepted)
 {
     char dir[PATH_MAX], why[512] = "";

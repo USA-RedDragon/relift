@@ -175,8 +175,11 @@ static bool file_exists(const char *path)
 /**
  * @brief Picks the tables the run reads, once: the native-math ones when
  * gpu.math is native, else the exact ones. A native table that is missing goes
- * to the table maker (rl_nvn_set_table_maker) when one is set; without one, or
- * when it makes none, the stamp check stops the run with the reason.
+ * to the table maker (rl_nvn_set_table_maker) when one is set. When it makes
+ * none: native that only the hardware profile chose (the setting's source is
+ * the default layer) reads the exact tables, which a device can make itself;
+ * native the player or the environment chose stops the run at the stamp check,
+ * with the reason.
  */
 static void pick_tables_locked(void)
 {
@@ -196,6 +199,12 @@ static void pick_tables_locked(void)
         rl_log(RL_LOG_WARN, "nvn", "gpu.math is native but %s has no native-math shader table (%s)", dir, path);
         if (g_table_maker && g_table_maker(dir, g_tables.base, "native", stamped ? want : NULL))
             rl_log(RL_LOG_INFO, "nvn", "native-math shader table made in %s", dir);
+        else if (rl_setting_source_of("gpu.math") == RL_SOURCE_DEFAULT) {
+            g_tables.native = false;
+            snprintf(g_tables.base, sizeof g_tables.base, "table");
+            rl_log(RL_LOG_INFO, "nvn",
+                   "the hardware profile chose native math, but this build carries no native-math table: exact math");
+        }
     }
     rl_log(RL_LOG_INFO, "nvn", "shader tables: %s float math (%s/%s.*)", g_tables.native ? "native" : "exact", dir,
            g_tables.base);
