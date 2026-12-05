@@ -154,6 +154,30 @@ static uint64_t harness_call(const tg64_lib *lib, const char *name, const void *
 #endif
 }
 
+/**
+ * @brief A guest's config request without EGL_SURFACE_TYPE (whose default is EGL_WINDOW_BIT, SDL2's x11 and
+ * wayland drivers ask so) still gets a config on relift's surfaceless display, and that config makes a window
+ * surface. Harness-only: the native run on the surfaceless platform has no window configs to compare with.
+ */
+static int window_default_config(void)
+{
+    gaddr d = EGLC("eglGetPlatformDisplay", I(EGL_PLATFORM_SURFACELESS_MESA_), I(0), I(0));
+    const int32_t attrs[] = {EGL_RED_SIZE_, 5, EGL_GREEN_SIZE_, 5, EGL_BLUE_SIZE_, 5, EGL_NONE_};
+    gaddr cfgs = galloc(8), n = galloc(4);
+    uint32_t ok = (uint32_t)EGLC("eglChooseConfig", I(d), I(ints(attrs, sizeof attrs / 4)), I(cfgs), I(1), I(n));
+    if (!ok || rd32(n) < 1) {
+        fprintf(stderr, "harness: a config request without EGL_SURFACE_TYPE got %u configs\n", rd32(n));
+        return 0;
+    }
+    uint64_t s = EGLC("eglCreateWindowSurface", I(d), I(rd64(cfgs)), I(0), I(0));
+    if (!s) {
+        fprintf(stderr, "harness: no window surface from the default config\n");
+        return 0;
+    }
+    EGLC("eglDestroySurface", I(d), I(s));
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     mem = mmap(NULL, WINDOW, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -166,5 +190,5 @@ int main(int argc, char **argv)
             (*l)->bind();
     gl_context();
     scenario(argc > 1 ? argv[1] : NULL);
-    return 0;
+    return window_default_config() ? 0 : 4;
 }
