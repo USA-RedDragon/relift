@@ -64,42 +64,6 @@ impl Default for Gekko {
 /// a pending interrupt in (`rl_gc_msr_written`).
 pub const MSR_WRITTEN: &str = "gc.msr_written";
 
-/// Whether `b`, the instruction at `pc`, ends in a sync point (see
-/// [`Gekko::lift`]).
-fn needs_sync(b: &Block, pc: u64) -> bool {
-    let falls_through = matches!(
-        (b.exit.flow, b.exit.next),
-        (Flow::Jump, Next::Const(t)) if t == pc + u64::from(b.len)
-    );
-    if !falls_through {
-        return true;
-    }
-    b.insts.iter().any(|i| match i.op {
-        Op::Set(r, _) => r == relift_cpu_ppc::regs::MSR,
-        Op::IoStore { addr, .. } => !matches!(
-            relift_analyze_base(b, addr),
-            Some(r) if r == relift_cpu_ppc::regs::gpr(1)
-        ),
-        Op::Intrinsic(_) => true,
-        _ => false,
-    })
-}
-
-/// The register an address is that register plus a constant of, through
-/// the width conversions PowerPC addresses take (Extract and Ext).
-fn relift_analyze_base(b: &Block, v: relift_ir::Value) -> Option<Reg> {
-    match &b.insts[v.index()].op {
-        Op::Get(r) => Some(*r),
-        Op::Bin(relift_ir::BinOp::Add | relift_ir::BinOp::Sub, x, y)
-            if matches!(b.insts[y.index()].op, Op::Const(_)) =>
-        {
-            relift_analyze_base(b, *x)
-        }
-        Op::Ext(_, x) | Op::Extract(x, 0) => relift_analyze_base(b, *x),
-        _ => None,
-    }
-}
-
 /// Whether `w` is `rfi` (primary opcode 19, extended 50).
 fn is_rfi(w: u32) -> bool {
     w >> 26 == 19 && (w >> 1) & 0x3FF == 50
@@ -191,19 +155,15 @@ impl Frontend for Gekko {
             op: Op::Tick(1),
             width: None,
         });
-        // A sync point, where the scheduler runs the devices and takes the
-        // interrupts, after the instructions that can change what is
-        // pending or allowed, or that leave the straight-line run: a
-        // transfer or trap, an MSR write, a store that may reach a device
-        // (not through r1, the stack). Between them nothing the guest can
-        // see depends on when an interrupt is taken, so it is taken at the
-        // next of these points (docs/abi.md, "The Gekko").
-        if needs_sync(&b, pc) {
-            b.insts.push(Inst {
-                op: Op::Sync,
-                width: None,
-            });
-        }
+        // A sync point after every instruction, where the scheduler runs the
+        // devices and takes the interrupts, so an event lands on the
+        // instruction it is due at, as on the 750. (A check per straight-line
+        // run with a per-instruction slow path is planned in core/emit;
+        // GAPS.md, "Sync points per straight-line run".)
+        b.insts.push(Inst {
+            op: Op::Sync,
+            width: None,
+        });
         Ok(b)
     }
 
