@@ -381,6 +381,12 @@ The Linux guests for IA-32 and x86-64 programs (`guests/linux`, `runtime/guests/
 - Before the GL wrap the closure was 271 MB of guest code with Mesa, and relift was killed for memory at 48.5 GB.
 - Verify: the lp64 test run and passing, then Neverball built and run headless to its title screen.
 
+#### errno after a call into a wrapped library (small, owned by lane linux-game-2)
+
+- Missing: a wrapped library (`runtime/guests/linux/thunks`: zlib, SDL2, GL) runs host code that sets the host's `errno`, and no thunk copies it into the guest libc's `errno`, so a guest that reads `errno` after a wrapped call (zlib's `gzerror`, SDL errors that report `strerror(errno)`) sees its own stale value. Syscalls are not affected: the runtime returns `-errno` in the guest's register and the guest's own lifted wrapper sets its `errno`, and the runtime's host calls (`mmap`, `futex`) only touch the host's `errno`. Found by reading the code (no thunk mentions `errno`); no failing program yet.
+- Where: `runtime/guests/linux/thunks/tg.c`, `tg.h` and the generated thunks; the guest's `__errno_location` through the thunks' guest calls (lane linux-game-2's d5f0a252c).
+- Verify: a corpus program that makes a wrapped call fail (gzopen of a missing file, then `errno`), output equal to the native run.
+
 #### Running a real game (large, open ended)
 
 - Missing: every x86 and x86-64 test on main is a program built from the repository's own sources (`guests/linux/guest/corpus`) or the wrapped-library thunk tests (`guests/linux/thunkgen`, `runtime/guests/linux/thunks`: zlib, SDL2, OpenGL 1.x and 2.x, ALSA); no game is part of the tests, and the first one will show what the thunk sets and the system services lack.
