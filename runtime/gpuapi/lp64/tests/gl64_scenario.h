@@ -266,6 +266,28 @@ static void scenario(const char *ppm)
     GLC("glColor3f", F(0.9f), F(0.3f), F(0.9f));
     GLC("glVertexPointer", I(2), I(GL_FLOAT), I(0), I(0));
     GLC("glDrawArrays", I(GL_TRIANGLES), I(0), I(3));
+    /* The GL 3 indexed draws and mapped ranges, from buffers: an indices argument is an offset into the element
+     * buffer, and a range mapped for explicit flushing reaches GL only through glFlushMappedBufferRange. */
+    const float vq[] = {0.65f, -0.9f, 0.95f, -0.9f, 0.95f, -0.5f, 0.65f, -0.5f,
+                        0.20f, -0.9f, 0.50f, -0.9f, 0.50f, -0.5f, 0.20f, -0.5f};
+    uint32_t vb2 = gen("glGenBuffers", 1);
+    GLC("glBindBuffer", I(GL_ARRAY_BUFFER), I(vb2));
+    GLC("glBufferData", I(GL_ARRAY_BUFFER), I(sizeof vq), I(floats(vq, 16)), I(GL_STATIC_DRAW));
+    gaddr range = (gaddr)GLC("glMapBufferRange", I(GL_ARRAY_BUFFER), I(8), I(8), I(0x2 | 0x10));
+    float lifted[2] = {0.98f, -0.95f};
+    memcpy(gp(range), lifted, sizeof lifted);
+    GLC("glFlushMappedBufferRange", I(GL_ARRAY_BUFFER), I(0), I(8));
+    printf("unmap range %u\n", (uint32_t)GLC("glUnmapBuffer", I(GL_ARRAY_BUFFER)));
+    GLC("glVertexPointer", I(2), I(GL_FLOAT), I(0), I(0));
+    const uint16_t eidx[] = {7, 7, 0, 1, 2, 0, 2, 3};
+    uint32_t eb = gen("glGenBuffers", 1);
+    GLC("glBindBuffer", I(0x8893), I(eb));
+    GLC("glBufferData", I(0x8893), I(sizeof eidx), I(gdata(eidx, sizeof eidx)), I(GL_STATIC_DRAW));
+    GLC("glColor3f", F(0.3f), F(0.6f), F(0.2f));
+    GLC("glDrawElementsBaseVertex", I(GL_TRIANGLES), I(6), I(0x1403), I(4), I(4));
+    GLC("glColor3f", F(0.8f), F(0.5f), F(0.1f));
+    GLC("glDrawRangeElementsBaseVertex", I(GL_TRIANGLES), I(0), I(3), I(6), I(0x1403), I(4), I(0));
+    GLC("glBindBuffer", I(0x8893), I(0));
     GLC("glBindBuffer", I(GL_ARRAY_BUFFER), I(0));
     GLC("glDisableClientState", I(GL_VERTEX_ARRAY));
 
