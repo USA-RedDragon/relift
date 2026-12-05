@@ -2,27 +2,11 @@
  * @file mem.c
  * @brief The PlayStation physical memory map and segment translation (ps1.h).
  */
-#include "ps1.h"
-
-#include <relift/sched.h>
+#include "ps1_int.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-struct rl_ps1 {
-    uint8_t ram[RL_PS1_RAM_SIZE];
-    uint32_t i_stat;
-    uint32_t i_mask;
-    rl_sched *s;
-    uint8_t scratch[RL_PS1_SCRATCH_SIZE];
-    uint8_t bios[RL_PS1_BIOS_SIZE];
-    uint32_t mc1[9];
-    uint32_t ram_size;
-    uint32_t cache_ctrl;
-    bool isolated;
-    rl_ps1_io io;
-    rl_ps1_stats stats;
-};
 
 /** @brief The reset values of the memory control registers at 0x1F801000 to 0x1F801020 (psx-spx). */
 static const uint32_t mc1_reset[9] = {
@@ -65,6 +49,7 @@ rl_ps1 *rl_ps1_create(void)
         return NULL;
     memset(m->bios, 0xFF, sizeof m->bios);
     memcpy(m->mc1, mc1_reset, sizeof m->mc1);
+    ps1_timers_reset(m);
     m->ram_size = 0x00000B88u;
     return m;
 }
@@ -122,10 +107,21 @@ static void irq_update(rl_ps1 *m)
         rl_sched_lower(m->s, RL_PS1_LINE_IRQ);
 }
 
-void rl_ps1_attach(rl_ps1 *m, rl_sched *s)
+void rl_ps1_attach(rl_ps1 *m, rl_sched *s, rl_sched_cpu *k)
 {
     m->s = s;
+    m->k = k;
     irq_update(m);
+}
+
+void rl_ps1_set_now(rl_ps1 *m, uint64_t now)
+{
+    m->now = now;
+}
+
+uint64_t ps1_now(const rl_ps1 *m)
+{
+    return m->k ? rl_sched_now(m->k) : m->now;
 }
 
 void rl_ps1_irq_raise(rl_ps1 *m, uint32_t bits)
@@ -206,6 +202,8 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = reg_read(m->ram_size, paddr, size);
             return true;
         }
+        if (paddr >= RL_PS1_TIMER_BASE && paddr < RL_PS1_TIMER_BASE + 0x30u)
+            return ps1_timers_read(m, paddr, size, value);
         if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
             *value = reg_read(m->i_stat, paddr, size);
             return true;
@@ -259,6 +257,8 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
             m->ram_size = reg_write(m->ram_size, paddr, size, value);
             return true;
         }
+        if (paddr >= RL_PS1_TIMER_BASE && paddr < RL_PS1_TIMER_BASE + 0x30u)
+            return ps1_timers_write(m, paddr, size, value);
         if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
             m->i_stat &= reg_write(0xFFFFFFFFu, paddr, size, value);
             irq_update(m);

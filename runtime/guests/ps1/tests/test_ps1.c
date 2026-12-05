@@ -258,7 +258,7 @@ TEST(interrupt_controller_drives_the_scheduler_line)
     CHECK(s);
     rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
     CHECK(k);
-    rl_ps1_attach(m, s);
+    rl_ps1_attach(m, s, NULL);
     CHECK(rl_ps1_write(m, RL_PS1_I_MASK, 4, RL_PS1_IRQ_DMA));
     rl_ps1_irq_raise(m, RL_PS1_IRQ_DMA);
     rl_sched_set_mask(k, UINT64_C(1) << RL_PS1_LINE_IRQ);
@@ -266,5 +266,84 @@ TEST(interrupt_controller_drives_the_scheduler_line)
     CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, 0u));
     CHECK_EQ(rl_sched_pending(k), 0u);
     rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+}
+
+static uint32_t rd16(rl_ps1 *m, uint32_t a)
+{
+    uint32_t v = 0;
+    rl_ps1_read(m, a, 2, &v);
+    return v;
+}
+
+TEST(timer_counts_the_system_clock)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK_EQ(rd16(m, 0x1F801104u), 0x400u);
+    CHECK(rl_ps1_write(m, 0x1F801104u, 2, 0));
+    rl_ps1_set_now(m, 1000);
+    CHECK_EQ(rd16(m, 0x1F801100u), 1000u);
+    rl_ps1_set_now(m, 1000 + 0x10000 + 5);
+    CHECK_EQ(rd16(m, 0x1F801100u), 1005u);
+    CHECK_EQ(rd16(m, 0x1F801104u) & 0x1000u, 0x1000u);
+    CHECK_EQ(rd16(m, 0x1F801104u) & 0x1800u, 0u);
+    rl_ps1_destroy(m);
+}
+
+/* ps1-tests timers (hardware log): reset at target holds the target for a tick, then 0; target + 1 is never seen. */
+TEST(timer_resets_after_holding_its_target)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x1F801128u, 2, 10));
+    CHECK(rl_ps1_write(m, 0x1F801124u, 2, 1u << 3));
+    CHECK(rl_ps1_write(m, 0x1F801120u, 2, 0));
+    rd16(m, 0x1F801124u);
+    uint32_t seen[12] = {0};
+    for (uint64_t c = 0; c < 200; c++) {
+        rl_ps1_set_now(m, c);
+        uint32_t v = rd16(m, 0x1F801120u);
+        CHECK(v <= 11);
+        seen[v]++;
+    }
+    CHECK(seen[10] != 0);
+    CHECK_EQ(seen[11], 0u);
+    CHECK_EQ(rd16(m, 0x1F801124u) & 0x1800u, 0x0800u);
+    rl_ps1_destroy(m);
+}
+
+TEST(timer2_divides_by_eight_and_stops_in_sync_mode_0)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x1F801124u, 2, 2u << 8));
+    rl_ps1_set_now(m, 800);
+    CHECK_EQ(rd16(m, 0x1F801120u), 100u);
+    CHECK(rl_ps1_write(m, 0x1F801124u, 2, 1u));
+    rl_ps1_set_now(m, 5000);
+    CHECK_EQ(rd16(m, 0x1F801120u), 0u);
+    rl_ps1_destroy(m);
+}
+
+TEST(timer_target_interrupt_is_one_shot_unless_repeat)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x1F801108u, 2, 100));
+    CHECK(rl_ps1_write(m, 0x1F801104u, 2, (1u << 3) | (1u << 4)));
+    rl_ps1_set_now(m, 50);
+    CHECK_EQ(rl_ps1_irq_stat(m), 0u);
+    rl_ps1_set_now(m, 100);
+    rd16(m, 0x1F801100u);
+    CHECK_EQ(rl_ps1_irq_stat(m), RL_PS1_IRQ_TMR0);
+    CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, 0));
+    rl_ps1_set_now(m, 400);
+    rd16(m, 0x1F801100u);
+    CHECK_EQ(rl_ps1_irq_stat(m), 0u);
+    CHECK(rl_ps1_write(m, 0x1F801104u, 2, (1u << 3) | (1u << 4) | (1u << 6)));
+    rl_ps1_set_now(m, 400 + 101 * 3);
+    rd16(m, 0x1F801100u);
+    CHECK_EQ(rl_ps1_irq_stat(m), RL_PS1_IRQ_TMR0);
     rl_ps1_destroy(m);
 }

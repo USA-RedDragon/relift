@@ -13,11 +13,14 @@
  * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
  * into the I/O window through rl_ps1_set_io. Memory is little-endian.
  *
- * The interrupt controller (I_STAT and I_MASK) is the machine's too: its
+ * The root counters (timers.c, system clock sources only: the dot clock
+ * and hblank sources and the timer 0 and 1 sync modes need the GPU) and
+ * the interrupt controller (I_STAT and I_MASK) are the machine's too: its
  * output drives the CPU's IP2 through a scheduler line (rl_ps1_attach).
  *
  * Facts: psx-spx "Memory Map", "Memory Control", "Cache Control" and
- * "Interrupts".
+ * "Interrupts" and
+ * "Timers".
  */
 #ifndef RELIFT_PS1_H
 #define RELIFT_PS1_H
@@ -60,6 +63,8 @@ enum {
     RL_PS1_I_STAT = 0x1F801070u,
     /** @brief I_MASK, the interrupt controller's enable bits. */
     RL_PS1_I_MASK = 0x1F801074u,
+    /** @brief Timer n's counter, mode and target are at this plus 0x10 * n, plus 0, 4 and 8. */
+    RL_PS1_TIMER_BASE = 0x1F801100u,
 };
 
 /** @brief The interrupt sources, as bits of I_STAT and I_MASK (psx-spx "Interrupts"). */
@@ -152,8 +157,17 @@ RL_RUNTIME_API bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint3
 /** @brief The cache control register (0xFFFE0130). */
 RL_RUNTIME_API uint32_t rl_ps1_cache_control(const rl_ps1 *m);
 
-/** @brief Attaches the machine to scheduler s: the interrupt controller's output drives line RL_PS1_LINE_IRQ. */
-RL_RUNTIME_API void rl_ps1_attach(rl_ps1 *m, rl_sched *s);
+/**
+ * @brief Attaches the machine to scheduler s and the CPU k it serves: the
+ * interrupt controller's output drives line RL_PS1_LINE_IRQ, devices read
+ * the cycle from k, and their interrupts are events of s. k may be NULL
+ * (the cycle is then rl_ps1_set_now's).
+ */
+RL_RUNTIME_API void rl_ps1_attach(rl_ps1 *m, rl_sched *s, rl_sched_cpu *k);
+/** @brief The cycle of a machine with no scheduler CPU (tests). */
+RL_RUNTIME_API void rl_ps1_set_now(rl_ps1 *m, uint64_t now);
+/** @brief Timer n's counter (0 to 2) at the current cycle. */
+RL_RUNTIME_API uint32_t rl_ps1_timer_counter(rl_ps1 *m, uint32_t n);
 /**
  * @brief A device raises interrupt bits (RL_PS1_IRQ_*): they are set in
  * I_STAT, which keeps them until the CPU acknowledges them by writing 0 to
