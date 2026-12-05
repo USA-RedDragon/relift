@@ -29,6 +29,11 @@ impl Frontend for Arm64 {
         4
     }
 
+    fn analysis_intrinsic(&self, name: &'static str, args: &[u128]) -> Option<u128> {
+        relift_ir::interp::Intrinsics::call(&mut crate::lift::system::InterpIntrinsics, name, args)
+            .ok()
+    }
+
     fn regs(&self) -> RegFile {
         regs::regs()
     }
