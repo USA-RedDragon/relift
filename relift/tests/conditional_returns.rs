@@ -1,5 +1,5 @@
 //! Every lifter with a conditional return: discovery reaches the instruction
-//! after it, so the fall-through is lifted. SM83 and Z80 go through
+//! after it, so the fall-through is lifted. PowerPC, SM83 and Z80 go through
 //! core/analyze's successors; ARM32 conditions every instruction with a
 //! `COND_FAIL` guard and has its own discovery, which the test runs on a
 //! tiny image.
@@ -34,6 +34,15 @@ fn falls_through(what: &str, block: Block, at: u64, next: u64) {
         succ.contains(&next),
         "{what}: successors {succ:x?}, not {next:#x}"
     );
+}
+
+#[test]
+fn powerpc_beqlr() {
+    let opts = relift_cpu_ppc::Options::new(relift_cpu_ppc::Profile::Gekko);
+    let b = relift_cpu_ppc::lift_word(0x4D82_0020, 0x1000, &opts)
+        .expect("lifts")
+        .block;
+    falls_through("beqlr", b, 0x1000, 0x1004);
 }
 
 struct Arm32Image(Vec<u8>);

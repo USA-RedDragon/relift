@@ -5,7 +5,10 @@
 //! recorded (a known target, a computed one, or either under a condition,
 //! which becomes a select with the next instruction), a trap for `sc`, or
 //! the next instruction. A branch that writes LR with its own return
-//! address (`LK` = 1) is a call; `bclr` without `LK` is a return.
+//! address (`LK` = 1) is a call; `bclr` without `LK` is a return, under a
+//! condition a return to `select(cond, LR, next)` whose constant arm the
+//! analysis and the emitter take as the fall-through
+//! ([`relift_ir::Block::fall_through`]).
 
 mod generated;
 pub mod rt;
@@ -166,7 +169,7 @@ pub fn lift_word(word: u32, pc: u64, opts: &Options) -> Result<Lifted, LiftError
                 };
                 let flow = if link && g.is_none() {
                     Flow::Call { ret: after }
-                } else if enc == Encoding::Bclr && !link && g.is_none() {
+                } else if enc == Encoding::Bclr && !link {
                     Flow::Return
                 } else {
                     Flow::Jump
