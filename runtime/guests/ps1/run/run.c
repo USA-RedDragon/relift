@@ -1,0 +1,126 @@
+/**
+ * @file run.c
+ * @brief The PlayStation program under the R3000A layer (ps1run.h): the
+ * bus of lifted code, the exception entry of a guard, the return to a twin,
+ * the interrupt line and the PS-EXE loader.
+ */
+#include "ps1run.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static rl_ps1_run *g_run;
+
+rl_ps1_run *rl_ps1_run_current(void) { return g_run; }
+
+static rl_ps1 *machine(rl_ctx *c) { return c->machine; }
+
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+bool rl_ps1_load_exe(rl_ps1 *m, const uint8_t *bytes, size_t len, rl_ps1_exe *out)
+{
+    if (len < 0x800 || memcmp(bytes, "PS-X EXE", 8) != 0)
+        return false;
+    rl_ps1_exe x = {.pc = le32(bytes + 0x10), .gp = le32(bytes + 0x14), .addr = le32(bytes + 0x18), .size = le32(bytes + 0x1C), .sp = le32(bytes + 0x30)};
+    uint32_t phys = x.addr & 0x1FFFFFFFu;
+    if (len - 0x800 < x.size || phys >= RL_PS1_RAM_SIZE || x.size > RL_PS1_RAM_SIZE - phys)
+        return false;
+    memcpy(rl_ps1_ram(m) + phys, bytes + 0x800, x.size);
+    *out = x;
+    return true;
+}
+
+uint64_t rl_ps1_io_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
+{
+    (void)mem;
+    uint32_t v = 0;
+    if (!rl_ps1_read(machine(c), (uint32_t)addr, size, &v))
+        rl_guest_fatal(c, "ps1", "bus error: a load of %u bytes at 0x%08x", size, (uint32_t)addr);
+    return v;
+}
+
+void rl_ps1_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
+{
+    (void)mem;
+    rl_ps1_run *r = g_run;
+    if (!rl_ps1_write(machine(c), (uint32_t)addr, size, (uint32_t)value))
+        rl_guest_fatal(c, "ps1", "bus error: a store of %u bytes at 0x%08x", size, (uint32_t)addr);
+    if (r && r->stop_on && (uint32_t)addr == r->stop_addr && size == 4 && (uint32_t)value == r->stop_value)
+        rl_process_exit(0);
+}
+
+int rl_ps1_exception(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32_t insn)
+{
+    (void)mem;
+    uint32_t v = rl_r3000a_guard(c, code, (uint32_t)pc, insn, 0);
+    return rl_r3000a_redirect(c, v);
+}
+
+uint64_t rl_ps1_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
+{
+    (void)pc;
+    return (uint64_t)rl_r3000a_redirect(c, to);
+}
+
+int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
+{
+    (void)mem;
+    return rl_guest_fatal(c, "ps1", "trap %u: none is emitted yet", code);
+}
+
+static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    (void)mem;
+    uint64_t pc = rl_r3000a_irq_enter(c, next, 0);
+    if (pc != RL_NO_IRQ)
+        c->pc = pc;
+    return pc;
+}
+
+static uint64_t irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
+{
+    (void)mem;
+    (void)expected;
+    return c->pc;
+}
+
+int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
+{
+    memset(r, 0, sizeof *r);
+    r->m = m;
+    r->s = rl_sched_create(NULL);
+    r->k = r->s ? rl_sched_add_cpu(r->s, 1) : NULL;
+    r->t = rl_thread_alloc();
+    if (!r->k || !r->t || rl_sched_attach(r->k, r->t) != 0) {
+        rl_ps1_run_free(r);
+        return -1;
+    }
+    rl_thread_bind(r->t);
+    r->c = r->t->ctx;
+    r->c->machine = m;
+    g_run = r;
+    rl_sched_set_irq(r->k, irq_enter);
+    rl_sched_set_irq_return(r->k, irq_return);
+    r->c->r[28] = x->gp;
+    r->c->r[29] = x->sp;
+    r->c->r[30] = x->sp;
+    r->entry = x->pc;
+    r->c->cp0_status = RL_R3000A_SR_CU2;
+    rl_r3000a_cp0_sync(r->c);
+    return 0;
+}
+
+int rl_ps1_run_start(rl_ps1_run *r)
+{
+    return rl_r3000a_run(r->c, rl_ps1_ram(r->m), r->entry);
+}
+
+void rl_ps1_run_free(rl_ps1_run *r)
+{
+    if (r->s)
+        rl_sched_destroy(r->s);
+    if (g_run == r)
+        g_run = NULL;
+    r->s = NULL;
+    r->k = NULL;
+}
