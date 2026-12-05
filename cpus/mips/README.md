@@ -74,6 +74,8 @@ The VR4300 modules stay at the crate root (`relift_cpu_mips::lift`,
 
 ## Load delay slots (R3000A)
 
+The tests (`tests/r3000a_delay.rs`) check the MIPS I rules, not hardware: no console-recorded load-delay result is wired in yet (amidog psxtest_cpu has one, see `.work/design/ps-guests.md`).
+
 On the R3000A the value of a load (LB, LBU, LH, LHU, LW, LWL, LWR, and
 MFC0, MFC2 and CFC2) reaches its register one instruction late: the
 instruction after the load still reads the old value. When that instruction

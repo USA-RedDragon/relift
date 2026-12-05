@@ -11,7 +11,7 @@
 //! LWC2 writes a GTE register and no GPR, so it has no GPR delay: its
 //! value is there for the next instruction.
 
-use relift_cpu_mips::r3000a::lift::{self, EXC_GUARD, Exc, resolve};
+use relift_cpu_mips::r3000a::lift::{self, EXC_GUARD, Exc, Twins};
 use relift_cpu_mips::r3000a::regs;
 use relift_ir::Flow;
 use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
@@ -96,7 +96,12 @@ fn gpr(e: &End, n: u8) -> u32 {
 /// Runs `prog` at `BASE` through the twin blocks until the pc leaves it or a
 /// block raises an exception (the load in flight then lands, as
 /// `rl_r3000a_guard` does). `twins` are the registers with twins.
-fn run(prog: &[u32], twins: &[u8], init: &[(u8, u32)]) -> End {
+fn run(prog: &[u32], twin_regs: &[u8], init: &[(u8, u32)]) -> End {
+    let twins = Twins {
+        regs: twin_regs.to_vec(),
+        lo: BASE,
+        span: 4 * prog.len() as u32,
+    };
     let mut st = State::new(regs::regs().len());
     for &(n, v) in init {
         st.regs[regs::gpr(n).index()] = u128::from(v);
@@ -121,7 +126,7 @@ fn run(prog: &[u32], twins: &[u8], init: &[(u8, u32)]) -> End {
     let end = BASE + 4 * prog.len() as u32;
     let mut pc = BASE;
     for _ in 0..100 {
-        let (real, _) = resolve(twins, pc);
+        let (real, _) = twins.resolve(pc);
         if !(BASE..end).contains(&real) {
             break;
         }
@@ -129,7 +134,7 @@ fn run(prog: &[u32], twins: &[u8], init: &[(u8, u32)]) -> End {
             let i = ((a - BASE) / 4) as usize;
             prog.get(i).copied().unwrap_or(NOP)
         };
-        let l = lift::lift_twin(twins, pc, at(real), at(real + 4)).expect("lifts");
+        let l = lift::lift_twin(&twins, pc, at(real), at(real + 4)).expect("lifts");
         l.block.verify().expect("verifies");
         let out = interp::run(&l.block, &mut st, &mut mem, &mut NoIntrinsics).expect("runs");
         if let Flow::Trap(code) = out.flow {
@@ -338,7 +343,12 @@ fn lwl_and_lwr_see_the_load_in_flight() {
 
 #[test]
 fn a_register_without_twins_is_refused() {
-    let l = lift::lift_twin(&[3], BASE, lw(2, 0), NOP);
+    let t = Twins {
+        regs: vec![3],
+        lo: BASE,
+        span: 8,
+    };
+    let l = lift::lift_twin(&t, BASE, lw(2, 0), NOP);
     assert!(matches!(l, Err(lift::LiftError::NoTwins(2))));
 }
 
