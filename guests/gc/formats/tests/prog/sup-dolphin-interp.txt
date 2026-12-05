@@ -1,0 +1,33 @@
+relift gc sup test
+msr at entry: 00002032
+rfi srr1=msr: 00002032
+rfi srr1=msr|pow: 00002032
+rfi srr1=msr|ile: 00002032
+rfi srr1=msr|fe1: 00002132
+rfi srr1=msr|0x00400000: 00402032
+rfi srr1=msr without fp: 00000032
+msr restored: 00002032
+sprg0: 11111111
+sprg1: 22222222
+sprg2: 33333333
+sprg3: 44444444
+dar: 80001234
+dsisr: 02000000
+dabr: 80004563
+pvr: 00083214
+iabr: 80001002
+hid1 after all ones: f8000000
+hid2 before: e0000000
+hid2 lce: f0000000
+upmc1: 00001234
+pmc1 after upmc1 write: 00001234
+hid0: 0011c464
+sr5: 20000005
+sr15: 2000000f
+hid2 lc on: f00f0000
+lc word 1: cafef00d
+lc word 0: 00000000
+dma to mem1 word 0: 00000000
+dma to mem1 word 1: cafef00d
+mem1 word 8 untouched: a5a5a5a5
+the end

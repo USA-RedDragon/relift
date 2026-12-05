@@ -205,6 +205,35 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
     return RL_PENDING;
 }
 
+/* The slot of SPR number n in rl_ctx.spr. */
+static int spr_slot(unsigned n)
+{
+#define X(k, name, num) if (n == (num)) return (k);
+    RL_PPC_SPR_SLOTS(X)
+#undef X
+    return -1;
+}
+
+void rl_gc_boot_cpu(rl_ctx *c)
+{
+    static const struct {
+        unsigned spr;
+        uint32_t v;
+    } boot[] = {
+        {1008, 0x0011C464u}, /* HID0 */
+        {528, 0x80001FFFu},  /* IBAT0U */
+        {529, 0x00000002u},  /* IBAT0L */
+        {536, 0x80001FFFu},  /* DBAT0U */
+        {537, 0x00000002u},  /* DBAT0L */
+        {538, 0xC0001FFFu},  /* DBAT1U */
+        {539, 0x0000002Au},  /* DBAT1L */
+    };
+    c->msr = 0x2032u;
+    c->hid2 = 0xE0000000u;
+    for (size_t i = 0; i < sizeof boot / sizeof boot[0]; i++)
+        c->spr[spr_slot(boot[i].spr)] = boot[i].v;
+}
+
 void rl_gc_run_attach(rl_gc *m)
 {
     g_m = m;

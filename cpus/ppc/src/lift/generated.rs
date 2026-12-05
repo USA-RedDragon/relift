@@ -60587,6 +60587,199 @@ pub(super) fn Mfsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     Ok(())
 }
 
+/// `Mtsrin`.
+///
+/// Cut: rGPR, wSR.
+pub(super) fn Mtsrin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Mtsrin;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let s5: bool = st.supervisor() == 0x0u128;
+    if s5 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let v7 = st.gpr(b, (s3) as u8);
+    let v8 = b.extract(v7, 28, Width::new(4));
+    let v9 = st.gpr(b, (s1) as u8);
+    let v10 = b.extract(v9, 0, Width::new(32));
+    let v11 = b.konst(Width::new(4), 0x0);
+    let v12 = b.cmp(CmpOp::Eq, v8, v11);
+    st.set(b, regs::sr((0x0u128) as u8), v10, Some(v12));
+    let v13 = b.not(v12);
+    let v14 = b.konst(Width::new(4), 0x1);
+    let v15 = b.cmp(CmpOp::Eq, v8, v14);
+    let v16 = b.and(v13, v15);
+    st.set(b, regs::sr((0x1u128) as u8), v10, Some(v16));
+    let v17 = b.not(v15);
+    let v18 = b.and(v13, v17);
+    let v19 = b.konst(Width::new(4), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v8, v19);
+    let v21 = b.and(v18, v20);
+    st.set(b, regs::sr((0x2u128) as u8), v10, Some(v21));
+    let v22 = b.not(v20);
+    let v23 = b.and(v18, v22);
+    let v24 = b.konst(Width::new(4), 0x3);
+    let v25 = b.cmp(CmpOp::Eq, v8, v24);
+    let v26 = b.and(v23, v25);
+    st.set(b, regs::sr((0x3u128) as u8), v10, Some(v26));
+    let v27 = b.not(v25);
+    let v28 = b.and(v23, v27);
+    let v29 = b.konst(Width::new(4), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v8, v29);
+    let v31 = b.and(v28, v30);
+    st.set(b, regs::sr((0x4u128) as u8), v10, Some(v31));
+    let v32 = b.not(v30);
+    let v33 = b.and(v28, v32);
+    let v34 = b.konst(Width::new(4), 0x5);
+    let v35 = b.cmp(CmpOp::Eq, v8, v34);
+    let v36 = b.and(v33, v35);
+    st.set(b, regs::sr((0x5u128) as u8), v10, Some(v36));
+    let v37 = b.not(v35);
+    let v38 = b.and(v33, v37);
+    let v39 = b.konst(Width::new(4), 0x6);
+    let v40 = b.cmp(CmpOp::Eq, v8, v39);
+    let v41 = b.and(v38, v40);
+    st.set(b, regs::sr((0x6u128) as u8), v10, Some(v41));
+    let v42 = b.not(v40);
+    let v43 = b.and(v38, v42);
+    let v44 = b.konst(Width::new(4), 0x7);
+    let v45 = b.cmp(CmpOp::Eq, v8, v44);
+    let v46 = b.and(v43, v45);
+    st.set(b, regs::sr((0x7u128) as u8), v10, Some(v46));
+    let v47 = b.not(v45);
+    let v48 = b.and(v43, v47);
+    let v49 = b.konst(Width::new(4), 0x8);
+    let v50 = b.cmp(CmpOp::Eq, v8, v49);
+    let v51 = b.and(v48, v50);
+    st.set(b, regs::sr((0x8u128) as u8), v10, Some(v51));
+    let v52 = b.not(v50);
+    let v53 = b.and(v48, v52);
+    let v54 = b.konst(Width::new(4), 0x9);
+    let v55 = b.cmp(CmpOp::Eq, v8, v54);
+    let v56 = b.and(v53, v55);
+    st.set(b, regs::sr((0x9u128) as u8), v10, Some(v56));
+    let v57 = b.not(v55);
+    let v58 = b.and(v53, v57);
+    let v59 = b.konst(Width::new(4), 0xa);
+    let v60 = b.cmp(CmpOp::Eq, v8, v59);
+    let v61 = b.and(v58, v60);
+    st.set(b, regs::sr((0xau128) as u8), v10, Some(v61));
+    let v62 = b.not(v60);
+    let v63 = b.and(v58, v62);
+    let v64 = b.konst(Width::new(4), 0xb);
+    let v65 = b.cmp(CmpOp::Eq, v8, v64);
+    let v66 = b.and(v63, v65);
+    st.set(b, regs::sr((0xbu128) as u8), v10, Some(v66));
+    let v67 = b.not(v65);
+    let v68 = b.and(v63, v67);
+    let v69 = b.konst(Width::new(4), 0xc);
+    let v70 = b.cmp(CmpOp::Eq, v8, v69);
+    let v71 = b.and(v68, v70);
+    st.set(b, regs::sr((0xcu128) as u8), v10, Some(v71));
+    let v72 = b.not(v70);
+    let v73 = b.and(v68, v72);
+    let v74 = b.konst(Width::new(4), 0xd);
+    let v75 = b.cmp(CmpOp::Eq, v8, v74);
+    let v76 = b.and(v73, v75);
+    st.set(b, regs::sr((0xdu128) as u8), v10, Some(v76));
+    let v77 = b.not(v75);
+    let v78 = b.and(v73, v77);
+    let v79 = b.konst(Width::new(4), 0xe);
+    let v80 = b.cmp(CmpOp::Eq, v8, v79);
+    let v81 = b.and(v78, v80);
+    st.set(b, regs::sr((0xeu128) as u8), v10, Some(v81));
+    let v82 = b.not(v80);
+    let v83 = b.and(v78, v82);
+    let v84 = b.konst(Width::new(4), 0xf);
+    let v85 = b.cmp(CmpOp::Eq, v8, v84);
+    let v86 = b.and(v83, v85);
+    st.set(b, regs::sr((0xfu128) as u8), v10, Some(v86));
+    Ok(())
+}
+
+/// `Mfsrin`.
+///
+/// Cut: rGPR, rSR, wGPR.
+pub(super) fn Mfsrin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Mfsrin;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s3: u128 = (w >> 11) & 0x1f;
+    let s5: bool = st.supervisor() == 0x0u128;
+    if s5 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let v7 = st.gpr(b, (s3) as u8);
+    let v8 = b.extract(v7, 28, Width::new(4));
+    let v9 = b.konst(Width::new(4), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v8, v9);
+    let v11 = st.get(b, regs::sr((0x0u128) as u8));
+    let v13 = b.konst(Width::new(4), 0x1);
+    let v14 = b.cmp(CmpOp::Eq, v8, v13);
+    let v16 = st.get(b, regs::sr((0x1u128) as u8));
+    let v19 = b.konst(Width::new(4), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v8, v19);
+    let v22 = st.get(b, regs::sr((0x2u128) as u8));
+    let v25 = b.konst(Width::new(4), 0x3);
+    let v26 = b.cmp(CmpOp::Eq, v8, v25);
+    let v28 = st.get(b, regs::sr((0x3u128) as u8));
+    let v31 = b.konst(Width::new(4), 0x4);
+    let v32 = b.cmp(CmpOp::Eq, v8, v31);
+    let v34 = st.get(b, regs::sr((0x4u128) as u8));
+    let v37 = b.konst(Width::new(4), 0x5);
+    let v38 = b.cmp(CmpOp::Eq, v8, v37);
+    let v40 = st.get(b, regs::sr((0x5u128) as u8));
+    let v43 = b.konst(Width::new(4), 0x6);
+    let v44 = b.cmp(CmpOp::Eq, v8, v43);
+    let v46 = st.get(b, regs::sr((0x6u128) as u8));
+    let v49 = b.konst(Width::new(4), 0x7);
+    let v50 = b.cmp(CmpOp::Eq, v8, v49);
+    let v52 = st.get(b, regs::sr((0x7u128) as u8));
+    let v55 = b.konst(Width::new(4), 0x8);
+    let v56 = b.cmp(CmpOp::Eq, v8, v55);
+    let v58 = st.get(b, regs::sr((0x8u128) as u8));
+    let v61 = b.konst(Width::new(4), 0x9);
+    let v62 = b.cmp(CmpOp::Eq, v8, v61);
+    let v64 = st.get(b, regs::sr((0x9u128) as u8));
+    let v67 = b.konst(Width::new(4), 0xa);
+    let v68 = b.cmp(CmpOp::Eq, v8, v67);
+    let v70 = st.get(b, regs::sr((0xau128) as u8));
+    let v73 = b.konst(Width::new(4), 0xb);
+    let v74 = b.cmp(CmpOp::Eq, v8, v73);
+    let v76 = st.get(b, regs::sr((0xbu128) as u8));
+    let v79 = b.konst(Width::new(4), 0xc);
+    let v80 = b.cmp(CmpOp::Eq, v8, v79);
+    let v82 = st.get(b, regs::sr((0xcu128) as u8));
+    let v85 = b.konst(Width::new(4), 0xd);
+    let v86 = b.cmp(CmpOp::Eq, v8, v85);
+    let v88 = st.get(b, regs::sr((0xdu128) as u8));
+    let v91 = b.konst(Width::new(4), 0xe);
+    let v92 = b.cmp(CmpOp::Eq, v8, v91);
+    let v94 = st.get(b, regs::sr((0xeu128) as u8));
+    let v97 = st.get(b, regs::sr((0xfu128) as u8));
+    let v98 = b.select(v92, v94, v97);
+    let v99 = b.select(v86, v88, v98);
+    let v100 = b.select(v80, v82, v99);
+    let v101 = b.select(v74, v76, v100);
+    let v102 = b.select(v68, v70, v101);
+    let v103 = b.select(v62, v64, v102);
+    let v104 = b.select(v56, v58, v103);
+    let v105 = b.select(v50, v52, v104);
+    let v106 = b.select(v44, v46, v105);
+    let v107 = b.select(v38, v40, v106);
+    let v108 = b.select(v32, v34, v107);
+    let v109 = b.select(v26, v28, v108);
+    let v110 = b.select(v20, v22, v109);
+    let v111 = b.select(v14, v16, v110);
+    let v112 = b.select(v10, v11, v111);
+    let v113 = b.zext(v112, Width::new(64));
+    st.set_gpr(b, (s1) as u8, v113, None);
+    Ok(())
+}
+
 /// `Dcbi`.
 ///
 /// Cut: .
@@ -130401,6 +130594,8 @@ pub(super) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::Rfi => Rfi,
         Encoding::Mtsr => Mtsr,
         Encoding::Mfsr => Mfsr,
+        Encoding::Mtsrin => Mtsrin,
+        Encoding::Mfsrin => Mfsrin,
         Encoding::Dcbi => Dcbi,
         Encoding::Tlbie => Tlbie,
         Encoding::Tlbsync => Tlbsync,
