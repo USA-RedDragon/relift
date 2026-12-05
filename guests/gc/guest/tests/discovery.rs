@@ -70,7 +70,8 @@ fn code_named_by_a_pointer_in_data_is_lifted() {
 }
 
 /// A case of `_vfprintf_r`'s format switch (0x800133FC): its jump table's
-/// base is spilled to the stack, so only the text-gap roots reach it.
+/// base is spilled to the stack at 692(r1) and reloaded before the `bctr`;
+/// the analysis follows it through the stack slot.
 #[test]
 fn code_only_a_spilled_jump_table_reaches_is_lifted() {
     let fe = relift_gc::frontend::Gekko::default();
@@ -85,20 +86,30 @@ fn code_only_a_spilled_jump_table_reaches_is_lifted() {
     );
 }
 
-/// The text-gap roots never make data in text a function that fails to
-/// lift: every instruction of every function lifts.
+/// The runs of text discovery leaves, reported and never lifted: libogc's
+/// argv block after `__app_start`'s branch (data), the unreachable tail of
+/// `main`'s closing loop, and five libogc functions nothing in the hello
+/// calls or points at (`__ext_irq_handler`, `DCFlashInvalidate`,
+/// `ICEnable` and its neighbours, `LCAllocOneTag` and its neighbours).
 #[test]
-fn text_gap_roots_leave_no_instruction_that_fails_to_lift() {
+fn the_hello_leaves_only_unreached_library_code_uncovered() {
     let fe = relift_gc::frontend::Gekko::default();
     let m = relift_gc::program::module(HELLO).expect("a DOL");
     let m = relift_gc::program::with_physical_roots(&fe, m);
     let a = relift_analyze::discover(&fe, &m);
-    let failed: Vec<u64> = a
-        .functions
-        .values()
-        .flat_map(|f| f.insts.iter())
-        .filter(|(_, i)| !matches!(i, relift_analyze::Insn::Lifted(_)))
-        .map(|(&pc, _)| pc)
+    let starts: Vec<u64> = relift_gc::program::uncovered(&m, &a)
+        .iter()
+        .map(|r| r.0)
         .collect();
-    assert_eq!(failed, Vec::<u64>::new());
+    assert_eq!(
+        starts,
+        [
+            0x8000_3104,
+            0x8000_3290,
+            0x8000_bfe0,
+            0x8000_d3f8,
+            0x8000_d470,
+            0x8000_d688
+        ]
+    );
 }

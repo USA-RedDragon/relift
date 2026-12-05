@@ -85,7 +85,9 @@ int main(int argc, char **argv)
 /// Lifts `dol`, builds the program in `dir` and runs it; gives its UART
 /// lines.
 fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<String> {
+    let t0 = std::time::Instant::now();
     let lifted = relift_gc::program::lift(dol).expect("a DOL");
+    let t_lift = t0.elapsed();
     assert!(
         lifted.failures.is_empty(),
         "instructions that do not lift: {:#x?}",
@@ -141,11 +143,27 @@ fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<Strin
     .args(rt)
     .args(["-lpthread", "-lm", "-o"])
     .arg(&exe);
+    let t1 = std::time::Instant::now();
     run_ok(&mut cmd, "clang (the program)");
+    let t_cc = t1.elapsed();
     let uart = dir.join("uart.txt");
     run_ok(
         relift_proc::command(&exe).arg("--uart").arg(&uart),
         "the program",
+    );
+    eprintln!(
+        "{}: lift {:.1}s, compile {:.1}s, run {:.1}s, {} C files, {} bytes of C",
+        dir.display(),
+        t_lift.as_secs_f64(),
+        t_cc.as_secs_f64(),
+        t1.elapsed().as_secs_f64() - t_cc.as_secs_f64(),
+        lifted.output.files.len(),
+        lifted
+            .output
+            .files
+            .iter()
+            .map(|f| f.text.len())
+            .sum::<usize>()
     );
     let text = std::fs::read(&uart).expect("the UART output");
     String::from_utf8_lossy(&text)
@@ -183,7 +201,9 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
         return;
     }
     let base = scratch("run");
+    let t = std::time::Instant::now();
     let rt = runtime(&base.join("rt"));
+    eprintln!("runtime libraries: {:.1}s", t.elapsed().as_secs_f64());
     for (name, dol, want) in [
         ("uart", UART, UART_DOLPHIN),
         ("ps", PS, PS_EXPECTED),

@@ -400,6 +400,13 @@ uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
     return RL_IRQ_REDIRECT;
 }
 
+int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget)
+{
+    if ((c->msr & MSR_EE) && (rl_gc_external(g_m) || g_dec_pending))
+        return 0;
+    return budget;
+}
+
 void rl_gc_run_attach(rl_gc *m)
 {
     g_m = m;

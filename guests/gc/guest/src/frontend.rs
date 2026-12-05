@@ -14,7 +14,7 @@
 //! to the next device event. Everything else is the PowerPC frontend's.
 
 use relift_cpu_ppc::{Ppc, Profile};
-use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
+use relift_guest::{BUDGET, Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{
     AddrClass, Block, Exit, Flow, FpOp, Inst, IoKind, IoMap, IoRange, Next, Op, Order, Reg,
     RegFile, Width,
@@ -57,6 +57,46 @@ impl Default for Gekko {
         Gekko {
             cpu: Ppc::new(Profile::Gekko, false).supervisor(),
         }
+    }
+}
+
+/// The intrinsic after an MSR write: ends the budget when the write lets
+/// a pending interrupt in (`rl_gc_msr_written`).
+pub const MSR_WRITTEN: &str = "gc.msr_written";
+
+/// Whether `b`, the instruction at `pc`, ends in a sync point (see
+/// [`Gekko::lift`]).
+fn needs_sync(b: &Block, pc: u64) -> bool {
+    let falls_through = matches!(
+        (b.exit.flow, b.exit.next),
+        (Flow::Jump, Next::Const(t)) if t == pc + u64::from(b.len)
+    );
+    if !falls_through {
+        return true;
+    }
+    b.insts.iter().any(|i| match i.op {
+        Op::Set(r, _) => r == relift_cpu_ppc::regs::MSR,
+        Op::IoStore { addr, .. } => !matches!(
+            relift_analyze_base(b, addr),
+            Some(r) if r == relift_cpu_ppc::regs::gpr(1)
+        ),
+        Op::Intrinsic(_) => true,
+        _ => false,
+    })
+}
+
+/// The register an address is that register plus a constant of, through
+/// the width conversions PowerPC addresses take (Extract and Ext).
+fn relift_analyze_base(b: &Block, v: relift_ir::Value) -> Option<Reg> {
+    match &b.insts[v.index()].op {
+        Op::Get(r) => Some(*r),
+        Op::Bin(relift_ir::BinOp::Add | relift_ir::BinOp::Sub, x, y)
+            if matches!(b.insts[y.index()].op, Op::Const(_)) =>
+        {
+            relift_analyze_base(b, *x)
+        }
+        Op::Ext(_, x) | Op::Extract(x, 0) => relift_analyze_base(b, *x),
+        _ => None,
     }
 }
 
@@ -134,16 +174,36 @@ impl Frontend for Gekko {
         if word.is_some_and(is_rfi) {
             b.exit.flow = Flow::Return;
         }
-        // A cycle per instruction (inferred) and a sync point after each, where
-        // the scheduler runs the devices and the interrupts are taken.
+        // An MSR write that enables an interrupt already pending is taken at
+        // the next instruction: the intrinsic ends the budget then, so the
+        // sync point below enters it (as hardware does after mtmsr).
+        if b.insts
+            .iter()
+            .any(|i| matches!(i.op, Op::Set(r, _) if r == relift_cpu_ppc::regs::MSR))
+        {
+            b.insts.push(Inst {
+                op: Op::intrinsic(MSR_WRITTEN, Vec::new()),
+                width: None,
+            });
+        }
+        // A cycle per instruction (inferred).
         b.insts.push(Inst {
             op: Op::Tick(1),
             width: None,
         });
-        b.insts.push(Inst {
-            op: Op::Sync,
-            width: None,
-        });
+        // A sync point, where the scheduler runs the devices and takes the
+        // interrupts, after the instructions that can change what is
+        // pending or allowed, or that leave the straight-line run: a
+        // transfer or trap, an MSR write, a store that may reach a device
+        // (not through r1, the stack). Between them nothing the guest can
+        // see depends on when an interrupt is taken, so it is taken at the
+        // next of these points (docs/abi.md, "The Gekko").
+        if needs_sync(&b, pc) {
+            b.insts.push(Inst {
+                op: Op::Sync,
+                width: None,
+            });
+        }
         Ok(b)
     }
 
@@ -156,11 +216,27 @@ impl Frontend for Gekko {
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        if name == MSR_WRITTEN {
+            return Some(format!("({BUDGET} = rl_gc_msr_written(c, {BUDGET}), 0)"));
+        }
         self.cpu.intrinsic(name, args)
     }
 
+    fn clocked_intrinsic(&self, name: &str) -> bool {
+        name == MSR_WRITTEN
+    }
+
     fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
-        self.cpu.intrinsic_list()
+        static LIST: std::sync::OnceLock<Vec<IntrinsicSig>> = std::sync::OnceLock::new();
+        LIST.get_or_init(|| {
+            let mut v = Gekko::default().cpu.intrinsic_list().to_vec();
+            v.push(IntrinsicSig {
+                name: MSR_WRITTEN,
+                args: 0,
+                result: false,
+            });
+            v
+        })
     }
 
     fn trap(&self, code: u32) -> String {
