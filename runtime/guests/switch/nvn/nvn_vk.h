@@ -2175,6 +2175,12 @@ int nvn_vk_clear_check(replay *r, vimg *v);
 
 /** @brief Images of removed pools not freed yet: a batch that may use them has not finished, or state still names them. */
 uint32_t nvn_vk_retired_count(void);
+/** @brief Wraps the device's vkAllocateMemory and vkFreeMemory so each allocation is kept by its call site (nvn_memsites.c). */
+void nvn_memsites_wrap(void);
+/** @brief The device-local and other bytes the wrapped allocations hold. */
+void nvn_memsites_totals(uint64_t *local, uint64_t *other);
+/** @brief RELIFT_NVN_MEM_SITES=1: logs the device memory alive by call site. */
+void nvn_memsites_report(void);
 /**
  * @brief Retires the host images a newer image over the same storage of the same pool superseded (a texture heap that
  * reuses its memory), when they went unused for idle presents, hold no bytes the guest storage lacks (or, written by
