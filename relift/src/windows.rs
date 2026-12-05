@@ -33,9 +33,11 @@ const CALLBACKS: &str = include_str!("../../runtime/guests/windows/callbacks.txt
 const WIN32_CALLBACKS: &str = include_str!("../../runtime/guests/windows/gen/win32-callbacks.txt");
 
 /// The runtime files of `relift_win.dll`, below the runtime root.
-const RUNTIME: [&str; 21] = [
+const RUNTIME: [&str; 23] = [
     "cpus/x64/x64.c",
     "cpus/x86/fp.c",
+    "cpus/x64/cpuid.c",
+    "core/ws_floor.c",
     "core/dispatch.c",
     "core/sync.c",
     "core/crash.c",
@@ -622,4 +624,55 @@ pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, Box
             .status()?
     };
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runtime_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime")
+    }
+
+    /// Every `rl_x86_*` function the x86-64 header declares, and every
+    /// function the core runtime's start-up path calls, is defined in a
+    /// file of the Windows runtime DLL.
+    #[test]
+    fn windows_runtime_defines_what_lifted_code_and_the_core_call() {
+        let root = runtime_root();
+        let abi = std::fs::read_to_string(root.join(X64_ABI)).unwrap();
+        let mut text = String::new();
+        for f in RUNTIME {
+            if let Ok(t) = std::fs::read_to_string(root.join(f)) {
+                text.push_str(&t);
+            }
+            if let Some(inner) = std::fs::read_to_string(root.join(f)).ok().and_then(|t| {
+                t.lines()
+                    .find_map(|l| l.strip_prefix("#include \"../x86/").map(str::to_string))
+            }) {
+                let inner = inner.trim_end_matches('"');
+                text.push_str(&std::fs::read_to_string(root.join("cpus/x86").join(inner)).unwrap());
+            }
+        }
+        for name in ["rl_x86_cpuid", "rl_x86_rdtsc", "rl_ws_floor_start"] {
+            assert!(
+                text.contains(&format!("{name}(")),
+                "{name} is in no runtime file"
+            );
+        }
+        for line in abi.lines() {
+            if let Some(at) = line.find("RL_RUNTIME_API") {
+                if let Some(n) = line[at..].find("rl_x86_") {
+                    let rest = &line[at + n..];
+                    let name = &rest[..rest.find('(').unwrap_or(0)];
+                    if !name.is_empty() {
+                        assert!(
+                            text.contains(&format!("{name}(")),
+                            "{name} is declared but defined nowhere"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
