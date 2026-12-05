@@ -13,6 +13,7 @@ use relift_ir::{
 use crate::decode::{Encoding, Feature};
 use crate::lift::LiftError;
 use crate::lift::sail::rt::{self, Kind, St, Target};
+use crate::lift::sail::tab::{self, Op};
 use crate::lift::sail::{GenFn, align, half};
 use crate::regs;
 
@@ -24,6 +25,7 @@ pub(super) fn BFMLAL_asimdsame2_F_(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 155];
     const ENC: Encoding = Encoding::BFMLAL_asimdsame2_F_;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -41,91 +43,55 @@ pub(super) fn BFMLAL_asimdsame2_F_(
     let s9: i128 = s2 as i128;
     let s10: i128 = s3 as i128;
     let s11: i128 = s4 as i128;
-    let v12 = st.v_read(b, s9 as u32, 128);
-    let v13 = st.v_read(b, s10 as u32, 128);
-    let v14 = st.v_read(b, s8 as u32, 128);
+    v[12] = st.v_read(b, s9 as u32, 128);
+    v[13] = st.v_read(b, s10 as u32, 128);
+    v[14] = st.v_read(b, s8 as u32, 128);
     let s15: i128 = (0i128).wrapping_add(s11);
     let s19: i128 = s15.wrapping_mul((16i128));
-    let v25 = b.konst(Width::new(128), (s19) as u128);
-    let v26 = b.bin(BinOp::LShr, v12, v25);
-    let v27 = b.extract(v26, 0, Width::new(16));
+    v[25] = b.konst(Width::new(128), (s19) as u128);
+    tab::run(b, &mut v, &T0);
     let s28: i128 = (0i128).wrapping_add(s11);
     let s32: i128 = s28.wrapping_mul((16i128));
-    let v38 = b.konst(Width::new(128), (s32) as u128);
-    let v39 = b.bin(BinOp::LShr, v13, v38);
-    let v40 = b.extract(v39, 0, Width::new(16));
-    let v41 = b.extract(v14, 0, Width::new(32));
-    let v42 = b.konst(Width::new(16), 0x0);
-    let v43 = b.concat(v27, v42);
-    let v44 = b.konst(Width::new(16), 0x0);
-    let v45 = b.concat(v40, v44);
+    v[38] = b.konst(Width::new(128), (s32) as u128);
+    tab::run(b, &mut v, &T1);
     st.assume_default_fpcr();
-    let v46 = rt::Fp::new(32).mul_add(b, v41, v43, v45);
-    let v47 = b.konst(Width::new(96), 0x0);
-    let v48 = b.concat(v47, v46);
+    v[46] = rt::Fp::new(32).mul_add(b, v[41], v[43], v[45]);
+    tab::run(b, &mut v, &T2);
     let s49: i128 = (2i128).wrapping_add(s11);
     let s53: i128 = s49.wrapping_mul((16i128));
-    let v59 = b.konst(Width::new(128), (s53) as u128);
-    let v60 = b.bin(BinOp::LShr, v12, v59);
-    let v61 = b.extract(v60, 0, Width::new(16));
+    v[59] = b.konst(Width::new(128), (s53) as u128);
+    tab::run(b, &mut v, &T3);
     let s62: i128 = (2i128).wrapping_add(s11);
     let s66: i128 = s62.wrapping_mul((16i128));
-    let v72 = b.konst(Width::new(128), (s66) as u128);
-    let v73 = b.bin(BinOp::LShr, v13, v72);
-    let v74 = b.extract(v73, 0, Width::new(16));
-    let v75 = b.extract(v14, 32, Width::new(32));
-    let v76 = b.konst(Width::new(16), 0x0);
-    let v77 = b.concat(v61, v76);
-    let v78 = b.konst(Width::new(16), 0x0);
-    let v79 = b.concat(v74, v78);
+    v[72] = b.konst(Width::new(128), (s66) as u128);
+    tab::run(b, &mut v, &T4);
     st.assume_default_fpcr();
-    let v80 = rt::Fp::new(32).mul_add(b, v75, v77, v79);
-    let v81 = b.extract(v48, 64, Width::new(64));
-    let v82 = b.concat(v81, v80);
-    let v83 = b.extract(v48, 0, Width::new(32));
-    let v84 = b.concat(v82, v83);
+    v[80] = rt::Fp::new(32).mul_add(b, v[75], v[77], v[79]);
+    tab::run(b, &mut v, &T5);
     let s85: i128 = (4i128).wrapping_add(s11);
     let s89: i128 = s85.wrapping_mul((16i128));
-    let v95 = b.konst(Width::new(128), (s89) as u128);
-    let v96 = b.bin(BinOp::LShr, v12, v95);
-    let v97 = b.extract(v96, 0, Width::new(16));
+    v[95] = b.konst(Width::new(128), (s89) as u128);
+    tab::run(b, &mut v, &T6);
     let s98: i128 = (4i128).wrapping_add(s11);
     let s102: i128 = s98.wrapping_mul((16i128));
-    let v108 = b.konst(Width::new(128), (s102) as u128);
-    let v109 = b.bin(BinOp::LShr, v13, v108);
-    let v110 = b.extract(v109, 0, Width::new(16));
-    let v111 = b.extract(v14, 64, Width::new(32));
-    let v112 = b.konst(Width::new(16), 0x0);
-    let v113 = b.concat(v97, v112);
-    let v114 = b.konst(Width::new(16), 0x0);
-    let v115 = b.concat(v110, v114);
+    v[108] = b.konst(Width::new(128), (s102) as u128);
+    tab::run(b, &mut v, &T7);
     st.assume_default_fpcr();
-    let v116 = rt::Fp::new(32).mul_add(b, v111, v113, v115);
-    let v117 = b.extract(v84, 96, Width::new(32));
-    let v118 = b.concat(v117, v116);
-    let v119 = b.extract(v84, 0, Width::new(64));
-    let v120 = b.concat(v118, v119);
+    v[116] = rt::Fp::new(32).mul_add(b, v[111], v[113], v[115]);
+    tab::run(b, &mut v, &T8);
     let s121: i128 = (6i128).wrapping_add(s11);
     let s125: i128 = s121.wrapping_mul((16i128));
-    let v131 = b.konst(Width::new(128), (s125) as u128);
-    let v132 = b.bin(BinOp::LShr, v12, v131);
-    let v133 = b.extract(v132, 0, Width::new(16));
+    v[131] = b.konst(Width::new(128), (s125) as u128);
+    tab::run(b, &mut v, &T9);
     let s134: i128 = (6i128).wrapping_add(s11);
     let s138: i128 = s134.wrapping_mul((16i128));
-    let v144 = b.konst(Width::new(128), (s138) as u128);
-    let v145 = b.bin(BinOp::LShr, v13, v144);
-    let v146 = b.extract(v145, 0, Width::new(16));
-    let v147 = b.extract(v14, 96, Width::new(32));
-    let v148 = b.konst(Width::new(16), 0x0);
-    let v149 = b.concat(v133, v148);
-    let v150 = b.konst(Width::new(16), 0x0);
-    let v151 = b.concat(v146, v150);
+    v[144] = b.konst(Width::new(128), (s138) as u128);
+    tab::run(b, &mut v, &T10);
     st.assume_default_fpcr();
-    let v152 = rt::Fp::new(32).mul_add(b, v147, v149, v151);
-    let v153 = b.extract(v120, 0, Width::new(96));
-    let v154 = b.concat(v152, v153);
+    v[152] = rt::Fp::new(32).mul_add(b, v[147], v[149], v[151]);
+    tab::run(b, &mut v, &T11);
     if s7 {
-        st.v_set(b, s8 as u32, v154, None);
+        st.v_set(b, s8 as u32, v[154], None);
     }
     Ok(())
 }
@@ -140,6 +106,7 @@ pub(super) fn FABD_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 88];
     const ENC: Encoding = Encoding::FABD_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -157,56 +124,27 @@ pub(super) fn FABD_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Sub, v12, v13);
-            let v15 = b.extract(v14, 0, Width::new(15));
-            let v16 = b.konst(Width::new(1), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.konst(Width::new(112), 0x0);
-            let v19 = b.concat(v18, v17);
-            let v20 = b.extract(v10, 16, Width::new(16));
-            let v21 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Sub, v[12], v[13]);
+            tab::run(b, &mut v, &T13);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v22 = rt::Fp::new(16).bin(b, FpOp::Sub, v20, v21);
-            let v23 = b.extract(v22, 0, Width::new(15));
-            let v24 = b.konst(Width::new(1), 0x0);
-            let v25 = b.concat(v24, v23);
-            let v26 = b.extract(v19, 32, Width::new(96));
-            let v27 = b.concat(v26, v25);
-            let v28 = b.extract(v19, 0, Width::new(16));
-            let v29 = b.concat(v27, v28);
-            let v30 = b.extract(v10, 32, Width::new(16));
-            let v31 = b.extract(v11, 32, Width::new(16));
+            v[22] = rt::Fp::new(16).bin(b, FpOp::Sub, v[20], v[21]);
+            tab::run(b, &mut v, &T14);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v32 = rt::Fp::new(16).bin(b, FpOp::Sub, v30, v31);
-            let v33 = b.extract(v32, 0, Width::new(15));
-            let v34 = b.konst(Width::new(1), 0x0);
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v29, 48, Width::new(80));
-            let v37 = b.concat(v36, v35);
-            let v38 = b.extract(v29, 0, Width::new(32));
-            let v39 = b.concat(v37, v38);
-            let v40 = b.extract(v10, 48, Width::new(16));
-            let v41 = b.extract(v11, 48, Width::new(16));
+            v[32] = rt::Fp::new(16).bin(b, FpOp::Sub, v[30], v[31]);
+            tab::run(b, &mut v, &T15);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v42 = rt::Fp::new(16).bin(b, FpOp::Sub, v40, v41);
-            let v43 = b.extract(v42, 0, Width::new(15));
-            let v44 = b.konst(Width::new(1), 0x0);
-            let v45 = b.concat(v44, v43);
-            let v46 = b.extract(v39, 64, Width::new(64));
-            let v47 = b.concat(v46, v45);
-            let v48 = b.extract(v39, 0, Width::new(48));
-            let v49 = b.concat(v47, v48);
+            v[42] = rt::Fp::new(16).bin(b, FpOp::Sub, v[40], v[41]);
+            tab::run(b, &mut v, &T16);
             if s6 {
-                st.v_set(b, s7 as u32, v49, None);
+                st.v_set(b, s7 as u32, v[49], None);
             }
             Ok(())
         }
@@ -223,102 +161,43 @@ pub(super) fn FABD_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Sub, v12, v13);
-            let v15 = b.extract(v14, 0, Width::new(15));
-            let v16 = b.konst(Width::new(1), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.konst(Width::new(112), 0x0);
-            let v19 = b.concat(v18, v17);
-            let v20 = b.extract(v10, 16, Width::new(16));
-            let v21 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Sub, v[12], v[13]);
+            tab::run(b, &mut v, &T13);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v22 = rt::Fp::new(16).bin(b, FpOp::Sub, v20, v21);
-            let v23 = b.extract(v22, 0, Width::new(15));
-            let v24 = b.konst(Width::new(1), 0x0);
-            let v25 = b.concat(v24, v23);
-            let v26 = b.extract(v19, 32, Width::new(96));
-            let v27 = b.concat(v26, v25);
-            let v28 = b.extract(v19, 0, Width::new(16));
-            let v29 = b.concat(v27, v28);
-            let v30 = b.extract(v10, 32, Width::new(16));
-            let v31 = b.extract(v11, 32, Width::new(16));
+            v[22] = rt::Fp::new(16).bin(b, FpOp::Sub, v[20], v[21]);
+            tab::run(b, &mut v, &T14);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v32 = rt::Fp::new(16).bin(b, FpOp::Sub, v30, v31);
-            let v33 = b.extract(v32, 0, Width::new(15));
-            let v34 = b.konst(Width::new(1), 0x0);
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v29, 48, Width::new(80));
-            let v37 = b.concat(v36, v35);
-            let v38 = b.extract(v29, 0, Width::new(32));
-            let v39 = b.concat(v37, v38);
-            let v40 = b.extract(v10, 48, Width::new(16));
-            let v41 = b.extract(v11, 48, Width::new(16));
+            v[32] = rt::Fp::new(16).bin(b, FpOp::Sub, v[30], v[31]);
+            tab::run(b, &mut v, &T15);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v42 = rt::Fp::new(16).bin(b, FpOp::Sub, v40, v41);
-            let v43 = b.extract(v42, 0, Width::new(15));
-            let v44 = b.konst(Width::new(1), 0x0);
-            let v45 = b.concat(v44, v43);
-            let v46 = b.extract(v39, 64, Width::new(64));
-            let v47 = b.concat(v46, v45);
-            let v48 = b.extract(v39, 0, Width::new(48));
-            let v49 = b.concat(v47, v48);
-            let v50 = b.extract(v10, 64, Width::new(16));
-            let v51 = b.extract(v11, 64, Width::new(16));
+            v[42] = rt::Fp::new(16).bin(b, FpOp::Sub, v[40], v[41]);
+            tab::run(b, &mut v, &T17);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v52 = rt::Fp::new(16).bin(b, FpOp::Sub, v50, v51);
-            let v53 = b.extract(v52, 0, Width::new(15));
-            let v54 = b.konst(Width::new(1), 0x0);
-            let v55 = b.concat(v54, v53);
-            let v56 = b.extract(v49, 80, Width::new(48));
-            let v57 = b.concat(v56, v55);
-            let v58 = b.extract(v49, 0, Width::new(64));
-            let v59 = b.concat(v57, v58);
-            let v60 = b.extract(v10, 80, Width::new(16));
-            let v61 = b.extract(v11, 80, Width::new(16));
+            v[52] = rt::Fp::new(16).bin(b, FpOp::Sub, v[50], v[51]);
+            tab::run(b, &mut v, &T18);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v62 = rt::Fp::new(16).bin(b, FpOp::Sub, v60, v61);
-            let v63 = b.extract(v62, 0, Width::new(15));
-            let v64 = b.konst(Width::new(1), 0x0);
-            let v65 = b.concat(v64, v63);
-            let v66 = b.extract(v59, 96, Width::new(32));
-            let v67 = b.concat(v66, v65);
-            let v68 = b.extract(v59, 0, Width::new(80));
-            let v69 = b.concat(v67, v68);
-            let v70 = b.extract(v10, 96, Width::new(16));
-            let v71 = b.extract(v11, 96, Width::new(16));
+            v[62] = rt::Fp::new(16).bin(b, FpOp::Sub, v[60], v[61]);
+            tab::run(b, &mut v, &T19);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v72 = rt::Fp::new(16).bin(b, FpOp::Sub, v70, v71);
-            let v73 = b.extract(v72, 0, Width::new(15));
-            let v74 = b.konst(Width::new(1), 0x0);
-            let v75 = b.concat(v74, v73);
-            let v76 = b.extract(v69, 112, Width::new(16));
-            let v77 = b.concat(v76, v75);
-            let v78 = b.extract(v69, 0, Width::new(96));
-            let v79 = b.concat(v77, v78);
-            let v80 = b.extract(v10, 112, Width::new(16));
-            let v81 = b.extract(v11, 112, Width::new(16));
+            v[72] = rt::Fp::new(16).bin(b, FpOp::Sub, v[70], v[71]);
+            tab::run(b, &mut v, &T20);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v82 = rt::Fp::new(16).bin(b, FpOp::Sub, v80, v81);
-            let v83 = b.extract(v82, 0, Width::new(15));
-            let v84 = b.konst(Width::new(1), 0x0);
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v79, 0, Width::new(112));
-            let v87 = b.concat(v85, v86);
+            v[82] = rt::Fp::new(16).bin(b, FpOp::Sub, v[80], v[81]);
+            tab::run(b, &mut v, &T21);
             if s6 {
-                st.v_set(b, s7 as u32, v87, None);
+                st.v_set(b, s7 as u32, v[87], None);
             }
             Ok(())
         }
@@ -334,6 +213,7 @@ pub(super) fn FABD_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 18];
     const ENC: Encoding = Encoding::FABD_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -349,18 +229,14 @@ pub(super) fn FABD_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v12 = rt::Fp::new(16).bin(b, FpOp::Sub, v10, v11);
-    let v13 = b.extract(v12, 0, Width::new(15));
-    let v14 = b.konst(Width::new(1), 0x0);
-    let v15 = b.concat(v14, v13);
-    let v16 = b.konst(Width::new(112), 0x0);
-    let v17 = b.concat(v16, v15);
+    v[12] = rt::Fp::new(16).bin(b, FpOp::Sub, v[10], v[11]);
+    tab::run(b, &mut v, &T22);
     if s6 {
-        st.v_set(b, s7 as u32, v17, None);
+        st.v_set(b, s7 as u32, v[17], None);
     }
     Ok(())
 }
@@ -375,6 +251,7 @@ pub(super) fn FACGE_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 144];
     const ENC: Encoding = Encoding::FACGE_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -392,76 +269,23 @@ pub(super) fn FACGE_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
-            let v14 = b.extract(v12, 0, Width::new(15));
-            let v15 = b.konst(Width::new(1), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v13, 0, Width::new(15));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v18, v17);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T23);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).compare_ge(b, v16, v19);
-            let v22 = b.konst(Width::new(16), 0xffff);
-            let v23 = b.konst(Width::new(16), 0x0);
-            let v24 = b.select(v20, v22, v23);
-            let v25 = b.konst(Width::new(112), 0x0);
-            let v26 = b.concat(v25, v24);
-            let v27 = b.extract(v10, 16, Width::new(16));
-            let v28 = b.extract(v11, 16, Width::new(16));
-            let v29 = b.extract(v27, 0, Width::new(15));
-            let v30 = b.konst(Width::new(1), 0x0);
-            let v31 = b.concat(v30, v29);
-            let v32 = b.extract(v28, 0, Width::new(15));
-            let v33 = b.konst(Width::new(1), 0x0);
-            let v34 = b.concat(v33, v32);
+            v[20] = rt::Fp::new(16).compare_ge(b, v[16], v[19]);
+            tab::run(b, &mut v, &T24);
             st.assume_default_fpcr();
-            let v35 = rt::Fp::new(16).compare_ge(b, v31, v34);
-            let v37 = b.konst(Width::new(16), 0xffff);
-            let v38 = b.konst(Width::new(16), 0x0);
-            let v39 = b.select(v35, v37, v38);
-            let v40 = b.extract(v26, 32, Width::new(96));
-            let v41 = b.concat(v40, v39);
-            let v42 = b.extract(v26, 0, Width::new(16));
-            let v43 = b.concat(v41, v42);
-            let v44 = b.extract(v10, 32, Width::new(16));
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v44, 0, Width::new(15));
-            let v47 = b.konst(Width::new(1), 0x0);
-            let v48 = b.concat(v47, v46);
-            let v49 = b.extract(v45, 0, Width::new(15));
-            let v50 = b.konst(Width::new(1), 0x0);
-            let v51 = b.concat(v50, v49);
+            v[35] = rt::Fp::new(16).compare_ge(b, v[31], v[34]);
+            tab::run(b, &mut v, &T25);
             st.assume_default_fpcr();
-            let v52 = rt::Fp::new(16).compare_ge(b, v48, v51);
-            let v54 = b.konst(Width::new(16), 0xffff);
-            let v55 = b.konst(Width::new(16), 0x0);
-            let v56 = b.select(v52, v54, v55);
-            let v57 = b.extract(v43, 48, Width::new(80));
-            let v58 = b.concat(v57, v56);
-            let v59 = b.extract(v43, 0, Width::new(32));
-            let v60 = b.concat(v58, v59);
-            let v61 = b.extract(v10, 48, Width::new(16));
-            let v62 = b.extract(v11, 48, Width::new(16));
-            let v63 = b.extract(v61, 0, Width::new(15));
-            let v64 = b.konst(Width::new(1), 0x0);
-            let v65 = b.concat(v64, v63);
-            let v66 = b.extract(v62, 0, Width::new(15));
-            let v67 = b.konst(Width::new(1), 0x0);
-            let v68 = b.concat(v67, v66);
+            v[52] = rt::Fp::new(16).compare_ge(b, v[48], v[51]);
+            tab::run(b, &mut v, &T26);
             st.assume_default_fpcr();
-            let v69 = rt::Fp::new(16).compare_ge(b, v65, v68);
-            let v71 = b.konst(Width::new(16), 0xffff);
-            let v72 = b.konst(Width::new(16), 0x0);
-            let v73 = b.select(v69, v71, v72);
-            let v74 = b.extract(v60, 64, Width::new(64));
-            let v75 = b.concat(v74, v73);
-            let v76 = b.extract(v60, 0, Width::new(48));
-            let v77 = b.concat(v75, v76);
+            v[69] = rt::Fp::new(16).compare_ge(b, v[65], v[68]);
+            tab::run(b, &mut v, &T27);
             if s6 {
-                st.v_set(b, s7 as u32, v77, None);
+                st.v_set(b, s7 as u32, v[77], None);
             }
             Ok(())
         }
@@ -478,142 +302,35 @@ pub(super) fn FACGE_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
-            let v14 = b.extract(v12, 0, Width::new(15));
-            let v15 = b.konst(Width::new(1), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v13, 0, Width::new(15));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v18, v17);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T23);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).compare_ge(b, v16, v19);
-            let v22 = b.konst(Width::new(16), 0xffff);
-            let v23 = b.konst(Width::new(16), 0x0);
-            let v24 = b.select(v20, v22, v23);
-            let v25 = b.konst(Width::new(112), 0x0);
-            let v26 = b.concat(v25, v24);
-            let v27 = b.extract(v10, 16, Width::new(16));
-            let v28 = b.extract(v11, 16, Width::new(16));
-            let v29 = b.extract(v27, 0, Width::new(15));
-            let v30 = b.konst(Width::new(1), 0x0);
-            let v31 = b.concat(v30, v29);
-            let v32 = b.extract(v28, 0, Width::new(15));
-            let v33 = b.konst(Width::new(1), 0x0);
-            let v34 = b.concat(v33, v32);
+            v[20] = rt::Fp::new(16).compare_ge(b, v[16], v[19]);
+            tab::run(b, &mut v, &T24);
             st.assume_default_fpcr();
-            let v35 = rt::Fp::new(16).compare_ge(b, v31, v34);
-            let v37 = b.konst(Width::new(16), 0xffff);
-            let v38 = b.konst(Width::new(16), 0x0);
-            let v39 = b.select(v35, v37, v38);
-            let v40 = b.extract(v26, 32, Width::new(96));
-            let v41 = b.concat(v40, v39);
-            let v42 = b.extract(v26, 0, Width::new(16));
-            let v43 = b.concat(v41, v42);
-            let v44 = b.extract(v10, 32, Width::new(16));
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v44, 0, Width::new(15));
-            let v47 = b.konst(Width::new(1), 0x0);
-            let v48 = b.concat(v47, v46);
-            let v49 = b.extract(v45, 0, Width::new(15));
-            let v50 = b.konst(Width::new(1), 0x0);
-            let v51 = b.concat(v50, v49);
+            v[35] = rt::Fp::new(16).compare_ge(b, v[31], v[34]);
+            tab::run(b, &mut v, &T25);
             st.assume_default_fpcr();
-            let v52 = rt::Fp::new(16).compare_ge(b, v48, v51);
-            let v54 = b.konst(Width::new(16), 0xffff);
-            let v55 = b.konst(Width::new(16), 0x0);
-            let v56 = b.select(v52, v54, v55);
-            let v57 = b.extract(v43, 48, Width::new(80));
-            let v58 = b.concat(v57, v56);
-            let v59 = b.extract(v43, 0, Width::new(32));
-            let v60 = b.concat(v58, v59);
-            let v61 = b.extract(v10, 48, Width::new(16));
-            let v62 = b.extract(v11, 48, Width::new(16));
-            let v63 = b.extract(v61, 0, Width::new(15));
-            let v64 = b.konst(Width::new(1), 0x0);
-            let v65 = b.concat(v64, v63);
-            let v66 = b.extract(v62, 0, Width::new(15));
-            let v67 = b.konst(Width::new(1), 0x0);
-            let v68 = b.concat(v67, v66);
+            v[52] = rt::Fp::new(16).compare_ge(b, v[48], v[51]);
+            tab::run(b, &mut v, &T26);
             st.assume_default_fpcr();
-            let v69 = rt::Fp::new(16).compare_ge(b, v65, v68);
-            let v71 = b.konst(Width::new(16), 0xffff);
-            let v72 = b.konst(Width::new(16), 0x0);
-            let v73 = b.select(v69, v71, v72);
-            let v74 = b.extract(v60, 64, Width::new(64));
-            let v75 = b.concat(v74, v73);
-            let v76 = b.extract(v60, 0, Width::new(48));
-            let v77 = b.concat(v75, v76);
-            let v78 = b.extract(v10, 64, Width::new(16));
-            let v79 = b.extract(v11, 64, Width::new(16));
-            let v80 = b.extract(v78, 0, Width::new(15));
-            let v81 = b.konst(Width::new(1), 0x0);
-            let v82 = b.concat(v81, v80);
-            let v83 = b.extract(v79, 0, Width::new(15));
-            let v84 = b.konst(Width::new(1), 0x0);
-            let v85 = b.concat(v84, v83);
+            v[69] = rt::Fp::new(16).compare_ge(b, v[65], v[68]);
+            tab::run(b, &mut v, &T28);
             st.assume_default_fpcr();
-            let v86 = rt::Fp::new(16).compare_ge(b, v82, v85);
-            let v88 = b.konst(Width::new(16), 0xffff);
-            let v89 = b.konst(Width::new(16), 0x0);
-            let v90 = b.select(v86, v88, v89);
-            let v91 = b.extract(v77, 80, Width::new(48));
-            let v92 = b.concat(v91, v90);
-            let v93 = b.extract(v77, 0, Width::new(64));
-            let v94 = b.concat(v92, v93);
-            let v95 = b.extract(v10, 80, Width::new(16));
-            let v96 = b.extract(v11, 80, Width::new(16));
-            let v97 = b.extract(v95, 0, Width::new(15));
-            let v98 = b.konst(Width::new(1), 0x0);
-            let v99 = b.concat(v98, v97);
-            let v100 = b.extract(v96, 0, Width::new(15));
-            let v101 = b.konst(Width::new(1), 0x0);
-            let v102 = b.concat(v101, v100);
+            v[86] = rt::Fp::new(16).compare_ge(b, v[82], v[85]);
+            tab::run(b, &mut v, &T29);
             st.assume_default_fpcr();
-            let v103 = rt::Fp::new(16).compare_ge(b, v99, v102);
-            let v105 = b.konst(Width::new(16), 0xffff);
-            let v106 = b.konst(Width::new(16), 0x0);
-            let v107 = b.select(v103, v105, v106);
-            let v108 = b.extract(v94, 96, Width::new(32));
-            let v109 = b.concat(v108, v107);
-            let v110 = b.extract(v94, 0, Width::new(80));
-            let v111 = b.concat(v109, v110);
-            let v112 = b.extract(v10, 96, Width::new(16));
-            let v113 = b.extract(v11, 96, Width::new(16));
-            let v114 = b.extract(v112, 0, Width::new(15));
-            let v115 = b.konst(Width::new(1), 0x0);
-            let v116 = b.concat(v115, v114);
-            let v117 = b.extract(v113, 0, Width::new(15));
-            let v118 = b.konst(Width::new(1), 0x0);
-            let v119 = b.concat(v118, v117);
+            v[103] = rt::Fp::new(16).compare_ge(b, v[99], v[102]);
+            tab::run(b, &mut v, &T30);
             st.assume_default_fpcr();
-            let v120 = rt::Fp::new(16).compare_ge(b, v116, v119);
-            let v122 = b.konst(Width::new(16), 0xffff);
-            let v123 = b.konst(Width::new(16), 0x0);
-            let v124 = b.select(v120, v122, v123);
-            let v125 = b.extract(v111, 112, Width::new(16));
-            let v126 = b.concat(v125, v124);
-            let v127 = b.extract(v111, 0, Width::new(96));
-            let v128 = b.concat(v126, v127);
-            let v129 = b.extract(v10, 112, Width::new(16));
-            let v130 = b.extract(v11, 112, Width::new(16));
-            let v131 = b.extract(v129, 0, Width::new(15));
-            let v132 = b.konst(Width::new(1), 0x0);
-            let v133 = b.concat(v132, v131);
-            let v134 = b.extract(v130, 0, Width::new(15));
-            let v135 = b.konst(Width::new(1), 0x0);
-            let v136 = b.concat(v135, v134);
+            v[120] = rt::Fp::new(16).compare_ge(b, v[116], v[119]);
+            tab::run(b, &mut v, &T31);
             st.assume_default_fpcr();
-            let v137 = rt::Fp::new(16).compare_ge(b, v133, v136);
-            let v139 = b.konst(Width::new(16), 0xffff);
-            let v140 = b.konst(Width::new(16), 0x0);
-            let v141 = b.select(v137, v139, v140);
-            let v142 = b.extract(v128, 0, Width::new(112));
-            let v143 = b.concat(v141, v142);
+            v[137] = rt::Fp::new(16).compare_ge(b, v[133], v[136]);
+            tab::run(b, &mut v, &T32);
             if s6 {
-                st.v_set(b, s7 as u32, v143, None);
+                st.v_set(b, s7 as u32, v[143], None);
             }
             Ok(())
         }
@@ -629,6 +346,7 @@ pub(super) fn FACGE_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 25];
     const ENC: Encoding = Encoding::FACGE_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -644,23 +362,14 @@ pub(super) fn FACGE_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
-    let v12 = b.extract(v10, 0, Width::new(15));
-    let v13 = b.konst(Width::new(1), 0x0);
-    let v14 = b.concat(v13, v12);
-    let v15 = b.extract(v11, 0, Width::new(15));
-    let v16 = b.konst(Width::new(1), 0x0);
-    let v17 = b.concat(v16, v15);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
+    tab::run(b, &mut v, &T33);
     st.assume_default_fpcr();
-    let v18 = rt::Fp::new(16).compare_ge(b, v14, v17);
-    let v20 = b.konst(Width::new(16), 0xffff);
-    let v21 = b.konst(Width::new(16), 0x0);
-    let v22 = b.select(v18, v20, v21);
-    let v23 = b.konst(Width::new(112), 0x0);
-    let v24 = b.concat(v23, v22);
+    v[18] = rt::Fp::new(16).compare_ge(b, v[14], v[17]);
+    tab::run(b, &mut v, &T34);
     if s6 {
-        st.v_set(b, s7 as u32, v24, None);
+        st.v_set(b, s7 as u32, v[24], None);
     }
     Ok(())
 }
@@ -675,6 +384,7 @@ pub(super) fn FACGT_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 144];
     const ENC: Encoding = Encoding::FACGT_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -692,76 +402,23 @@ pub(super) fn FACGT_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
-            let v14 = b.extract(v12, 0, Width::new(15));
-            let v15 = b.konst(Width::new(1), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v13, 0, Width::new(15));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v18, v17);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T23);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).compare_gt(b, v16, v19);
-            let v22 = b.konst(Width::new(16), 0xffff);
-            let v23 = b.konst(Width::new(16), 0x0);
-            let v24 = b.select(v20, v22, v23);
-            let v25 = b.konst(Width::new(112), 0x0);
-            let v26 = b.concat(v25, v24);
-            let v27 = b.extract(v10, 16, Width::new(16));
-            let v28 = b.extract(v11, 16, Width::new(16));
-            let v29 = b.extract(v27, 0, Width::new(15));
-            let v30 = b.konst(Width::new(1), 0x0);
-            let v31 = b.concat(v30, v29);
-            let v32 = b.extract(v28, 0, Width::new(15));
-            let v33 = b.konst(Width::new(1), 0x0);
-            let v34 = b.concat(v33, v32);
+            v[20] = rt::Fp::new(16).compare_gt(b, v[16], v[19]);
+            tab::run(b, &mut v, &T24);
             st.assume_default_fpcr();
-            let v35 = rt::Fp::new(16).compare_gt(b, v31, v34);
-            let v37 = b.konst(Width::new(16), 0xffff);
-            let v38 = b.konst(Width::new(16), 0x0);
-            let v39 = b.select(v35, v37, v38);
-            let v40 = b.extract(v26, 32, Width::new(96));
-            let v41 = b.concat(v40, v39);
-            let v42 = b.extract(v26, 0, Width::new(16));
-            let v43 = b.concat(v41, v42);
-            let v44 = b.extract(v10, 32, Width::new(16));
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v44, 0, Width::new(15));
-            let v47 = b.konst(Width::new(1), 0x0);
-            let v48 = b.concat(v47, v46);
-            let v49 = b.extract(v45, 0, Width::new(15));
-            let v50 = b.konst(Width::new(1), 0x0);
-            let v51 = b.concat(v50, v49);
+            v[35] = rt::Fp::new(16).compare_gt(b, v[31], v[34]);
+            tab::run(b, &mut v, &T25);
             st.assume_default_fpcr();
-            let v52 = rt::Fp::new(16).compare_gt(b, v48, v51);
-            let v54 = b.konst(Width::new(16), 0xffff);
-            let v55 = b.konst(Width::new(16), 0x0);
-            let v56 = b.select(v52, v54, v55);
-            let v57 = b.extract(v43, 48, Width::new(80));
-            let v58 = b.concat(v57, v56);
-            let v59 = b.extract(v43, 0, Width::new(32));
-            let v60 = b.concat(v58, v59);
-            let v61 = b.extract(v10, 48, Width::new(16));
-            let v62 = b.extract(v11, 48, Width::new(16));
-            let v63 = b.extract(v61, 0, Width::new(15));
-            let v64 = b.konst(Width::new(1), 0x0);
-            let v65 = b.concat(v64, v63);
-            let v66 = b.extract(v62, 0, Width::new(15));
-            let v67 = b.konst(Width::new(1), 0x0);
-            let v68 = b.concat(v67, v66);
+            v[52] = rt::Fp::new(16).compare_gt(b, v[48], v[51]);
+            tab::run(b, &mut v, &T26);
             st.assume_default_fpcr();
-            let v69 = rt::Fp::new(16).compare_gt(b, v65, v68);
-            let v71 = b.konst(Width::new(16), 0xffff);
-            let v72 = b.konst(Width::new(16), 0x0);
-            let v73 = b.select(v69, v71, v72);
-            let v74 = b.extract(v60, 64, Width::new(64));
-            let v75 = b.concat(v74, v73);
-            let v76 = b.extract(v60, 0, Width::new(48));
-            let v77 = b.concat(v75, v76);
+            v[69] = rt::Fp::new(16).compare_gt(b, v[65], v[68]);
+            tab::run(b, &mut v, &T27);
             if s6 {
-                st.v_set(b, s7 as u32, v77, None);
+                st.v_set(b, s7 as u32, v[77], None);
             }
             Ok(())
         }
@@ -778,142 +435,35 @@ pub(super) fn FACGT_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
-            let v14 = b.extract(v12, 0, Width::new(15));
-            let v15 = b.konst(Width::new(1), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v13, 0, Width::new(15));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v18, v17);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T23);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).compare_gt(b, v16, v19);
-            let v22 = b.konst(Width::new(16), 0xffff);
-            let v23 = b.konst(Width::new(16), 0x0);
-            let v24 = b.select(v20, v22, v23);
-            let v25 = b.konst(Width::new(112), 0x0);
-            let v26 = b.concat(v25, v24);
-            let v27 = b.extract(v10, 16, Width::new(16));
-            let v28 = b.extract(v11, 16, Width::new(16));
-            let v29 = b.extract(v27, 0, Width::new(15));
-            let v30 = b.konst(Width::new(1), 0x0);
-            let v31 = b.concat(v30, v29);
-            let v32 = b.extract(v28, 0, Width::new(15));
-            let v33 = b.konst(Width::new(1), 0x0);
-            let v34 = b.concat(v33, v32);
+            v[20] = rt::Fp::new(16).compare_gt(b, v[16], v[19]);
+            tab::run(b, &mut v, &T24);
             st.assume_default_fpcr();
-            let v35 = rt::Fp::new(16).compare_gt(b, v31, v34);
-            let v37 = b.konst(Width::new(16), 0xffff);
-            let v38 = b.konst(Width::new(16), 0x0);
-            let v39 = b.select(v35, v37, v38);
-            let v40 = b.extract(v26, 32, Width::new(96));
-            let v41 = b.concat(v40, v39);
-            let v42 = b.extract(v26, 0, Width::new(16));
-            let v43 = b.concat(v41, v42);
-            let v44 = b.extract(v10, 32, Width::new(16));
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v44, 0, Width::new(15));
-            let v47 = b.konst(Width::new(1), 0x0);
-            let v48 = b.concat(v47, v46);
-            let v49 = b.extract(v45, 0, Width::new(15));
-            let v50 = b.konst(Width::new(1), 0x0);
-            let v51 = b.concat(v50, v49);
+            v[35] = rt::Fp::new(16).compare_gt(b, v[31], v[34]);
+            tab::run(b, &mut v, &T25);
             st.assume_default_fpcr();
-            let v52 = rt::Fp::new(16).compare_gt(b, v48, v51);
-            let v54 = b.konst(Width::new(16), 0xffff);
-            let v55 = b.konst(Width::new(16), 0x0);
-            let v56 = b.select(v52, v54, v55);
-            let v57 = b.extract(v43, 48, Width::new(80));
-            let v58 = b.concat(v57, v56);
-            let v59 = b.extract(v43, 0, Width::new(32));
-            let v60 = b.concat(v58, v59);
-            let v61 = b.extract(v10, 48, Width::new(16));
-            let v62 = b.extract(v11, 48, Width::new(16));
-            let v63 = b.extract(v61, 0, Width::new(15));
-            let v64 = b.konst(Width::new(1), 0x0);
-            let v65 = b.concat(v64, v63);
-            let v66 = b.extract(v62, 0, Width::new(15));
-            let v67 = b.konst(Width::new(1), 0x0);
-            let v68 = b.concat(v67, v66);
+            v[52] = rt::Fp::new(16).compare_gt(b, v[48], v[51]);
+            tab::run(b, &mut v, &T26);
             st.assume_default_fpcr();
-            let v69 = rt::Fp::new(16).compare_gt(b, v65, v68);
-            let v71 = b.konst(Width::new(16), 0xffff);
-            let v72 = b.konst(Width::new(16), 0x0);
-            let v73 = b.select(v69, v71, v72);
-            let v74 = b.extract(v60, 64, Width::new(64));
-            let v75 = b.concat(v74, v73);
-            let v76 = b.extract(v60, 0, Width::new(48));
-            let v77 = b.concat(v75, v76);
-            let v78 = b.extract(v10, 64, Width::new(16));
-            let v79 = b.extract(v11, 64, Width::new(16));
-            let v80 = b.extract(v78, 0, Width::new(15));
-            let v81 = b.konst(Width::new(1), 0x0);
-            let v82 = b.concat(v81, v80);
-            let v83 = b.extract(v79, 0, Width::new(15));
-            let v84 = b.konst(Width::new(1), 0x0);
-            let v85 = b.concat(v84, v83);
+            v[69] = rt::Fp::new(16).compare_gt(b, v[65], v[68]);
+            tab::run(b, &mut v, &T28);
             st.assume_default_fpcr();
-            let v86 = rt::Fp::new(16).compare_gt(b, v82, v85);
-            let v88 = b.konst(Width::new(16), 0xffff);
-            let v89 = b.konst(Width::new(16), 0x0);
-            let v90 = b.select(v86, v88, v89);
-            let v91 = b.extract(v77, 80, Width::new(48));
-            let v92 = b.concat(v91, v90);
-            let v93 = b.extract(v77, 0, Width::new(64));
-            let v94 = b.concat(v92, v93);
-            let v95 = b.extract(v10, 80, Width::new(16));
-            let v96 = b.extract(v11, 80, Width::new(16));
-            let v97 = b.extract(v95, 0, Width::new(15));
-            let v98 = b.konst(Width::new(1), 0x0);
-            let v99 = b.concat(v98, v97);
-            let v100 = b.extract(v96, 0, Width::new(15));
-            let v101 = b.konst(Width::new(1), 0x0);
-            let v102 = b.concat(v101, v100);
+            v[86] = rt::Fp::new(16).compare_gt(b, v[82], v[85]);
+            tab::run(b, &mut v, &T29);
             st.assume_default_fpcr();
-            let v103 = rt::Fp::new(16).compare_gt(b, v99, v102);
-            let v105 = b.konst(Width::new(16), 0xffff);
-            let v106 = b.konst(Width::new(16), 0x0);
-            let v107 = b.select(v103, v105, v106);
-            let v108 = b.extract(v94, 96, Width::new(32));
-            let v109 = b.concat(v108, v107);
-            let v110 = b.extract(v94, 0, Width::new(80));
-            let v111 = b.concat(v109, v110);
-            let v112 = b.extract(v10, 96, Width::new(16));
-            let v113 = b.extract(v11, 96, Width::new(16));
-            let v114 = b.extract(v112, 0, Width::new(15));
-            let v115 = b.konst(Width::new(1), 0x0);
-            let v116 = b.concat(v115, v114);
-            let v117 = b.extract(v113, 0, Width::new(15));
-            let v118 = b.konst(Width::new(1), 0x0);
-            let v119 = b.concat(v118, v117);
+            v[103] = rt::Fp::new(16).compare_gt(b, v[99], v[102]);
+            tab::run(b, &mut v, &T30);
             st.assume_default_fpcr();
-            let v120 = rt::Fp::new(16).compare_gt(b, v116, v119);
-            let v122 = b.konst(Width::new(16), 0xffff);
-            let v123 = b.konst(Width::new(16), 0x0);
-            let v124 = b.select(v120, v122, v123);
-            let v125 = b.extract(v111, 112, Width::new(16));
-            let v126 = b.concat(v125, v124);
-            let v127 = b.extract(v111, 0, Width::new(96));
-            let v128 = b.concat(v126, v127);
-            let v129 = b.extract(v10, 112, Width::new(16));
-            let v130 = b.extract(v11, 112, Width::new(16));
-            let v131 = b.extract(v129, 0, Width::new(15));
-            let v132 = b.konst(Width::new(1), 0x0);
-            let v133 = b.concat(v132, v131);
-            let v134 = b.extract(v130, 0, Width::new(15));
-            let v135 = b.konst(Width::new(1), 0x0);
-            let v136 = b.concat(v135, v134);
+            v[120] = rt::Fp::new(16).compare_gt(b, v[116], v[119]);
+            tab::run(b, &mut v, &T31);
             st.assume_default_fpcr();
-            let v137 = rt::Fp::new(16).compare_gt(b, v133, v136);
-            let v139 = b.konst(Width::new(16), 0xffff);
-            let v140 = b.konst(Width::new(16), 0x0);
-            let v141 = b.select(v137, v139, v140);
-            let v142 = b.extract(v128, 0, Width::new(112));
-            let v143 = b.concat(v141, v142);
+            v[137] = rt::Fp::new(16).compare_gt(b, v[133], v[136]);
+            tab::run(b, &mut v, &T32);
             if s6 {
-                st.v_set(b, s7 as u32, v143, None);
+                st.v_set(b, s7 as u32, v[143], None);
             }
             Ok(())
         }
@@ -929,6 +479,7 @@ pub(super) fn FACGT_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 25];
     const ENC: Encoding = Encoding::FACGT_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -944,23 +495,14 @@ pub(super) fn FACGT_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
-    let v12 = b.extract(v10, 0, Width::new(15));
-    let v13 = b.konst(Width::new(1), 0x0);
-    let v14 = b.concat(v13, v12);
-    let v15 = b.extract(v11, 0, Width::new(15));
-    let v16 = b.konst(Width::new(1), 0x0);
-    let v17 = b.concat(v16, v15);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
+    tab::run(b, &mut v, &T33);
     st.assume_default_fpcr();
-    let v18 = rt::Fp::new(16).compare_gt(b, v14, v17);
-    let v20 = b.konst(Width::new(16), 0xffff);
-    let v21 = b.konst(Width::new(16), 0x0);
-    let v22 = b.select(v18, v20, v21);
-    let v23 = b.konst(Width::new(112), 0x0);
-    let v24 = b.concat(v23, v22);
+    v[18] = rt::Fp::new(16).compare_gt(b, v[14], v[17]);
+    tab::run(b, &mut v, &T34);
     if s6 {
-        st.v_set(b, s7 as u32, v24, None);
+        st.v_set(b, s7 as u32, v[24], None);
     }
     Ok(())
 }
@@ -975,6 +517,7 @@ pub(super) fn FADDP_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FADDP_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -992,43 +535,27 @@ pub(super) fn FADDP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.concat(v11, v10);
-            let v13 = b.extract(v12, 0, Width::new(16));
-            let v14 = b.extract(v12, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T35);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v15 = rt::Fp::new(16).bin(b, FpOp::Add, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v12, 32, Width::new(16));
-            let v19 = b.extract(v12, 48, Width::new(16));
+            v[15] = rt::Fp::new(16).bin(b, FpOp::Add, v[13], v[14]);
+            tab::run(b, &mut v, &T36);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v20 = rt::Fp::new(16).bin(b, FpOp::Add, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v12, 64, Width::new(16));
-            let v26 = b.extract(v12, 80, Width::new(16));
+            v[20] = rt::Fp::new(16).bin(b, FpOp::Add, v[18], v[19]);
+            tab::run(b, &mut v, &T37);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v27 = rt::Fp::new(16).bin(b, FpOp::Add, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v12, 96, Width::new(16));
-            let v33 = b.extract(v12, 112, Width::new(16));
+            v[27] = rt::Fp::new(16).bin(b, FpOp::Add, v[25], v[26]);
+            tab::run(b, &mut v, &T38);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v34 = rt::Fp::new(16).bin(b, FpOp::Add, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).bin(b, FpOp::Add, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -1045,78 +572,43 @@ pub(super) fn FADDP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v10, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T40);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Add, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 32, Width::new(16));
-            let v18 = b.extract(v10, 48, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Add, v[12], v[13]);
+            tab::run(b, &mut v, &T41);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Add, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 64, Width::new(16));
-            let v25 = b.extract(v10, 80, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Add, v[17], v[18]);
+            tab::run(b, &mut v, &T42);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Add, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 96, Width::new(16));
-            let v32 = b.extract(v10, 112, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Add, v[24], v[25]);
+            tab::run(b, &mut v, &T43);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Add, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v11, 0, Width::new(16));
-            let v39 = b.extract(v11, 16, Width::new(16));
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Add, v[31], v[32]);
+            tab::run(b, &mut v, &T44);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v40 = rt::Fp::new(16).bin(b, FpOp::Add, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v11, 48, Width::new(16));
+            v[40] = rt::Fp::new(16).bin(b, FpOp::Add, v[38], v[39]);
+            tab::run(b, &mut v, &T45);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v47 = rt::Fp::new(16).bin(b, FpOp::Add, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v11, 64, Width::new(16));
-            let v53 = b.extract(v11, 80, Width::new(16));
+            v[47] = rt::Fp::new(16).bin(b, FpOp::Add, v[45], v[46]);
+            tab::run(b, &mut v, &T46);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).bin(b, FpOp::Add, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v11, 96, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).bin(b, FpOp::Add, v[52], v[53]);
+            tab::run(b, &mut v, &T47);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v61 = rt::Fp::new(16).bin(b, FpOp::Add, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).bin(b, FpOp::Add, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -1134,6 +626,7 @@ pub(super) fn FADD_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FADD_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1151,42 +644,27 @@ pub(super) fn FADD_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T49);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v15 = rt::Fp::new(16).bin(b, FpOp::Add, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v10, 16, Width::new(16));
-            let v19 = b.extract(v11, 16, Width::new(16));
+            v[15] = rt::Fp::new(16).bin(b, FpOp::Add, v[13], v[14]);
+            tab::run(b, &mut v, &T50);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v20 = rt::Fp::new(16).bin(b, FpOp::Add, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v10, 32, Width::new(16));
-            let v26 = b.extract(v11, 32, Width::new(16));
+            v[20] = rt::Fp::new(16).bin(b, FpOp::Add, v[18], v[19]);
+            tab::run(b, &mut v, &T51);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v27 = rt::Fp::new(16).bin(b, FpOp::Add, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 48, Width::new(16));
-            let v33 = b.extract(v11, 48, Width::new(16));
+            v[27] = rt::Fp::new(16).bin(b, FpOp::Add, v[25], v[26]);
+            tab::run(b, &mut v, &T52);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v34 = rt::Fp::new(16).bin(b, FpOp::Add, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).bin(b, FpOp::Add, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -1203,78 +681,43 @@ pub(super) fn FADD_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Add, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Add, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Add, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Add, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Add, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Add, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Add, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Add, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v40 = rt::Fp::new(16).bin(b, FpOp::Add, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).bin(b, FpOp::Add, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v47 = rt::Fp::new(16).bin(b, FpOp::Add, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).bin(b, FpOp::Add, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).bin(b, FpOp::Add, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).bin(b, FpOp::Add, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v61 = rt::Fp::new(16).bin(b, FpOp::Add, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).bin(b, FpOp::Add, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -1288,6 +731,7 @@ pub(super) fn FADD_asimdsamefp16_only(
 ///
 /// Cut: ENV, FEAT, FPAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCADD_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 154];
     const ENC: Encoding = Encoding::FCADD_asimdsame2_C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1326,80 +770,50 @@ pub(super) fn FCADD_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             }
             let s14: bool = !s12;
             let s15: bool = s7 && s14;
-            let v16 = st.v_read(b, s9 as u32, 64);
-            let v17 = st.v_read(b, s10 as u32, 64);
+            v[16] = st.v_read(b, s9 as u32, 64);
+            v[17] = st.v_read(b, s10 as u32, 64);
             let s18: bool = s3 == 0x0u128;
             let s19: bool = s15 && s18;
-            let v20 = b.extract(v17, 16, Width::new(16));
-            let v21 = b.extract(v20, 15, Width::new(1));
-            let v22 = b.not(v21);
-            let v23 = b.extract(v20, 0, Width::new(15));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v17, 0, Width::new(16));
+            tab::run(b, &mut v, &T60);
             let s26: bool = !s18;
             let s27: bool = s15 && s26;
             let s28: bool = s3 == 0x1u128;
             let s29: bool = s27 && s28;
-            let v30 = b.extract(v17, 16, Width::new(16));
-            let v31 = b.extract(v17, 0, Width::new(16));
-            let v32 = b.extract(v31, 15, Width::new(1));
-            let v33 = b.not(v32);
-            let v34 = b.extract(v31, 0, Width::new(15));
-            let v35 = b.concat(v33, v34);
-            let v38 = if s18 { v24 } else { v30 };
-            let v39 = if s18 { v25 } else { v35 };
+            tab::run(b, &mut v, &T61);
+            v[38] = if s18 { v[24] } else { v[30] };
+            v[39] = if s18 { v[25] } else { v[35] };
             let s40: bool = s19 || s29;
-            let v41 = b.extract(v16, 0, Width::new(16));
+            v[41] = b.extract(v[16], 0, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v42 = rt::Fp::new(16).bin(b, FpOp::Add, v41, v38);
-            let v43 = b.konst(Width::new(48), 0x0);
-            let v44 = b.concat(v43, v42);
-            let v45 = b.extract(v16, 16, Width::new(16));
+            v[42] = rt::Fp::new(16).bin(b, FpOp::Add, v[41], v[38]);
+            tab::run(b, &mut v, &T62);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v46 = rt::Fp::new(16).bin(b, FpOp::Add, v45, v39);
-            let v47 = b.extract(v44, 32, Width::new(32));
-            let v48 = b.concat(v47, v46);
-            let v49 = b.extract(v44, 0, Width::new(16));
-            let v50 = b.concat(v48, v49);
+            v[46] = rt::Fp::new(16).bin(b, FpOp::Add, v[45], v[39]);
+            tab::run(b, &mut v, &T63);
             let s51: bool = s3 == 0x0u128;
             let s52: bool = s40 && s51;
-            let v53 = b.extract(v17, 48, Width::new(16));
-            let v54 = b.extract(v53, 15, Width::new(1));
-            let v55 = b.not(v54);
-            let v56 = b.extract(v53, 0, Width::new(15));
-            let v57 = b.concat(v55, v56);
-            let v58 = b.extract(v17, 32, Width::new(16));
+            tab::run(b, &mut v, &T64);
             let s59: bool = !s51;
             let s60: bool = s40 && s59;
             let s61: bool = s3 == 0x1u128;
             let s62: bool = s60 && s61;
-            let v63 = b.extract(v17, 48, Width::new(16));
-            let v64 = b.extract(v17, 32, Width::new(16));
-            let v65 = b.extract(v64, 15, Width::new(1));
-            let v66 = b.not(v65);
-            let v67 = b.extract(v64, 0, Width::new(15));
-            let v68 = b.concat(v66, v67);
-            let v71 = if s51 { v57 } else { v63 };
-            let v72 = if s51 { v58 } else { v68 };
+            tab::run(b, &mut v, &T65);
+            v[71] = if s51 { v[57] } else { v[63] };
+            v[72] = if s51 { v[58] } else { v[68] };
             let s73: bool = s52 || s62;
-            let v74 = b.extract(v16, 32, Width::new(16));
+            v[74] = b.extract(v[16], 32, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v75 = rt::Fp::new(16).bin(b, FpOp::Add, v74, v71);
-            let v76 = b.extract(v50, 48, Width::new(16));
-            let v77 = b.concat(v76, v75);
-            let v78 = b.extract(v50, 0, Width::new(32));
-            let v79 = b.concat(v77, v78);
-            let v80 = b.extract(v16, 48, Width::new(16));
+            v[75] = rt::Fp::new(16).bin(b, FpOp::Add, v[74], v[71]);
+            tab::run(b, &mut v, &T66);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v81 = rt::Fp::new(16).bin(b, FpOp::Add, v80, v72);
-            let v82 = b.extract(v79, 0, Width::new(48));
-            let v83 = b.concat(v81, v82);
+            v[81] = rt::Fp::new(16).bin(b, FpOp::Add, v[80], v[72]);
+            tab::run(b, &mut v, &T67);
             if s73 {
-                st.v_set(b, s8 as u32, v83, None);
+                st.v_set(b, s8 as u32, v[83], None);
             }
             Ok(())
         }
@@ -1417,41 +831,28 @@ pub(super) fn FCADD_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
             let s10: i128 = s4 as i128;
-            let v13 = st.v_read(b, s9 as u32, 64);
-            let v14 = st.v_read(b, s10 as u32, 64);
+            v[13] = st.v_read(b, s9 as u32, 64);
+            v[14] = st.v_read(b, s10 as u32, 64);
             let s15: bool = s3 == 0x0u128;
             let s16: bool = s7 && s15;
-            let v17 = b.extract(v14, 32, Width::new(32));
-            let v18 = b.extract(v17, 31, Width::new(1));
-            let v19 = b.not(v18);
-            let v20 = b.extract(v17, 0, Width::new(31));
-            let v21 = b.concat(v19, v20);
-            let v22 = b.extract(v14, 0, Width::new(32));
+            tab::run(b, &mut v, &T68);
             let s23: bool = !s15;
             let s24: bool = s7 && s23;
             let s25: bool = s3 == 0x1u128;
             let s26: bool = s24 && s25;
-            let v27 = b.extract(v14, 32, Width::new(32));
-            let v28 = b.extract(v14, 0, Width::new(32));
-            let v29 = b.extract(v28, 31, Width::new(1));
-            let v30 = b.not(v29);
-            let v31 = b.extract(v28, 0, Width::new(31));
-            let v32 = b.concat(v30, v31);
-            let v35 = if s15 { v21 } else { v27 };
-            let v36 = if s15 { v22 } else { v32 };
+            tab::run(b, &mut v, &T69);
+            v[35] = if s15 { v[21] } else { v[27] };
+            v[36] = if s15 { v[22] } else { v[32] };
             let s37: bool = s16 || s26;
-            let v38 = b.extract(v13, 0, Width::new(32));
+            v[38] = b.extract(v[13], 0, Width::new(32));
             st.assume_default_fpcr();
-            let v39 = rt::Fp::new(32).bin(b, FpOp::Add, v38, v35);
-            let v40 = b.konst(Width::new(32), 0x0);
-            let v41 = b.concat(v40, v39);
-            let v42 = b.extract(v13, 32, Width::new(32));
+            v[39] = rt::Fp::new(32).bin(b, FpOp::Add, v[38], v[35]);
+            tab::run(b, &mut v, &T70);
             st.assume_default_fpcr();
-            let v43 = rt::Fp::new(32).bin(b, FpOp::Add, v42, v36);
-            let v44 = b.extract(v41, 0, Width::new(32));
-            let v45 = b.concat(v43, v44);
+            v[43] = rt::Fp::new(32).bin(b, FpOp::Add, v[42], v[36]);
+            tab::run(b, &mut v, &T71);
             if s37 {
-                st.v_set(b, s8 as u32, v45, None);
+                st.v_set(b, s8 as u32, v[45], None);
             }
             Ok(())
         }
@@ -1501,154 +902,90 @@ pub(super) fn FCADD_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             }
             let s14: bool = !s12;
             let s15: bool = s7 && s14;
-            let v16 = st.v_read(b, s9 as u32, 128);
-            let v17 = st.v_read(b, s10 as u32, 128);
+            v[16] = st.v_read(b, s9 as u32, 128);
+            v[17] = st.v_read(b, s10 as u32, 128);
             let s18: bool = s3 == 0x0u128;
             let s19: bool = s15 && s18;
-            let v20 = b.extract(v17, 16, Width::new(16));
-            let v21 = b.extract(v20, 15, Width::new(1));
-            let v22 = b.not(v21);
-            let v23 = b.extract(v20, 0, Width::new(15));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v17, 0, Width::new(16));
+            tab::run(b, &mut v, &T60);
             let s26: bool = !s18;
             let s27: bool = s15 && s26;
             let s28: bool = s3 == 0x1u128;
             let s29: bool = s27 && s28;
-            let v30 = b.extract(v17, 16, Width::new(16));
-            let v31 = b.extract(v17, 0, Width::new(16));
-            let v32 = b.extract(v31, 15, Width::new(1));
-            let v33 = b.not(v32);
-            let v34 = b.extract(v31, 0, Width::new(15));
-            let v35 = b.concat(v33, v34);
-            let v38 = if s18 { v24 } else { v30 };
-            let v39 = if s18 { v25 } else { v35 };
+            tab::run(b, &mut v, &T61);
+            v[38] = if s18 { v[24] } else { v[30] };
+            v[39] = if s18 { v[25] } else { v[35] };
             let s40: bool = s19 || s29;
-            let v41 = b.extract(v16, 0, Width::new(16));
+            v[41] = b.extract(v[16], 0, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v42 = rt::Fp::new(16).bin(b, FpOp::Add, v41, v38);
-            let v43 = b.konst(Width::new(112), 0x0);
-            let v44 = b.concat(v43, v42);
-            let v45 = b.extract(v16, 16, Width::new(16));
+            v[42] = rt::Fp::new(16).bin(b, FpOp::Add, v[41], v[38]);
+            tab::run(b, &mut v, &T72);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v46 = rt::Fp::new(16).bin(b, FpOp::Add, v45, v39);
-            let v47 = b.extract(v44, 32, Width::new(96));
-            let v48 = b.concat(v47, v46);
-            let v49 = b.extract(v44, 0, Width::new(16));
-            let v50 = b.concat(v48, v49);
+            v[46] = rt::Fp::new(16).bin(b, FpOp::Add, v[45], v[39]);
+            tab::run(b, &mut v, &T73);
             let s51: bool = s3 == 0x0u128;
             let s52: bool = s40 && s51;
-            let v53 = b.extract(v17, 48, Width::new(16));
-            let v54 = b.extract(v53, 15, Width::new(1));
-            let v55 = b.not(v54);
-            let v56 = b.extract(v53, 0, Width::new(15));
-            let v57 = b.concat(v55, v56);
-            let v58 = b.extract(v17, 32, Width::new(16));
+            tab::run(b, &mut v, &T64);
             let s59: bool = !s51;
             let s60: bool = s40 && s59;
             let s61: bool = s3 == 0x1u128;
             let s62: bool = s60 && s61;
-            let v63 = b.extract(v17, 48, Width::new(16));
-            let v64 = b.extract(v17, 32, Width::new(16));
-            let v65 = b.extract(v64, 15, Width::new(1));
-            let v66 = b.not(v65);
-            let v67 = b.extract(v64, 0, Width::new(15));
-            let v68 = b.concat(v66, v67);
-            let v71 = if s51 { v57 } else { v63 };
-            let v72 = if s51 { v58 } else { v68 };
+            tab::run(b, &mut v, &T65);
+            v[71] = if s51 { v[57] } else { v[63] };
+            v[72] = if s51 { v[58] } else { v[68] };
             let s73: bool = s52 || s62;
-            let v74 = b.extract(v16, 32, Width::new(16));
+            v[74] = b.extract(v[16], 32, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v75 = rt::Fp::new(16).bin(b, FpOp::Add, v74, v71);
-            let v76 = b.extract(v50, 48, Width::new(80));
-            let v77 = b.concat(v76, v75);
-            let v78 = b.extract(v50, 0, Width::new(32));
-            let v79 = b.concat(v77, v78);
-            let v80 = b.extract(v16, 48, Width::new(16));
+            v[75] = rt::Fp::new(16).bin(b, FpOp::Add, v[74], v[71]);
+            tab::run(b, &mut v, &T74);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v81 = rt::Fp::new(16).bin(b, FpOp::Add, v80, v72);
-            let v82 = b.extract(v79, 64, Width::new(64));
-            let v83 = b.concat(v82, v81);
-            let v84 = b.extract(v79, 0, Width::new(48));
-            let v85 = b.concat(v83, v84);
+            v[81] = rt::Fp::new(16).bin(b, FpOp::Add, v[80], v[72]);
+            tab::run(b, &mut v, &T75);
             let s86: bool = s3 == 0x0u128;
             let s87: bool = s73 && s86;
-            let v88 = b.extract(v17, 80, Width::new(16));
-            let v89 = b.extract(v88, 15, Width::new(1));
-            let v90 = b.not(v89);
-            let v91 = b.extract(v88, 0, Width::new(15));
-            let v92 = b.concat(v90, v91);
-            let v93 = b.extract(v17, 64, Width::new(16));
+            tab::run(b, &mut v, &T76);
             let s94: bool = !s86;
             let s95: bool = s73 && s94;
             let s96: bool = s3 == 0x1u128;
             let s97: bool = s95 && s96;
-            let v98 = b.extract(v17, 80, Width::new(16));
-            let v99 = b.extract(v17, 64, Width::new(16));
-            let v100 = b.extract(v99, 15, Width::new(1));
-            let v101 = b.not(v100);
-            let v102 = b.extract(v99, 0, Width::new(15));
-            let v103 = b.concat(v101, v102);
-            let v106 = if s86 { v92 } else { v98 };
-            let v107 = if s86 { v93 } else { v103 };
+            tab::run(b, &mut v, &T77);
+            v[106] = if s86 { v[92] } else { v[98] };
+            v[107] = if s86 { v[93] } else { v[103] };
             let s108: bool = s87 || s97;
-            let v109 = b.extract(v16, 64, Width::new(16));
+            v[109] = b.extract(v[16], 64, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v110 = rt::Fp::new(16).bin(b, FpOp::Add, v109, v106);
-            let v111 = b.extract(v85, 80, Width::new(48));
-            let v112 = b.concat(v111, v110);
-            let v113 = b.extract(v85, 0, Width::new(64));
-            let v114 = b.concat(v112, v113);
-            let v115 = b.extract(v16, 80, Width::new(16));
+            v[110] = rt::Fp::new(16).bin(b, FpOp::Add, v[109], v[106]);
+            tab::run(b, &mut v, &T78);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v116 = rt::Fp::new(16).bin(b, FpOp::Add, v115, v107);
-            let v117 = b.extract(v114, 96, Width::new(32));
-            let v118 = b.concat(v117, v116);
-            let v119 = b.extract(v114, 0, Width::new(80));
-            let v120 = b.concat(v118, v119);
+            v[116] = rt::Fp::new(16).bin(b, FpOp::Add, v[115], v[107]);
+            tab::run(b, &mut v, &T79);
             let s121: bool = s3 == 0x0u128;
             let s122: bool = s108 && s121;
-            let v123 = b.extract(v17, 112, Width::new(16));
-            let v124 = b.extract(v123, 15, Width::new(1));
-            let v125 = b.not(v124);
-            let v126 = b.extract(v123, 0, Width::new(15));
-            let v127 = b.concat(v125, v126);
-            let v128 = b.extract(v17, 96, Width::new(16));
+            tab::run(b, &mut v, &T80);
             let s129: bool = !s121;
             let s130: bool = s108 && s129;
             let s131: bool = s3 == 0x1u128;
             let s132: bool = s130 && s131;
-            let v133 = b.extract(v17, 112, Width::new(16));
-            let v134 = b.extract(v17, 96, Width::new(16));
-            let v135 = b.extract(v134, 15, Width::new(1));
-            let v136 = b.not(v135);
-            let v137 = b.extract(v134, 0, Width::new(15));
-            let v138 = b.concat(v136, v137);
-            let v141 = if s121 { v127 } else { v133 };
-            let v142 = if s121 { v128 } else { v138 };
+            tab::run(b, &mut v, &T81);
+            v[141] = if s121 { v[127] } else { v[133] };
+            v[142] = if s121 { v[128] } else { v[138] };
             let s143: bool = s122 || s132;
-            let v144 = b.extract(v16, 96, Width::new(16));
+            v[144] = b.extract(v[16], 96, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v145 = rt::Fp::new(16).bin(b, FpOp::Add, v144, v141);
-            let v146 = b.extract(v120, 112, Width::new(16));
-            let v147 = b.concat(v146, v145);
-            let v148 = b.extract(v120, 0, Width::new(96));
-            let v149 = b.concat(v147, v148);
-            let v150 = b.extract(v16, 112, Width::new(16));
+            v[145] = rt::Fp::new(16).bin(b, FpOp::Add, v[144], v[141]);
+            tab::run(b, &mut v, &T82);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v151 = rt::Fp::new(16).bin(b, FpOp::Add, v150, v142);
-            let v152 = b.extract(v149, 0, Width::new(112));
-            let v153 = b.concat(v151, v152);
+            v[151] = rt::Fp::new(16).bin(b, FpOp::Add, v[150], v[142]);
+            tab::run(b, &mut v, &T83);
             if s143 {
-                st.v_set(b, s8 as u32, v153, None);
+                st.v_set(b, s8 as u32, v[153], None);
             }
             Ok(())
         }
@@ -1666,76 +1003,46 @@ pub(super) fn FCADD_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
             let s10: i128 = s4 as i128;
-            let v13 = st.v_read(b, s9 as u32, 128);
-            let v14 = st.v_read(b, s10 as u32, 128);
+            v[13] = st.v_read(b, s9 as u32, 128);
+            v[14] = st.v_read(b, s10 as u32, 128);
             let s15: bool = s3 == 0x0u128;
             let s16: bool = s7 && s15;
-            let v17 = b.extract(v14, 32, Width::new(32));
-            let v18 = b.extract(v17, 31, Width::new(1));
-            let v19 = b.not(v18);
-            let v20 = b.extract(v17, 0, Width::new(31));
-            let v21 = b.concat(v19, v20);
-            let v22 = b.extract(v14, 0, Width::new(32));
+            tab::run(b, &mut v, &T68);
             let s23: bool = !s15;
             let s24: bool = s7 && s23;
             let s25: bool = s3 == 0x1u128;
             let s26: bool = s24 && s25;
-            let v27 = b.extract(v14, 32, Width::new(32));
-            let v28 = b.extract(v14, 0, Width::new(32));
-            let v29 = b.extract(v28, 31, Width::new(1));
-            let v30 = b.not(v29);
-            let v31 = b.extract(v28, 0, Width::new(31));
-            let v32 = b.concat(v30, v31);
-            let v35 = if s15 { v21 } else { v27 };
-            let v36 = if s15 { v22 } else { v32 };
+            tab::run(b, &mut v, &T69);
+            v[35] = if s15 { v[21] } else { v[27] };
+            v[36] = if s15 { v[22] } else { v[32] };
             let s37: bool = s16 || s26;
-            let v38 = b.extract(v13, 0, Width::new(32));
+            v[38] = b.extract(v[13], 0, Width::new(32));
             st.assume_default_fpcr();
-            let v39 = rt::Fp::new(32).bin(b, FpOp::Add, v38, v35);
-            let v40 = b.konst(Width::new(96), 0x0);
-            let v41 = b.concat(v40, v39);
-            let v42 = b.extract(v13, 32, Width::new(32));
+            v[39] = rt::Fp::new(32).bin(b, FpOp::Add, v[38], v[35]);
+            tab::run(b, &mut v, &T84);
             st.assume_default_fpcr();
-            let v43 = rt::Fp::new(32).bin(b, FpOp::Add, v42, v36);
-            let v44 = b.extract(v41, 64, Width::new(64));
-            let v45 = b.concat(v44, v43);
-            let v46 = b.extract(v41, 0, Width::new(32));
-            let v47 = b.concat(v45, v46);
+            v[43] = rt::Fp::new(32).bin(b, FpOp::Add, v[42], v[36]);
+            tab::run(b, &mut v, &T85);
             let s48: bool = s3 == 0x0u128;
             let s49: bool = s37 && s48;
-            let v50 = b.extract(v14, 96, Width::new(32));
-            let v51 = b.extract(v50, 31, Width::new(1));
-            let v52 = b.not(v51);
-            let v53 = b.extract(v50, 0, Width::new(31));
-            let v54 = b.concat(v52, v53);
-            let v55 = b.extract(v14, 64, Width::new(32));
+            tab::run(b, &mut v, &T86);
             let s56: bool = !s48;
             let s57: bool = s37 && s56;
             let s58: bool = s3 == 0x1u128;
             let s59: bool = s57 && s58;
-            let v60 = b.extract(v14, 96, Width::new(32));
-            let v61 = b.extract(v14, 64, Width::new(32));
-            let v62 = b.extract(v61, 31, Width::new(1));
-            let v63 = b.not(v62);
-            let v64 = b.extract(v61, 0, Width::new(31));
-            let v65 = b.concat(v63, v64);
-            let v68 = if s48 { v54 } else { v60 };
-            let v69 = if s48 { v55 } else { v65 };
+            tab::run(b, &mut v, &T87);
+            v[68] = if s48 { v[54] } else { v[60] };
+            v[69] = if s48 { v[55] } else { v[65] };
             let s70: bool = s49 || s59;
-            let v71 = b.extract(v13, 64, Width::new(32));
+            v[71] = b.extract(v[13], 64, Width::new(32));
             st.assume_default_fpcr();
-            let v72 = rt::Fp::new(32).bin(b, FpOp::Add, v71, v68);
-            let v73 = b.extract(v47, 96, Width::new(32));
-            let v74 = b.concat(v73, v72);
-            let v75 = b.extract(v47, 0, Width::new(64));
-            let v76 = b.concat(v74, v75);
-            let v77 = b.extract(v13, 96, Width::new(32));
+            v[72] = rt::Fp::new(32).bin(b, FpOp::Add, v[71], v[68]);
+            tab::run(b, &mut v, &T88);
             st.assume_default_fpcr();
-            let v78 = rt::Fp::new(32).bin(b, FpOp::Add, v77, v69);
-            let v79 = b.extract(v76, 0, Width::new(96));
-            let v80 = b.concat(v78, v79);
+            v[78] = rt::Fp::new(32).bin(b, FpOp::Add, v[77], v[69]);
+            tab::run(b, &mut v, &T89);
             if s70 {
-                st.v_set(b, s8 as u32, v80, None);
+                st.v_set(b, s8 as u32, v[80], None);
             }
             Ok(())
         }
@@ -1753,41 +1060,28 @@ pub(super) fn FCADD_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
             let s10: i128 = s4 as i128;
-            let v13 = st.v_read(b, s9 as u32, 128);
-            let v14 = st.v_read(b, s10 as u32, 128);
+            v[13] = st.v_read(b, s9 as u32, 128);
+            v[14] = st.v_read(b, s10 as u32, 128);
             let s15: bool = s3 == 0x0u128;
             let s16: bool = s7 && s15;
-            let v17 = b.extract(v14, 64, Width::new(64));
-            let v18 = b.extract(v17, 63, Width::new(1));
-            let v19 = b.not(v18);
-            let v20 = b.extract(v17, 0, Width::new(63));
-            let v21 = b.concat(v19, v20);
-            let v22 = b.extract(v14, 0, Width::new(64));
+            tab::run(b, &mut v, &T90);
             let s23: bool = !s15;
             let s24: bool = s7 && s23;
             let s25: bool = s3 == 0x1u128;
             let s26: bool = s24 && s25;
-            let v27 = b.extract(v14, 64, Width::new(64));
-            let v28 = b.extract(v14, 0, Width::new(64));
-            let v29 = b.extract(v28, 63, Width::new(1));
-            let v30 = b.not(v29);
-            let v31 = b.extract(v28, 0, Width::new(63));
-            let v32 = b.concat(v30, v31);
-            let v35 = if s15 { v21 } else { v27 };
-            let v36 = if s15 { v22 } else { v32 };
+            tab::run(b, &mut v, &T91);
+            v[35] = if s15 { v[21] } else { v[27] };
+            v[36] = if s15 { v[22] } else { v[32] };
             let s37: bool = s16 || s26;
-            let v38 = b.extract(v13, 0, Width::new(64));
+            v[38] = b.extract(v[13], 0, Width::new(64));
             st.assume_default_fpcr();
-            let v39 = rt::Fp::new(64).bin(b, FpOp::Add, v38, v35);
-            let v40 = b.konst(Width::new(64), 0x0);
-            let v41 = b.concat(v40, v39);
-            let v42 = b.extract(v13, 64, Width::new(64));
+            v[39] = rt::Fp::new(64).bin(b, FpOp::Add, v[38], v[35]);
+            tab::run(b, &mut v, &T92);
             st.assume_default_fpcr();
-            let v43 = rt::Fp::new(64).bin(b, FpOp::Add, v42, v36);
-            let v44 = b.extract(v41, 0, Width::new(64));
-            let v45 = b.concat(v43, v44);
+            v[43] = rt::Fp::new(64).bin(b, FpOp::Add, v[42], v[36]);
+            tab::run(b, &mut v, &T93);
             if s37 {
-                st.v_set(b, s8 as u32, v45, None);
+                st.v_set(b, s8 as u32, v[45], None);
             }
             Ok(())
         }
@@ -1805,6 +1099,7 @@ pub(super) fn FCMEQ_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 96];
     const ENC: Encoding = Encoding::FCMEQ_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1822,52 +1117,23 @@ pub(super) fn FCMEQ_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).compare_eq(b, v12, v13);
-            let v16 = b.konst(Width::new(16), 0xffff);
-            let v17 = b.konst(Width::new(16), 0x0);
-            let v18 = b.select(v14, v16, v17);
-            let v19 = b.konst(Width::new(112), 0x0);
-            let v20 = b.concat(v19, v18);
-            let v21 = b.extract(v10, 16, Width::new(16));
-            let v22 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).compare_eq(b, v[12], v[13]);
+            tab::run(b, &mut v, &T94);
             st.assume_default_fpcr();
-            let v23 = rt::Fp::new(16).compare_eq(b, v21, v22);
-            let v25 = b.konst(Width::new(16), 0xffff);
-            let v26 = b.konst(Width::new(16), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            let v28 = b.extract(v20, 32, Width::new(96));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v20, 0, Width::new(16));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 32, Width::new(16));
-            let v33 = b.extract(v11, 32, Width::new(16));
+            v[23] = rt::Fp::new(16).compare_eq(b, v[21], v[22]);
+            tab::run(b, &mut v, &T95);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).compare_eq(b, v32, v33);
-            let v36 = b.konst(Width::new(16), 0xffff);
-            let v37 = b.konst(Width::new(16), 0x0);
-            let v38 = b.select(v34, v36, v37);
-            let v39 = b.extract(v31, 48, Width::new(80));
-            let v40 = b.concat(v39, v38);
-            let v41 = b.extract(v31, 0, Width::new(32));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v10, 48, Width::new(16));
-            let v44 = b.extract(v11, 48, Width::new(16));
+            v[34] = rt::Fp::new(16).compare_eq(b, v[32], v[33]);
+            tab::run(b, &mut v, &T96);
             st.assume_default_fpcr();
-            let v45 = rt::Fp::new(16).compare_eq(b, v43, v44);
-            let v47 = b.konst(Width::new(16), 0xffff);
-            let v48 = b.konst(Width::new(16), 0x0);
-            let v49 = b.select(v45, v47, v48);
-            let v50 = b.extract(v42, 64, Width::new(64));
-            let v51 = b.concat(v50, v49);
-            let v52 = b.extract(v42, 0, Width::new(48));
-            let v53 = b.concat(v51, v52);
+            v[45] = rt::Fp::new(16).compare_eq(b, v[43], v[44]);
+            tab::run(b, &mut v, &T97);
             if s6 {
-                st.v_set(b, s7 as u32, v53, None);
+                st.v_set(b, s7 as u32, v[53], None);
             }
             Ok(())
         }
@@ -1884,94 +1150,35 @@ pub(super) fn FCMEQ_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).compare_eq(b, v12, v13);
-            let v16 = b.konst(Width::new(16), 0xffff);
-            let v17 = b.konst(Width::new(16), 0x0);
-            let v18 = b.select(v14, v16, v17);
-            let v19 = b.konst(Width::new(112), 0x0);
-            let v20 = b.concat(v19, v18);
-            let v21 = b.extract(v10, 16, Width::new(16));
-            let v22 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).compare_eq(b, v[12], v[13]);
+            tab::run(b, &mut v, &T94);
             st.assume_default_fpcr();
-            let v23 = rt::Fp::new(16).compare_eq(b, v21, v22);
-            let v25 = b.konst(Width::new(16), 0xffff);
-            let v26 = b.konst(Width::new(16), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            let v28 = b.extract(v20, 32, Width::new(96));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v20, 0, Width::new(16));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 32, Width::new(16));
-            let v33 = b.extract(v11, 32, Width::new(16));
+            v[23] = rt::Fp::new(16).compare_eq(b, v[21], v[22]);
+            tab::run(b, &mut v, &T95);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).compare_eq(b, v32, v33);
-            let v36 = b.konst(Width::new(16), 0xffff);
-            let v37 = b.konst(Width::new(16), 0x0);
-            let v38 = b.select(v34, v36, v37);
-            let v39 = b.extract(v31, 48, Width::new(80));
-            let v40 = b.concat(v39, v38);
-            let v41 = b.extract(v31, 0, Width::new(32));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v10, 48, Width::new(16));
-            let v44 = b.extract(v11, 48, Width::new(16));
+            v[34] = rt::Fp::new(16).compare_eq(b, v[32], v[33]);
+            tab::run(b, &mut v, &T96);
             st.assume_default_fpcr();
-            let v45 = rt::Fp::new(16).compare_eq(b, v43, v44);
-            let v47 = b.konst(Width::new(16), 0xffff);
-            let v48 = b.konst(Width::new(16), 0x0);
-            let v49 = b.select(v45, v47, v48);
-            let v50 = b.extract(v42, 64, Width::new(64));
-            let v51 = b.concat(v50, v49);
-            let v52 = b.extract(v42, 0, Width::new(48));
-            let v53 = b.concat(v51, v52);
-            let v54 = b.extract(v10, 64, Width::new(16));
-            let v55 = b.extract(v11, 64, Width::new(16));
+            v[45] = rt::Fp::new(16).compare_eq(b, v[43], v[44]);
+            tab::run(b, &mut v, &T98);
             st.assume_default_fpcr();
-            let v56 = rt::Fp::new(16).compare_eq(b, v54, v55);
-            let v58 = b.konst(Width::new(16), 0xffff);
-            let v59 = b.konst(Width::new(16), 0x0);
-            let v60 = b.select(v56, v58, v59);
-            let v61 = b.extract(v53, 80, Width::new(48));
-            let v62 = b.concat(v61, v60);
-            let v63 = b.extract(v53, 0, Width::new(64));
-            let v64 = b.concat(v62, v63);
-            let v65 = b.extract(v10, 80, Width::new(16));
-            let v66 = b.extract(v11, 80, Width::new(16));
+            v[56] = rt::Fp::new(16).compare_eq(b, v[54], v[55]);
+            tab::run(b, &mut v, &T99);
             st.assume_default_fpcr();
-            let v67 = rt::Fp::new(16).compare_eq(b, v65, v66);
-            let v69 = b.konst(Width::new(16), 0xffff);
-            let v70 = b.konst(Width::new(16), 0x0);
-            let v71 = b.select(v67, v69, v70);
-            let v72 = b.extract(v64, 96, Width::new(32));
-            let v73 = b.concat(v72, v71);
-            let v74 = b.extract(v64, 0, Width::new(80));
-            let v75 = b.concat(v73, v74);
-            let v76 = b.extract(v10, 96, Width::new(16));
-            let v77 = b.extract(v11, 96, Width::new(16));
+            v[67] = rt::Fp::new(16).compare_eq(b, v[65], v[66]);
+            tab::run(b, &mut v, &T100);
             st.assume_default_fpcr();
-            let v78 = rt::Fp::new(16).compare_eq(b, v76, v77);
-            let v80 = b.konst(Width::new(16), 0xffff);
-            let v81 = b.konst(Width::new(16), 0x0);
-            let v82 = b.select(v78, v80, v81);
-            let v83 = b.extract(v75, 112, Width::new(16));
-            let v84 = b.concat(v83, v82);
-            let v85 = b.extract(v75, 0, Width::new(96));
-            let v86 = b.concat(v84, v85);
-            let v87 = b.extract(v10, 112, Width::new(16));
-            let v88 = b.extract(v11, 112, Width::new(16));
+            v[78] = rt::Fp::new(16).compare_eq(b, v[76], v[77]);
+            tab::run(b, &mut v, &T101);
             st.assume_default_fpcr();
-            let v89 = rt::Fp::new(16).compare_eq(b, v87, v88);
-            let v91 = b.konst(Width::new(16), 0xffff);
-            let v92 = b.konst(Width::new(16), 0x0);
-            let v93 = b.select(v89, v91, v92);
-            let v94 = b.extract(v86, 0, Width::new(112));
-            let v95 = b.concat(v93, v94);
+            v[89] = rt::Fp::new(16).compare_eq(b, v[87], v[88]);
+            tab::run(b, &mut v, &T102);
             if s6 {
-                st.v_set(b, s7 as u32, v95, None);
+                st.v_set(b, s7 as u32, v[95], None);
             }
             Ok(())
         }
@@ -1987,6 +1194,7 @@ pub(super) fn FCMEQ_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FCMEQ_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2002,17 +1210,13 @@ pub(super) fn FCMEQ_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
     st.assume_default_fpcr();
-    let v12 = rt::Fp::new(16).compare_eq(b, v10, v11);
-    let v14 = b.konst(Width::new(16), 0xffff);
-    let v15 = b.konst(Width::new(16), 0x0);
-    let v16 = b.select(v12, v14, v15);
-    let v17 = b.konst(Width::new(112), 0x0);
-    let v18 = b.concat(v17, v16);
+    v[12] = rt::Fp::new(16).compare_eq(b, v[10], v[11]);
+    tab::run(b, &mut v, &T103);
     if s6 {
-        st.v_set(b, s7 as u32, v18, None);
+        st.v_set(b, s7 as u32, v[18], None);
     }
     Ok(())
 }
@@ -2027,6 +1231,7 @@ pub(super) fn FCMGE_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 96];
     const ENC: Encoding = Encoding::FCMGE_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2044,52 +1249,23 @@ pub(super) fn FCMGE_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).compare_ge(b, v12, v13);
-            let v16 = b.konst(Width::new(16), 0xffff);
-            let v17 = b.konst(Width::new(16), 0x0);
-            let v18 = b.select(v14, v16, v17);
-            let v19 = b.konst(Width::new(112), 0x0);
-            let v20 = b.concat(v19, v18);
-            let v21 = b.extract(v10, 16, Width::new(16));
-            let v22 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).compare_ge(b, v[12], v[13]);
+            tab::run(b, &mut v, &T94);
             st.assume_default_fpcr();
-            let v23 = rt::Fp::new(16).compare_ge(b, v21, v22);
-            let v25 = b.konst(Width::new(16), 0xffff);
-            let v26 = b.konst(Width::new(16), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            let v28 = b.extract(v20, 32, Width::new(96));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v20, 0, Width::new(16));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 32, Width::new(16));
-            let v33 = b.extract(v11, 32, Width::new(16));
+            v[23] = rt::Fp::new(16).compare_ge(b, v[21], v[22]);
+            tab::run(b, &mut v, &T95);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).compare_ge(b, v32, v33);
-            let v36 = b.konst(Width::new(16), 0xffff);
-            let v37 = b.konst(Width::new(16), 0x0);
-            let v38 = b.select(v34, v36, v37);
-            let v39 = b.extract(v31, 48, Width::new(80));
-            let v40 = b.concat(v39, v38);
-            let v41 = b.extract(v31, 0, Width::new(32));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v10, 48, Width::new(16));
-            let v44 = b.extract(v11, 48, Width::new(16));
+            v[34] = rt::Fp::new(16).compare_ge(b, v[32], v[33]);
+            tab::run(b, &mut v, &T96);
             st.assume_default_fpcr();
-            let v45 = rt::Fp::new(16).compare_ge(b, v43, v44);
-            let v47 = b.konst(Width::new(16), 0xffff);
-            let v48 = b.konst(Width::new(16), 0x0);
-            let v49 = b.select(v45, v47, v48);
-            let v50 = b.extract(v42, 64, Width::new(64));
-            let v51 = b.concat(v50, v49);
-            let v52 = b.extract(v42, 0, Width::new(48));
-            let v53 = b.concat(v51, v52);
+            v[45] = rt::Fp::new(16).compare_ge(b, v[43], v[44]);
+            tab::run(b, &mut v, &T97);
             if s6 {
-                st.v_set(b, s7 as u32, v53, None);
+                st.v_set(b, s7 as u32, v[53], None);
             }
             Ok(())
         }
@@ -2106,94 +1282,35 @@ pub(super) fn FCMGE_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).compare_ge(b, v12, v13);
-            let v16 = b.konst(Width::new(16), 0xffff);
-            let v17 = b.konst(Width::new(16), 0x0);
-            let v18 = b.select(v14, v16, v17);
-            let v19 = b.konst(Width::new(112), 0x0);
-            let v20 = b.concat(v19, v18);
-            let v21 = b.extract(v10, 16, Width::new(16));
-            let v22 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).compare_ge(b, v[12], v[13]);
+            tab::run(b, &mut v, &T94);
             st.assume_default_fpcr();
-            let v23 = rt::Fp::new(16).compare_ge(b, v21, v22);
-            let v25 = b.konst(Width::new(16), 0xffff);
-            let v26 = b.konst(Width::new(16), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            let v28 = b.extract(v20, 32, Width::new(96));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v20, 0, Width::new(16));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 32, Width::new(16));
-            let v33 = b.extract(v11, 32, Width::new(16));
+            v[23] = rt::Fp::new(16).compare_ge(b, v[21], v[22]);
+            tab::run(b, &mut v, &T95);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).compare_ge(b, v32, v33);
-            let v36 = b.konst(Width::new(16), 0xffff);
-            let v37 = b.konst(Width::new(16), 0x0);
-            let v38 = b.select(v34, v36, v37);
-            let v39 = b.extract(v31, 48, Width::new(80));
-            let v40 = b.concat(v39, v38);
-            let v41 = b.extract(v31, 0, Width::new(32));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v10, 48, Width::new(16));
-            let v44 = b.extract(v11, 48, Width::new(16));
+            v[34] = rt::Fp::new(16).compare_ge(b, v[32], v[33]);
+            tab::run(b, &mut v, &T96);
             st.assume_default_fpcr();
-            let v45 = rt::Fp::new(16).compare_ge(b, v43, v44);
-            let v47 = b.konst(Width::new(16), 0xffff);
-            let v48 = b.konst(Width::new(16), 0x0);
-            let v49 = b.select(v45, v47, v48);
-            let v50 = b.extract(v42, 64, Width::new(64));
-            let v51 = b.concat(v50, v49);
-            let v52 = b.extract(v42, 0, Width::new(48));
-            let v53 = b.concat(v51, v52);
-            let v54 = b.extract(v10, 64, Width::new(16));
-            let v55 = b.extract(v11, 64, Width::new(16));
+            v[45] = rt::Fp::new(16).compare_ge(b, v[43], v[44]);
+            tab::run(b, &mut v, &T98);
             st.assume_default_fpcr();
-            let v56 = rt::Fp::new(16).compare_ge(b, v54, v55);
-            let v58 = b.konst(Width::new(16), 0xffff);
-            let v59 = b.konst(Width::new(16), 0x0);
-            let v60 = b.select(v56, v58, v59);
-            let v61 = b.extract(v53, 80, Width::new(48));
-            let v62 = b.concat(v61, v60);
-            let v63 = b.extract(v53, 0, Width::new(64));
-            let v64 = b.concat(v62, v63);
-            let v65 = b.extract(v10, 80, Width::new(16));
-            let v66 = b.extract(v11, 80, Width::new(16));
+            v[56] = rt::Fp::new(16).compare_ge(b, v[54], v[55]);
+            tab::run(b, &mut v, &T99);
             st.assume_default_fpcr();
-            let v67 = rt::Fp::new(16).compare_ge(b, v65, v66);
-            let v69 = b.konst(Width::new(16), 0xffff);
-            let v70 = b.konst(Width::new(16), 0x0);
-            let v71 = b.select(v67, v69, v70);
-            let v72 = b.extract(v64, 96, Width::new(32));
-            let v73 = b.concat(v72, v71);
-            let v74 = b.extract(v64, 0, Width::new(80));
-            let v75 = b.concat(v73, v74);
-            let v76 = b.extract(v10, 96, Width::new(16));
-            let v77 = b.extract(v11, 96, Width::new(16));
+            v[67] = rt::Fp::new(16).compare_ge(b, v[65], v[66]);
+            tab::run(b, &mut v, &T100);
             st.assume_default_fpcr();
-            let v78 = rt::Fp::new(16).compare_ge(b, v76, v77);
-            let v80 = b.konst(Width::new(16), 0xffff);
-            let v81 = b.konst(Width::new(16), 0x0);
-            let v82 = b.select(v78, v80, v81);
-            let v83 = b.extract(v75, 112, Width::new(16));
-            let v84 = b.concat(v83, v82);
-            let v85 = b.extract(v75, 0, Width::new(96));
-            let v86 = b.concat(v84, v85);
-            let v87 = b.extract(v10, 112, Width::new(16));
-            let v88 = b.extract(v11, 112, Width::new(16));
+            v[78] = rt::Fp::new(16).compare_ge(b, v[76], v[77]);
+            tab::run(b, &mut v, &T101);
             st.assume_default_fpcr();
-            let v89 = rt::Fp::new(16).compare_ge(b, v87, v88);
-            let v91 = b.konst(Width::new(16), 0xffff);
-            let v92 = b.konst(Width::new(16), 0x0);
-            let v93 = b.select(v89, v91, v92);
-            let v94 = b.extract(v86, 0, Width::new(112));
-            let v95 = b.concat(v93, v94);
+            v[89] = rt::Fp::new(16).compare_ge(b, v[87], v[88]);
+            tab::run(b, &mut v, &T102);
             if s6 {
-                st.v_set(b, s7 as u32, v95, None);
+                st.v_set(b, s7 as u32, v[95], None);
             }
             Ok(())
         }
@@ -2209,6 +1326,7 @@ pub(super) fn FCMGE_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FCMGE_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2224,17 +1342,13 @@ pub(super) fn FCMGE_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
     st.assume_default_fpcr();
-    let v12 = rt::Fp::new(16).compare_ge(b, v10, v11);
-    let v14 = b.konst(Width::new(16), 0xffff);
-    let v15 = b.konst(Width::new(16), 0x0);
-    let v16 = b.select(v12, v14, v15);
-    let v17 = b.konst(Width::new(112), 0x0);
-    let v18 = b.concat(v17, v16);
+    v[12] = rt::Fp::new(16).compare_ge(b, v[10], v[11]);
+    tab::run(b, &mut v, &T103);
     if s6 {
-        st.v_set(b, s7 as u32, v18, None);
+        st.v_set(b, s7 as u32, v[18], None);
     }
     Ok(())
 }
@@ -2249,6 +1363,7 @@ pub(super) fn FCMGT_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 96];
     const ENC: Encoding = Encoding::FCMGT_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2266,52 +1381,23 @@ pub(super) fn FCMGT_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).compare_gt(b, v12, v13);
-            let v16 = b.konst(Width::new(16), 0xffff);
-            let v17 = b.konst(Width::new(16), 0x0);
-            let v18 = b.select(v14, v16, v17);
-            let v19 = b.konst(Width::new(112), 0x0);
-            let v20 = b.concat(v19, v18);
-            let v21 = b.extract(v10, 16, Width::new(16));
-            let v22 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).compare_gt(b, v[12], v[13]);
+            tab::run(b, &mut v, &T94);
             st.assume_default_fpcr();
-            let v23 = rt::Fp::new(16).compare_gt(b, v21, v22);
-            let v25 = b.konst(Width::new(16), 0xffff);
-            let v26 = b.konst(Width::new(16), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            let v28 = b.extract(v20, 32, Width::new(96));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v20, 0, Width::new(16));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 32, Width::new(16));
-            let v33 = b.extract(v11, 32, Width::new(16));
+            v[23] = rt::Fp::new(16).compare_gt(b, v[21], v[22]);
+            tab::run(b, &mut v, &T95);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).compare_gt(b, v32, v33);
-            let v36 = b.konst(Width::new(16), 0xffff);
-            let v37 = b.konst(Width::new(16), 0x0);
-            let v38 = b.select(v34, v36, v37);
-            let v39 = b.extract(v31, 48, Width::new(80));
-            let v40 = b.concat(v39, v38);
-            let v41 = b.extract(v31, 0, Width::new(32));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v10, 48, Width::new(16));
-            let v44 = b.extract(v11, 48, Width::new(16));
+            v[34] = rt::Fp::new(16).compare_gt(b, v[32], v[33]);
+            tab::run(b, &mut v, &T96);
             st.assume_default_fpcr();
-            let v45 = rt::Fp::new(16).compare_gt(b, v43, v44);
-            let v47 = b.konst(Width::new(16), 0xffff);
-            let v48 = b.konst(Width::new(16), 0x0);
-            let v49 = b.select(v45, v47, v48);
-            let v50 = b.extract(v42, 64, Width::new(64));
-            let v51 = b.concat(v50, v49);
-            let v52 = b.extract(v42, 0, Width::new(48));
-            let v53 = b.concat(v51, v52);
+            v[45] = rt::Fp::new(16).compare_gt(b, v[43], v[44]);
+            tab::run(b, &mut v, &T97);
             if s6 {
-                st.v_set(b, s7 as u32, v53, None);
+                st.v_set(b, s7 as u32, v[53], None);
             }
             Ok(())
         }
@@ -2328,94 +1414,35 @@ pub(super) fn FCMGT_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).compare_gt(b, v12, v13);
-            let v16 = b.konst(Width::new(16), 0xffff);
-            let v17 = b.konst(Width::new(16), 0x0);
-            let v18 = b.select(v14, v16, v17);
-            let v19 = b.konst(Width::new(112), 0x0);
-            let v20 = b.concat(v19, v18);
-            let v21 = b.extract(v10, 16, Width::new(16));
-            let v22 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).compare_gt(b, v[12], v[13]);
+            tab::run(b, &mut v, &T94);
             st.assume_default_fpcr();
-            let v23 = rt::Fp::new(16).compare_gt(b, v21, v22);
-            let v25 = b.konst(Width::new(16), 0xffff);
-            let v26 = b.konst(Width::new(16), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            let v28 = b.extract(v20, 32, Width::new(96));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v20, 0, Width::new(16));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 32, Width::new(16));
-            let v33 = b.extract(v11, 32, Width::new(16));
+            v[23] = rt::Fp::new(16).compare_gt(b, v[21], v[22]);
+            tab::run(b, &mut v, &T95);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).compare_gt(b, v32, v33);
-            let v36 = b.konst(Width::new(16), 0xffff);
-            let v37 = b.konst(Width::new(16), 0x0);
-            let v38 = b.select(v34, v36, v37);
-            let v39 = b.extract(v31, 48, Width::new(80));
-            let v40 = b.concat(v39, v38);
-            let v41 = b.extract(v31, 0, Width::new(32));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v10, 48, Width::new(16));
-            let v44 = b.extract(v11, 48, Width::new(16));
+            v[34] = rt::Fp::new(16).compare_gt(b, v[32], v[33]);
+            tab::run(b, &mut v, &T96);
             st.assume_default_fpcr();
-            let v45 = rt::Fp::new(16).compare_gt(b, v43, v44);
-            let v47 = b.konst(Width::new(16), 0xffff);
-            let v48 = b.konst(Width::new(16), 0x0);
-            let v49 = b.select(v45, v47, v48);
-            let v50 = b.extract(v42, 64, Width::new(64));
-            let v51 = b.concat(v50, v49);
-            let v52 = b.extract(v42, 0, Width::new(48));
-            let v53 = b.concat(v51, v52);
-            let v54 = b.extract(v10, 64, Width::new(16));
-            let v55 = b.extract(v11, 64, Width::new(16));
+            v[45] = rt::Fp::new(16).compare_gt(b, v[43], v[44]);
+            tab::run(b, &mut v, &T98);
             st.assume_default_fpcr();
-            let v56 = rt::Fp::new(16).compare_gt(b, v54, v55);
-            let v58 = b.konst(Width::new(16), 0xffff);
-            let v59 = b.konst(Width::new(16), 0x0);
-            let v60 = b.select(v56, v58, v59);
-            let v61 = b.extract(v53, 80, Width::new(48));
-            let v62 = b.concat(v61, v60);
-            let v63 = b.extract(v53, 0, Width::new(64));
-            let v64 = b.concat(v62, v63);
-            let v65 = b.extract(v10, 80, Width::new(16));
-            let v66 = b.extract(v11, 80, Width::new(16));
+            v[56] = rt::Fp::new(16).compare_gt(b, v[54], v[55]);
+            tab::run(b, &mut v, &T99);
             st.assume_default_fpcr();
-            let v67 = rt::Fp::new(16).compare_gt(b, v65, v66);
-            let v69 = b.konst(Width::new(16), 0xffff);
-            let v70 = b.konst(Width::new(16), 0x0);
-            let v71 = b.select(v67, v69, v70);
-            let v72 = b.extract(v64, 96, Width::new(32));
-            let v73 = b.concat(v72, v71);
-            let v74 = b.extract(v64, 0, Width::new(80));
-            let v75 = b.concat(v73, v74);
-            let v76 = b.extract(v10, 96, Width::new(16));
-            let v77 = b.extract(v11, 96, Width::new(16));
+            v[67] = rt::Fp::new(16).compare_gt(b, v[65], v[66]);
+            tab::run(b, &mut v, &T100);
             st.assume_default_fpcr();
-            let v78 = rt::Fp::new(16).compare_gt(b, v76, v77);
-            let v80 = b.konst(Width::new(16), 0xffff);
-            let v81 = b.konst(Width::new(16), 0x0);
-            let v82 = b.select(v78, v80, v81);
-            let v83 = b.extract(v75, 112, Width::new(16));
-            let v84 = b.concat(v83, v82);
-            let v85 = b.extract(v75, 0, Width::new(96));
-            let v86 = b.concat(v84, v85);
-            let v87 = b.extract(v10, 112, Width::new(16));
-            let v88 = b.extract(v11, 112, Width::new(16));
+            v[78] = rt::Fp::new(16).compare_gt(b, v[76], v[77]);
+            tab::run(b, &mut v, &T101);
             st.assume_default_fpcr();
-            let v89 = rt::Fp::new(16).compare_gt(b, v87, v88);
-            let v91 = b.konst(Width::new(16), 0xffff);
-            let v92 = b.konst(Width::new(16), 0x0);
-            let v93 = b.select(v89, v91, v92);
-            let v94 = b.extract(v86, 0, Width::new(112));
-            let v95 = b.concat(v93, v94);
+            v[89] = rt::Fp::new(16).compare_gt(b, v[87], v[88]);
+            tab::run(b, &mut v, &T102);
             if s6 {
-                st.v_set(b, s7 as u32, v95, None);
+                st.v_set(b, s7 as u32, v[95], None);
             }
             Ok(())
         }
@@ -2431,6 +1458,7 @@ pub(super) fn FCMGT_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FCMGT_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2446,17 +1474,13 @@ pub(super) fn FCMGT_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
     st.assume_default_fpcr();
-    let v12 = rt::Fp::new(16).compare_gt(b, v10, v11);
-    let v14 = b.konst(Width::new(16), 0xffff);
-    let v15 = b.konst(Width::new(16), 0x0);
-    let v16 = b.select(v12, v14, v15);
-    let v17 = b.konst(Width::new(112), 0x0);
-    let v18 = b.concat(v17, v16);
+    v[12] = rt::Fp::new(16).compare_gt(b, v[10], v[11]);
+    tab::run(b, &mut v, &T103);
     if s6 {
-        st.v_set(b, s7 as u32, v18, None);
+        st.v_set(b, s7 as u32, v[18], None);
     }
     Ok(())
 }
@@ -2467,6 +1491,7 @@ pub(super) fn FCMGT_asisdsamefp16_only(
 ///
 /// Cut: ENV, FEAT, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCMLA_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 315];
     const ENC: Encoding = Encoding::FCMLA_asimdsame2_C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2505,161 +1530,95 @@ pub(super) fn FCMLA_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             }
             let s14: bool = !s12;
             let s15: bool = s7 && s14;
-            let v16 = st.v_read(b, s9 as u32, 64);
-            let v17 = st.v_read(b, s10 as u32, 64);
-            let v18 = st.v_read(b, s8 as u32, 64);
+            v[16] = st.v_read(b, s9 as u32, 64);
+            v[17] = st.v_read(b, s10 as u32, 64);
+            v[18] = st.v_read(b, s8 as u32, 64);
             let s19: bool = s3 == 0x0u128;
             let s20: bool = s15 && s19;
-            let v21 = b.extract(v17, 0, Width::new(16));
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.extract(v17, 16, Width::new(16));
-            let v24 = b.extract(v16, 0, Width::new(16));
+            tab::run(b, &mut v, &T104);
             let s25: bool = !s19;
             let s26: bool = s15 && s25;
             let s27: bool = s3 == 0x1u128;
             let s28: bool = s26 && s27;
-            let v29 = b.extract(v17, 16, Width::new(16));
-            let v30 = b.extract(v29, 15, Width::new(1));
-            let v31 = b.not(v30);
-            let v32 = b.extract(v29, 0, Width::new(15));
-            let v33 = b.concat(v31, v32);
-            let v34 = b.extract(v16, 16, Width::new(16));
-            let v35 = b.extract(v17, 0, Width::new(16));
-            let v36 = b.extract(v16, 16, Width::new(16));
+            tab::run(b, &mut v, &T105);
             let s37: bool = !s27;
             let s38: bool = s26 && s37;
             let s39: bool = s3 == 0x2u128;
             let s40: bool = s38 && s39;
-            let v41 = b.extract(v17, 0, Width::new(16));
-            let v42 = b.extract(v41, 15, Width::new(1));
-            let v43 = b.not(v42);
-            let v44 = b.extract(v41, 0, Width::new(15));
-            let v45 = b.concat(v43, v44);
-            let v46 = b.extract(v16, 0, Width::new(16));
-            let v47 = b.extract(v17, 16, Width::new(16));
-            let v48 = b.extract(v47, 15, Width::new(1));
-            let v49 = b.not(v48);
-            let v50 = b.extract(v47, 0, Width::new(15));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v16, 0, Width::new(16));
+            tab::run(b, &mut v, &T106);
             let s53: bool = !s39;
             let s54: bool = s38 && s53;
             let s55: bool = s3 == 0x3u128;
             let s56: bool = s54 && s55;
-            let v57 = b.extract(v17, 16, Width::new(16));
-            let v58 = b.extract(v16, 16, Width::new(16));
-            let v59 = b.extract(v17, 0, Width::new(16));
-            let v60 = b.extract(v59, 15, Width::new(1));
-            let v61 = b.not(v60);
-            let v62 = b.extract(v59, 0, Width::new(15));
-            let v63 = b.concat(v61, v62);
-            let v64 = b.extract(v16, 16, Width::new(16));
-            let v67 = if s39 { v45 } else { v57 };
-            let v68 = if s39 { v46 } else { v58 };
-            let v69 = if s39 { v51 } else { v63 };
-            let v70 = if s39 { v52 } else { v64 };
+            tab::run(b, &mut v, &T107);
+            v[67] = if s39 { v[45] } else { v[57] };
+            v[68] = if s39 { v[46] } else { v[58] };
+            v[69] = if s39 { v[51] } else { v[63] };
+            v[70] = if s39 { v[52] } else { v[64] };
             let s71: bool = s40 || s56;
-            let v72 = if s27 { v33 } else { v67 };
-            let v73 = if s27 { v34 } else { v68 };
-            let v74 = if s27 { v35 } else { v69 };
-            let v75 = if s27 { v36 } else { v70 };
+            v[72] = if s27 { v[33] } else { v[67] };
+            v[73] = if s27 { v[34] } else { v[68] };
+            v[74] = if s27 { v[35] } else { v[69] };
+            v[75] = if s27 { v[36] } else { v[70] };
             let s76: bool = s28 || s71;
-            let v77 = if s19 { v21 } else { v72 };
-            let v78 = if s19 { v22 } else { v73 };
-            let v79 = if s19 { v23 } else { v74 };
-            let v80 = if s19 { v24 } else { v75 };
+            v[77] = if s19 { v[21] } else { v[72] };
+            v[78] = if s19 { v[22] } else { v[73] };
+            v[79] = if s19 { v[23] } else { v[74] };
+            v[80] = if s19 { v[24] } else { v[75] };
             let s81: bool = s20 || s76;
-            let v82 = b.extract(v18, 0, Width::new(16));
+            v[82] = b.extract(v[18], 0, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v83 = rt::Fp::new(16).mul_add(b, v82, v78, v77);
-            let v84 = b.konst(Width::new(48), 0x0);
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v18, 16, Width::new(16));
+            v[83] = rt::Fp::new(16).mul_add(b, v[82], v[78], v[77]);
+            tab::run(b, &mut v, &T108);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v87 = rt::Fp::new(16).mul_add(b, v86, v80, v79);
-            let v88 = b.extract(v85, 32, Width::new(32));
-            let v89 = b.concat(v88, v87);
-            let v90 = b.extract(v85, 0, Width::new(16));
-            let v91 = b.concat(v89, v90);
+            v[87] = rt::Fp::new(16).mul_add(b, v[86], v[80], v[79]);
+            tab::run(b, &mut v, &T109);
             let s92: bool = s3 == 0x0u128;
             let s93: bool = s81 && s92;
-            let v94 = b.extract(v17, 32, Width::new(16));
-            let v95 = b.extract(v16, 32, Width::new(16));
-            let v96 = b.extract(v17, 48, Width::new(16));
-            let v97 = b.extract(v16, 32, Width::new(16));
+            tab::run(b, &mut v, &T110);
             let s98: bool = !s92;
             let s99: bool = s81 && s98;
             let s100: bool = s3 == 0x1u128;
             let s101: bool = s99 && s100;
-            let v102 = b.extract(v17, 48, Width::new(16));
-            let v103 = b.extract(v102, 15, Width::new(1));
-            let v104 = b.not(v103);
-            let v105 = b.extract(v102, 0, Width::new(15));
-            let v106 = b.concat(v104, v105);
-            let v107 = b.extract(v16, 48, Width::new(16));
-            let v108 = b.extract(v17, 32, Width::new(16));
-            let v109 = b.extract(v16, 48, Width::new(16));
+            tab::run(b, &mut v, &T111);
             let s110: bool = !s100;
             let s111: bool = s99 && s110;
             let s112: bool = s3 == 0x2u128;
             let s113: bool = s111 && s112;
-            let v114 = b.extract(v17, 32, Width::new(16));
-            let v115 = b.extract(v114, 15, Width::new(1));
-            let v116 = b.not(v115);
-            let v117 = b.extract(v114, 0, Width::new(15));
-            let v118 = b.concat(v116, v117);
-            let v119 = b.extract(v16, 32, Width::new(16));
-            let v120 = b.extract(v17, 48, Width::new(16));
-            let v121 = b.extract(v120, 15, Width::new(1));
-            let v122 = b.not(v121);
-            let v123 = b.extract(v120, 0, Width::new(15));
-            let v124 = b.concat(v122, v123);
-            let v125 = b.extract(v16, 32, Width::new(16));
+            tab::run(b, &mut v, &T112);
             let s126: bool = !s112;
             let s127: bool = s111 && s126;
             let s128: bool = s3 == 0x3u128;
             let s129: bool = s127 && s128;
-            let v130 = b.extract(v17, 48, Width::new(16));
-            let v131 = b.extract(v16, 48, Width::new(16));
-            let v132 = b.extract(v17, 32, Width::new(16));
-            let v133 = b.extract(v132, 15, Width::new(1));
-            let v134 = b.not(v133);
-            let v135 = b.extract(v132, 0, Width::new(15));
-            let v136 = b.concat(v134, v135);
-            let v137 = b.extract(v16, 48, Width::new(16));
-            let v140 = if s112 { v118 } else { v130 };
-            let v141 = if s112 { v119 } else { v131 };
-            let v142 = if s112 { v124 } else { v136 };
-            let v143 = if s112 { v125 } else { v137 };
+            tab::run(b, &mut v, &T113);
+            v[140] = if s112 { v[118] } else { v[130] };
+            v[141] = if s112 { v[119] } else { v[131] };
+            v[142] = if s112 { v[124] } else { v[136] };
+            v[143] = if s112 { v[125] } else { v[137] };
             let s144: bool = s113 || s129;
-            let v145 = if s100 { v106 } else { v140 };
-            let v146 = if s100 { v107 } else { v141 };
-            let v147 = if s100 { v108 } else { v142 };
-            let v148 = if s100 { v109 } else { v143 };
+            v[145] = if s100 { v[106] } else { v[140] };
+            v[146] = if s100 { v[107] } else { v[141] };
+            v[147] = if s100 { v[108] } else { v[142] };
+            v[148] = if s100 { v[109] } else { v[143] };
             let s149: bool = s101 || s144;
-            let v150 = if s92 { v94 } else { v145 };
-            let v151 = if s92 { v95 } else { v146 };
-            let v152 = if s92 { v96 } else { v147 };
-            let v153 = if s92 { v97 } else { v148 };
+            v[150] = if s92 { v[94] } else { v[145] };
+            v[151] = if s92 { v[95] } else { v[146] };
+            v[152] = if s92 { v[96] } else { v[147] };
+            v[153] = if s92 { v[97] } else { v[148] };
             let s154: bool = s93 || s149;
-            let v155 = b.extract(v18, 32, Width::new(16));
+            v[155] = b.extract(v[18], 32, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v156 = rt::Fp::new(16).mul_add(b, v155, v151, v150);
-            let v157 = b.extract(v91, 48, Width::new(16));
-            let v158 = b.concat(v157, v156);
-            let v159 = b.extract(v91, 0, Width::new(32));
-            let v160 = b.concat(v158, v159);
-            let v161 = b.extract(v18, 48, Width::new(16));
+            v[156] = rt::Fp::new(16).mul_add(b, v[155], v[151], v[150]);
+            tab::run(b, &mut v, &T114);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v162 = rt::Fp::new(16).mul_add(b, v161, v153, v152);
-            let v163 = b.extract(v160, 0, Width::new(48));
-            let v164 = b.concat(v162, v163);
+            v[162] = rt::Fp::new(16).mul_add(b, v[161], v[153], v[152]);
+            tab::run(b, &mut v, &T115);
             if s154 {
-                st.v_set(b, s8 as u32, v164, None);
+                st.v_set(b, s8 as u32, v[164], None);
             }
             Ok(())
         }
@@ -2677,82 +1636,51 @@ pub(super) fn FCMLA_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
             let s10: i128 = s4 as i128;
-            let v13 = st.v_read(b, s9 as u32, 64);
-            let v14 = st.v_read(b, s10 as u32, 64);
-            let v15 = st.v_read(b, s8 as u32, 64);
+            v[13] = st.v_read(b, s9 as u32, 64);
+            v[14] = st.v_read(b, s10 as u32, 64);
+            v[15] = st.v_read(b, s8 as u32, 64);
             let s16: bool = s3 == 0x0u128;
             let s17: bool = s7 && s16;
-            let v18 = b.extract(v14, 0, Width::new(32));
-            let v19 = b.extract(v13, 0, Width::new(32));
-            let v20 = b.extract(v14, 32, Width::new(32));
-            let v21 = b.extract(v13, 0, Width::new(32));
+            tab::run(b, &mut v, &T116);
             let s22: bool = !s16;
             let s23: bool = s7 && s22;
             let s24: bool = s3 == 0x1u128;
             let s25: bool = s23 && s24;
-            let v26 = b.extract(v14, 32, Width::new(32));
-            let v27 = b.extract(v26, 31, Width::new(1));
-            let v28 = b.not(v27);
-            let v29 = b.extract(v26, 0, Width::new(31));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v13, 32, Width::new(32));
-            let v32 = b.extract(v14, 0, Width::new(32));
-            let v33 = b.extract(v13, 32, Width::new(32));
+            tab::run(b, &mut v, &T117);
             let s34: bool = !s24;
             let s35: bool = s23 && s34;
             let s36: bool = s3 == 0x2u128;
             let s37: bool = s35 && s36;
-            let v38 = b.extract(v14, 0, Width::new(32));
-            let v39 = b.extract(v38, 31, Width::new(1));
-            let v40 = b.not(v39);
-            let v41 = b.extract(v38, 0, Width::new(31));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v13, 0, Width::new(32));
-            let v44 = b.extract(v14, 32, Width::new(32));
-            let v45 = b.extract(v44, 31, Width::new(1));
-            let v46 = b.not(v45);
-            let v47 = b.extract(v44, 0, Width::new(31));
-            let v48 = b.concat(v46, v47);
-            let v49 = b.extract(v13, 0, Width::new(32));
+            tab::run(b, &mut v, &T118);
             let s50: bool = !s36;
             let s51: bool = s35 && s50;
             let s52: bool = s3 == 0x3u128;
             let s53: bool = s51 && s52;
-            let v54 = b.extract(v14, 32, Width::new(32));
-            let v55 = b.extract(v13, 32, Width::new(32));
-            let v56 = b.extract(v14, 0, Width::new(32));
-            let v57 = b.extract(v56, 31, Width::new(1));
-            let v58 = b.not(v57);
-            let v59 = b.extract(v56, 0, Width::new(31));
-            let v60 = b.concat(v58, v59);
-            let v61 = b.extract(v13, 32, Width::new(32));
-            let v64 = if s36 { v42 } else { v54 };
-            let v65 = if s36 { v43 } else { v55 };
-            let v66 = if s36 { v48 } else { v60 };
-            let v67 = if s36 { v49 } else { v61 };
+            tab::run(b, &mut v, &T119);
+            v[64] = if s36 { v[42] } else { v[54] };
+            v[65] = if s36 { v[43] } else { v[55] };
+            v[66] = if s36 { v[48] } else { v[60] };
+            v[67] = if s36 { v[49] } else { v[61] };
             let s68: bool = s37 || s53;
-            let v69 = if s24 { v30 } else { v64 };
-            let v70 = if s24 { v31 } else { v65 };
-            let v71 = if s24 { v32 } else { v66 };
-            let v72 = if s24 { v33 } else { v67 };
+            v[69] = if s24 { v[30] } else { v[64] };
+            v[70] = if s24 { v[31] } else { v[65] };
+            v[71] = if s24 { v[32] } else { v[66] };
+            v[72] = if s24 { v[33] } else { v[67] };
             let s73: bool = s25 || s68;
-            let v74 = if s16 { v18 } else { v69 };
-            let v75 = if s16 { v19 } else { v70 };
-            let v76 = if s16 { v20 } else { v71 };
-            let v77 = if s16 { v21 } else { v72 };
+            v[74] = if s16 { v[18] } else { v[69] };
+            v[75] = if s16 { v[19] } else { v[70] };
+            v[76] = if s16 { v[20] } else { v[71] };
+            v[77] = if s16 { v[21] } else { v[72] };
             let s78: bool = s17 || s73;
-            let v79 = b.extract(v15, 0, Width::new(32));
+            v[79] = b.extract(v[15], 0, Width::new(32));
             st.assume_default_fpcr();
-            let v80 = rt::Fp::new(32).mul_add(b, v79, v75, v74);
-            let v81 = b.konst(Width::new(32), 0x0);
-            let v82 = b.concat(v81, v80);
-            let v83 = b.extract(v15, 32, Width::new(32));
+            v[80] = rt::Fp::new(32).mul_add(b, v[79], v[75], v[74]);
+            tab::run(b, &mut v, &T120);
             st.assume_default_fpcr();
-            let v84 = rt::Fp::new(32).mul_add(b, v83, v77, v76);
-            let v85 = b.extract(v82, 0, Width::new(32));
-            let v86 = b.concat(v84, v85);
+            v[84] = rt::Fp::new(32).mul_add(b, v[83], v[77], v[76]);
+            tab::run(b, &mut v, &T121);
             if s78 {
-                st.v_set(b, s8 as u32, v86, None);
+                st.v_set(b, s8 as u32, v[86], None);
             }
             Ok(())
         }
@@ -2802,315 +1730,179 @@ pub(super) fn FCMLA_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             }
             let s14: bool = !s12;
             let s15: bool = s7 && s14;
-            let v16 = st.v_read(b, s9 as u32, 128);
-            let v17 = st.v_read(b, s10 as u32, 128);
-            let v18 = st.v_read(b, s8 as u32, 128);
+            v[16] = st.v_read(b, s9 as u32, 128);
+            v[17] = st.v_read(b, s10 as u32, 128);
+            v[18] = st.v_read(b, s8 as u32, 128);
             let s19: bool = s3 == 0x0u128;
             let s20: bool = s15 && s19;
-            let v21 = b.extract(v17, 0, Width::new(16));
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.extract(v17, 16, Width::new(16));
-            let v24 = b.extract(v16, 0, Width::new(16));
+            tab::run(b, &mut v, &T104);
             let s25: bool = !s19;
             let s26: bool = s15 && s25;
             let s27: bool = s3 == 0x1u128;
             let s28: bool = s26 && s27;
-            let v29 = b.extract(v17, 16, Width::new(16));
-            let v30 = b.extract(v29, 15, Width::new(1));
-            let v31 = b.not(v30);
-            let v32 = b.extract(v29, 0, Width::new(15));
-            let v33 = b.concat(v31, v32);
-            let v34 = b.extract(v16, 16, Width::new(16));
-            let v35 = b.extract(v17, 0, Width::new(16));
-            let v36 = b.extract(v16, 16, Width::new(16));
+            tab::run(b, &mut v, &T105);
             let s37: bool = !s27;
             let s38: bool = s26 && s37;
             let s39: bool = s3 == 0x2u128;
             let s40: bool = s38 && s39;
-            let v41 = b.extract(v17, 0, Width::new(16));
-            let v42 = b.extract(v41, 15, Width::new(1));
-            let v43 = b.not(v42);
-            let v44 = b.extract(v41, 0, Width::new(15));
-            let v45 = b.concat(v43, v44);
-            let v46 = b.extract(v16, 0, Width::new(16));
-            let v47 = b.extract(v17, 16, Width::new(16));
-            let v48 = b.extract(v47, 15, Width::new(1));
-            let v49 = b.not(v48);
-            let v50 = b.extract(v47, 0, Width::new(15));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v16, 0, Width::new(16));
+            tab::run(b, &mut v, &T106);
             let s53: bool = !s39;
             let s54: bool = s38 && s53;
             let s55: bool = s3 == 0x3u128;
             let s56: bool = s54 && s55;
-            let v57 = b.extract(v17, 16, Width::new(16));
-            let v58 = b.extract(v16, 16, Width::new(16));
-            let v59 = b.extract(v17, 0, Width::new(16));
-            let v60 = b.extract(v59, 15, Width::new(1));
-            let v61 = b.not(v60);
-            let v62 = b.extract(v59, 0, Width::new(15));
-            let v63 = b.concat(v61, v62);
-            let v64 = b.extract(v16, 16, Width::new(16));
-            let v67 = if s39 { v45 } else { v57 };
-            let v68 = if s39 { v46 } else { v58 };
-            let v69 = if s39 { v51 } else { v63 };
-            let v70 = if s39 { v52 } else { v64 };
+            tab::run(b, &mut v, &T107);
+            v[67] = if s39 { v[45] } else { v[57] };
+            v[68] = if s39 { v[46] } else { v[58] };
+            v[69] = if s39 { v[51] } else { v[63] };
+            v[70] = if s39 { v[52] } else { v[64] };
             let s71: bool = s40 || s56;
-            let v72 = if s27 { v33 } else { v67 };
-            let v73 = if s27 { v34 } else { v68 };
-            let v74 = if s27 { v35 } else { v69 };
-            let v75 = if s27 { v36 } else { v70 };
+            v[72] = if s27 { v[33] } else { v[67] };
+            v[73] = if s27 { v[34] } else { v[68] };
+            v[74] = if s27 { v[35] } else { v[69] };
+            v[75] = if s27 { v[36] } else { v[70] };
             let s76: bool = s28 || s71;
-            let v77 = if s19 { v21 } else { v72 };
-            let v78 = if s19 { v22 } else { v73 };
-            let v79 = if s19 { v23 } else { v74 };
-            let v80 = if s19 { v24 } else { v75 };
+            v[77] = if s19 { v[21] } else { v[72] };
+            v[78] = if s19 { v[22] } else { v[73] };
+            v[79] = if s19 { v[23] } else { v[74] };
+            v[80] = if s19 { v[24] } else { v[75] };
             let s81: bool = s20 || s76;
-            let v82 = b.extract(v18, 0, Width::new(16));
+            v[82] = b.extract(v[18], 0, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v83 = rt::Fp::new(16).mul_add(b, v82, v78, v77);
-            let v84 = b.konst(Width::new(112), 0x0);
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v18, 16, Width::new(16));
+            v[83] = rt::Fp::new(16).mul_add(b, v[82], v[78], v[77]);
+            tab::run(b, &mut v, &T122);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v87 = rt::Fp::new(16).mul_add(b, v86, v80, v79);
-            let v88 = b.extract(v85, 32, Width::new(96));
-            let v89 = b.concat(v88, v87);
-            let v90 = b.extract(v85, 0, Width::new(16));
-            let v91 = b.concat(v89, v90);
+            v[87] = rt::Fp::new(16).mul_add(b, v[86], v[80], v[79]);
+            tab::run(b, &mut v, &T123);
             let s92: bool = s3 == 0x0u128;
             let s93: bool = s81 && s92;
-            let v94 = b.extract(v17, 32, Width::new(16));
-            let v95 = b.extract(v16, 32, Width::new(16));
-            let v96 = b.extract(v17, 48, Width::new(16));
-            let v97 = b.extract(v16, 32, Width::new(16));
+            tab::run(b, &mut v, &T110);
             let s98: bool = !s92;
             let s99: bool = s81 && s98;
             let s100: bool = s3 == 0x1u128;
             let s101: bool = s99 && s100;
-            let v102 = b.extract(v17, 48, Width::new(16));
-            let v103 = b.extract(v102, 15, Width::new(1));
-            let v104 = b.not(v103);
-            let v105 = b.extract(v102, 0, Width::new(15));
-            let v106 = b.concat(v104, v105);
-            let v107 = b.extract(v16, 48, Width::new(16));
-            let v108 = b.extract(v17, 32, Width::new(16));
-            let v109 = b.extract(v16, 48, Width::new(16));
+            tab::run(b, &mut v, &T111);
             let s110: bool = !s100;
             let s111: bool = s99 && s110;
             let s112: bool = s3 == 0x2u128;
             let s113: bool = s111 && s112;
-            let v114 = b.extract(v17, 32, Width::new(16));
-            let v115 = b.extract(v114, 15, Width::new(1));
-            let v116 = b.not(v115);
-            let v117 = b.extract(v114, 0, Width::new(15));
-            let v118 = b.concat(v116, v117);
-            let v119 = b.extract(v16, 32, Width::new(16));
-            let v120 = b.extract(v17, 48, Width::new(16));
-            let v121 = b.extract(v120, 15, Width::new(1));
-            let v122 = b.not(v121);
-            let v123 = b.extract(v120, 0, Width::new(15));
-            let v124 = b.concat(v122, v123);
-            let v125 = b.extract(v16, 32, Width::new(16));
+            tab::run(b, &mut v, &T112);
             let s126: bool = !s112;
             let s127: bool = s111 && s126;
             let s128: bool = s3 == 0x3u128;
             let s129: bool = s127 && s128;
-            let v130 = b.extract(v17, 48, Width::new(16));
-            let v131 = b.extract(v16, 48, Width::new(16));
-            let v132 = b.extract(v17, 32, Width::new(16));
-            let v133 = b.extract(v132, 15, Width::new(1));
-            let v134 = b.not(v133);
-            let v135 = b.extract(v132, 0, Width::new(15));
-            let v136 = b.concat(v134, v135);
-            let v137 = b.extract(v16, 48, Width::new(16));
-            let v140 = if s112 { v118 } else { v130 };
-            let v141 = if s112 { v119 } else { v131 };
-            let v142 = if s112 { v124 } else { v136 };
-            let v143 = if s112 { v125 } else { v137 };
+            tab::run(b, &mut v, &T113);
+            v[140] = if s112 { v[118] } else { v[130] };
+            v[141] = if s112 { v[119] } else { v[131] };
+            v[142] = if s112 { v[124] } else { v[136] };
+            v[143] = if s112 { v[125] } else { v[137] };
             let s144: bool = s113 || s129;
-            let v145 = if s100 { v106 } else { v140 };
-            let v146 = if s100 { v107 } else { v141 };
-            let v147 = if s100 { v108 } else { v142 };
-            let v148 = if s100 { v109 } else { v143 };
+            v[145] = if s100 { v[106] } else { v[140] };
+            v[146] = if s100 { v[107] } else { v[141] };
+            v[147] = if s100 { v[108] } else { v[142] };
+            v[148] = if s100 { v[109] } else { v[143] };
             let s149: bool = s101 || s144;
-            let v150 = if s92 { v94 } else { v145 };
-            let v151 = if s92 { v95 } else { v146 };
-            let v152 = if s92 { v96 } else { v147 };
-            let v153 = if s92 { v97 } else { v148 };
+            v[150] = if s92 { v[94] } else { v[145] };
+            v[151] = if s92 { v[95] } else { v[146] };
+            v[152] = if s92 { v[96] } else { v[147] };
+            v[153] = if s92 { v[97] } else { v[148] };
             let s154: bool = s93 || s149;
-            let v155 = b.extract(v18, 32, Width::new(16));
+            v[155] = b.extract(v[18], 32, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v156 = rt::Fp::new(16).mul_add(b, v155, v151, v150);
-            let v157 = b.extract(v91, 48, Width::new(80));
-            let v158 = b.concat(v157, v156);
-            let v159 = b.extract(v91, 0, Width::new(32));
-            let v160 = b.concat(v158, v159);
-            let v161 = b.extract(v18, 48, Width::new(16));
+            v[156] = rt::Fp::new(16).mul_add(b, v[155], v[151], v[150]);
+            tab::run(b, &mut v, &T124);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v162 = rt::Fp::new(16).mul_add(b, v161, v153, v152);
-            let v163 = b.extract(v160, 64, Width::new(64));
-            let v164 = b.concat(v163, v162);
-            let v165 = b.extract(v160, 0, Width::new(48));
-            let v166 = b.concat(v164, v165);
+            v[162] = rt::Fp::new(16).mul_add(b, v[161], v[153], v[152]);
+            tab::run(b, &mut v, &T125);
             let s167: bool = s3 == 0x0u128;
             let s168: bool = s154 && s167;
-            let v169 = b.extract(v17, 64, Width::new(16));
-            let v170 = b.extract(v16, 64, Width::new(16));
-            let v171 = b.extract(v17, 80, Width::new(16));
-            let v172 = b.extract(v16, 64, Width::new(16));
+            tab::run(b, &mut v, &T126);
             let s173: bool = !s167;
             let s174: bool = s154 && s173;
             let s175: bool = s3 == 0x1u128;
             let s176: bool = s174 && s175;
-            let v177 = b.extract(v17, 80, Width::new(16));
-            let v178 = b.extract(v177, 15, Width::new(1));
-            let v179 = b.not(v178);
-            let v180 = b.extract(v177, 0, Width::new(15));
-            let v181 = b.concat(v179, v180);
-            let v182 = b.extract(v16, 80, Width::new(16));
-            let v183 = b.extract(v17, 64, Width::new(16));
-            let v184 = b.extract(v16, 80, Width::new(16));
+            tab::run(b, &mut v, &T127);
             let s185: bool = !s175;
             let s186: bool = s174 && s185;
             let s187: bool = s3 == 0x2u128;
             let s188: bool = s186 && s187;
-            let v189 = b.extract(v17, 64, Width::new(16));
-            let v190 = b.extract(v189, 15, Width::new(1));
-            let v191 = b.not(v190);
-            let v192 = b.extract(v189, 0, Width::new(15));
-            let v193 = b.concat(v191, v192);
-            let v194 = b.extract(v16, 64, Width::new(16));
-            let v195 = b.extract(v17, 80, Width::new(16));
-            let v196 = b.extract(v195, 15, Width::new(1));
-            let v197 = b.not(v196);
-            let v198 = b.extract(v195, 0, Width::new(15));
-            let v199 = b.concat(v197, v198);
-            let v200 = b.extract(v16, 64, Width::new(16));
+            tab::run(b, &mut v, &T128);
             let s201: bool = !s187;
             let s202: bool = s186 && s201;
             let s203: bool = s3 == 0x3u128;
             let s204: bool = s202 && s203;
-            let v205 = b.extract(v17, 80, Width::new(16));
-            let v206 = b.extract(v16, 80, Width::new(16));
-            let v207 = b.extract(v17, 64, Width::new(16));
-            let v208 = b.extract(v207, 15, Width::new(1));
-            let v209 = b.not(v208);
-            let v210 = b.extract(v207, 0, Width::new(15));
-            let v211 = b.concat(v209, v210);
-            let v212 = b.extract(v16, 80, Width::new(16));
-            let v215 = if s187 { v193 } else { v205 };
-            let v216 = if s187 { v194 } else { v206 };
-            let v217 = if s187 { v199 } else { v211 };
-            let v218 = if s187 { v200 } else { v212 };
+            tab::run(b, &mut v, &T129);
+            v[215] = if s187 { v[193] } else { v[205] };
+            v[216] = if s187 { v[194] } else { v[206] };
+            v[217] = if s187 { v[199] } else { v[211] };
+            v[218] = if s187 { v[200] } else { v[212] };
             let s219: bool = s188 || s204;
-            let v220 = if s175 { v181 } else { v215 };
-            let v221 = if s175 { v182 } else { v216 };
-            let v222 = if s175 { v183 } else { v217 };
-            let v223 = if s175 { v184 } else { v218 };
+            v[220] = if s175 { v[181] } else { v[215] };
+            v[221] = if s175 { v[182] } else { v[216] };
+            v[222] = if s175 { v[183] } else { v[217] };
+            v[223] = if s175 { v[184] } else { v[218] };
             let s224: bool = s176 || s219;
-            let v225 = if s167 { v169 } else { v220 };
-            let v226 = if s167 { v170 } else { v221 };
-            let v227 = if s167 { v171 } else { v222 };
-            let v228 = if s167 { v172 } else { v223 };
+            v[225] = if s167 { v[169] } else { v[220] };
+            v[226] = if s167 { v[170] } else { v[221] };
+            v[227] = if s167 { v[171] } else { v[222] };
+            v[228] = if s167 { v[172] } else { v[223] };
             let s229: bool = s168 || s224;
-            let v230 = b.extract(v18, 64, Width::new(16));
+            v[230] = b.extract(v[18], 64, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v231 = rt::Fp::new(16).mul_add(b, v230, v226, v225);
-            let v232 = b.extract(v166, 80, Width::new(48));
-            let v233 = b.concat(v232, v231);
-            let v234 = b.extract(v166, 0, Width::new(64));
-            let v235 = b.concat(v233, v234);
-            let v236 = b.extract(v18, 80, Width::new(16));
+            v[231] = rt::Fp::new(16).mul_add(b, v[230], v[226], v[225]);
+            tab::run(b, &mut v, &T130);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v237 = rt::Fp::new(16).mul_add(b, v236, v228, v227);
-            let v238 = b.extract(v235, 96, Width::new(32));
-            let v239 = b.concat(v238, v237);
-            let v240 = b.extract(v235, 0, Width::new(80));
-            let v241 = b.concat(v239, v240);
+            v[237] = rt::Fp::new(16).mul_add(b, v[236], v[228], v[227]);
+            tab::run(b, &mut v, &T131);
             let s242: bool = s3 == 0x0u128;
             let s243: bool = s229 && s242;
-            let v244 = b.extract(v17, 96, Width::new(16));
-            let v245 = b.extract(v16, 96, Width::new(16));
-            let v246 = b.extract(v17, 112, Width::new(16));
-            let v247 = b.extract(v16, 96, Width::new(16));
+            tab::run(b, &mut v, &T132);
             let s248: bool = !s242;
             let s249: bool = s229 && s248;
             let s250: bool = s3 == 0x1u128;
             let s251: bool = s249 && s250;
-            let v252 = b.extract(v17, 112, Width::new(16));
-            let v253 = b.extract(v252, 15, Width::new(1));
-            let v254 = b.not(v253);
-            let v255 = b.extract(v252, 0, Width::new(15));
-            let v256 = b.concat(v254, v255);
-            let v257 = b.extract(v16, 112, Width::new(16));
-            let v258 = b.extract(v17, 96, Width::new(16));
-            let v259 = b.extract(v16, 112, Width::new(16));
+            tab::run(b, &mut v, &T133);
             let s260: bool = !s250;
             let s261: bool = s249 && s260;
             let s262: bool = s3 == 0x2u128;
             let s263: bool = s261 && s262;
-            let v264 = b.extract(v17, 96, Width::new(16));
-            let v265 = b.extract(v264, 15, Width::new(1));
-            let v266 = b.not(v265);
-            let v267 = b.extract(v264, 0, Width::new(15));
-            let v268 = b.concat(v266, v267);
-            let v269 = b.extract(v16, 96, Width::new(16));
-            let v270 = b.extract(v17, 112, Width::new(16));
-            let v271 = b.extract(v270, 15, Width::new(1));
-            let v272 = b.not(v271);
-            let v273 = b.extract(v270, 0, Width::new(15));
-            let v274 = b.concat(v272, v273);
-            let v275 = b.extract(v16, 96, Width::new(16));
+            tab::run(b, &mut v, &T134);
             let s276: bool = !s262;
             let s277: bool = s261 && s276;
             let s278: bool = s3 == 0x3u128;
             let s279: bool = s277 && s278;
-            let v280 = b.extract(v17, 112, Width::new(16));
-            let v281 = b.extract(v16, 112, Width::new(16));
-            let v282 = b.extract(v17, 96, Width::new(16));
-            let v283 = b.extract(v282, 15, Width::new(1));
-            let v284 = b.not(v283);
-            let v285 = b.extract(v282, 0, Width::new(15));
-            let v286 = b.concat(v284, v285);
-            let v287 = b.extract(v16, 112, Width::new(16));
-            let v290 = if s262 { v268 } else { v280 };
-            let v291 = if s262 { v269 } else { v281 };
-            let v292 = if s262 { v274 } else { v286 };
-            let v293 = if s262 { v275 } else { v287 };
+            tab::run(b, &mut v, &T135);
+            v[290] = if s262 { v[268] } else { v[280] };
+            v[291] = if s262 { v[269] } else { v[281] };
+            v[292] = if s262 { v[274] } else { v[286] };
+            v[293] = if s262 { v[275] } else { v[287] };
             let s294: bool = s263 || s279;
-            let v295 = if s250 { v256 } else { v290 };
-            let v296 = if s250 { v257 } else { v291 };
-            let v297 = if s250 { v258 } else { v292 };
-            let v298 = if s250 { v259 } else { v293 };
+            v[295] = if s250 { v[256] } else { v[290] };
+            v[296] = if s250 { v[257] } else { v[291] };
+            v[297] = if s250 { v[258] } else { v[292] };
+            v[298] = if s250 { v[259] } else { v[293] };
             let s299: bool = s251 || s294;
-            let v300 = if s242 { v244 } else { v295 };
-            let v301 = if s242 { v245 } else { v296 };
-            let v302 = if s242 { v246 } else { v297 };
-            let v303 = if s242 { v247 } else { v298 };
+            v[300] = if s242 { v[244] } else { v[295] };
+            v[301] = if s242 { v[245] } else { v[296] };
+            v[302] = if s242 { v[246] } else { v[297] };
+            v[303] = if s242 { v[247] } else { v[298] };
             let s304: bool = s243 || s299;
-            let v305 = b.extract(v18, 96, Width::new(16));
+            v[305] = b.extract(v[18], 96, Width::new(16));
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v306 = rt::Fp::new(16).mul_add(b, v305, v301, v300);
-            let v307 = b.extract(v241, 112, Width::new(16));
-            let v308 = b.concat(v307, v306);
-            let v309 = b.extract(v241, 0, Width::new(96));
-            let v310 = b.concat(v308, v309);
-            let v311 = b.extract(v18, 112, Width::new(16));
+            v[306] = rt::Fp::new(16).mul_add(b, v[305], v[301], v[300]);
+            tab::run(b, &mut v, &T136);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v312 = rt::Fp::new(16).mul_add(b, v311, v303, v302);
-            let v313 = b.extract(v310, 0, Width::new(112));
-            let v314 = b.concat(v312, v313);
+            v[312] = rt::Fp::new(16).mul_add(b, v[311], v[303], v[302]);
+            tab::run(b, &mut v, &T137);
             if s304 {
-                st.v_set(b, s8 as u32, v314, None);
+                st.v_set(b, s8 as u32, v[314], None);
             }
             Ok(())
         }
@@ -3128,157 +1920,91 @@ pub(super) fn FCMLA_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
             let s10: i128 = s4 as i128;
-            let v13 = st.v_read(b, s9 as u32, 128);
-            let v14 = st.v_read(b, s10 as u32, 128);
-            let v15 = st.v_read(b, s8 as u32, 128);
+            v[13] = st.v_read(b, s9 as u32, 128);
+            v[14] = st.v_read(b, s10 as u32, 128);
+            v[15] = st.v_read(b, s8 as u32, 128);
             let s16: bool = s3 == 0x0u128;
             let s17: bool = s7 && s16;
-            let v18 = b.extract(v14, 0, Width::new(32));
-            let v19 = b.extract(v13, 0, Width::new(32));
-            let v20 = b.extract(v14, 32, Width::new(32));
-            let v21 = b.extract(v13, 0, Width::new(32));
+            tab::run(b, &mut v, &T116);
             let s22: bool = !s16;
             let s23: bool = s7 && s22;
             let s24: bool = s3 == 0x1u128;
             let s25: bool = s23 && s24;
-            let v26 = b.extract(v14, 32, Width::new(32));
-            let v27 = b.extract(v26, 31, Width::new(1));
-            let v28 = b.not(v27);
-            let v29 = b.extract(v26, 0, Width::new(31));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v13, 32, Width::new(32));
-            let v32 = b.extract(v14, 0, Width::new(32));
-            let v33 = b.extract(v13, 32, Width::new(32));
+            tab::run(b, &mut v, &T117);
             let s34: bool = !s24;
             let s35: bool = s23 && s34;
             let s36: bool = s3 == 0x2u128;
             let s37: bool = s35 && s36;
-            let v38 = b.extract(v14, 0, Width::new(32));
-            let v39 = b.extract(v38, 31, Width::new(1));
-            let v40 = b.not(v39);
-            let v41 = b.extract(v38, 0, Width::new(31));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v13, 0, Width::new(32));
-            let v44 = b.extract(v14, 32, Width::new(32));
-            let v45 = b.extract(v44, 31, Width::new(1));
-            let v46 = b.not(v45);
-            let v47 = b.extract(v44, 0, Width::new(31));
-            let v48 = b.concat(v46, v47);
-            let v49 = b.extract(v13, 0, Width::new(32));
+            tab::run(b, &mut v, &T118);
             let s50: bool = !s36;
             let s51: bool = s35 && s50;
             let s52: bool = s3 == 0x3u128;
             let s53: bool = s51 && s52;
-            let v54 = b.extract(v14, 32, Width::new(32));
-            let v55 = b.extract(v13, 32, Width::new(32));
-            let v56 = b.extract(v14, 0, Width::new(32));
-            let v57 = b.extract(v56, 31, Width::new(1));
-            let v58 = b.not(v57);
-            let v59 = b.extract(v56, 0, Width::new(31));
-            let v60 = b.concat(v58, v59);
-            let v61 = b.extract(v13, 32, Width::new(32));
-            let v64 = if s36 { v42 } else { v54 };
-            let v65 = if s36 { v43 } else { v55 };
-            let v66 = if s36 { v48 } else { v60 };
-            let v67 = if s36 { v49 } else { v61 };
+            tab::run(b, &mut v, &T119);
+            v[64] = if s36 { v[42] } else { v[54] };
+            v[65] = if s36 { v[43] } else { v[55] };
+            v[66] = if s36 { v[48] } else { v[60] };
+            v[67] = if s36 { v[49] } else { v[61] };
             let s68: bool = s37 || s53;
-            let v69 = if s24 { v30 } else { v64 };
-            let v70 = if s24 { v31 } else { v65 };
-            let v71 = if s24 { v32 } else { v66 };
-            let v72 = if s24 { v33 } else { v67 };
+            v[69] = if s24 { v[30] } else { v[64] };
+            v[70] = if s24 { v[31] } else { v[65] };
+            v[71] = if s24 { v[32] } else { v[66] };
+            v[72] = if s24 { v[33] } else { v[67] };
             let s73: bool = s25 || s68;
-            let v74 = if s16 { v18 } else { v69 };
-            let v75 = if s16 { v19 } else { v70 };
-            let v76 = if s16 { v20 } else { v71 };
-            let v77 = if s16 { v21 } else { v72 };
+            v[74] = if s16 { v[18] } else { v[69] };
+            v[75] = if s16 { v[19] } else { v[70] };
+            v[76] = if s16 { v[20] } else { v[71] };
+            v[77] = if s16 { v[21] } else { v[72] };
             let s78: bool = s17 || s73;
-            let v79 = b.extract(v15, 0, Width::new(32));
+            v[79] = b.extract(v[15], 0, Width::new(32));
             st.assume_default_fpcr();
-            let v80 = rt::Fp::new(32).mul_add(b, v79, v75, v74);
-            let v81 = b.konst(Width::new(96), 0x0);
-            let v82 = b.concat(v81, v80);
-            let v83 = b.extract(v15, 32, Width::new(32));
+            v[80] = rt::Fp::new(32).mul_add(b, v[79], v[75], v[74]);
+            tab::run(b, &mut v, &T138);
             st.assume_default_fpcr();
-            let v84 = rt::Fp::new(32).mul_add(b, v83, v77, v76);
-            let v85 = b.extract(v82, 64, Width::new(64));
-            let v86 = b.concat(v85, v84);
-            let v87 = b.extract(v82, 0, Width::new(32));
-            let v88 = b.concat(v86, v87);
+            v[84] = rt::Fp::new(32).mul_add(b, v[83], v[77], v[76]);
+            tab::run(b, &mut v, &T139);
             let s89: bool = s3 == 0x0u128;
             let s90: bool = s78 && s89;
-            let v91 = b.extract(v14, 64, Width::new(32));
-            let v92 = b.extract(v13, 64, Width::new(32));
-            let v93 = b.extract(v14, 96, Width::new(32));
-            let v94 = b.extract(v13, 64, Width::new(32));
+            tab::run(b, &mut v, &T140);
             let s95: bool = !s89;
             let s96: bool = s78 && s95;
             let s97: bool = s3 == 0x1u128;
             let s98: bool = s96 && s97;
-            let v99 = b.extract(v14, 96, Width::new(32));
-            let v100 = b.extract(v99, 31, Width::new(1));
-            let v101 = b.not(v100);
-            let v102 = b.extract(v99, 0, Width::new(31));
-            let v103 = b.concat(v101, v102);
-            let v104 = b.extract(v13, 96, Width::new(32));
-            let v105 = b.extract(v14, 64, Width::new(32));
-            let v106 = b.extract(v13, 96, Width::new(32));
+            tab::run(b, &mut v, &T141);
             let s107: bool = !s97;
             let s108: bool = s96 && s107;
             let s109: bool = s3 == 0x2u128;
             let s110: bool = s108 && s109;
-            let v111 = b.extract(v14, 64, Width::new(32));
-            let v112 = b.extract(v111, 31, Width::new(1));
-            let v113 = b.not(v112);
-            let v114 = b.extract(v111, 0, Width::new(31));
-            let v115 = b.concat(v113, v114);
-            let v116 = b.extract(v13, 64, Width::new(32));
-            let v117 = b.extract(v14, 96, Width::new(32));
-            let v118 = b.extract(v117, 31, Width::new(1));
-            let v119 = b.not(v118);
-            let v120 = b.extract(v117, 0, Width::new(31));
-            let v121 = b.concat(v119, v120);
-            let v122 = b.extract(v13, 64, Width::new(32));
+            tab::run(b, &mut v, &T142);
             let s123: bool = !s109;
             let s124: bool = s108 && s123;
             let s125: bool = s3 == 0x3u128;
             let s126: bool = s124 && s125;
-            let v127 = b.extract(v14, 96, Width::new(32));
-            let v128 = b.extract(v13, 96, Width::new(32));
-            let v129 = b.extract(v14, 64, Width::new(32));
-            let v130 = b.extract(v129, 31, Width::new(1));
-            let v131 = b.not(v130);
-            let v132 = b.extract(v129, 0, Width::new(31));
-            let v133 = b.concat(v131, v132);
-            let v134 = b.extract(v13, 96, Width::new(32));
-            let v137 = if s109 { v115 } else { v127 };
-            let v138 = if s109 { v116 } else { v128 };
-            let v139 = if s109 { v121 } else { v133 };
-            let v140 = if s109 { v122 } else { v134 };
+            tab::run(b, &mut v, &T143);
+            v[137] = if s109 { v[115] } else { v[127] };
+            v[138] = if s109 { v[116] } else { v[128] };
+            v[139] = if s109 { v[121] } else { v[133] };
+            v[140] = if s109 { v[122] } else { v[134] };
             let s141: bool = s110 || s126;
-            let v142 = if s97 { v103 } else { v137 };
-            let v143 = if s97 { v104 } else { v138 };
-            let v144 = if s97 { v105 } else { v139 };
-            let v145 = if s97 { v106 } else { v140 };
+            v[142] = if s97 { v[103] } else { v[137] };
+            v[143] = if s97 { v[104] } else { v[138] };
+            v[144] = if s97 { v[105] } else { v[139] };
+            v[145] = if s97 { v[106] } else { v[140] };
             let s146: bool = s98 || s141;
-            let v147 = if s89 { v91 } else { v142 };
-            let v148 = if s89 { v92 } else { v143 };
-            let v149 = if s89 { v93 } else { v144 };
-            let v150 = if s89 { v94 } else { v145 };
+            v[147] = if s89 { v[91] } else { v[142] };
+            v[148] = if s89 { v[92] } else { v[143] };
+            v[149] = if s89 { v[93] } else { v[144] };
+            v[150] = if s89 { v[94] } else { v[145] };
             let s151: bool = s90 || s146;
-            let v152 = b.extract(v15, 64, Width::new(32));
+            v[152] = b.extract(v[15], 64, Width::new(32));
             st.assume_default_fpcr();
-            let v153 = rt::Fp::new(32).mul_add(b, v152, v148, v147);
-            let v154 = b.extract(v88, 96, Width::new(32));
-            let v155 = b.concat(v154, v153);
-            let v156 = b.extract(v88, 0, Width::new(64));
-            let v157 = b.concat(v155, v156);
-            let v158 = b.extract(v15, 96, Width::new(32));
+            v[153] = rt::Fp::new(32).mul_add(b, v[152], v[148], v[147]);
+            tab::run(b, &mut v, &T144);
             st.assume_default_fpcr();
-            let v159 = rt::Fp::new(32).mul_add(b, v158, v150, v149);
-            let v160 = b.extract(v157, 0, Width::new(96));
-            let v161 = b.concat(v159, v160);
+            v[159] = rt::Fp::new(32).mul_add(b, v[158], v[150], v[149]);
+            tab::run(b, &mut v, &T145);
             if s151 {
-                st.v_set(b, s8 as u32, v161, None);
+                st.v_set(b, s8 as u32, v[161], None);
             }
             Ok(())
         }
@@ -3296,82 +2022,51 @@ pub(super) fn FCMLA_asimdsame2_C(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
             let s10: i128 = s4 as i128;
-            let v13 = st.v_read(b, s9 as u32, 128);
-            let v14 = st.v_read(b, s10 as u32, 128);
-            let v15 = st.v_read(b, s8 as u32, 128);
+            v[13] = st.v_read(b, s9 as u32, 128);
+            v[14] = st.v_read(b, s10 as u32, 128);
+            v[15] = st.v_read(b, s8 as u32, 128);
             let s16: bool = s3 == 0x0u128;
             let s17: bool = s7 && s16;
-            let v18 = b.extract(v14, 0, Width::new(64));
-            let v19 = b.extract(v13, 0, Width::new(64));
-            let v20 = b.extract(v14, 64, Width::new(64));
-            let v21 = b.extract(v13, 0, Width::new(64));
+            tab::run(b, &mut v, &T146);
             let s22: bool = !s16;
             let s23: bool = s7 && s22;
             let s24: bool = s3 == 0x1u128;
             let s25: bool = s23 && s24;
-            let v26 = b.extract(v14, 64, Width::new(64));
-            let v27 = b.extract(v26, 63, Width::new(1));
-            let v28 = b.not(v27);
-            let v29 = b.extract(v26, 0, Width::new(63));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v13, 64, Width::new(64));
-            let v32 = b.extract(v14, 0, Width::new(64));
-            let v33 = b.extract(v13, 64, Width::new(64));
+            tab::run(b, &mut v, &T147);
             let s34: bool = !s24;
             let s35: bool = s23 && s34;
             let s36: bool = s3 == 0x2u128;
             let s37: bool = s35 && s36;
-            let v38 = b.extract(v14, 0, Width::new(64));
-            let v39 = b.extract(v38, 63, Width::new(1));
-            let v40 = b.not(v39);
-            let v41 = b.extract(v38, 0, Width::new(63));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v13, 0, Width::new(64));
-            let v44 = b.extract(v14, 64, Width::new(64));
-            let v45 = b.extract(v44, 63, Width::new(1));
-            let v46 = b.not(v45);
-            let v47 = b.extract(v44, 0, Width::new(63));
-            let v48 = b.concat(v46, v47);
-            let v49 = b.extract(v13, 0, Width::new(64));
+            tab::run(b, &mut v, &T148);
             let s50: bool = !s36;
             let s51: bool = s35 && s50;
             let s52: bool = s3 == 0x3u128;
             let s53: bool = s51 && s52;
-            let v54 = b.extract(v14, 64, Width::new(64));
-            let v55 = b.extract(v13, 64, Width::new(64));
-            let v56 = b.extract(v14, 0, Width::new(64));
-            let v57 = b.extract(v56, 63, Width::new(1));
-            let v58 = b.not(v57);
-            let v59 = b.extract(v56, 0, Width::new(63));
-            let v60 = b.concat(v58, v59);
-            let v61 = b.extract(v13, 64, Width::new(64));
-            let v64 = if s36 { v42 } else { v54 };
-            let v65 = if s36 { v43 } else { v55 };
-            let v66 = if s36 { v48 } else { v60 };
-            let v67 = if s36 { v49 } else { v61 };
+            tab::run(b, &mut v, &T149);
+            v[64] = if s36 { v[42] } else { v[54] };
+            v[65] = if s36 { v[43] } else { v[55] };
+            v[66] = if s36 { v[48] } else { v[60] };
+            v[67] = if s36 { v[49] } else { v[61] };
             let s68: bool = s37 || s53;
-            let v69 = if s24 { v30 } else { v64 };
-            let v70 = if s24 { v31 } else { v65 };
-            let v71 = if s24 { v32 } else { v66 };
-            let v72 = if s24 { v33 } else { v67 };
+            v[69] = if s24 { v[30] } else { v[64] };
+            v[70] = if s24 { v[31] } else { v[65] };
+            v[71] = if s24 { v[32] } else { v[66] };
+            v[72] = if s24 { v[33] } else { v[67] };
             let s73: bool = s25 || s68;
-            let v74 = if s16 { v18 } else { v69 };
-            let v75 = if s16 { v19 } else { v70 };
-            let v76 = if s16 { v20 } else { v71 };
-            let v77 = if s16 { v21 } else { v72 };
+            v[74] = if s16 { v[18] } else { v[69] };
+            v[75] = if s16 { v[19] } else { v[70] };
+            v[76] = if s16 { v[20] } else { v[71] };
+            v[77] = if s16 { v[21] } else { v[72] };
             let s78: bool = s17 || s73;
-            let v79 = b.extract(v15, 0, Width::new(64));
+            v[79] = b.extract(v[15], 0, Width::new(64));
             st.assume_default_fpcr();
-            let v80 = rt::Fp::new(64).mul_add(b, v79, v75, v74);
-            let v81 = b.konst(Width::new(64), 0x0);
-            let v82 = b.concat(v81, v80);
-            let v83 = b.extract(v15, 64, Width::new(64));
+            v[80] = rt::Fp::new(64).mul_add(b, v[79], v[75], v[74]);
+            tab::run(b, &mut v, &T150);
             st.assume_default_fpcr();
-            let v84 = rt::Fp::new(64).mul_add(b, v83, v77, v76);
-            let v85 = b.extract(v82, 0, Width::new(64));
-            let v86 = b.concat(v84, v85);
+            v[84] = rt::Fp::new(64).mul_add(b, v[83], v[77], v[76]);
+            tab::run(b, &mut v, &T151);
             if s78 {
-                st.v_set(b, s8 as u32, v86, None);
+                st.v_set(b, s8 as u32, v[86], None);
             }
             Ok(())
         }
@@ -3389,6 +2084,7 @@ pub(super) fn FDIV_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FDIV_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3406,42 +2102,27 @@ pub(super) fn FDIV_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Div, v12, v13);
-            let v15 = b.konst(Width::new(48), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Div, v[12], v[13]);
+            tab::run(b, &mut v, &T152);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Div, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(32));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Div, v[17], v[18]);
+            tab::run(b, &mut v, &T153);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Div, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(16));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Div, v[24], v[25]);
+            tab::run(b, &mut v, &T154);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Div, v31, v32);
-            let v34 = b.extract(v30, 0, Width::new(48));
-            let v35 = b.concat(v33, v34);
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Div, v[31], v[32]);
+            tab::run(b, &mut v, &T155);
             if s6 {
-                st.v_set(b, s7 as u32, v35, None);
+                st.v_set(b, s7 as u32, v[35], None);
             }
             Ok(())
         }
@@ -3458,78 +2139,43 @@ pub(super) fn FDIV_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Div, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Div, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Div, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Div, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Div, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Div, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Div, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Div, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v40 = rt::Fp::new(16).bin(b, FpOp::Div, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).bin(b, FpOp::Div, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v47 = rt::Fp::new(16).bin(b, FpOp::Div, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).bin(b, FpOp::Div, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).bin(b, FpOp::Div, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).bin(b, FpOp::Div, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v61 = rt::Fp::new(16).bin(b, FpOp::Div, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).bin(b, FpOp::Div, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -3547,6 +2193,7 @@ pub(super) fn FMAXNMP_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMAXNMP_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3564,39 +2211,23 @@ pub(super) fn FMAXNMP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.concat(v11, v10);
-            let v13 = b.extract(v12, 0, Width::new(16));
-            let v14 = b.extract(v12, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T35);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).max_num(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v12, 32, Width::new(16));
-            let v19 = b.extract(v12, 48, Width::new(16));
+            v[15] = rt::Fp::new(16).max_num(b, v[13], v[14]);
+            tab::run(b, &mut v, &T36);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).max_num(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v12, 64, Width::new(16));
-            let v26 = b.extract(v12, 80, Width::new(16));
+            v[20] = rt::Fp::new(16).max_num(b, v[18], v[19]);
+            tab::run(b, &mut v, &T37);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).max_num(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v12, 96, Width::new(16));
-            let v33 = b.extract(v12, 112, Width::new(16));
+            v[27] = rt::Fp::new(16).max_num(b, v[25], v[26]);
+            tab::run(b, &mut v, &T38);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).max_num(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).max_num(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -3613,70 +2244,35 @@ pub(super) fn FMAXNMP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v10, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T40);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).max_num(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 32, Width::new(16));
-            let v18 = b.extract(v10, 48, Width::new(16));
+            v[14] = rt::Fp::new(16).max_num(b, v[12], v[13]);
+            tab::run(b, &mut v, &T41);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).max_num(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 64, Width::new(16));
-            let v25 = b.extract(v10, 80, Width::new(16));
+            v[19] = rt::Fp::new(16).max_num(b, v[17], v[18]);
+            tab::run(b, &mut v, &T42);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).max_num(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 96, Width::new(16));
-            let v32 = b.extract(v10, 112, Width::new(16));
+            v[26] = rt::Fp::new(16).max_num(b, v[24], v[25]);
+            tab::run(b, &mut v, &T43);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).max_num(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v11, 0, Width::new(16));
-            let v39 = b.extract(v11, 16, Width::new(16));
+            v[33] = rt::Fp::new(16).max_num(b, v[31], v[32]);
+            tab::run(b, &mut v, &T44);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).max_num(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v11, 48, Width::new(16));
+            v[40] = rt::Fp::new(16).max_num(b, v[38], v[39]);
+            tab::run(b, &mut v, &T45);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).max_num(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v11, 64, Width::new(16));
-            let v53 = b.extract(v11, 80, Width::new(16));
+            v[47] = rt::Fp::new(16).max_num(b, v[45], v[46]);
+            tab::run(b, &mut v, &T46);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).max_num(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v11, 96, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).max_num(b, v[52], v[53]);
+            tab::run(b, &mut v, &T47);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).max_num(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).max_num(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -3694,6 +2290,7 @@ pub(super) fn FMAXNM_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMAXNM_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3711,38 +2308,23 @@ pub(super) fn FMAXNM_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T49);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).max_num(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v10, 16, Width::new(16));
-            let v19 = b.extract(v11, 16, Width::new(16));
+            v[15] = rt::Fp::new(16).max_num(b, v[13], v[14]);
+            tab::run(b, &mut v, &T50);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).max_num(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v10, 32, Width::new(16));
-            let v26 = b.extract(v11, 32, Width::new(16));
+            v[20] = rt::Fp::new(16).max_num(b, v[18], v[19]);
+            tab::run(b, &mut v, &T51);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).max_num(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 48, Width::new(16));
-            let v33 = b.extract(v11, 48, Width::new(16));
+            v[27] = rt::Fp::new(16).max_num(b, v[25], v[26]);
+            tab::run(b, &mut v, &T52);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).max_num(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).max_num(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -3759,70 +2341,35 @@ pub(super) fn FMAXNM_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).max_num(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).max_num(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).max_num(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).max_num(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).max_num(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).max_num(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).max_num(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).max_num(b, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).max_num(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).max_num(b, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).max_num(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).max_num(b, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).max_num(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).max_num(b, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).max_num(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).max_num(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -3840,6 +2387,7 @@ pub(super) fn FMAXP_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMAXP_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3857,39 +2405,23 @@ pub(super) fn FMAXP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.concat(v11, v10);
-            let v13 = b.extract(v12, 0, Width::new(16));
-            let v14 = b.extract(v12, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T35);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).max(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v12, 32, Width::new(16));
-            let v19 = b.extract(v12, 48, Width::new(16));
+            v[15] = rt::Fp::new(16).max(b, v[13], v[14]);
+            tab::run(b, &mut v, &T36);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).max(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v12, 64, Width::new(16));
-            let v26 = b.extract(v12, 80, Width::new(16));
+            v[20] = rt::Fp::new(16).max(b, v[18], v[19]);
+            tab::run(b, &mut v, &T37);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).max(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v12, 96, Width::new(16));
-            let v33 = b.extract(v12, 112, Width::new(16));
+            v[27] = rt::Fp::new(16).max(b, v[25], v[26]);
+            tab::run(b, &mut v, &T38);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).max(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).max(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -3906,70 +2438,35 @@ pub(super) fn FMAXP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v10, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T40);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).max(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 32, Width::new(16));
-            let v18 = b.extract(v10, 48, Width::new(16));
+            v[14] = rt::Fp::new(16).max(b, v[12], v[13]);
+            tab::run(b, &mut v, &T41);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).max(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 64, Width::new(16));
-            let v25 = b.extract(v10, 80, Width::new(16));
+            v[19] = rt::Fp::new(16).max(b, v[17], v[18]);
+            tab::run(b, &mut v, &T42);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).max(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 96, Width::new(16));
-            let v32 = b.extract(v10, 112, Width::new(16));
+            v[26] = rt::Fp::new(16).max(b, v[24], v[25]);
+            tab::run(b, &mut v, &T43);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).max(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v11, 0, Width::new(16));
-            let v39 = b.extract(v11, 16, Width::new(16));
+            v[33] = rt::Fp::new(16).max(b, v[31], v[32]);
+            tab::run(b, &mut v, &T44);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).max(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v11, 48, Width::new(16));
+            v[40] = rt::Fp::new(16).max(b, v[38], v[39]);
+            tab::run(b, &mut v, &T45);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).max(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v11, 64, Width::new(16));
-            let v53 = b.extract(v11, 80, Width::new(16));
+            v[47] = rt::Fp::new(16).max(b, v[45], v[46]);
+            tab::run(b, &mut v, &T46);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).max(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v11, 96, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).max(b, v[52], v[53]);
+            tab::run(b, &mut v, &T47);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).max(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).max(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -3987,6 +2484,7 @@ pub(super) fn FMAX_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMAX_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4004,38 +2502,23 @@ pub(super) fn FMAX_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T49);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).max(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v10, 16, Width::new(16));
-            let v19 = b.extract(v11, 16, Width::new(16));
+            v[15] = rt::Fp::new(16).max(b, v[13], v[14]);
+            tab::run(b, &mut v, &T50);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).max(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v10, 32, Width::new(16));
-            let v26 = b.extract(v11, 32, Width::new(16));
+            v[20] = rt::Fp::new(16).max(b, v[18], v[19]);
+            tab::run(b, &mut v, &T51);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).max(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 48, Width::new(16));
-            let v33 = b.extract(v11, 48, Width::new(16));
+            v[27] = rt::Fp::new(16).max(b, v[25], v[26]);
+            tab::run(b, &mut v, &T52);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).max(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).max(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -4052,70 +2535,35 @@ pub(super) fn FMAX_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).max(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).max(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).max(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).max(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).max(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).max(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).max(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).max(b, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).max(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).max(b, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).max(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).max(b, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).max(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).max(b, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).max(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).max(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -4133,6 +2581,7 @@ pub(super) fn FMINNMP_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMINNMP_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4150,39 +2599,23 @@ pub(super) fn FMINNMP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.concat(v11, v10);
-            let v13 = b.extract(v12, 0, Width::new(16));
-            let v14 = b.extract(v12, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T35);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).min_num(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v12, 32, Width::new(16));
-            let v19 = b.extract(v12, 48, Width::new(16));
+            v[15] = rt::Fp::new(16).min_num(b, v[13], v[14]);
+            tab::run(b, &mut v, &T36);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).min_num(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v12, 64, Width::new(16));
-            let v26 = b.extract(v12, 80, Width::new(16));
+            v[20] = rt::Fp::new(16).min_num(b, v[18], v[19]);
+            tab::run(b, &mut v, &T37);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).min_num(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v12, 96, Width::new(16));
-            let v33 = b.extract(v12, 112, Width::new(16));
+            v[27] = rt::Fp::new(16).min_num(b, v[25], v[26]);
+            tab::run(b, &mut v, &T38);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).min_num(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).min_num(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -4199,70 +2632,35 @@ pub(super) fn FMINNMP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v10, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T40);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).min_num(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 32, Width::new(16));
-            let v18 = b.extract(v10, 48, Width::new(16));
+            v[14] = rt::Fp::new(16).min_num(b, v[12], v[13]);
+            tab::run(b, &mut v, &T41);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).min_num(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 64, Width::new(16));
-            let v25 = b.extract(v10, 80, Width::new(16));
+            v[19] = rt::Fp::new(16).min_num(b, v[17], v[18]);
+            tab::run(b, &mut v, &T42);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).min_num(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 96, Width::new(16));
-            let v32 = b.extract(v10, 112, Width::new(16));
+            v[26] = rt::Fp::new(16).min_num(b, v[24], v[25]);
+            tab::run(b, &mut v, &T43);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).min_num(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v11, 0, Width::new(16));
-            let v39 = b.extract(v11, 16, Width::new(16));
+            v[33] = rt::Fp::new(16).min_num(b, v[31], v[32]);
+            tab::run(b, &mut v, &T44);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).min_num(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v11, 48, Width::new(16));
+            v[40] = rt::Fp::new(16).min_num(b, v[38], v[39]);
+            tab::run(b, &mut v, &T45);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).min_num(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v11, 64, Width::new(16));
-            let v53 = b.extract(v11, 80, Width::new(16));
+            v[47] = rt::Fp::new(16).min_num(b, v[45], v[46]);
+            tab::run(b, &mut v, &T46);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).min_num(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v11, 96, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).min_num(b, v[52], v[53]);
+            tab::run(b, &mut v, &T47);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).min_num(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).min_num(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -4280,6 +2678,7 @@ pub(super) fn FMINNM_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMINNM_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4297,38 +2696,23 @@ pub(super) fn FMINNM_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T49);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).min_num(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v10, 16, Width::new(16));
-            let v19 = b.extract(v11, 16, Width::new(16));
+            v[15] = rt::Fp::new(16).min_num(b, v[13], v[14]);
+            tab::run(b, &mut v, &T50);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).min_num(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v10, 32, Width::new(16));
-            let v26 = b.extract(v11, 32, Width::new(16));
+            v[20] = rt::Fp::new(16).min_num(b, v[18], v[19]);
+            tab::run(b, &mut v, &T51);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).min_num(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 48, Width::new(16));
-            let v33 = b.extract(v11, 48, Width::new(16));
+            v[27] = rt::Fp::new(16).min_num(b, v[25], v[26]);
+            tab::run(b, &mut v, &T52);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).min_num(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).min_num(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -4345,70 +2729,35 @@ pub(super) fn FMINNM_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).min_num(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).min_num(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).min_num(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).min_num(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).min_num(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).min_num(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).min_num(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).min_num(b, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).min_num(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).min_num(b, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).min_num(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).min_num(b, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).min_num(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).min_num(b, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).min_num(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).min_num(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -4426,6 +2775,7 @@ pub(super) fn FMINP_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMINP_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4443,39 +2793,23 @@ pub(super) fn FMINP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.concat(v11, v10);
-            let v13 = b.extract(v12, 0, Width::new(16));
-            let v14 = b.extract(v12, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T35);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).min(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v12, 32, Width::new(16));
-            let v19 = b.extract(v12, 48, Width::new(16));
+            v[15] = rt::Fp::new(16).min(b, v[13], v[14]);
+            tab::run(b, &mut v, &T36);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).min(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v12, 64, Width::new(16));
-            let v26 = b.extract(v12, 80, Width::new(16));
+            v[20] = rt::Fp::new(16).min(b, v[18], v[19]);
+            tab::run(b, &mut v, &T37);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).min(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v12, 96, Width::new(16));
-            let v33 = b.extract(v12, 112, Width::new(16));
+            v[27] = rt::Fp::new(16).min(b, v[25], v[26]);
+            tab::run(b, &mut v, &T38);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).min(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).min(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -4492,70 +2826,35 @@ pub(super) fn FMINP_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v10, 16, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T40);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).min(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 32, Width::new(16));
-            let v18 = b.extract(v10, 48, Width::new(16));
+            v[14] = rt::Fp::new(16).min(b, v[12], v[13]);
+            tab::run(b, &mut v, &T41);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).min(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 64, Width::new(16));
-            let v25 = b.extract(v10, 80, Width::new(16));
+            v[19] = rt::Fp::new(16).min(b, v[17], v[18]);
+            tab::run(b, &mut v, &T42);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).min(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 96, Width::new(16));
-            let v32 = b.extract(v10, 112, Width::new(16));
+            v[26] = rt::Fp::new(16).min(b, v[24], v[25]);
+            tab::run(b, &mut v, &T43);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).min(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v11, 0, Width::new(16));
-            let v39 = b.extract(v11, 16, Width::new(16));
+            v[33] = rt::Fp::new(16).min(b, v[31], v[32]);
+            tab::run(b, &mut v, &T44);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).min(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v11, 32, Width::new(16));
-            let v46 = b.extract(v11, 48, Width::new(16));
+            v[40] = rt::Fp::new(16).min(b, v[38], v[39]);
+            tab::run(b, &mut v, &T45);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).min(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v11, 64, Width::new(16));
-            let v53 = b.extract(v11, 80, Width::new(16));
+            v[47] = rt::Fp::new(16).min(b, v[45], v[46]);
+            tab::run(b, &mut v, &T46);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).min(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v11, 96, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).min(b, v[52], v[53]);
+            tab::run(b, &mut v, &T47);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).min(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).min(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -4573,6 +2872,7 @@ pub(super) fn FMIN_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMIN_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4590,38 +2890,23 @@ pub(super) fn FMIN_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T49);
             st.assume_default_fpcr();
-            let v15 = rt::Fp::new(16).min(b, v13, v14);
-            let v16 = b.konst(Width::new(48), 0x0);
-            let v17 = b.concat(v16, v15);
-            let v18 = b.extract(v10, 16, Width::new(16));
-            let v19 = b.extract(v11, 16, Width::new(16));
+            v[15] = rt::Fp::new(16).min(b, v[13], v[14]);
+            tab::run(b, &mut v, &T50);
             st.assume_default_fpcr();
-            let v20 = rt::Fp::new(16).min(b, v18, v19);
-            let v21 = b.extract(v17, 32, Width::new(32));
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v17, 0, Width::new(16));
-            let v24 = b.concat(v22, v23);
-            let v25 = b.extract(v10, 32, Width::new(16));
-            let v26 = b.extract(v11, 32, Width::new(16));
+            v[20] = rt::Fp::new(16).min(b, v[18], v[19]);
+            tab::run(b, &mut v, &T51);
             st.assume_default_fpcr();
-            let v27 = rt::Fp::new(16).min(b, v25, v26);
-            let v28 = b.extract(v24, 48, Width::new(16));
-            let v29 = b.concat(v28, v27);
-            let v30 = b.extract(v24, 0, Width::new(32));
-            let v31 = b.concat(v29, v30);
-            let v32 = b.extract(v10, 48, Width::new(16));
-            let v33 = b.extract(v11, 48, Width::new(16));
+            v[27] = rt::Fp::new(16).min(b, v[25], v[26]);
+            tab::run(b, &mut v, &T52);
             st.assume_default_fpcr();
-            let v34 = rt::Fp::new(16).min(b, v32, v33);
-            let v35 = b.extract(v31, 0, Width::new(48));
-            let v36 = b.concat(v34, v35);
+            v[34] = rt::Fp::new(16).min(b, v[32], v[33]);
+            tab::run(b, &mut v, &T39);
             if s6 {
-                st.v_set(b, s7 as u32, v36, None);
+                st.v_set(b, s7 as u32, v[36], None);
             }
             Ok(())
         }
@@ -4638,70 +2923,35 @@ pub(super) fn FMIN_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
-            let v14 = rt::Fp::new(16).min(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).min(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
-            let v19 = rt::Fp::new(16).min(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).min(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
-            let v26 = rt::Fp::new(16).min(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).min(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
-            let v33 = rt::Fp::new(16).min(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).min(b, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
-            let v40 = rt::Fp::new(16).min(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).min(b, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
-            let v47 = rt::Fp::new(16).min(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).min(b, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
-            let v54 = rt::Fp::new(16).min(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).min(b, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
-            let v61 = rt::Fp::new(16).min(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).min(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -4719,6 +2969,7 @@ pub(super) fn FMLA_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 73];
     const ENC: Encoding = Encoding::FMLA_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4736,47 +2987,28 @@ pub(super) fn FMLA_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
-            let v15 = b.extract(v12, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T156);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v16 = rt::Fp::new(16).mul_add(b, v15, v13, v14);
-            let v17 = b.konst(Width::new(48), 0x0);
-            let v18 = b.concat(v17, v16);
-            let v19 = b.extract(v10, 16, Width::new(16));
-            let v20 = b.extract(v11, 16, Width::new(16));
-            let v21 = b.extract(v12, 16, Width::new(16));
+            v[16] = rt::Fp::new(16).mul_add(b, v[15], v[13], v[14]);
+            tab::run(b, &mut v, &T157);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v22 = rt::Fp::new(16).mul_add(b, v21, v19, v20);
-            let v23 = b.extract(v18, 32, Width::new(32));
-            let v24 = b.concat(v23, v22);
-            let v25 = b.extract(v18, 0, Width::new(16));
-            let v26 = b.concat(v24, v25);
-            let v27 = b.extract(v10, 32, Width::new(16));
-            let v28 = b.extract(v11, 32, Width::new(16));
-            let v29 = b.extract(v12, 32, Width::new(16));
+            v[22] = rt::Fp::new(16).mul_add(b, v[21], v[19], v[20]);
+            tab::run(b, &mut v, &T158);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v30 = rt::Fp::new(16).mul_add(b, v29, v27, v28);
-            let v31 = b.extract(v26, 48, Width::new(16));
-            let v32 = b.concat(v31, v30);
-            let v33 = b.extract(v26, 0, Width::new(32));
-            let v34 = b.concat(v32, v33);
-            let v35 = b.extract(v10, 48, Width::new(16));
-            let v36 = b.extract(v11, 48, Width::new(16));
-            let v37 = b.extract(v12, 48, Width::new(16));
+            v[30] = rt::Fp::new(16).mul_add(b, v[29], v[27], v[28]);
+            tab::run(b, &mut v, &T159);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v38 = rt::Fp::new(16).mul_add(b, v37, v35, v36);
-            let v39 = b.extract(v34, 0, Width::new(48));
-            let v40 = b.concat(v38, v39);
+            v[38] = rt::Fp::new(16).mul_add(b, v[37], v[35], v[36]);
+            tab::run(b, &mut v, &T160);
             if s6 {
-                st.v_set(b, s7 as u32, v40, None);
+                st.v_set(b, s7 as u32, v[40], None);
             }
             Ok(())
         }
@@ -4793,87 +3025,44 @@ pub(super) fn FMLA_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
-            let v15 = b.extract(v12, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T156);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v16 = rt::Fp::new(16).mul_add(b, v15, v13, v14);
-            let v17 = b.konst(Width::new(112), 0x0);
-            let v18 = b.concat(v17, v16);
-            let v19 = b.extract(v10, 16, Width::new(16));
-            let v20 = b.extract(v11, 16, Width::new(16));
-            let v21 = b.extract(v12, 16, Width::new(16));
+            v[16] = rt::Fp::new(16).mul_add(b, v[15], v[13], v[14]);
+            tab::run(b, &mut v, &T161);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v22 = rt::Fp::new(16).mul_add(b, v21, v19, v20);
-            let v23 = b.extract(v18, 32, Width::new(96));
-            let v24 = b.concat(v23, v22);
-            let v25 = b.extract(v18, 0, Width::new(16));
-            let v26 = b.concat(v24, v25);
-            let v27 = b.extract(v10, 32, Width::new(16));
-            let v28 = b.extract(v11, 32, Width::new(16));
-            let v29 = b.extract(v12, 32, Width::new(16));
+            v[22] = rt::Fp::new(16).mul_add(b, v[21], v[19], v[20]);
+            tab::run(b, &mut v, &T162);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v30 = rt::Fp::new(16).mul_add(b, v29, v27, v28);
-            let v31 = b.extract(v26, 48, Width::new(80));
-            let v32 = b.concat(v31, v30);
-            let v33 = b.extract(v26, 0, Width::new(32));
-            let v34 = b.concat(v32, v33);
-            let v35 = b.extract(v10, 48, Width::new(16));
-            let v36 = b.extract(v11, 48, Width::new(16));
-            let v37 = b.extract(v12, 48, Width::new(16));
+            v[30] = rt::Fp::new(16).mul_add(b, v[29], v[27], v[28]);
+            tab::run(b, &mut v, &T163);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v38 = rt::Fp::new(16).mul_add(b, v37, v35, v36);
-            let v39 = b.extract(v34, 64, Width::new(64));
-            let v40 = b.concat(v39, v38);
-            let v41 = b.extract(v34, 0, Width::new(48));
-            let v42 = b.concat(v40, v41);
-            let v43 = b.extract(v10, 64, Width::new(16));
-            let v44 = b.extract(v11, 64, Width::new(16));
-            let v45 = b.extract(v12, 64, Width::new(16));
+            v[38] = rt::Fp::new(16).mul_add(b, v[37], v[35], v[36]);
+            tab::run(b, &mut v, &T164);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v46 = rt::Fp::new(16).mul_add(b, v45, v43, v44);
-            let v47 = b.extract(v42, 80, Width::new(48));
-            let v48 = b.concat(v47, v46);
-            let v49 = b.extract(v42, 0, Width::new(64));
-            let v50 = b.concat(v48, v49);
-            let v51 = b.extract(v10, 80, Width::new(16));
-            let v52 = b.extract(v11, 80, Width::new(16));
-            let v53 = b.extract(v12, 80, Width::new(16));
+            v[46] = rt::Fp::new(16).mul_add(b, v[45], v[43], v[44]);
+            tab::run(b, &mut v, &T165);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).mul_add(b, v53, v51, v52);
-            let v55 = b.extract(v50, 96, Width::new(32));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v50, 0, Width::new(80));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 96, Width::new(16));
-            let v60 = b.extract(v11, 96, Width::new(16));
-            let v61 = b.extract(v12, 96, Width::new(16));
+            v[54] = rt::Fp::new(16).mul_add(b, v[53], v[51], v[52]);
+            tab::run(b, &mut v, &T166);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v62 = rt::Fp::new(16).mul_add(b, v61, v59, v60);
-            let v63 = b.extract(v58, 112, Width::new(16));
-            let v64 = b.concat(v63, v62);
-            let v65 = b.extract(v58, 0, Width::new(96));
-            let v66 = b.concat(v64, v65);
-            let v67 = b.extract(v10, 112, Width::new(16));
-            let v68 = b.extract(v11, 112, Width::new(16));
-            let v69 = b.extract(v12, 112, Width::new(16));
+            v[62] = rt::Fp::new(16).mul_add(b, v[61], v[59], v[60]);
+            tab::run(b, &mut v, &T167);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v70 = rt::Fp::new(16).mul_add(b, v69, v67, v68);
-            let v71 = b.extract(v66, 0, Width::new(112));
-            let v72 = b.concat(v70, v71);
+            v[70] = rt::Fp::new(16).mul_add(b, v[69], v[67], v[68]);
+            tab::run(b, &mut v, &T168);
             if s6 {
-                st.v_set(b, s7 as u32, v72, None);
+                st.v_set(b, s7 as u32, v[72], None);
             }
             Ok(())
         }
@@ -4891,6 +3080,7 @@ pub(super) fn FMLS_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 105];
     const ENC: Encoding = Encoding::FMLS_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4908,63 +3098,28 @@ pub(super) fn FMLS_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
-            let v15 = b.extract(v13, 15, Width::new(1));
-            let v16 = b.not(v15);
-            let v17 = b.extract(v13, 0, Width::new(15));
-            let v18 = b.concat(v16, v17);
-            let v19 = b.extract(v12, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T169);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v20 = rt::Fp::new(16).mul_add(b, v19, v18, v14);
-            let v21 = b.konst(Width::new(48), 0x0);
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v10, 16, Width::new(16));
-            let v24 = b.extract(v11, 16, Width::new(16));
-            let v25 = b.extract(v23, 15, Width::new(1));
-            let v26 = b.not(v25);
-            let v27 = b.extract(v23, 0, Width::new(15));
-            let v28 = b.concat(v26, v27);
-            let v29 = b.extract(v12, 16, Width::new(16));
+            v[20] = rt::Fp::new(16).mul_add(b, v[19], v[18], v[14]);
+            tab::run(b, &mut v, &T170);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v30 = rt::Fp::new(16).mul_add(b, v29, v28, v24);
-            let v31 = b.extract(v22, 32, Width::new(32));
-            let v32 = b.concat(v31, v30);
-            let v33 = b.extract(v22, 0, Width::new(16));
-            let v34 = b.concat(v32, v33);
-            let v35 = b.extract(v10, 32, Width::new(16));
-            let v36 = b.extract(v11, 32, Width::new(16));
-            let v37 = b.extract(v35, 15, Width::new(1));
-            let v38 = b.not(v37);
-            let v39 = b.extract(v35, 0, Width::new(15));
-            let v40 = b.concat(v38, v39);
-            let v41 = b.extract(v12, 32, Width::new(16));
+            v[30] = rt::Fp::new(16).mul_add(b, v[29], v[28], v[24]);
+            tab::run(b, &mut v, &T171);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v42 = rt::Fp::new(16).mul_add(b, v41, v40, v36);
-            let v43 = b.extract(v34, 48, Width::new(16));
-            let v44 = b.concat(v43, v42);
-            let v45 = b.extract(v34, 0, Width::new(32));
-            let v46 = b.concat(v44, v45);
-            let v47 = b.extract(v10, 48, Width::new(16));
-            let v48 = b.extract(v11, 48, Width::new(16));
-            let v49 = b.extract(v47, 15, Width::new(1));
-            let v50 = b.not(v49);
-            let v51 = b.extract(v47, 0, Width::new(15));
-            let v52 = b.concat(v50, v51);
-            let v53 = b.extract(v12, 48, Width::new(16));
+            v[42] = rt::Fp::new(16).mul_add(b, v[41], v[40], v[36]);
+            tab::run(b, &mut v, &T172);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).mul_add(b, v53, v52, v48);
-            let v55 = b.extract(v46, 0, Width::new(48));
-            let v56 = b.concat(v54, v55);
+            v[54] = rt::Fp::new(16).mul_add(b, v[53], v[52], v[48]);
+            tab::run(b, &mut v, &T173);
             if s6 {
-                st.v_set(b, s7 as u32, v56, None);
+                st.v_set(b, s7 as u32, v[56], None);
             }
             Ok(())
         }
@@ -4981,119 +3136,44 @@ pub(super) fn FMLS_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.extract(v11, 0, Width::new(16));
-            let v15 = b.extract(v13, 15, Width::new(1));
-            let v16 = b.not(v15);
-            let v17 = b.extract(v13, 0, Width::new(15));
-            let v18 = b.concat(v16, v17);
-            let v19 = b.extract(v12, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T169);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v20 = rt::Fp::new(16).mul_add(b, v19, v18, v14);
-            let v21 = b.konst(Width::new(112), 0x0);
-            let v22 = b.concat(v21, v20);
-            let v23 = b.extract(v10, 16, Width::new(16));
-            let v24 = b.extract(v11, 16, Width::new(16));
-            let v25 = b.extract(v23, 15, Width::new(1));
-            let v26 = b.not(v25);
-            let v27 = b.extract(v23, 0, Width::new(15));
-            let v28 = b.concat(v26, v27);
-            let v29 = b.extract(v12, 16, Width::new(16));
+            v[20] = rt::Fp::new(16).mul_add(b, v[19], v[18], v[14]);
+            tab::run(b, &mut v, &T174);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v30 = rt::Fp::new(16).mul_add(b, v29, v28, v24);
-            let v31 = b.extract(v22, 32, Width::new(96));
-            let v32 = b.concat(v31, v30);
-            let v33 = b.extract(v22, 0, Width::new(16));
-            let v34 = b.concat(v32, v33);
-            let v35 = b.extract(v10, 32, Width::new(16));
-            let v36 = b.extract(v11, 32, Width::new(16));
-            let v37 = b.extract(v35, 15, Width::new(1));
-            let v38 = b.not(v37);
-            let v39 = b.extract(v35, 0, Width::new(15));
-            let v40 = b.concat(v38, v39);
-            let v41 = b.extract(v12, 32, Width::new(16));
+            v[30] = rt::Fp::new(16).mul_add(b, v[29], v[28], v[24]);
+            tab::run(b, &mut v, &T175);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v42 = rt::Fp::new(16).mul_add(b, v41, v40, v36);
-            let v43 = b.extract(v34, 48, Width::new(80));
-            let v44 = b.concat(v43, v42);
-            let v45 = b.extract(v34, 0, Width::new(32));
-            let v46 = b.concat(v44, v45);
-            let v47 = b.extract(v10, 48, Width::new(16));
-            let v48 = b.extract(v11, 48, Width::new(16));
-            let v49 = b.extract(v47, 15, Width::new(1));
-            let v50 = b.not(v49);
-            let v51 = b.extract(v47, 0, Width::new(15));
-            let v52 = b.concat(v50, v51);
-            let v53 = b.extract(v12, 48, Width::new(16));
+            v[42] = rt::Fp::new(16).mul_add(b, v[41], v[40], v[36]);
+            tab::run(b, &mut v, &T176);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).mul_add(b, v53, v52, v48);
-            let v55 = b.extract(v46, 64, Width::new(64));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v46, 0, Width::new(48));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 64, Width::new(16));
-            let v60 = b.extract(v11, 64, Width::new(16));
-            let v61 = b.extract(v59, 15, Width::new(1));
-            let v62 = b.not(v61);
-            let v63 = b.extract(v59, 0, Width::new(15));
-            let v64 = b.concat(v62, v63);
-            let v65 = b.extract(v12, 64, Width::new(16));
+            v[54] = rt::Fp::new(16).mul_add(b, v[53], v[52], v[48]);
+            tab::run(b, &mut v, &T177);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v66 = rt::Fp::new(16).mul_add(b, v65, v64, v60);
-            let v67 = b.extract(v58, 80, Width::new(48));
-            let v68 = b.concat(v67, v66);
-            let v69 = b.extract(v58, 0, Width::new(64));
-            let v70 = b.concat(v68, v69);
-            let v71 = b.extract(v10, 80, Width::new(16));
-            let v72 = b.extract(v11, 80, Width::new(16));
-            let v73 = b.extract(v71, 15, Width::new(1));
-            let v74 = b.not(v73);
-            let v75 = b.extract(v71, 0, Width::new(15));
-            let v76 = b.concat(v74, v75);
-            let v77 = b.extract(v12, 80, Width::new(16));
+            v[66] = rt::Fp::new(16).mul_add(b, v[65], v[64], v[60]);
+            tab::run(b, &mut v, &T178);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v78 = rt::Fp::new(16).mul_add(b, v77, v76, v72);
-            let v79 = b.extract(v70, 96, Width::new(32));
-            let v80 = b.concat(v79, v78);
-            let v81 = b.extract(v70, 0, Width::new(80));
-            let v82 = b.concat(v80, v81);
-            let v83 = b.extract(v10, 96, Width::new(16));
-            let v84 = b.extract(v11, 96, Width::new(16));
-            let v85 = b.extract(v83, 15, Width::new(1));
-            let v86 = b.not(v85);
-            let v87 = b.extract(v83, 0, Width::new(15));
-            let v88 = b.concat(v86, v87);
-            let v89 = b.extract(v12, 96, Width::new(16));
+            v[78] = rt::Fp::new(16).mul_add(b, v[77], v[76], v[72]);
+            tab::run(b, &mut v, &T179);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v90 = rt::Fp::new(16).mul_add(b, v89, v88, v84);
-            let v91 = b.extract(v82, 112, Width::new(16));
-            let v92 = b.concat(v91, v90);
-            let v93 = b.extract(v82, 0, Width::new(96));
-            let v94 = b.concat(v92, v93);
-            let v95 = b.extract(v10, 112, Width::new(16));
-            let v96 = b.extract(v11, 112, Width::new(16));
-            let v97 = b.extract(v95, 15, Width::new(1));
-            let v98 = b.not(v97);
-            let v99 = b.extract(v95, 0, Width::new(15));
-            let v100 = b.concat(v98, v99);
-            let v101 = b.extract(v12, 112, Width::new(16));
+            v[90] = rt::Fp::new(16).mul_add(b, v[89], v[88], v[84]);
+            tab::run(b, &mut v, &T180);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v102 = rt::Fp::new(16).mul_add(b, v101, v100, v96);
-            let v103 = b.extract(v94, 0, Width::new(112));
-            let v104 = b.concat(v102, v103);
+            v[102] = rt::Fp::new(16).mul_add(b, v[101], v[100], v[96]);
+            tab::run(b, &mut v, &T181);
             if s6 {
-                st.v_set(b, s7 as u32, v104, None);
+                st.v_set(b, s7 as u32, v[104], None);
             }
             Ok(())
         }
@@ -5111,6 +3191,7 @@ pub(super) fn FMUL_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FMUL_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5128,42 +3209,27 @@ pub(super) fn FMUL_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Mul, v12, v13);
-            let v15 = b.konst(Width::new(48), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Mul, v[12], v[13]);
+            tab::run(b, &mut v, &T152);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Mul, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(32));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Mul, v[17], v[18]);
+            tab::run(b, &mut v, &T153);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Mul, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(16));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Mul, v[24], v[25]);
+            tab::run(b, &mut v, &T154);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Mul, v31, v32);
-            let v34 = b.extract(v30, 0, Width::new(48));
-            let v35 = b.concat(v33, v34);
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Mul, v[31], v[32]);
+            tab::run(b, &mut v, &T155);
             if s6 {
-                st.v_set(b, s7 as u32, v35, None);
+                st.v_set(b, s7 as u32, v[35], None);
             }
             Ok(())
         }
@@ -5180,78 +3246,43 @@ pub(super) fn FMUL_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Mul, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Mul, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Mul, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Mul, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Mul, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Mul, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Mul, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Mul, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v40 = rt::Fp::new(16).bin(b, FpOp::Mul, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).bin(b, FpOp::Mul, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v47 = rt::Fp::new(16).bin(b, FpOp::Mul, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).bin(b, FpOp::Mul, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).bin(b, FpOp::Mul, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).bin(b, FpOp::Mul, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v61 = rt::Fp::new(16).bin(b, FpOp::Mul, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).bin(b, FpOp::Mul, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -5269,6 +3300,7 @@ pub(super) fn FRECPS_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FRECPS_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5286,44 +3318,27 @@ pub(super) fn FRECPS_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).recip_step(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).recip_step(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).recip_step(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).recip_step(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).recip_step(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).recip_step(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).recip_step(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
+            v[33] = rt::Fp::new(16).recip_step(b, v[31], v[32]);
+            tab::run(b, &mut v, &T182);
             if s6 {
-                st.v_set(b, s7 as u32, v37, None);
+                st.v_set(b, s7 as u32, v[37], None);
             }
             Ok(())
         }
@@ -5340,78 +3355,43 @@ pub(super) fn FRECPS_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).recip_step(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).recip_step(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).recip_step(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).recip_step(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).recip_step(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).recip_step(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).recip_step(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).recip_step(b, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v40 = rt::Fp::new(16).recip_step(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).recip_step(b, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v47 = rt::Fp::new(16).recip_step(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).recip_step(b, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).recip_step(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).recip_step(b, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v61 = rt::Fp::new(16).recip_step(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).recip_step(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -5427,6 +3407,7 @@ pub(super) fn FRECPS_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 15];
     const ENC: Encoding = Encoding::FRECPS_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5442,15 +3423,14 @@ pub(super) fn FRECPS_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v12 = rt::Fp::new(16).recip_step(b, v10, v11);
-    let v13 = b.konst(Width::new(112), 0x0);
-    let v14 = b.concat(v13, v12);
+    v[12] = rt::Fp::new(16).recip_step(b, v[10], v[11]);
+    tab::run(b, &mut v, &T183);
     if s6 {
-        st.v_set(b, s7 as u32, v14, None);
+        st.v_set(b, s7 as u32, v[14], None);
     }
     Ok(())
 }
@@ -5465,6 +3445,7 @@ pub(super) fn FRSQRTS_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FRSQRTS_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5482,44 +3463,27 @@ pub(super) fn FRSQRTS_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).rsqrt_step(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).rsqrt_step(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).rsqrt_step(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).rsqrt_step(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).rsqrt_step(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).rsqrt_step(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).rsqrt_step(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
+            v[33] = rt::Fp::new(16).rsqrt_step(b, v[31], v[32]);
+            tab::run(b, &mut v, &T182);
             if s6 {
-                st.v_set(b, s7 as u32, v37, None);
+                st.v_set(b, s7 as u32, v[37], None);
             }
             Ok(())
         }
@@ -5536,78 +3500,43 @@ pub(super) fn FRSQRTS_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).rsqrt_step(b, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).rsqrt_step(b, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).rsqrt_step(b, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).rsqrt_step(b, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).rsqrt_step(b, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).rsqrt_step(b, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).rsqrt_step(b, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).rsqrt_step(b, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v40 = rt::Fp::new(16).rsqrt_step(b, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).rsqrt_step(b, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v47 = rt::Fp::new(16).rsqrt_step(b, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).rsqrt_step(b, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).rsqrt_step(b, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).rsqrt_step(b, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v61 = rt::Fp::new(16).rsqrt_step(b, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).rsqrt_step(b, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -5623,6 +3552,7 @@ pub(super) fn FRSQRTS_asisdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 15];
     const ENC: Encoding = Encoding::FRSQRTS_asisdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5638,15 +3568,14 @@ pub(super) fn FRSQRTS_asisdsamefp16_only(
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s3 as i128;
-    let v10 = st.v_read(b, s8 as u32, 16);
-    let v11 = st.v_read(b, s9 as u32, 16);
+    v[10] = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s9 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v12 = rt::Fp::new(16).rsqrt_step(b, v10, v11);
-    let v13 = b.konst(Width::new(112), 0x0);
-    let v14 = b.concat(v13, v12);
+    v[12] = rt::Fp::new(16).rsqrt_step(b, v[10], v[11]);
+    tab::run(b, &mut v, &T183);
     if s6 {
-        st.v_set(b, s7 as u32, v14, None);
+        st.v_set(b, s7 as u32, v[14], None);
     }
     Ok(())
 }
@@ -5661,6 +3590,7 @@ pub(super) fn FSUB_asimdsamefp16_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
     const ENC: Encoding = Encoding::FSUB_asimdsamefp16_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5678,42 +3608,27 @@ pub(super) fn FSUB_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Sub, v12, v13);
-            let v15 = b.konst(Width::new(48), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Sub, v[12], v[13]);
+            tab::run(b, &mut v, &T152);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Sub, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(32));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Sub, v[17], v[18]);
+            tab::run(b, &mut v, &T153);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Sub, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(16));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Sub, v[24], v[25]);
+            tab::run(b, &mut v, &T154);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Sub, v31, v32);
-            let v34 = b.extract(v30, 0, Width::new(48));
-            let v35 = b.concat(v33, v34);
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Sub, v[31], v[32]);
+            tab::run(b, &mut v, &T155);
             if s6 {
-                st.v_set(b, s7 as u32, v35, None);
+                st.v_set(b, s7 as u32, v[35], None);
             }
             Ok(())
         }
@@ -5730,78 +3645,43 @@ pub(super) fn FSUB_asimdsamefp16_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = b.extract(v10, 0, Width::new(16));
-            let v13 = b.extract(v11, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T12);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v14 = rt::Fp::new(16).bin(b, FpOp::Sub, v12, v13);
-            let v15 = b.konst(Width::new(112), 0x0);
-            let v16 = b.concat(v15, v14);
-            let v17 = b.extract(v10, 16, Width::new(16));
-            let v18 = b.extract(v11, 16, Width::new(16));
+            v[14] = rt::Fp::new(16).bin(b, FpOp::Sub, v[12], v[13]);
+            tab::run(b, &mut v, &T53);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v19 = rt::Fp::new(16).bin(b, FpOp::Sub, v17, v18);
-            let v20 = b.extract(v16, 32, Width::new(96));
-            let v21 = b.concat(v20, v19);
-            let v22 = b.extract(v16, 0, Width::new(16));
-            let v23 = b.concat(v21, v22);
-            let v24 = b.extract(v10, 32, Width::new(16));
-            let v25 = b.extract(v11, 32, Width::new(16));
+            v[19] = rt::Fp::new(16).bin(b, FpOp::Sub, v[17], v[18]);
+            tab::run(b, &mut v, &T54);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v26 = rt::Fp::new(16).bin(b, FpOp::Sub, v24, v25);
-            let v27 = b.extract(v23, 48, Width::new(80));
-            let v28 = b.concat(v27, v26);
-            let v29 = b.extract(v23, 0, Width::new(32));
-            let v30 = b.concat(v28, v29);
-            let v31 = b.extract(v10, 48, Width::new(16));
-            let v32 = b.extract(v11, 48, Width::new(16));
+            v[26] = rt::Fp::new(16).bin(b, FpOp::Sub, v[24], v[25]);
+            tab::run(b, &mut v, &T55);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v33 = rt::Fp::new(16).bin(b, FpOp::Sub, v31, v32);
-            let v34 = b.extract(v30, 64, Width::new(64));
-            let v35 = b.concat(v34, v33);
-            let v36 = b.extract(v30, 0, Width::new(48));
-            let v37 = b.concat(v35, v36);
-            let v38 = b.extract(v10, 64, Width::new(16));
-            let v39 = b.extract(v11, 64, Width::new(16));
+            v[33] = rt::Fp::new(16).bin(b, FpOp::Sub, v[31], v[32]);
+            tab::run(b, &mut v, &T56);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v40 = rt::Fp::new(16).bin(b, FpOp::Sub, v38, v39);
-            let v41 = b.extract(v37, 80, Width::new(48));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v37, 0, Width::new(64));
-            let v44 = b.concat(v42, v43);
-            let v45 = b.extract(v10, 80, Width::new(16));
-            let v46 = b.extract(v11, 80, Width::new(16));
+            v[40] = rt::Fp::new(16).bin(b, FpOp::Sub, v[38], v[39]);
+            tab::run(b, &mut v, &T57);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v47 = rt::Fp::new(16).bin(b, FpOp::Sub, v45, v46);
-            let v48 = b.extract(v44, 96, Width::new(32));
-            let v49 = b.concat(v48, v47);
-            let v50 = b.extract(v44, 0, Width::new(80));
-            let v51 = b.concat(v49, v50);
-            let v52 = b.extract(v10, 96, Width::new(16));
-            let v53 = b.extract(v11, 96, Width::new(16));
+            v[47] = rt::Fp::new(16).bin(b, FpOp::Sub, v[45], v[46]);
+            tab::run(b, &mut v, &T58);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v54 = rt::Fp::new(16).bin(b, FpOp::Sub, v52, v53);
-            let v55 = b.extract(v51, 112, Width::new(16));
-            let v56 = b.concat(v55, v54);
-            let v57 = b.extract(v51, 0, Width::new(96));
-            let v58 = b.concat(v56, v57);
-            let v59 = b.extract(v10, 112, Width::new(16));
-            let v60 = b.extract(v11, 112, Width::new(16));
+            v[54] = rt::Fp::new(16).bin(b, FpOp::Sub, v[52], v[53]);
+            tab::run(b, &mut v, &T59);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v61 = rt::Fp::new(16).bin(b, FpOp::Sub, v59, v60);
-            let v62 = b.extract(v58, 0, Width::new(112));
-            let v63 = b.concat(v61, v62);
+            v[61] = rt::Fp::new(16).bin(b, FpOp::Sub, v[59], v[60]);
+            tab::run(b, &mut v, &T48);
             if s6 {
-                st.v_set(b, s7 as u32, v63, None);
+                st.v_set(b, s7 as u32, v[63], None);
             }
             Ok(())
         }
@@ -5815,6 +3695,7 @@ pub(super) fn FSUB_asimdsamefp16_only(
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn SDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 137];
     const ENC: Encoding = Encoding::SDOT_asimdsame2_D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5856,71 +3737,12 @@ pub(super) fn SDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(8));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(8));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.bin(BinOp::Mul, v14, v16);
-            let v18 = b.konst(Width::new(128), 0u128);
-            let v19 = b.bin(BinOp::Add, v18, v17);
-            let v20 = b.extract(v10, 8, Width::new(8));
-            let v21 = b.sext(v20, Width::W128);
-            let v22 = b.extract(v11, 8, Width::new(8));
-            let v23 = b.sext(v22, Width::W128);
-            let v24 = b.bin(BinOp::Mul, v21, v23);
-            let v25 = b.bin(BinOp::Add, v19, v24);
-            let v26 = b.extract(v10, 16, Width::new(8));
-            let v27 = b.sext(v26, Width::W128);
-            let v28 = b.extract(v11, 16, Width::new(8));
-            let v29 = b.sext(v28, Width::W128);
-            let v30 = b.bin(BinOp::Mul, v27, v29);
-            let v31 = b.bin(BinOp::Add, v25, v30);
-            let v32 = b.extract(v10, 24, Width::new(8));
-            let v33 = b.sext(v32, Width::W128);
-            let v34 = b.extract(v11, 24, Width::new(8));
-            let v35 = b.sext(v34, Width::W128);
-            let v36 = b.bin(BinOp::Mul, v33, v35);
-            let v37 = b.bin(BinOp::Add, v31, v36);
-            let v38 = b.extract(v12, 0, Width::new(32));
-            let v39 = b.extract(v37, 0, Width::new(32));
-            let v40 = b.bin(BinOp::Add, v38, v39);
-            let v41 = b.extract(v12, 32, Width::new(32));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v10, 32, Width::new(8));
-            let v44 = b.sext(v43, Width::W128);
-            let v45 = b.extract(v11, 32, Width::new(8));
-            let v46 = b.sext(v45, Width::W128);
-            let v47 = b.bin(BinOp::Mul, v44, v46);
-            let v48 = b.konst(Width::new(128), 0u128);
-            let v49 = b.bin(BinOp::Add, v48, v47);
-            let v50 = b.extract(v10, 40, Width::new(8));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 40, Width::new(8));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.bin(BinOp::Mul, v51, v53);
-            let v55 = b.bin(BinOp::Add, v49, v54);
-            let v56 = b.extract(v10, 48, Width::new(8));
-            let v57 = b.sext(v56, Width::W128);
-            let v58 = b.extract(v11, 48, Width::new(8));
-            let v59 = b.sext(v58, Width::W128);
-            let v60 = b.bin(BinOp::Mul, v57, v59);
-            let v61 = b.bin(BinOp::Add, v55, v60);
-            let v62 = b.extract(v10, 56, Width::new(8));
-            let v63 = b.sext(v62, Width::W128);
-            let v64 = b.extract(v11, 56, Width::new(8));
-            let v65 = b.sext(v64, Width::W128);
-            let v66 = b.bin(BinOp::Mul, v63, v65);
-            let v67 = b.bin(BinOp::Add, v61, v66);
-            let v68 = b.extract(v42, 32, Width::new(32));
-            let v69 = b.extract(v67, 0, Width::new(32));
-            let v70 = b.bin(BinOp::Add, v68, v69);
-            let v71 = b.extract(v42, 0, Width::new(32));
-            let v72 = b.concat(v70, v71);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T184);
             if s6 {
-                st.v_set(b, s7 as u32, v72, None);
+                st.v_set(b, s7 as u32, v[72], None);
             }
             Ok(())
         }
@@ -5973,135 +3795,12 @@ pub(super) fn SDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(8));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(8));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.bin(BinOp::Mul, v14, v16);
-            let v18 = b.konst(Width::new(128), 0u128);
-            let v19 = b.bin(BinOp::Add, v18, v17);
-            let v20 = b.extract(v10, 8, Width::new(8));
-            let v21 = b.sext(v20, Width::W128);
-            let v22 = b.extract(v11, 8, Width::new(8));
-            let v23 = b.sext(v22, Width::W128);
-            let v24 = b.bin(BinOp::Mul, v21, v23);
-            let v25 = b.bin(BinOp::Add, v19, v24);
-            let v26 = b.extract(v10, 16, Width::new(8));
-            let v27 = b.sext(v26, Width::W128);
-            let v28 = b.extract(v11, 16, Width::new(8));
-            let v29 = b.sext(v28, Width::W128);
-            let v30 = b.bin(BinOp::Mul, v27, v29);
-            let v31 = b.bin(BinOp::Add, v25, v30);
-            let v32 = b.extract(v10, 24, Width::new(8));
-            let v33 = b.sext(v32, Width::W128);
-            let v34 = b.extract(v11, 24, Width::new(8));
-            let v35 = b.sext(v34, Width::W128);
-            let v36 = b.bin(BinOp::Mul, v33, v35);
-            let v37 = b.bin(BinOp::Add, v31, v36);
-            let v38 = b.extract(v12, 0, Width::new(32));
-            let v39 = b.extract(v37, 0, Width::new(32));
-            let v40 = b.bin(BinOp::Add, v38, v39);
-            let v41 = b.extract(v12, 32, Width::new(96));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v10, 32, Width::new(8));
-            let v44 = b.sext(v43, Width::W128);
-            let v45 = b.extract(v11, 32, Width::new(8));
-            let v46 = b.sext(v45, Width::W128);
-            let v47 = b.bin(BinOp::Mul, v44, v46);
-            let v48 = b.konst(Width::new(128), 0u128);
-            let v49 = b.bin(BinOp::Add, v48, v47);
-            let v50 = b.extract(v10, 40, Width::new(8));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 40, Width::new(8));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.bin(BinOp::Mul, v51, v53);
-            let v55 = b.bin(BinOp::Add, v49, v54);
-            let v56 = b.extract(v10, 48, Width::new(8));
-            let v57 = b.sext(v56, Width::W128);
-            let v58 = b.extract(v11, 48, Width::new(8));
-            let v59 = b.sext(v58, Width::W128);
-            let v60 = b.bin(BinOp::Mul, v57, v59);
-            let v61 = b.bin(BinOp::Add, v55, v60);
-            let v62 = b.extract(v10, 56, Width::new(8));
-            let v63 = b.sext(v62, Width::W128);
-            let v64 = b.extract(v11, 56, Width::new(8));
-            let v65 = b.sext(v64, Width::W128);
-            let v66 = b.bin(BinOp::Mul, v63, v65);
-            let v67 = b.bin(BinOp::Add, v61, v66);
-            let v68 = b.extract(v42, 32, Width::new(32));
-            let v69 = b.extract(v67, 0, Width::new(32));
-            let v70 = b.bin(BinOp::Add, v68, v69);
-            let v71 = b.extract(v42, 64, Width::new(64));
-            let v72 = b.concat(v71, v70);
-            let v73 = b.extract(v42, 0, Width::new(32));
-            let v74 = b.concat(v72, v73);
-            let v75 = b.extract(v10, 64, Width::new(8));
-            let v76 = b.sext(v75, Width::W128);
-            let v77 = b.extract(v11, 64, Width::new(8));
-            let v78 = b.sext(v77, Width::W128);
-            let v79 = b.bin(BinOp::Mul, v76, v78);
-            let v80 = b.konst(Width::new(128), 0u128);
-            let v81 = b.bin(BinOp::Add, v80, v79);
-            let v82 = b.extract(v10, 72, Width::new(8));
-            let v83 = b.sext(v82, Width::W128);
-            let v84 = b.extract(v11, 72, Width::new(8));
-            let v85 = b.sext(v84, Width::W128);
-            let v86 = b.bin(BinOp::Mul, v83, v85);
-            let v87 = b.bin(BinOp::Add, v81, v86);
-            let v88 = b.extract(v10, 80, Width::new(8));
-            let v89 = b.sext(v88, Width::W128);
-            let v90 = b.extract(v11, 80, Width::new(8));
-            let v91 = b.sext(v90, Width::W128);
-            let v92 = b.bin(BinOp::Mul, v89, v91);
-            let v93 = b.bin(BinOp::Add, v87, v92);
-            let v94 = b.extract(v10, 88, Width::new(8));
-            let v95 = b.sext(v94, Width::W128);
-            let v96 = b.extract(v11, 88, Width::new(8));
-            let v97 = b.sext(v96, Width::W128);
-            let v98 = b.bin(BinOp::Mul, v95, v97);
-            let v99 = b.bin(BinOp::Add, v93, v98);
-            let v100 = b.extract(v74, 64, Width::new(32));
-            let v101 = b.extract(v99, 0, Width::new(32));
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.extract(v74, 96, Width::new(32));
-            let v104 = b.concat(v103, v102);
-            let v105 = b.extract(v74, 0, Width::new(64));
-            let v106 = b.concat(v104, v105);
-            let v107 = b.extract(v10, 96, Width::new(8));
-            let v108 = b.sext(v107, Width::W128);
-            let v109 = b.extract(v11, 96, Width::new(8));
-            let v110 = b.sext(v109, Width::W128);
-            let v111 = b.bin(BinOp::Mul, v108, v110);
-            let v112 = b.konst(Width::new(128), 0u128);
-            let v113 = b.bin(BinOp::Add, v112, v111);
-            let v114 = b.extract(v10, 104, Width::new(8));
-            let v115 = b.sext(v114, Width::W128);
-            let v116 = b.extract(v11, 104, Width::new(8));
-            let v117 = b.sext(v116, Width::W128);
-            let v118 = b.bin(BinOp::Mul, v115, v117);
-            let v119 = b.bin(BinOp::Add, v113, v118);
-            let v120 = b.extract(v10, 112, Width::new(8));
-            let v121 = b.sext(v120, Width::W128);
-            let v122 = b.extract(v11, 112, Width::new(8));
-            let v123 = b.sext(v122, Width::W128);
-            let v124 = b.bin(BinOp::Mul, v121, v123);
-            let v125 = b.bin(BinOp::Add, v119, v124);
-            let v126 = b.extract(v10, 120, Width::new(8));
-            let v127 = b.sext(v126, Width::W128);
-            let v128 = b.extract(v11, 120, Width::new(8));
-            let v129 = b.sext(v128, Width::W128);
-            let v130 = b.bin(BinOp::Mul, v127, v129);
-            let v131 = b.bin(BinOp::Add, v125, v130);
-            let v132 = b.extract(v106, 96, Width::new(32));
-            let v133 = b.extract(v131, 0, Width::new(32));
-            let v134 = b.bin(BinOp::Add, v132, v133);
-            let v135 = b.extract(v106, 0, Width::new(96));
-            let v136 = b.concat(v134, v135);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T185);
             if s6 {
-                st.v_set(b, s7 as u32, v136, None);
+                st.v_set(b, s7 as u32, v[136], None);
             }
             Ok(())
         }
@@ -6125,6 +3824,7 @@ pub(super) fn SDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn SMMLA_asimdsame2_G(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 253];
     const ENC: Encoding = Encoding::SMMLA_asimdsame2_G;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6140,251 +3840,12 @@ pub(super) fn SMMLA_asimdsame2_G(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s7: i128 = s2 as i128;
     let s8: i128 = s3 as i128;
     let s9: i128 = s1 as i128;
-    let v10 = st.v_read(b, s7 as u32, 128);
-    let v11 = st.v_read(b, s8 as u32, 128);
-    let v12 = st.v_read(b, s9 as u32, 128);
-    let v13 = b.extract(v12, 0, Width::new(32));
-    let v14 = b.extract(v10, 0, Width::new(8));
-    let v15 = b.sext(v14, Width::W128);
-    let v16 = b.extract(v11, 0, Width::new(8));
-    let v17 = b.sext(v16, Width::W128);
-    let v18 = b.bin(BinOp::Mul, v15, v17);
-    let v19 = b.extract(v18, 0, Width::new(32));
-    let v20 = b.bin(BinOp::Add, v13, v19);
-    let v21 = b.extract(v10, 8, Width::new(8));
-    let v22 = b.sext(v21, Width::W128);
-    let v23 = b.extract(v11, 8, Width::new(8));
-    let v24 = b.sext(v23, Width::W128);
-    let v25 = b.bin(BinOp::Mul, v22, v24);
-    let v26 = b.extract(v25, 0, Width::new(32));
-    let v27 = b.bin(BinOp::Add, v20, v26);
-    let v28 = b.extract(v10, 16, Width::new(8));
-    let v29 = b.sext(v28, Width::W128);
-    let v30 = b.extract(v11, 16, Width::new(8));
-    let v31 = b.sext(v30, Width::W128);
-    let v32 = b.bin(BinOp::Mul, v29, v31);
-    let v33 = b.extract(v32, 0, Width::new(32));
-    let v34 = b.bin(BinOp::Add, v27, v33);
-    let v35 = b.extract(v10, 24, Width::new(8));
-    let v36 = b.sext(v35, Width::W128);
-    let v37 = b.extract(v11, 24, Width::new(8));
-    let v38 = b.sext(v37, Width::W128);
-    let v39 = b.bin(BinOp::Mul, v36, v38);
-    let v40 = b.extract(v39, 0, Width::new(32));
-    let v41 = b.bin(BinOp::Add, v34, v40);
-    let v42 = b.extract(v10, 32, Width::new(8));
-    let v43 = b.sext(v42, Width::W128);
-    let v44 = b.extract(v11, 32, Width::new(8));
-    let v45 = b.sext(v44, Width::W128);
-    let v46 = b.bin(BinOp::Mul, v43, v45);
-    let v47 = b.extract(v46, 0, Width::new(32));
-    let v48 = b.bin(BinOp::Add, v41, v47);
-    let v49 = b.extract(v10, 40, Width::new(8));
-    let v50 = b.sext(v49, Width::W128);
-    let v51 = b.extract(v11, 40, Width::new(8));
-    let v52 = b.sext(v51, Width::W128);
-    let v53 = b.bin(BinOp::Mul, v50, v52);
-    let v54 = b.extract(v53, 0, Width::new(32));
-    let v55 = b.bin(BinOp::Add, v48, v54);
-    let v56 = b.extract(v10, 48, Width::new(8));
-    let v57 = b.sext(v56, Width::W128);
-    let v58 = b.extract(v11, 48, Width::new(8));
-    let v59 = b.sext(v58, Width::W128);
-    let v60 = b.bin(BinOp::Mul, v57, v59);
-    let v61 = b.extract(v60, 0, Width::new(32));
-    let v62 = b.bin(BinOp::Add, v55, v61);
-    let v63 = b.extract(v10, 56, Width::new(8));
-    let v64 = b.sext(v63, Width::W128);
-    let v65 = b.extract(v11, 56, Width::new(8));
-    let v66 = b.sext(v65, Width::W128);
-    let v67 = b.bin(BinOp::Mul, v64, v66);
-    let v68 = b.extract(v67, 0, Width::new(32));
-    let v69 = b.bin(BinOp::Add, v62, v68);
-    let v70 = b.konst(Width::new(96), 0x0);
-    let v71 = b.concat(v70, v69);
-    let v72 = b.extract(v12, 32, Width::new(32));
-    let v73 = b.extract(v10, 0, Width::new(8));
-    let v74 = b.sext(v73, Width::W128);
-    let v75 = b.extract(v11, 64, Width::new(8));
-    let v76 = b.sext(v75, Width::W128);
-    let v77 = b.bin(BinOp::Mul, v74, v76);
-    let v78 = b.extract(v77, 0, Width::new(32));
-    let v79 = b.bin(BinOp::Add, v72, v78);
-    let v80 = b.extract(v10, 8, Width::new(8));
-    let v81 = b.sext(v80, Width::W128);
-    let v82 = b.extract(v11, 72, Width::new(8));
-    let v83 = b.sext(v82, Width::W128);
-    let v84 = b.bin(BinOp::Mul, v81, v83);
-    let v85 = b.extract(v84, 0, Width::new(32));
-    let v86 = b.bin(BinOp::Add, v79, v85);
-    let v87 = b.extract(v10, 16, Width::new(8));
-    let v88 = b.sext(v87, Width::W128);
-    let v89 = b.extract(v11, 80, Width::new(8));
-    let v90 = b.sext(v89, Width::W128);
-    let v91 = b.bin(BinOp::Mul, v88, v90);
-    let v92 = b.extract(v91, 0, Width::new(32));
-    let v93 = b.bin(BinOp::Add, v86, v92);
-    let v94 = b.extract(v10, 24, Width::new(8));
-    let v95 = b.sext(v94, Width::W128);
-    let v96 = b.extract(v11, 88, Width::new(8));
-    let v97 = b.sext(v96, Width::W128);
-    let v98 = b.bin(BinOp::Mul, v95, v97);
-    let v99 = b.extract(v98, 0, Width::new(32));
-    let v100 = b.bin(BinOp::Add, v93, v99);
-    let v101 = b.extract(v10, 32, Width::new(8));
-    let v102 = b.sext(v101, Width::W128);
-    let v103 = b.extract(v11, 96, Width::new(8));
-    let v104 = b.sext(v103, Width::W128);
-    let v105 = b.bin(BinOp::Mul, v102, v104);
-    let v106 = b.extract(v105, 0, Width::new(32));
-    let v107 = b.bin(BinOp::Add, v100, v106);
-    let v108 = b.extract(v10, 40, Width::new(8));
-    let v109 = b.sext(v108, Width::W128);
-    let v110 = b.extract(v11, 104, Width::new(8));
-    let v111 = b.sext(v110, Width::W128);
-    let v112 = b.bin(BinOp::Mul, v109, v111);
-    let v113 = b.extract(v112, 0, Width::new(32));
-    let v114 = b.bin(BinOp::Add, v107, v113);
-    let v115 = b.extract(v10, 48, Width::new(8));
-    let v116 = b.sext(v115, Width::W128);
-    let v117 = b.extract(v11, 112, Width::new(8));
-    let v118 = b.sext(v117, Width::W128);
-    let v119 = b.bin(BinOp::Mul, v116, v118);
-    let v120 = b.extract(v119, 0, Width::new(32));
-    let v121 = b.bin(BinOp::Add, v114, v120);
-    let v122 = b.extract(v10, 56, Width::new(8));
-    let v123 = b.sext(v122, Width::W128);
-    let v124 = b.extract(v11, 120, Width::new(8));
-    let v125 = b.sext(v124, Width::W128);
-    let v126 = b.bin(BinOp::Mul, v123, v125);
-    let v127 = b.extract(v126, 0, Width::new(32));
-    let v128 = b.bin(BinOp::Add, v121, v127);
-    let v129 = b.extract(v71, 64, Width::new(64));
-    let v130 = b.concat(v129, v128);
-    let v131 = b.extract(v71, 0, Width::new(32));
-    let v132 = b.concat(v130, v131);
-    let v133 = b.extract(v12, 64, Width::new(32));
-    let v134 = b.extract(v10, 64, Width::new(8));
-    let v135 = b.sext(v134, Width::W128);
-    let v136 = b.extract(v11, 0, Width::new(8));
-    let v137 = b.sext(v136, Width::W128);
-    let v138 = b.bin(BinOp::Mul, v135, v137);
-    let v139 = b.extract(v138, 0, Width::new(32));
-    let v140 = b.bin(BinOp::Add, v133, v139);
-    let v141 = b.extract(v10, 72, Width::new(8));
-    let v142 = b.sext(v141, Width::W128);
-    let v143 = b.extract(v11, 8, Width::new(8));
-    let v144 = b.sext(v143, Width::W128);
-    let v145 = b.bin(BinOp::Mul, v142, v144);
-    let v146 = b.extract(v145, 0, Width::new(32));
-    let v147 = b.bin(BinOp::Add, v140, v146);
-    let v148 = b.extract(v10, 80, Width::new(8));
-    let v149 = b.sext(v148, Width::W128);
-    let v150 = b.extract(v11, 16, Width::new(8));
-    let v151 = b.sext(v150, Width::W128);
-    let v152 = b.bin(BinOp::Mul, v149, v151);
-    let v153 = b.extract(v152, 0, Width::new(32));
-    let v154 = b.bin(BinOp::Add, v147, v153);
-    let v155 = b.extract(v10, 88, Width::new(8));
-    let v156 = b.sext(v155, Width::W128);
-    let v157 = b.extract(v11, 24, Width::new(8));
-    let v158 = b.sext(v157, Width::W128);
-    let v159 = b.bin(BinOp::Mul, v156, v158);
-    let v160 = b.extract(v159, 0, Width::new(32));
-    let v161 = b.bin(BinOp::Add, v154, v160);
-    let v162 = b.extract(v10, 96, Width::new(8));
-    let v163 = b.sext(v162, Width::W128);
-    let v164 = b.extract(v11, 32, Width::new(8));
-    let v165 = b.sext(v164, Width::W128);
-    let v166 = b.bin(BinOp::Mul, v163, v165);
-    let v167 = b.extract(v166, 0, Width::new(32));
-    let v168 = b.bin(BinOp::Add, v161, v167);
-    let v169 = b.extract(v10, 104, Width::new(8));
-    let v170 = b.sext(v169, Width::W128);
-    let v171 = b.extract(v11, 40, Width::new(8));
-    let v172 = b.sext(v171, Width::W128);
-    let v173 = b.bin(BinOp::Mul, v170, v172);
-    let v174 = b.extract(v173, 0, Width::new(32));
-    let v175 = b.bin(BinOp::Add, v168, v174);
-    let v176 = b.extract(v10, 112, Width::new(8));
-    let v177 = b.sext(v176, Width::W128);
-    let v178 = b.extract(v11, 48, Width::new(8));
-    let v179 = b.sext(v178, Width::W128);
-    let v180 = b.bin(BinOp::Mul, v177, v179);
-    let v181 = b.extract(v180, 0, Width::new(32));
-    let v182 = b.bin(BinOp::Add, v175, v181);
-    let v183 = b.extract(v10, 120, Width::new(8));
-    let v184 = b.sext(v183, Width::W128);
-    let v185 = b.extract(v11, 56, Width::new(8));
-    let v186 = b.sext(v185, Width::W128);
-    let v187 = b.bin(BinOp::Mul, v184, v186);
-    let v188 = b.extract(v187, 0, Width::new(32));
-    let v189 = b.bin(BinOp::Add, v182, v188);
-    let v190 = b.extract(v132, 96, Width::new(32));
-    let v191 = b.concat(v190, v189);
-    let v192 = b.extract(v132, 0, Width::new(64));
-    let v193 = b.concat(v191, v192);
-    let v194 = b.extract(v12, 96, Width::new(32));
-    let v195 = b.extract(v10, 64, Width::new(8));
-    let v196 = b.sext(v195, Width::W128);
-    let v197 = b.extract(v11, 64, Width::new(8));
-    let v198 = b.sext(v197, Width::W128);
-    let v199 = b.bin(BinOp::Mul, v196, v198);
-    let v200 = b.extract(v199, 0, Width::new(32));
-    let v201 = b.bin(BinOp::Add, v194, v200);
-    let v202 = b.extract(v10, 72, Width::new(8));
-    let v203 = b.sext(v202, Width::W128);
-    let v204 = b.extract(v11, 72, Width::new(8));
-    let v205 = b.sext(v204, Width::W128);
-    let v206 = b.bin(BinOp::Mul, v203, v205);
-    let v207 = b.extract(v206, 0, Width::new(32));
-    let v208 = b.bin(BinOp::Add, v201, v207);
-    let v209 = b.extract(v10, 80, Width::new(8));
-    let v210 = b.sext(v209, Width::W128);
-    let v211 = b.extract(v11, 80, Width::new(8));
-    let v212 = b.sext(v211, Width::W128);
-    let v213 = b.bin(BinOp::Mul, v210, v212);
-    let v214 = b.extract(v213, 0, Width::new(32));
-    let v215 = b.bin(BinOp::Add, v208, v214);
-    let v216 = b.extract(v10, 88, Width::new(8));
-    let v217 = b.sext(v216, Width::W128);
-    let v218 = b.extract(v11, 88, Width::new(8));
-    let v219 = b.sext(v218, Width::W128);
-    let v220 = b.bin(BinOp::Mul, v217, v219);
-    let v221 = b.extract(v220, 0, Width::new(32));
-    let v222 = b.bin(BinOp::Add, v215, v221);
-    let v223 = b.extract(v10, 96, Width::new(8));
-    let v224 = b.sext(v223, Width::W128);
-    let v225 = b.extract(v11, 96, Width::new(8));
-    let v226 = b.sext(v225, Width::W128);
-    let v227 = b.bin(BinOp::Mul, v224, v226);
-    let v228 = b.extract(v227, 0, Width::new(32));
-    let v229 = b.bin(BinOp::Add, v222, v228);
-    let v230 = b.extract(v10, 104, Width::new(8));
-    let v231 = b.sext(v230, Width::W128);
-    let v232 = b.extract(v11, 104, Width::new(8));
-    let v233 = b.sext(v232, Width::W128);
-    let v234 = b.bin(BinOp::Mul, v231, v233);
-    let v235 = b.extract(v234, 0, Width::new(32));
-    let v236 = b.bin(BinOp::Add, v229, v235);
-    let v237 = b.extract(v10, 112, Width::new(8));
-    let v238 = b.sext(v237, Width::W128);
-    let v239 = b.extract(v11, 112, Width::new(8));
-    let v240 = b.sext(v239, Width::W128);
-    let v241 = b.bin(BinOp::Mul, v238, v240);
-    let v242 = b.extract(v241, 0, Width::new(32));
-    let v243 = b.bin(BinOp::Add, v236, v242);
-    let v244 = b.extract(v10, 120, Width::new(8));
-    let v245 = b.sext(v244, Width::W128);
-    let v246 = b.extract(v11, 120, Width::new(8));
-    let v247 = b.sext(v246, Width::W128);
-    let v248 = b.bin(BinOp::Mul, v245, v247);
-    let v249 = b.extract(v248, 0, Width::new(32));
-    let v250 = b.bin(BinOp::Add, v243, v249);
-    let v251 = b.extract(v193, 0, Width::new(96));
-    let v252 = b.concat(v250, v251);
+    v[10] = st.v_read(b, s7 as u32, 128);
+    v[11] = st.v_read(b, s8 as u32, 128);
+    v[12] = st.v_read(b, s9 as u32, 128);
+    tab::run(b, &mut v, &T186);
     if s6 {
-        st.v_set(b, s9 as u32, v252, None);
+        st.v_set(b, s9 as u32, v[252], None);
     }
     Ok(())
 }
@@ -6399,6 +3860,7 @@ pub(super) fn SQRDMLAH_asimdsame2_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 320];
     const ENC: Encoding = Encoding::SQRDMLAH_asimdsame2_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6428,155 +3890,35 @@ pub(super) fn SQRDMLAH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(16));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(16));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 16u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Add, v20, v23);
-            let v25 = b.konst(Width::new(128), 32768u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 16u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 32767u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 32767u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(16));
-            let v47 = b.konst(Width::new(48), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T187);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T188);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 16, Width::new(16));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 16, Width::new(16));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 16, Width::new(16));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 16u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Add, v57, v60);
-            let v62 = b.konst(Width::new(128), 32768u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 16u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 32767u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 32767u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(16));
-            let v84 = b.extract(v48, 32, Width::new(32));
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v48, 0, Width::new(16));
-            let v87 = b.concat(v85, v86);
+            tab::run(b, &mut v, &T189);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T190);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
-            let v89 = b.extract(v10, 32, Width::new(16));
-            let v90 = b.sext(v89, Width::W128);
-            let v91 = b.extract(v11, 32, Width::new(16));
-            let v92 = b.sext(v91, Width::W128);
-            let v93 = b.extract(v12, 32, Width::new(16));
-            let v94 = b.sext(v93, Width::W128);
-            let v95 = b.konst(Width::new(128), 16u128);
-            let v96 = rt::shl_int_ir(b, v94, v95);
-            let v97 = b.bin(BinOp::Mul, v90, v92);
-            let v98 = b.konst(Width::new(128), 2u128);
-            let v99 = b.bin(BinOp::Mul, v98, v97);
-            let v100 = b.bin(BinOp::Add, v96, v99);
-            let v101 = b.konst(Width::new(128), 32768u128);
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.konst(Width::new(128), 16u128);
-            let v104 = b.bin(BinOp::AShr, v102, v103);
-            let v105 = b.konst(Width::new(128), 32767u128);
-            let v106 = b.cmp(CmpOp::Slt, v105, v104);
-            let v108 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v109 = b.cmp(CmpOp::Slt, v104, v108);
-            let v113 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v114 = b.select(v109, v113, v104);
-            let v115 = b.konst(Width::new(1), 1);
-            let v116 = b.konst(Width::new(1), 0);
-            let v117 = b.select(v109, v115, v116);
-            let v118 = b.konst(Width::new(128), 32767u128);
-            let v119 = b.select(v106, v118, v114);
-            let v120 = b.konst(Width::new(1), 1);
-            let v121 = b.select(v106, v120, v117);
-            let v122 = b.extract(v119, 0, Width::new(16));
-            let v123 = b.extract(v87, 48, Width::new(16));
-            let v124 = b.concat(v123, v122);
-            let v125 = b.extract(v87, 0, Width::new(32));
-            let v126 = b.concat(v124, v125);
+            tab::run(b, &mut v, &T191);
+            v[96] = rt::shl_int_ir(b, v[94], v[95]);
+            tab::run(b, &mut v, &T192);
             if s6 {
-                st.set_qc(b, Some(v121));
+                st.set_qc(b, Some(v[121]));
             }
-            let v128 = b.extract(v10, 48, Width::new(16));
-            let v129 = b.sext(v128, Width::W128);
-            let v130 = b.extract(v11, 48, Width::new(16));
-            let v131 = b.sext(v130, Width::W128);
-            let v132 = b.extract(v12, 48, Width::new(16));
-            let v133 = b.sext(v132, Width::W128);
-            let v134 = b.konst(Width::new(128), 16u128);
-            let v135 = rt::shl_int_ir(b, v133, v134);
-            let v136 = b.bin(BinOp::Mul, v129, v131);
-            let v137 = b.konst(Width::new(128), 2u128);
-            let v138 = b.bin(BinOp::Mul, v137, v136);
-            let v139 = b.bin(BinOp::Add, v135, v138);
-            let v140 = b.konst(Width::new(128), 32768u128);
-            let v141 = b.bin(BinOp::Add, v139, v140);
-            let v142 = b.konst(Width::new(128), 16u128);
-            let v143 = b.bin(BinOp::AShr, v141, v142);
-            let v144 = b.konst(Width::new(128), 32767u128);
-            let v145 = b.cmp(CmpOp::Slt, v144, v143);
-            let v147 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v148 = b.cmp(CmpOp::Slt, v143, v147);
-            let v152 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v153 = b.select(v148, v152, v143);
-            let v154 = b.konst(Width::new(1), 1);
-            let v155 = b.konst(Width::new(1), 0);
-            let v156 = b.select(v148, v154, v155);
-            let v157 = b.konst(Width::new(128), 32767u128);
-            let v158 = b.select(v145, v157, v153);
-            let v159 = b.konst(Width::new(1), 1);
-            let v160 = b.select(v145, v159, v156);
-            let v161 = b.extract(v158, 0, Width::new(16));
-            let v162 = b.extract(v126, 0, Width::new(48));
-            let v163 = b.concat(v161, v162);
+            tab::run(b, &mut v, &T193);
+            v[135] = rt::shl_int_ir(b, v[133], v[134]);
+            tab::run(b, &mut v, &T194);
             if s6 {
-                st.set_qc(b, Some(v160));
+                st.set_qc(b, Some(v[160]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v163, None);
+                st.v_set(b, s7 as u32, v[163], None);
             }
             Ok(())
         }
@@ -6593,81 +3935,23 @@ pub(super) fn SQRDMLAH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(32));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(32));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(32));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 32u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Add, v20, v23);
-            let v25 = b.konst(Width::new(128), 2147483648u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 32u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 2147483647u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 2147483647u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(32));
-            let v47 = b.konst(Width::new(32), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T195);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T196);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 32, Width::new(32));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 32, Width::new(32));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 32, Width::new(32));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 32u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Add, v57, v60);
-            let v62 = b.konst(Width::new(128), 2147483648u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 32u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 2147483647u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 2147483647u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(32));
-            let v84 = b.extract(v48, 0, Width::new(32));
-            let v85 = b.concat(v83, v84);
+            tab::run(b, &mut v, &T197);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T198);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v85, None);
+                st.v_set(b, s7 as u32, v[85], None);
             }
             Ok(())
         }
@@ -6708,303 +3992,59 @@ pub(super) fn SQRDMLAH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(16));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(16));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 16u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Add, v20, v23);
-            let v25 = b.konst(Width::new(128), 32768u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 16u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 32767u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 32767u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(16));
-            let v47 = b.konst(Width::new(112), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T187);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T199);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 16, Width::new(16));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 16, Width::new(16));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 16, Width::new(16));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 16u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Add, v57, v60);
-            let v62 = b.konst(Width::new(128), 32768u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 16u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 32767u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 32767u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(16));
-            let v84 = b.extract(v48, 32, Width::new(96));
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v48, 0, Width::new(16));
-            let v87 = b.concat(v85, v86);
+            tab::run(b, &mut v, &T189);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T200);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
-            let v89 = b.extract(v10, 32, Width::new(16));
-            let v90 = b.sext(v89, Width::W128);
-            let v91 = b.extract(v11, 32, Width::new(16));
-            let v92 = b.sext(v91, Width::W128);
-            let v93 = b.extract(v12, 32, Width::new(16));
-            let v94 = b.sext(v93, Width::W128);
-            let v95 = b.konst(Width::new(128), 16u128);
-            let v96 = rt::shl_int_ir(b, v94, v95);
-            let v97 = b.bin(BinOp::Mul, v90, v92);
-            let v98 = b.konst(Width::new(128), 2u128);
-            let v99 = b.bin(BinOp::Mul, v98, v97);
-            let v100 = b.bin(BinOp::Add, v96, v99);
-            let v101 = b.konst(Width::new(128), 32768u128);
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.konst(Width::new(128), 16u128);
-            let v104 = b.bin(BinOp::AShr, v102, v103);
-            let v105 = b.konst(Width::new(128), 32767u128);
-            let v106 = b.cmp(CmpOp::Slt, v105, v104);
-            let v108 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v109 = b.cmp(CmpOp::Slt, v104, v108);
-            let v113 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v114 = b.select(v109, v113, v104);
-            let v115 = b.konst(Width::new(1), 1);
-            let v116 = b.konst(Width::new(1), 0);
-            let v117 = b.select(v109, v115, v116);
-            let v118 = b.konst(Width::new(128), 32767u128);
-            let v119 = b.select(v106, v118, v114);
-            let v120 = b.konst(Width::new(1), 1);
-            let v121 = b.select(v106, v120, v117);
-            let v122 = b.extract(v119, 0, Width::new(16));
-            let v123 = b.extract(v87, 48, Width::new(80));
-            let v124 = b.concat(v123, v122);
-            let v125 = b.extract(v87, 0, Width::new(32));
-            let v126 = b.concat(v124, v125);
+            tab::run(b, &mut v, &T191);
+            v[96] = rt::shl_int_ir(b, v[94], v[95]);
+            tab::run(b, &mut v, &T201);
             if s6 {
-                st.set_qc(b, Some(v121));
+                st.set_qc(b, Some(v[121]));
             }
-            let v128 = b.extract(v10, 48, Width::new(16));
-            let v129 = b.sext(v128, Width::W128);
-            let v130 = b.extract(v11, 48, Width::new(16));
-            let v131 = b.sext(v130, Width::W128);
-            let v132 = b.extract(v12, 48, Width::new(16));
-            let v133 = b.sext(v132, Width::W128);
-            let v134 = b.konst(Width::new(128), 16u128);
-            let v135 = rt::shl_int_ir(b, v133, v134);
-            let v136 = b.bin(BinOp::Mul, v129, v131);
-            let v137 = b.konst(Width::new(128), 2u128);
-            let v138 = b.bin(BinOp::Mul, v137, v136);
-            let v139 = b.bin(BinOp::Add, v135, v138);
-            let v140 = b.konst(Width::new(128), 32768u128);
-            let v141 = b.bin(BinOp::Add, v139, v140);
-            let v142 = b.konst(Width::new(128), 16u128);
-            let v143 = b.bin(BinOp::AShr, v141, v142);
-            let v144 = b.konst(Width::new(128), 32767u128);
-            let v145 = b.cmp(CmpOp::Slt, v144, v143);
-            let v147 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v148 = b.cmp(CmpOp::Slt, v143, v147);
-            let v152 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v153 = b.select(v148, v152, v143);
-            let v154 = b.konst(Width::new(1), 1);
-            let v155 = b.konst(Width::new(1), 0);
-            let v156 = b.select(v148, v154, v155);
-            let v157 = b.konst(Width::new(128), 32767u128);
-            let v158 = b.select(v145, v157, v153);
-            let v159 = b.konst(Width::new(1), 1);
-            let v160 = b.select(v145, v159, v156);
-            let v161 = b.extract(v158, 0, Width::new(16));
-            let v162 = b.extract(v126, 64, Width::new(64));
-            let v163 = b.concat(v162, v161);
-            let v164 = b.extract(v126, 0, Width::new(48));
-            let v165 = b.concat(v163, v164);
+            tab::run(b, &mut v, &T193);
+            v[135] = rt::shl_int_ir(b, v[133], v[134]);
+            tab::run(b, &mut v, &T202);
             if s6 {
-                st.set_qc(b, Some(v160));
+                st.set_qc(b, Some(v[160]));
             }
-            let v167 = b.extract(v10, 64, Width::new(16));
-            let v168 = b.sext(v167, Width::W128);
-            let v169 = b.extract(v11, 64, Width::new(16));
-            let v170 = b.sext(v169, Width::W128);
-            let v171 = b.extract(v12, 64, Width::new(16));
-            let v172 = b.sext(v171, Width::W128);
-            let v173 = b.konst(Width::new(128), 16u128);
-            let v174 = rt::shl_int_ir(b, v172, v173);
-            let v175 = b.bin(BinOp::Mul, v168, v170);
-            let v176 = b.konst(Width::new(128), 2u128);
-            let v177 = b.bin(BinOp::Mul, v176, v175);
-            let v178 = b.bin(BinOp::Add, v174, v177);
-            let v179 = b.konst(Width::new(128), 32768u128);
-            let v180 = b.bin(BinOp::Add, v178, v179);
-            let v181 = b.konst(Width::new(128), 16u128);
-            let v182 = b.bin(BinOp::AShr, v180, v181);
-            let v183 = b.konst(Width::new(128), 32767u128);
-            let v184 = b.cmp(CmpOp::Slt, v183, v182);
-            let v186 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v187 = b.cmp(CmpOp::Slt, v182, v186);
-            let v191 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v192 = b.select(v187, v191, v182);
-            let v193 = b.konst(Width::new(1), 1);
-            let v194 = b.konst(Width::new(1), 0);
-            let v195 = b.select(v187, v193, v194);
-            let v196 = b.konst(Width::new(128), 32767u128);
-            let v197 = b.select(v184, v196, v192);
-            let v198 = b.konst(Width::new(1), 1);
-            let v199 = b.select(v184, v198, v195);
-            let v200 = b.extract(v197, 0, Width::new(16));
-            let v201 = b.extract(v165, 80, Width::new(48));
-            let v202 = b.concat(v201, v200);
-            let v203 = b.extract(v165, 0, Width::new(64));
-            let v204 = b.concat(v202, v203);
+            tab::run(b, &mut v, &T203);
+            v[174] = rt::shl_int_ir(b, v[172], v[173]);
+            tab::run(b, &mut v, &T204);
             if s6 {
-                st.set_qc(b, Some(v199));
+                st.set_qc(b, Some(v[199]));
             }
-            let v206 = b.extract(v10, 80, Width::new(16));
-            let v207 = b.sext(v206, Width::W128);
-            let v208 = b.extract(v11, 80, Width::new(16));
-            let v209 = b.sext(v208, Width::W128);
-            let v210 = b.extract(v12, 80, Width::new(16));
-            let v211 = b.sext(v210, Width::W128);
-            let v212 = b.konst(Width::new(128), 16u128);
-            let v213 = rt::shl_int_ir(b, v211, v212);
-            let v214 = b.bin(BinOp::Mul, v207, v209);
-            let v215 = b.konst(Width::new(128), 2u128);
-            let v216 = b.bin(BinOp::Mul, v215, v214);
-            let v217 = b.bin(BinOp::Add, v213, v216);
-            let v218 = b.konst(Width::new(128), 32768u128);
-            let v219 = b.bin(BinOp::Add, v217, v218);
-            let v220 = b.konst(Width::new(128), 16u128);
-            let v221 = b.bin(BinOp::AShr, v219, v220);
-            let v222 = b.konst(Width::new(128), 32767u128);
-            let v223 = b.cmp(CmpOp::Slt, v222, v221);
-            let v225 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v226 = b.cmp(CmpOp::Slt, v221, v225);
-            let v230 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v231 = b.select(v226, v230, v221);
-            let v232 = b.konst(Width::new(1), 1);
-            let v233 = b.konst(Width::new(1), 0);
-            let v234 = b.select(v226, v232, v233);
-            let v235 = b.konst(Width::new(128), 32767u128);
-            let v236 = b.select(v223, v235, v231);
-            let v237 = b.konst(Width::new(1), 1);
-            let v238 = b.select(v223, v237, v234);
-            let v239 = b.extract(v236, 0, Width::new(16));
-            let v240 = b.extract(v204, 96, Width::new(32));
-            let v241 = b.concat(v240, v239);
-            let v242 = b.extract(v204, 0, Width::new(80));
-            let v243 = b.concat(v241, v242);
+            tab::run(b, &mut v, &T205);
+            v[213] = rt::shl_int_ir(b, v[211], v[212]);
+            tab::run(b, &mut v, &T206);
             if s6 {
-                st.set_qc(b, Some(v238));
+                st.set_qc(b, Some(v[238]));
             }
-            let v245 = b.extract(v10, 96, Width::new(16));
-            let v246 = b.sext(v245, Width::W128);
-            let v247 = b.extract(v11, 96, Width::new(16));
-            let v248 = b.sext(v247, Width::W128);
-            let v249 = b.extract(v12, 96, Width::new(16));
-            let v250 = b.sext(v249, Width::W128);
-            let v251 = b.konst(Width::new(128), 16u128);
-            let v252 = rt::shl_int_ir(b, v250, v251);
-            let v253 = b.bin(BinOp::Mul, v246, v248);
-            let v254 = b.konst(Width::new(128), 2u128);
-            let v255 = b.bin(BinOp::Mul, v254, v253);
-            let v256 = b.bin(BinOp::Add, v252, v255);
-            let v257 = b.konst(Width::new(128), 32768u128);
-            let v258 = b.bin(BinOp::Add, v256, v257);
-            let v259 = b.konst(Width::new(128), 16u128);
-            let v260 = b.bin(BinOp::AShr, v258, v259);
-            let v261 = b.konst(Width::new(128), 32767u128);
-            let v262 = b.cmp(CmpOp::Slt, v261, v260);
-            let v264 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v265 = b.cmp(CmpOp::Slt, v260, v264);
-            let v269 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v270 = b.select(v265, v269, v260);
-            let v271 = b.konst(Width::new(1), 1);
-            let v272 = b.konst(Width::new(1), 0);
-            let v273 = b.select(v265, v271, v272);
-            let v274 = b.konst(Width::new(128), 32767u128);
-            let v275 = b.select(v262, v274, v270);
-            let v276 = b.konst(Width::new(1), 1);
-            let v277 = b.select(v262, v276, v273);
-            let v278 = b.extract(v275, 0, Width::new(16));
-            let v279 = b.extract(v243, 112, Width::new(16));
-            let v280 = b.concat(v279, v278);
-            let v281 = b.extract(v243, 0, Width::new(96));
-            let v282 = b.concat(v280, v281);
+            tab::run(b, &mut v, &T207);
+            v[252] = rt::shl_int_ir(b, v[250], v[251]);
+            tab::run(b, &mut v, &T208);
             if s6 {
-                st.set_qc(b, Some(v277));
+                st.set_qc(b, Some(v[277]));
             }
-            let v284 = b.extract(v10, 112, Width::new(16));
-            let v285 = b.sext(v284, Width::W128);
-            let v286 = b.extract(v11, 112, Width::new(16));
-            let v287 = b.sext(v286, Width::W128);
-            let v288 = b.extract(v12, 112, Width::new(16));
-            let v289 = b.sext(v288, Width::W128);
-            let v290 = b.konst(Width::new(128), 16u128);
-            let v291 = rt::shl_int_ir(b, v289, v290);
-            let v292 = b.bin(BinOp::Mul, v285, v287);
-            let v293 = b.konst(Width::new(128), 2u128);
-            let v294 = b.bin(BinOp::Mul, v293, v292);
-            let v295 = b.bin(BinOp::Add, v291, v294);
-            let v296 = b.konst(Width::new(128), 32768u128);
-            let v297 = b.bin(BinOp::Add, v295, v296);
-            let v298 = b.konst(Width::new(128), 16u128);
-            let v299 = b.bin(BinOp::AShr, v297, v298);
-            let v300 = b.konst(Width::new(128), 32767u128);
-            let v301 = b.cmp(CmpOp::Slt, v300, v299);
-            let v303 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v304 = b.cmp(CmpOp::Slt, v299, v303);
-            let v308 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v309 = b.select(v304, v308, v299);
-            let v310 = b.konst(Width::new(1), 1);
-            let v311 = b.konst(Width::new(1), 0);
-            let v312 = b.select(v304, v310, v311);
-            let v313 = b.konst(Width::new(128), 32767u128);
-            let v314 = b.select(v301, v313, v309);
-            let v315 = b.konst(Width::new(1), 1);
-            let v316 = b.select(v301, v315, v312);
-            let v317 = b.extract(v314, 0, Width::new(16));
-            let v318 = b.extract(v282, 0, Width::new(112));
-            let v319 = b.concat(v317, v318);
+            tab::run(b, &mut v, &T209);
+            v[291] = rt::shl_int_ir(b, v[289], v[290]);
+            tab::run(b, &mut v, &T210);
             if s6 {
-                st.set_qc(b, Some(v316));
+                st.set_qc(b, Some(v[316]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v319, None);
+                st.v_set(b, s7 as u32, v[319], None);
             }
             Ok(())
         }
@@ -7021,155 +4061,35 @@ pub(super) fn SQRDMLAH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(32));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(32));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(32));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 32u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Add, v20, v23);
-            let v25 = b.konst(Width::new(128), 2147483648u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 32u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 2147483647u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 2147483647u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(32));
-            let v47 = b.konst(Width::new(96), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T195);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T211);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 32, Width::new(32));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 32, Width::new(32));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 32, Width::new(32));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 32u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Add, v57, v60);
-            let v62 = b.konst(Width::new(128), 2147483648u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 32u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 2147483647u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 2147483647u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(32));
-            let v84 = b.extract(v48, 64, Width::new(64));
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v48, 0, Width::new(32));
-            let v87 = b.concat(v85, v86);
+            tab::run(b, &mut v, &T197);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T212);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
-            let v89 = b.extract(v10, 64, Width::new(32));
-            let v90 = b.sext(v89, Width::W128);
-            let v91 = b.extract(v11, 64, Width::new(32));
-            let v92 = b.sext(v91, Width::W128);
-            let v93 = b.extract(v12, 64, Width::new(32));
-            let v94 = b.sext(v93, Width::W128);
-            let v95 = b.konst(Width::new(128), 32u128);
-            let v96 = rt::shl_int_ir(b, v94, v95);
-            let v97 = b.bin(BinOp::Mul, v90, v92);
-            let v98 = b.konst(Width::new(128), 2u128);
-            let v99 = b.bin(BinOp::Mul, v98, v97);
-            let v100 = b.bin(BinOp::Add, v96, v99);
-            let v101 = b.konst(Width::new(128), 2147483648u128);
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.konst(Width::new(128), 32u128);
-            let v104 = b.bin(BinOp::AShr, v102, v103);
-            let v105 = b.konst(Width::new(128), 2147483647u128);
-            let v106 = b.cmp(CmpOp::Slt, v105, v104);
-            let v108 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v109 = b.cmp(CmpOp::Slt, v104, v108);
-            let v113 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v114 = b.select(v109, v113, v104);
-            let v115 = b.konst(Width::new(1), 1);
-            let v116 = b.konst(Width::new(1), 0);
-            let v117 = b.select(v109, v115, v116);
-            let v118 = b.konst(Width::new(128), 2147483647u128);
-            let v119 = b.select(v106, v118, v114);
-            let v120 = b.konst(Width::new(1), 1);
-            let v121 = b.select(v106, v120, v117);
-            let v122 = b.extract(v119, 0, Width::new(32));
-            let v123 = b.extract(v87, 96, Width::new(32));
-            let v124 = b.concat(v123, v122);
-            let v125 = b.extract(v87, 0, Width::new(64));
-            let v126 = b.concat(v124, v125);
+            tab::run(b, &mut v, &T213);
+            v[96] = rt::shl_int_ir(b, v[94], v[95]);
+            tab::run(b, &mut v, &T214);
             if s6 {
-                st.set_qc(b, Some(v121));
+                st.set_qc(b, Some(v[121]));
             }
-            let v128 = b.extract(v10, 96, Width::new(32));
-            let v129 = b.sext(v128, Width::W128);
-            let v130 = b.extract(v11, 96, Width::new(32));
-            let v131 = b.sext(v130, Width::W128);
-            let v132 = b.extract(v12, 96, Width::new(32));
-            let v133 = b.sext(v132, Width::W128);
-            let v134 = b.konst(Width::new(128), 32u128);
-            let v135 = rt::shl_int_ir(b, v133, v134);
-            let v136 = b.bin(BinOp::Mul, v129, v131);
-            let v137 = b.konst(Width::new(128), 2u128);
-            let v138 = b.bin(BinOp::Mul, v137, v136);
-            let v139 = b.bin(BinOp::Add, v135, v138);
-            let v140 = b.konst(Width::new(128), 2147483648u128);
-            let v141 = b.bin(BinOp::Add, v139, v140);
-            let v142 = b.konst(Width::new(128), 32u128);
-            let v143 = b.bin(BinOp::AShr, v141, v142);
-            let v144 = b.konst(Width::new(128), 2147483647u128);
-            let v145 = b.cmp(CmpOp::Slt, v144, v143);
-            let v147 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v148 = b.cmp(CmpOp::Slt, v143, v147);
-            let v152 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v153 = b.select(v148, v152, v143);
-            let v154 = b.konst(Width::new(1), 1);
-            let v155 = b.konst(Width::new(1), 0);
-            let v156 = b.select(v148, v154, v155);
-            let v157 = b.konst(Width::new(128), 2147483647u128);
-            let v158 = b.select(v145, v157, v153);
-            let v159 = b.konst(Width::new(1), 1);
-            let v160 = b.select(v145, v159, v156);
-            let v161 = b.extract(v158, 0, Width::new(32));
-            let v162 = b.extract(v126, 0, Width::new(96));
-            let v163 = b.concat(v161, v162);
+            tab::run(b, &mut v, &T215);
+            v[135] = rt::shl_int_ir(b, v[133], v[134]);
+            tab::run(b, &mut v, &T216);
             if s6 {
-                st.set_qc(b, Some(v160));
+                st.set_qc(b, Some(v[160]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v163, None);
+                st.v_set(b, s7 as u32, v[163], None);
             }
             Ok(())
         }
@@ -7199,6 +4119,7 @@ pub(super) fn SQRDMLAH_asisdsame2_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 44];
     const ENC: Encoding = Encoding::SQRDMLAH_asisdsame2_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7228,41 +4149,17 @@ pub(super) fn SQRDMLAH_asisdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 16);
-            let v11 = st.v_read(b, s9 as u32, 16);
-            let v12 = st.v_read(b, s7 as u32, 16);
-            let v13 = b.sext(v10, Width::W128);
-            let v14 = b.sext(v11, Width::W128);
-            let v15 = b.sext(v12, Width::W128);
-            let v16 = b.konst(Width::new(128), 16u128);
-            let v17 = rt::shl_int_ir(b, v15, v16);
-            let v18 = b.bin(BinOp::Mul, v13, v14);
-            let v19 = b.konst(Width::new(128), 2u128);
-            let v20 = b.bin(BinOp::Mul, v19, v18);
-            let v21 = b.bin(BinOp::Add, v17, v20);
-            let v22 = b.konst(Width::new(128), 32768u128);
-            let v23 = b.bin(BinOp::Add, v21, v22);
-            let v24 = b.konst(Width::new(128), 16u128);
-            let v25 = b.bin(BinOp::AShr, v23, v24);
-            let v26 = b.konst(Width::new(128), 32767u128);
-            let v27 = b.cmp(CmpOp::Slt, v26, v25);
-            let v29 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v30 = b.cmp(CmpOp::Slt, v25, v29);
-            let v34 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v35 = b.select(v30, v34, v25);
-            let v36 = b.konst(Width::new(1), 1);
-            let v37 = b.konst(Width::new(1), 0);
-            let v38 = b.select(v30, v36, v37);
-            let v39 = b.konst(Width::new(128), 32767u128);
-            let v40 = b.select(v27, v39, v35);
-            let v41 = b.konst(Width::new(1), 1);
-            let v42 = b.select(v27, v41, v38);
-            let v43 = b.extract(v40, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 16);
+            v[11] = st.v_read(b, s9 as u32, 16);
+            v[12] = st.v_read(b, s7 as u32, 16);
+            tab::run(b, &mut v, &T217);
+            v[17] = rt::shl_int_ir(b, v[15], v[16]);
+            tab::run(b, &mut v, &T218);
             if s6 {
-                st.set_qc(b, Some(v42));
+                st.set_qc(b, Some(v[42]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v43, None);
+                st.v_set(b, s7 as u32, v[43], None);
             }
             Ok(())
         }
@@ -7279,41 +4176,17 @@ pub(super) fn SQRDMLAH_asisdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 32);
-            let v11 = st.v_read(b, s9 as u32, 32);
-            let v12 = st.v_read(b, s7 as u32, 32);
-            let v13 = b.sext(v10, Width::W128);
-            let v14 = b.sext(v11, Width::W128);
-            let v15 = b.sext(v12, Width::W128);
-            let v16 = b.konst(Width::new(128), 32u128);
-            let v17 = rt::shl_int_ir(b, v15, v16);
-            let v18 = b.bin(BinOp::Mul, v13, v14);
-            let v19 = b.konst(Width::new(128), 2u128);
-            let v20 = b.bin(BinOp::Mul, v19, v18);
-            let v21 = b.bin(BinOp::Add, v17, v20);
-            let v22 = b.konst(Width::new(128), 2147483648u128);
-            let v23 = b.bin(BinOp::Add, v21, v22);
-            let v24 = b.konst(Width::new(128), 32u128);
-            let v25 = b.bin(BinOp::AShr, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.cmp(CmpOp::Slt, v26, v25);
-            let v29 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v30 = b.cmp(CmpOp::Slt, v25, v29);
-            let v34 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v35 = b.select(v30, v34, v25);
-            let v36 = b.konst(Width::new(1), 1);
-            let v37 = b.konst(Width::new(1), 0);
-            let v38 = b.select(v30, v36, v37);
-            let v39 = b.konst(Width::new(128), 2147483647u128);
-            let v40 = b.select(v27, v39, v35);
-            let v41 = b.konst(Width::new(1), 1);
-            let v42 = b.select(v27, v41, v38);
-            let v43 = b.extract(v40, 0, Width::new(32));
+            v[10] = st.v_read(b, s8 as u32, 32);
+            v[11] = st.v_read(b, s9 as u32, 32);
+            v[12] = st.v_read(b, s7 as u32, 32);
+            tab::run(b, &mut v, &T219);
+            v[17] = rt::shl_int_ir(b, v[15], v[16]);
+            tab::run(b, &mut v, &T220);
             if s6 {
-                st.set_qc(b, Some(v42));
+                st.set_qc(b, Some(v[42]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v43, None);
+                st.v_set(b, s7 as u32, v[43], None);
             }
             Ok(())
         }
@@ -7343,6 +4216,7 @@ pub(super) fn SQRDMLSH_asimdsame2_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 320];
     const ENC: Encoding = Encoding::SQRDMLSH_asimdsame2_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7372,155 +4246,35 @@ pub(super) fn SQRDMLSH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(16));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(16));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 16u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Sub, v20, v23);
-            let v25 = b.konst(Width::new(128), 32768u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 16u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 32767u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 32767u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(16));
-            let v47 = b.konst(Width::new(48), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T187);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T221);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 16, Width::new(16));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 16, Width::new(16));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 16, Width::new(16));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 16u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Sub, v57, v60);
-            let v62 = b.konst(Width::new(128), 32768u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 16u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 32767u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 32767u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(16));
-            let v84 = b.extract(v48, 32, Width::new(32));
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v48, 0, Width::new(16));
-            let v87 = b.concat(v85, v86);
+            tab::run(b, &mut v, &T189);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T222);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
-            let v89 = b.extract(v10, 32, Width::new(16));
-            let v90 = b.sext(v89, Width::W128);
-            let v91 = b.extract(v11, 32, Width::new(16));
-            let v92 = b.sext(v91, Width::W128);
-            let v93 = b.extract(v12, 32, Width::new(16));
-            let v94 = b.sext(v93, Width::W128);
-            let v95 = b.konst(Width::new(128), 16u128);
-            let v96 = rt::shl_int_ir(b, v94, v95);
-            let v97 = b.bin(BinOp::Mul, v90, v92);
-            let v98 = b.konst(Width::new(128), 2u128);
-            let v99 = b.bin(BinOp::Mul, v98, v97);
-            let v100 = b.bin(BinOp::Sub, v96, v99);
-            let v101 = b.konst(Width::new(128), 32768u128);
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.konst(Width::new(128), 16u128);
-            let v104 = b.bin(BinOp::AShr, v102, v103);
-            let v105 = b.konst(Width::new(128), 32767u128);
-            let v106 = b.cmp(CmpOp::Slt, v105, v104);
-            let v108 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v109 = b.cmp(CmpOp::Slt, v104, v108);
-            let v113 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v114 = b.select(v109, v113, v104);
-            let v115 = b.konst(Width::new(1), 1);
-            let v116 = b.konst(Width::new(1), 0);
-            let v117 = b.select(v109, v115, v116);
-            let v118 = b.konst(Width::new(128), 32767u128);
-            let v119 = b.select(v106, v118, v114);
-            let v120 = b.konst(Width::new(1), 1);
-            let v121 = b.select(v106, v120, v117);
-            let v122 = b.extract(v119, 0, Width::new(16));
-            let v123 = b.extract(v87, 48, Width::new(16));
-            let v124 = b.concat(v123, v122);
-            let v125 = b.extract(v87, 0, Width::new(32));
-            let v126 = b.concat(v124, v125);
+            tab::run(b, &mut v, &T191);
+            v[96] = rt::shl_int_ir(b, v[94], v[95]);
+            tab::run(b, &mut v, &T223);
             if s6 {
-                st.set_qc(b, Some(v121));
+                st.set_qc(b, Some(v[121]));
             }
-            let v128 = b.extract(v10, 48, Width::new(16));
-            let v129 = b.sext(v128, Width::W128);
-            let v130 = b.extract(v11, 48, Width::new(16));
-            let v131 = b.sext(v130, Width::W128);
-            let v132 = b.extract(v12, 48, Width::new(16));
-            let v133 = b.sext(v132, Width::W128);
-            let v134 = b.konst(Width::new(128), 16u128);
-            let v135 = rt::shl_int_ir(b, v133, v134);
-            let v136 = b.bin(BinOp::Mul, v129, v131);
-            let v137 = b.konst(Width::new(128), 2u128);
-            let v138 = b.bin(BinOp::Mul, v137, v136);
-            let v139 = b.bin(BinOp::Sub, v135, v138);
-            let v140 = b.konst(Width::new(128), 32768u128);
-            let v141 = b.bin(BinOp::Add, v139, v140);
-            let v142 = b.konst(Width::new(128), 16u128);
-            let v143 = b.bin(BinOp::AShr, v141, v142);
-            let v144 = b.konst(Width::new(128), 32767u128);
-            let v145 = b.cmp(CmpOp::Slt, v144, v143);
-            let v147 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v148 = b.cmp(CmpOp::Slt, v143, v147);
-            let v152 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v153 = b.select(v148, v152, v143);
-            let v154 = b.konst(Width::new(1), 1);
-            let v155 = b.konst(Width::new(1), 0);
-            let v156 = b.select(v148, v154, v155);
-            let v157 = b.konst(Width::new(128), 32767u128);
-            let v158 = b.select(v145, v157, v153);
-            let v159 = b.konst(Width::new(1), 1);
-            let v160 = b.select(v145, v159, v156);
-            let v161 = b.extract(v158, 0, Width::new(16));
-            let v162 = b.extract(v126, 0, Width::new(48));
-            let v163 = b.concat(v161, v162);
+            tab::run(b, &mut v, &T193);
+            v[135] = rt::shl_int_ir(b, v[133], v[134]);
+            tab::run(b, &mut v, &T224);
             if s6 {
-                st.set_qc(b, Some(v160));
+                st.set_qc(b, Some(v[160]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v163, None);
+                st.v_set(b, s7 as u32, v[163], None);
             }
             Ok(())
         }
@@ -7537,81 +4291,23 @@ pub(super) fn SQRDMLSH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(32));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(32));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(32));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 32u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Sub, v20, v23);
-            let v25 = b.konst(Width::new(128), 2147483648u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 32u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 2147483647u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 2147483647u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(32));
-            let v47 = b.konst(Width::new(32), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T195);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T225);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 32, Width::new(32));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 32, Width::new(32));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 32, Width::new(32));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 32u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Sub, v57, v60);
-            let v62 = b.konst(Width::new(128), 2147483648u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 32u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 2147483647u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 2147483647u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(32));
-            let v84 = b.extract(v48, 0, Width::new(32));
-            let v85 = b.concat(v83, v84);
+            tab::run(b, &mut v, &T197);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T226);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v85, None);
+                st.v_set(b, s7 as u32, v[85], None);
             }
             Ok(())
         }
@@ -7652,303 +4348,59 @@ pub(super) fn SQRDMLSH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(16));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(16));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(16));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 16u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Sub, v20, v23);
-            let v25 = b.konst(Width::new(128), 32768u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 16u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 32767u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 32767u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(16));
-            let v47 = b.konst(Width::new(112), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T187);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T227);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 16, Width::new(16));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 16, Width::new(16));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 16, Width::new(16));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 16u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Sub, v57, v60);
-            let v62 = b.konst(Width::new(128), 32768u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 16u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 32767u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 32767u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(16));
-            let v84 = b.extract(v48, 32, Width::new(96));
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v48, 0, Width::new(16));
-            let v87 = b.concat(v85, v86);
+            tab::run(b, &mut v, &T189);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T228);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
-            let v89 = b.extract(v10, 32, Width::new(16));
-            let v90 = b.sext(v89, Width::W128);
-            let v91 = b.extract(v11, 32, Width::new(16));
-            let v92 = b.sext(v91, Width::W128);
-            let v93 = b.extract(v12, 32, Width::new(16));
-            let v94 = b.sext(v93, Width::W128);
-            let v95 = b.konst(Width::new(128), 16u128);
-            let v96 = rt::shl_int_ir(b, v94, v95);
-            let v97 = b.bin(BinOp::Mul, v90, v92);
-            let v98 = b.konst(Width::new(128), 2u128);
-            let v99 = b.bin(BinOp::Mul, v98, v97);
-            let v100 = b.bin(BinOp::Sub, v96, v99);
-            let v101 = b.konst(Width::new(128), 32768u128);
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.konst(Width::new(128), 16u128);
-            let v104 = b.bin(BinOp::AShr, v102, v103);
-            let v105 = b.konst(Width::new(128), 32767u128);
-            let v106 = b.cmp(CmpOp::Slt, v105, v104);
-            let v108 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v109 = b.cmp(CmpOp::Slt, v104, v108);
-            let v113 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v114 = b.select(v109, v113, v104);
-            let v115 = b.konst(Width::new(1), 1);
-            let v116 = b.konst(Width::new(1), 0);
-            let v117 = b.select(v109, v115, v116);
-            let v118 = b.konst(Width::new(128), 32767u128);
-            let v119 = b.select(v106, v118, v114);
-            let v120 = b.konst(Width::new(1), 1);
-            let v121 = b.select(v106, v120, v117);
-            let v122 = b.extract(v119, 0, Width::new(16));
-            let v123 = b.extract(v87, 48, Width::new(80));
-            let v124 = b.concat(v123, v122);
-            let v125 = b.extract(v87, 0, Width::new(32));
-            let v126 = b.concat(v124, v125);
+            tab::run(b, &mut v, &T191);
+            v[96] = rt::shl_int_ir(b, v[94], v[95]);
+            tab::run(b, &mut v, &T229);
             if s6 {
-                st.set_qc(b, Some(v121));
+                st.set_qc(b, Some(v[121]));
             }
-            let v128 = b.extract(v10, 48, Width::new(16));
-            let v129 = b.sext(v128, Width::W128);
-            let v130 = b.extract(v11, 48, Width::new(16));
-            let v131 = b.sext(v130, Width::W128);
-            let v132 = b.extract(v12, 48, Width::new(16));
-            let v133 = b.sext(v132, Width::W128);
-            let v134 = b.konst(Width::new(128), 16u128);
-            let v135 = rt::shl_int_ir(b, v133, v134);
-            let v136 = b.bin(BinOp::Mul, v129, v131);
-            let v137 = b.konst(Width::new(128), 2u128);
-            let v138 = b.bin(BinOp::Mul, v137, v136);
-            let v139 = b.bin(BinOp::Sub, v135, v138);
-            let v140 = b.konst(Width::new(128), 32768u128);
-            let v141 = b.bin(BinOp::Add, v139, v140);
-            let v142 = b.konst(Width::new(128), 16u128);
-            let v143 = b.bin(BinOp::AShr, v141, v142);
-            let v144 = b.konst(Width::new(128), 32767u128);
-            let v145 = b.cmp(CmpOp::Slt, v144, v143);
-            let v147 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v148 = b.cmp(CmpOp::Slt, v143, v147);
-            let v152 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v153 = b.select(v148, v152, v143);
-            let v154 = b.konst(Width::new(1), 1);
-            let v155 = b.konst(Width::new(1), 0);
-            let v156 = b.select(v148, v154, v155);
-            let v157 = b.konst(Width::new(128), 32767u128);
-            let v158 = b.select(v145, v157, v153);
-            let v159 = b.konst(Width::new(1), 1);
-            let v160 = b.select(v145, v159, v156);
-            let v161 = b.extract(v158, 0, Width::new(16));
-            let v162 = b.extract(v126, 64, Width::new(64));
-            let v163 = b.concat(v162, v161);
-            let v164 = b.extract(v126, 0, Width::new(48));
-            let v165 = b.concat(v163, v164);
+            tab::run(b, &mut v, &T193);
+            v[135] = rt::shl_int_ir(b, v[133], v[134]);
+            tab::run(b, &mut v, &T230);
             if s6 {
-                st.set_qc(b, Some(v160));
+                st.set_qc(b, Some(v[160]));
             }
-            let v167 = b.extract(v10, 64, Width::new(16));
-            let v168 = b.sext(v167, Width::W128);
-            let v169 = b.extract(v11, 64, Width::new(16));
-            let v170 = b.sext(v169, Width::W128);
-            let v171 = b.extract(v12, 64, Width::new(16));
-            let v172 = b.sext(v171, Width::W128);
-            let v173 = b.konst(Width::new(128), 16u128);
-            let v174 = rt::shl_int_ir(b, v172, v173);
-            let v175 = b.bin(BinOp::Mul, v168, v170);
-            let v176 = b.konst(Width::new(128), 2u128);
-            let v177 = b.bin(BinOp::Mul, v176, v175);
-            let v178 = b.bin(BinOp::Sub, v174, v177);
-            let v179 = b.konst(Width::new(128), 32768u128);
-            let v180 = b.bin(BinOp::Add, v178, v179);
-            let v181 = b.konst(Width::new(128), 16u128);
-            let v182 = b.bin(BinOp::AShr, v180, v181);
-            let v183 = b.konst(Width::new(128), 32767u128);
-            let v184 = b.cmp(CmpOp::Slt, v183, v182);
-            let v186 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v187 = b.cmp(CmpOp::Slt, v182, v186);
-            let v191 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v192 = b.select(v187, v191, v182);
-            let v193 = b.konst(Width::new(1), 1);
-            let v194 = b.konst(Width::new(1), 0);
-            let v195 = b.select(v187, v193, v194);
-            let v196 = b.konst(Width::new(128), 32767u128);
-            let v197 = b.select(v184, v196, v192);
-            let v198 = b.konst(Width::new(1), 1);
-            let v199 = b.select(v184, v198, v195);
-            let v200 = b.extract(v197, 0, Width::new(16));
-            let v201 = b.extract(v165, 80, Width::new(48));
-            let v202 = b.concat(v201, v200);
-            let v203 = b.extract(v165, 0, Width::new(64));
-            let v204 = b.concat(v202, v203);
+            tab::run(b, &mut v, &T203);
+            v[174] = rt::shl_int_ir(b, v[172], v[173]);
+            tab::run(b, &mut v, &T231);
             if s6 {
-                st.set_qc(b, Some(v199));
+                st.set_qc(b, Some(v[199]));
             }
-            let v206 = b.extract(v10, 80, Width::new(16));
-            let v207 = b.sext(v206, Width::W128);
-            let v208 = b.extract(v11, 80, Width::new(16));
-            let v209 = b.sext(v208, Width::W128);
-            let v210 = b.extract(v12, 80, Width::new(16));
-            let v211 = b.sext(v210, Width::W128);
-            let v212 = b.konst(Width::new(128), 16u128);
-            let v213 = rt::shl_int_ir(b, v211, v212);
-            let v214 = b.bin(BinOp::Mul, v207, v209);
-            let v215 = b.konst(Width::new(128), 2u128);
-            let v216 = b.bin(BinOp::Mul, v215, v214);
-            let v217 = b.bin(BinOp::Sub, v213, v216);
-            let v218 = b.konst(Width::new(128), 32768u128);
-            let v219 = b.bin(BinOp::Add, v217, v218);
-            let v220 = b.konst(Width::new(128), 16u128);
-            let v221 = b.bin(BinOp::AShr, v219, v220);
-            let v222 = b.konst(Width::new(128), 32767u128);
-            let v223 = b.cmp(CmpOp::Slt, v222, v221);
-            let v225 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v226 = b.cmp(CmpOp::Slt, v221, v225);
-            let v230 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v231 = b.select(v226, v230, v221);
-            let v232 = b.konst(Width::new(1), 1);
-            let v233 = b.konst(Width::new(1), 0);
-            let v234 = b.select(v226, v232, v233);
-            let v235 = b.konst(Width::new(128), 32767u128);
-            let v236 = b.select(v223, v235, v231);
-            let v237 = b.konst(Width::new(1), 1);
-            let v238 = b.select(v223, v237, v234);
-            let v239 = b.extract(v236, 0, Width::new(16));
-            let v240 = b.extract(v204, 96, Width::new(32));
-            let v241 = b.concat(v240, v239);
-            let v242 = b.extract(v204, 0, Width::new(80));
-            let v243 = b.concat(v241, v242);
+            tab::run(b, &mut v, &T205);
+            v[213] = rt::shl_int_ir(b, v[211], v[212]);
+            tab::run(b, &mut v, &T232);
             if s6 {
-                st.set_qc(b, Some(v238));
+                st.set_qc(b, Some(v[238]));
             }
-            let v245 = b.extract(v10, 96, Width::new(16));
-            let v246 = b.sext(v245, Width::W128);
-            let v247 = b.extract(v11, 96, Width::new(16));
-            let v248 = b.sext(v247, Width::W128);
-            let v249 = b.extract(v12, 96, Width::new(16));
-            let v250 = b.sext(v249, Width::W128);
-            let v251 = b.konst(Width::new(128), 16u128);
-            let v252 = rt::shl_int_ir(b, v250, v251);
-            let v253 = b.bin(BinOp::Mul, v246, v248);
-            let v254 = b.konst(Width::new(128), 2u128);
-            let v255 = b.bin(BinOp::Mul, v254, v253);
-            let v256 = b.bin(BinOp::Sub, v252, v255);
-            let v257 = b.konst(Width::new(128), 32768u128);
-            let v258 = b.bin(BinOp::Add, v256, v257);
-            let v259 = b.konst(Width::new(128), 16u128);
-            let v260 = b.bin(BinOp::AShr, v258, v259);
-            let v261 = b.konst(Width::new(128), 32767u128);
-            let v262 = b.cmp(CmpOp::Slt, v261, v260);
-            let v264 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v265 = b.cmp(CmpOp::Slt, v260, v264);
-            let v269 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v270 = b.select(v265, v269, v260);
-            let v271 = b.konst(Width::new(1), 1);
-            let v272 = b.konst(Width::new(1), 0);
-            let v273 = b.select(v265, v271, v272);
-            let v274 = b.konst(Width::new(128), 32767u128);
-            let v275 = b.select(v262, v274, v270);
-            let v276 = b.konst(Width::new(1), 1);
-            let v277 = b.select(v262, v276, v273);
-            let v278 = b.extract(v275, 0, Width::new(16));
-            let v279 = b.extract(v243, 112, Width::new(16));
-            let v280 = b.concat(v279, v278);
-            let v281 = b.extract(v243, 0, Width::new(96));
-            let v282 = b.concat(v280, v281);
+            tab::run(b, &mut v, &T207);
+            v[252] = rt::shl_int_ir(b, v[250], v[251]);
+            tab::run(b, &mut v, &T233);
             if s6 {
-                st.set_qc(b, Some(v277));
+                st.set_qc(b, Some(v[277]));
             }
-            let v284 = b.extract(v10, 112, Width::new(16));
-            let v285 = b.sext(v284, Width::W128);
-            let v286 = b.extract(v11, 112, Width::new(16));
-            let v287 = b.sext(v286, Width::W128);
-            let v288 = b.extract(v12, 112, Width::new(16));
-            let v289 = b.sext(v288, Width::W128);
-            let v290 = b.konst(Width::new(128), 16u128);
-            let v291 = rt::shl_int_ir(b, v289, v290);
-            let v292 = b.bin(BinOp::Mul, v285, v287);
-            let v293 = b.konst(Width::new(128), 2u128);
-            let v294 = b.bin(BinOp::Mul, v293, v292);
-            let v295 = b.bin(BinOp::Sub, v291, v294);
-            let v296 = b.konst(Width::new(128), 32768u128);
-            let v297 = b.bin(BinOp::Add, v295, v296);
-            let v298 = b.konst(Width::new(128), 16u128);
-            let v299 = b.bin(BinOp::AShr, v297, v298);
-            let v300 = b.konst(Width::new(128), 32767u128);
-            let v301 = b.cmp(CmpOp::Slt, v300, v299);
-            let v303 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v304 = b.cmp(CmpOp::Slt, v299, v303);
-            let v308 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v309 = b.select(v304, v308, v299);
-            let v310 = b.konst(Width::new(1), 1);
-            let v311 = b.konst(Width::new(1), 0);
-            let v312 = b.select(v304, v310, v311);
-            let v313 = b.konst(Width::new(128), 32767u128);
-            let v314 = b.select(v301, v313, v309);
-            let v315 = b.konst(Width::new(1), 1);
-            let v316 = b.select(v301, v315, v312);
-            let v317 = b.extract(v314, 0, Width::new(16));
-            let v318 = b.extract(v282, 0, Width::new(112));
-            let v319 = b.concat(v317, v318);
+            tab::run(b, &mut v, &T209);
+            v[291] = rt::shl_int_ir(b, v[289], v[290]);
+            tab::run(b, &mut v, &T234);
             if s6 {
-                st.set_qc(b, Some(v316));
+                st.set_qc(b, Some(v[316]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v319, None);
+                st.v_set(b, s7 as u32, v[319], None);
             }
             Ok(())
         }
@@ -7965,155 +4417,35 @@ pub(super) fn SQRDMLSH_asimdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(32));
-            let v14 = b.sext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(32));
-            let v16 = b.sext(v15, Width::W128);
-            let v17 = b.extract(v12, 0, Width::new(32));
-            let v18 = b.sext(v17, Width::W128);
-            let v19 = b.konst(Width::new(128), 32u128);
-            let v20 = rt::shl_int_ir(b, v18, v19);
-            let v21 = b.bin(BinOp::Mul, v14, v16);
-            let v22 = b.konst(Width::new(128), 2u128);
-            let v23 = b.bin(BinOp::Mul, v22, v21);
-            let v24 = b.bin(BinOp::Sub, v20, v23);
-            let v25 = b.konst(Width::new(128), 2147483648u128);
-            let v26 = b.bin(BinOp::Add, v24, v25);
-            let v27 = b.konst(Width::new(128), 32u128);
-            let v28 = b.bin(BinOp::AShr, v26, v27);
-            let v29 = b.konst(Width::new(128), 2147483647u128);
-            let v30 = b.cmp(CmpOp::Slt, v29, v28);
-            let v32 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v33 = b.cmp(CmpOp::Slt, v28, v32);
-            let v37 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v38 = b.select(v33, v37, v28);
-            let v39 = b.konst(Width::new(1), 1);
-            let v40 = b.konst(Width::new(1), 0);
-            let v41 = b.select(v33, v39, v40);
-            let v42 = b.konst(Width::new(128), 2147483647u128);
-            let v43 = b.select(v30, v42, v38);
-            let v44 = b.konst(Width::new(1), 1);
-            let v45 = b.select(v30, v44, v41);
-            let v46 = b.extract(v43, 0, Width::new(32));
-            let v47 = b.konst(Width::new(96), 0x0);
-            let v48 = b.concat(v47, v46);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T195);
+            v[20] = rt::shl_int_ir(b, v[18], v[19]);
+            tab::run(b, &mut v, &T235);
             if s6 {
-                st.set_qc(b, Some(v45));
+                st.set_qc(b, Some(v[45]));
             }
-            let v50 = b.extract(v10, 32, Width::new(32));
-            let v51 = b.sext(v50, Width::W128);
-            let v52 = b.extract(v11, 32, Width::new(32));
-            let v53 = b.sext(v52, Width::W128);
-            let v54 = b.extract(v12, 32, Width::new(32));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.konst(Width::new(128), 32u128);
-            let v57 = rt::shl_int_ir(b, v55, v56);
-            let v58 = b.bin(BinOp::Mul, v51, v53);
-            let v59 = b.konst(Width::new(128), 2u128);
-            let v60 = b.bin(BinOp::Mul, v59, v58);
-            let v61 = b.bin(BinOp::Sub, v57, v60);
-            let v62 = b.konst(Width::new(128), 2147483648u128);
-            let v63 = b.bin(BinOp::Add, v61, v62);
-            let v64 = b.konst(Width::new(128), 32u128);
-            let v65 = b.bin(BinOp::AShr, v63, v64);
-            let v66 = b.konst(Width::new(128), 2147483647u128);
-            let v67 = b.cmp(CmpOp::Slt, v66, v65);
-            let v69 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v70 = b.cmp(CmpOp::Slt, v65, v69);
-            let v74 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v75 = b.select(v70, v74, v65);
-            let v76 = b.konst(Width::new(1), 1);
-            let v77 = b.konst(Width::new(1), 0);
-            let v78 = b.select(v70, v76, v77);
-            let v79 = b.konst(Width::new(128), 2147483647u128);
-            let v80 = b.select(v67, v79, v75);
-            let v81 = b.konst(Width::new(1), 1);
-            let v82 = b.select(v67, v81, v78);
-            let v83 = b.extract(v80, 0, Width::new(32));
-            let v84 = b.extract(v48, 64, Width::new(64));
-            let v85 = b.concat(v84, v83);
-            let v86 = b.extract(v48, 0, Width::new(32));
-            let v87 = b.concat(v85, v86);
+            tab::run(b, &mut v, &T197);
+            v[57] = rt::shl_int_ir(b, v[55], v[56]);
+            tab::run(b, &mut v, &T236);
             if s6 {
-                st.set_qc(b, Some(v82));
+                st.set_qc(b, Some(v[82]));
             }
-            let v89 = b.extract(v10, 64, Width::new(32));
-            let v90 = b.sext(v89, Width::W128);
-            let v91 = b.extract(v11, 64, Width::new(32));
-            let v92 = b.sext(v91, Width::W128);
-            let v93 = b.extract(v12, 64, Width::new(32));
-            let v94 = b.sext(v93, Width::W128);
-            let v95 = b.konst(Width::new(128), 32u128);
-            let v96 = rt::shl_int_ir(b, v94, v95);
-            let v97 = b.bin(BinOp::Mul, v90, v92);
-            let v98 = b.konst(Width::new(128), 2u128);
-            let v99 = b.bin(BinOp::Mul, v98, v97);
-            let v100 = b.bin(BinOp::Sub, v96, v99);
-            let v101 = b.konst(Width::new(128), 2147483648u128);
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.konst(Width::new(128), 32u128);
-            let v104 = b.bin(BinOp::AShr, v102, v103);
-            let v105 = b.konst(Width::new(128), 2147483647u128);
-            let v106 = b.cmp(CmpOp::Slt, v105, v104);
-            let v108 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v109 = b.cmp(CmpOp::Slt, v104, v108);
-            let v113 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v114 = b.select(v109, v113, v104);
-            let v115 = b.konst(Width::new(1), 1);
-            let v116 = b.konst(Width::new(1), 0);
-            let v117 = b.select(v109, v115, v116);
-            let v118 = b.konst(Width::new(128), 2147483647u128);
-            let v119 = b.select(v106, v118, v114);
-            let v120 = b.konst(Width::new(1), 1);
-            let v121 = b.select(v106, v120, v117);
-            let v122 = b.extract(v119, 0, Width::new(32));
-            let v123 = b.extract(v87, 96, Width::new(32));
-            let v124 = b.concat(v123, v122);
-            let v125 = b.extract(v87, 0, Width::new(64));
-            let v126 = b.concat(v124, v125);
+            tab::run(b, &mut v, &T213);
+            v[96] = rt::shl_int_ir(b, v[94], v[95]);
+            tab::run(b, &mut v, &T237);
             if s6 {
-                st.set_qc(b, Some(v121));
+                st.set_qc(b, Some(v[121]));
             }
-            let v128 = b.extract(v10, 96, Width::new(32));
-            let v129 = b.sext(v128, Width::W128);
-            let v130 = b.extract(v11, 96, Width::new(32));
-            let v131 = b.sext(v130, Width::W128);
-            let v132 = b.extract(v12, 96, Width::new(32));
-            let v133 = b.sext(v132, Width::W128);
-            let v134 = b.konst(Width::new(128), 32u128);
-            let v135 = rt::shl_int_ir(b, v133, v134);
-            let v136 = b.bin(BinOp::Mul, v129, v131);
-            let v137 = b.konst(Width::new(128), 2u128);
-            let v138 = b.bin(BinOp::Mul, v137, v136);
-            let v139 = b.bin(BinOp::Sub, v135, v138);
-            let v140 = b.konst(Width::new(128), 2147483648u128);
-            let v141 = b.bin(BinOp::Add, v139, v140);
-            let v142 = b.konst(Width::new(128), 32u128);
-            let v143 = b.bin(BinOp::AShr, v141, v142);
-            let v144 = b.konst(Width::new(128), 2147483647u128);
-            let v145 = b.cmp(CmpOp::Slt, v144, v143);
-            let v147 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v148 = b.cmp(CmpOp::Slt, v143, v147);
-            let v152 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v153 = b.select(v148, v152, v143);
-            let v154 = b.konst(Width::new(1), 1);
-            let v155 = b.konst(Width::new(1), 0);
-            let v156 = b.select(v148, v154, v155);
-            let v157 = b.konst(Width::new(128), 2147483647u128);
-            let v158 = b.select(v145, v157, v153);
-            let v159 = b.konst(Width::new(1), 1);
-            let v160 = b.select(v145, v159, v156);
-            let v161 = b.extract(v158, 0, Width::new(32));
-            let v162 = b.extract(v126, 0, Width::new(96));
-            let v163 = b.concat(v161, v162);
+            tab::run(b, &mut v, &T215);
+            v[135] = rt::shl_int_ir(b, v[133], v[134]);
+            tab::run(b, &mut v, &T238);
             if s6 {
-                st.set_qc(b, Some(v160));
+                st.set_qc(b, Some(v[160]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v163, None);
+                st.v_set(b, s7 as u32, v[163], None);
             }
             Ok(())
         }
@@ -8143,6 +4475,7 @@ pub(super) fn SQRDMLSH_asisdsame2_only(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 44];
     const ENC: Encoding = Encoding::SQRDMLSH_asisdsame2_only;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8172,41 +4505,17 @@ pub(super) fn SQRDMLSH_asisdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 16);
-            let v11 = st.v_read(b, s9 as u32, 16);
-            let v12 = st.v_read(b, s7 as u32, 16);
-            let v13 = b.sext(v10, Width::W128);
-            let v14 = b.sext(v11, Width::W128);
-            let v15 = b.sext(v12, Width::W128);
-            let v16 = b.konst(Width::new(128), 16u128);
-            let v17 = rt::shl_int_ir(b, v15, v16);
-            let v18 = b.bin(BinOp::Mul, v13, v14);
-            let v19 = b.konst(Width::new(128), 2u128);
-            let v20 = b.bin(BinOp::Mul, v19, v18);
-            let v21 = b.bin(BinOp::Sub, v17, v20);
-            let v22 = b.konst(Width::new(128), 32768u128);
-            let v23 = b.bin(BinOp::Add, v21, v22);
-            let v24 = b.konst(Width::new(128), 16u128);
-            let v25 = b.bin(BinOp::AShr, v23, v24);
-            let v26 = b.konst(Width::new(128), 32767u128);
-            let v27 = b.cmp(CmpOp::Slt, v26, v25);
-            let v29 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v30 = b.cmp(CmpOp::Slt, v25, v29);
-            let v34 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v35 = b.select(v30, v34, v25);
-            let v36 = b.konst(Width::new(1), 1);
-            let v37 = b.konst(Width::new(1), 0);
-            let v38 = b.select(v30, v36, v37);
-            let v39 = b.konst(Width::new(128), 32767u128);
-            let v40 = b.select(v27, v39, v35);
-            let v41 = b.konst(Width::new(1), 1);
-            let v42 = b.select(v27, v41, v38);
-            let v43 = b.extract(v40, 0, Width::new(16));
+            v[10] = st.v_read(b, s8 as u32, 16);
+            v[11] = st.v_read(b, s9 as u32, 16);
+            v[12] = st.v_read(b, s7 as u32, 16);
+            tab::run(b, &mut v, &T217);
+            v[17] = rt::shl_int_ir(b, v[15], v[16]);
+            tab::run(b, &mut v, &T239);
             if s6 {
-                st.set_qc(b, Some(v42));
+                st.set_qc(b, Some(v[42]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v43, None);
+                st.v_set(b, s7 as u32, v[43], None);
             }
             Ok(())
         }
@@ -8223,41 +4532,17 @@ pub(super) fn SQRDMLSH_asisdsame2_only(
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 32);
-            let v11 = st.v_read(b, s9 as u32, 32);
-            let v12 = st.v_read(b, s7 as u32, 32);
-            let v13 = b.sext(v10, Width::W128);
-            let v14 = b.sext(v11, Width::W128);
-            let v15 = b.sext(v12, Width::W128);
-            let v16 = b.konst(Width::new(128), 32u128);
-            let v17 = rt::shl_int_ir(b, v15, v16);
-            let v18 = b.bin(BinOp::Mul, v13, v14);
-            let v19 = b.konst(Width::new(128), 2u128);
-            let v20 = b.bin(BinOp::Mul, v19, v18);
-            let v21 = b.bin(BinOp::Sub, v17, v20);
-            let v22 = b.konst(Width::new(128), 2147483648u128);
-            let v23 = b.bin(BinOp::Add, v21, v22);
-            let v24 = b.konst(Width::new(128), 32u128);
-            let v25 = b.bin(BinOp::AShr, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.cmp(CmpOp::Slt, v26, v25);
-            let v29 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v30 = b.cmp(CmpOp::Slt, v25, v29);
-            let v34 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v35 = b.select(v30, v34, v25);
-            let v36 = b.konst(Width::new(1), 1);
-            let v37 = b.konst(Width::new(1), 0);
-            let v38 = b.select(v30, v36, v37);
-            let v39 = b.konst(Width::new(128), 2147483647u128);
-            let v40 = b.select(v27, v39, v35);
-            let v41 = b.konst(Width::new(1), 1);
-            let v42 = b.select(v27, v41, v38);
-            let v43 = b.extract(v40, 0, Width::new(32));
+            v[10] = st.v_read(b, s8 as u32, 32);
+            v[11] = st.v_read(b, s9 as u32, 32);
+            v[12] = st.v_read(b, s7 as u32, 32);
+            tab::run(b, &mut v, &T219);
+            v[17] = rt::shl_int_ir(b, v[15], v[16]);
+            tab::run(b, &mut v, &T240);
             if s6 {
-                st.set_qc(b, Some(v42));
+                st.set_qc(b, Some(v[42]));
             }
             if s6 {
-                st.v_set(b, s7 as u32, v43, None);
+                st.v_set(b, s7 as u32, v[43], None);
             }
             Ok(())
         }
@@ -8283,6 +4568,7 @@ pub(super) fn SQRDMLSH_asisdsame2_only(
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn UDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 137];
     const ENC: Encoding = Encoding::UDOT_asimdsame2_D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8324,71 +4610,12 @@ pub(super) fn UDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 64);
-            let v11 = st.v_read(b, s9 as u32, 64);
-            let v12 = st.v_read(b, s7 as u32, 64);
-            let v13 = b.extract(v10, 0, Width::new(8));
-            let v14 = b.zext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(8));
-            let v16 = b.zext(v15, Width::W128);
-            let v17 = b.bin(BinOp::Mul, v14, v16);
-            let v18 = b.konst(Width::new(128), 0u128);
-            let v19 = b.bin(BinOp::Add, v18, v17);
-            let v20 = b.extract(v10, 8, Width::new(8));
-            let v21 = b.zext(v20, Width::W128);
-            let v22 = b.extract(v11, 8, Width::new(8));
-            let v23 = b.zext(v22, Width::W128);
-            let v24 = b.bin(BinOp::Mul, v21, v23);
-            let v25 = b.bin(BinOp::Add, v19, v24);
-            let v26 = b.extract(v10, 16, Width::new(8));
-            let v27 = b.zext(v26, Width::W128);
-            let v28 = b.extract(v11, 16, Width::new(8));
-            let v29 = b.zext(v28, Width::W128);
-            let v30 = b.bin(BinOp::Mul, v27, v29);
-            let v31 = b.bin(BinOp::Add, v25, v30);
-            let v32 = b.extract(v10, 24, Width::new(8));
-            let v33 = b.zext(v32, Width::W128);
-            let v34 = b.extract(v11, 24, Width::new(8));
-            let v35 = b.zext(v34, Width::W128);
-            let v36 = b.bin(BinOp::Mul, v33, v35);
-            let v37 = b.bin(BinOp::Add, v31, v36);
-            let v38 = b.extract(v12, 0, Width::new(32));
-            let v39 = b.extract(v37, 0, Width::new(32));
-            let v40 = b.bin(BinOp::Add, v38, v39);
-            let v41 = b.extract(v12, 32, Width::new(32));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v10, 32, Width::new(8));
-            let v44 = b.zext(v43, Width::W128);
-            let v45 = b.extract(v11, 32, Width::new(8));
-            let v46 = b.zext(v45, Width::W128);
-            let v47 = b.bin(BinOp::Mul, v44, v46);
-            let v48 = b.konst(Width::new(128), 0u128);
-            let v49 = b.bin(BinOp::Add, v48, v47);
-            let v50 = b.extract(v10, 40, Width::new(8));
-            let v51 = b.zext(v50, Width::W128);
-            let v52 = b.extract(v11, 40, Width::new(8));
-            let v53 = b.zext(v52, Width::W128);
-            let v54 = b.bin(BinOp::Mul, v51, v53);
-            let v55 = b.bin(BinOp::Add, v49, v54);
-            let v56 = b.extract(v10, 48, Width::new(8));
-            let v57 = b.zext(v56, Width::W128);
-            let v58 = b.extract(v11, 48, Width::new(8));
-            let v59 = b.zext(v58, Width::W128);
-            let v60 = b.bin(BinOp::Mul, v57, v59);
-            let v61 = b.bin(BinOp::Add, v55, v60);
-            let v62 = b.extract(v10, 56, Width::new(8));
-            let v63 = b.zext(v62, Width::W128);
-            let v64 = b.extract(v11, 56, Width::new(8));
-            let v65 = b.zext(v64, Width::W128);
-            let v66 = b.bin(BinOp::Mul, v63, v65);
-            let v67 = b.bin(BinOp::Add, v61, v66);
-            let v68 = b.extract(v42, 32, Width::new(32));
-            let v69 = b.extract(v67, 0, Width::new(32));
-            let v70 = b.bin(BinOp::Add, v68, v69);
-            let v71 = b.extract(v42, 0, Width::new(32));
-            let v72 = b.concat(v70, v71);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = st.v_read(b, s9 as u32, 64);
+            v[12] = st.v_read(b, s7 as u32, 64);
+            tab::run(b, &mut v, &T241);
             if s6 {
-                st.v_set(b, s7 as u32, v72, None);
+                st.v_set(b, s7 as u32, v[72], None);
             }
             Ok(())
         }
@@ -8441,135 +4668,12 @@ pub(super) fn UDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
             let s9: i128 = s3 as i128;
-            let v10 = st.v_read(b, s8 as u32, 128);
-            let v11 = st.v_read(b, s9 as u32, 128);
-            let v12 = st.v_read(b, s7 as u32, 128);
-            let v13 = b.extract(v10, 0, Width::new(8));
-            let v14 = b.zext(v13, Width::W128);
-            let v15 = b.extract(v11, 0, Width::new(8));
-            let v16 = b.zext(v15, Width::W128);
-            let v17 = b.bin(BinOp::Mul, v14, v16);
-            let v18 = b.konst(Width::new(128), 0u128);
-            let v19 = b.bin(BinOp::Add, v18, v17);
-            let v20 = b.extract(v10, 8, Width::new(8));
-            let v21 = b.zext(v20, Width::W128);
-            let v22 = b.extract(v11, 8, Width::new(8));
-            let v23 = b.zext(v22, Width::W128);
-            let v24 = b.bin(BinOp::Mul, v21, v23);
-            let v25 = b.bin(BinOp::Add, v19, v24);
-            let v26 = b.extract(v10, 16, Width::new(8));
-            let v27 = b.zext(v26, Width::W128);
-            let v28 = b.extract(v11, 16, Width::new(8));
-            let v29 = b.zext(v28, Width::W128);
-            let v30 = b.bin(BinOp::Mul, v27, v29);
-            let v31 = b.bin(BinOp::Add, v25, v30);
-            let v32 = b.extract(v10, 24, Width::new(8));
-            let v33 = b.zext(v32, Width::W128);
-            let v34 = b.extract(v11, 24, Width::new(8));
-            let v35 = b.zext(v34, Width::W128);
-            let v36 = b.bin(BinOp::Mul, v33, v35);
-            let v37 = b.bin(BinOp::Add, v31, v36);
-            let v38 = b.extract(v12, 0, Width::new(32));
-            let v39 = b.extract(v37, 0, Width::new(32));
-            let v40 = b.bin(BinOp::Add, v38, v39);
-            let v41 = b.extract(v12, 32, Width::new(96));
-            let v42 = b.concat(v41, v40);
-            let v43 = b.extract(v10, 32, Width::new(8));
-            let v44 = b.zext(v43, Width::W128);
-            let v45 = b.extract(v11, 32, Width::new(8));
-            let v46 = b.zext(v45, Width::W128);
-            let v47 = b.bin(BinOp::Mul, v44, v46);
-            let v48 = b.konst(Width::new(128), 0u128);
-            let v49 = b.bin(BinOp::Add, v48, v47);
-            let v50 = b.extract(v10, 40, Width::new(8));
-            let v51 = b.zext(v50, Width::W128);
-            let v52 = b.extract(v11, 40, Width::new(8));
-            let v53 = b.zext(v52, Width::W128);
-            let v54 = b.bin(BinOp::Mul, v51, v53);
-            let v55 = b.bin(BinOp::Add, v49, v54);
-            let v56 = b.extract(v10, 48, Width::new(8));
-            let v57 = b.zext(v56, Width::W128);
-            let v58 = b.extract(v11, 48, Width::new(8));
-            let v59 = b.zext(v58, Width::W128);
-            let v60 = b.bin(BinOp::Mul, v57, v59);
-            let v61 = b.bin(BinOp::Add, v55, v60);
-            let v62 = b.extract(v10, 56, Width::new(8));
-            let v63 = b.zext(v62, Width::W128);
-            let v64 = b.extract(v11, 56, Width::new(8));
-            let v65 = b.zext(v64, Width::W128);
-            let v66 = b.bin(BinOp::Mul, v63, v65);
-            let v67 = b.bin(BinOp::Add, v61, v66);
-            let v68 = b.extract(v42, 32, Width::new(32));
-            let v69 = b.extract(v67, 0, Width::new(32));
-            let v70 = b.bin(BinOp::Add, v68, v69);
-            let v71 = b.extract(v42, 64, Width::new(64));
-            let v72 = b.concat(v71, v70);
-            let v73 = b.extract(v42, 0, Width::new(32));
-            let v74 = b.concat(v72, v73);
-            let v75 = b.extract(v10, 64, Width::new(8));
-            let v76 = b.zext(v75, Width::W128);
-            let v77 = b.extract(v11, 64, Width::new(8));
-            let v78 = b.zext(v77, Width::W128);
-            let v79 = b.bin(BinOp::Mul, v76, v78);
-            let v80 = b.konst(Width::new(128), 0u128);
-            let v81 = b.bin(BinOp::Add, v80, v79);
-            let v82 = b.extract(v10, 72, Width::new(8));
-            let v83 = b.zext(v82, Width::W128);
-            let v84 = b.extract(v11, 72, Width::new(8));
-            let v85 = b.zext(v84, Width::W128);
-            let v86 = b.bin(BinOp::Mul, v83, v85);
-            let v87 = b.bin(BinOp::Add, v81, v86);
-            let v88 = b.extract(v10, 80, Width::new(8));
-            let v89 = b.zext(v88, Width::W128);
-            let v90 = b.extract(v11, 80, Width::new(8));
-            let v91 = b.zext(v90, Width::W128);
-            let v92 = b.bin(BinOp::Mul, v89, v91);
-            let v93 = b.bin(BinOp::Add, v87, v92);
-            let v94 = b.extract(v10, 88, Width::new(8));
-            let v95 = b.zext(v94, Width::W128);
-            let v96 = b.extract(v11, 88, Width::new(8));
-            let v97 = b.zext(v96, Width::W128);
-            let v98 = b.bin(BinOp::Mul, v95, v97);
-            let v99 = b.bin(BinOp::Add, v93, v98);
-            let v100 = b.extract(v74, 64, Width::new(32));
-            let v101 = b.extract(v99, 0, Width::new(32));
-            let v102 = b.bin(BinOp::Add, v100, v101);
-            let v103 = b.extract(v74, 96, Width::new(32));
-            let v104 = b.concat(v103, v102);
-            let v105 = b.extract(v74, 0, Width::new(64));
-            let v106 = b.concat(v104, v105);
-            let v107 = b.extract(v10, 96, Width::new(8));
-            let v108 = b.zext(v107, Width::W128);
-            let v109 = b.extract(v11, 96, Width::new(8));
-            let v110 = b.zext(v109, Width::W128);
-            let v111 = b.bin(BinOp::Mul, v108, v110);
-            let v112 = b.konst(Width::new(128), 0u128);
-            let v113 = b.bin(BinOp::Add, v112, v111);
-            let v114 = b.extract(v10, 104, Width::new(8));
-            let v115 = b.zext(v114, Width::W128);
-            let v116 = b.extract(v11, 104, Width::new(8));
-            let v117 = b.zext(v116, Width::W128);
-            let v118 = b.bin(BinOp::Mul, v115, v117);
-            let v119 = b.bin(BinOp::Add, v113, v118);
-            let v120 = b.extract(v10, 112, Width::new(8));
-            let v121 = b.zext(v120, Width::W128);
-            let v122 = b.extract(v11, 112, Width::new(8));
-            let v123 = b.zext(v122, Width::W128);
-            let v124 = b.bin(BinOp::Mul, v121, v123);
-            let v125 = b.bin(BinOp::Add, v119, v124);
-            let v126 = b.extract(v10, 120, Width::new(8));
-            let v127 = b.zext(v126, Width::W128);
-            let v128 = b.extract(v11, 120, Width::new(8));
-            let v129 = b.zext(v128, Width::W128);
-            let v130 = b.bin(BinOp::Mul, v127, v129);
-            let v131 = b.bin(BinOp::Add, v125, v130);
-            let v132 = b.extract(v106, 96, Width::new(32));
-            let v133 = b.extract(v131, 0, Width::new(32));
-            let v134 = b.bin(BinOp::Add, v132, v133);
-            let v135 = b.extract(v106, 0, Width::new(96));
-            let v136 = b.concat(v134, v135);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            v[11] = st.v_read(b, s9 as u32, 128);
+            v[12] = st.v_read(b, s7 as u32, 128);
+            tab::run(b, &mut v, &T242);
             if s6 {
-                st.v_set(b, s7 as u32, v136, None);
+                st.v_set(b, s7 as u32, v[136], None);
             }
             Ok(())
         }
@@ -8593,6 +4697,7 @@ pub(super) fn UDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn UMMLA_asimdsame2_G(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 253];
     const ENC: Encoding = Encoding::UMMLA_asimdsame2_G;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8608,251 +4713,12 @@ pub(super) fn UMMLA_asimdsame2_G(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s7: i128 = s2 as i128;
     let s8: i128 = s3 as i128;
     let s9: i128 = s1 as i128;
-    let v10 = st.v_read(b, s7 as u32, 128);
-    let v11 = st.v_read(b, s8 as u32, 128);
-    let v12 = st.v_read(b, s9 as u32, 128);
-    let v13 = b.extract(v12, 0, Width::new(32));
-    let v14 = b.extract(v10, 0, Width::new(8));
-    let v15 = b.zext(v14, Width::W128);
-    let v16 = b.extract(v11, 0, Width::new(8));
-    let v17 = b.zext(v16, Width::W128);
-    let v18 = b.bin(BinOp::Mul, v15, v17);
-    let v19 = b.extract(v18, 0, Width::new(32));
-    let v20 = b.bin(BinOp::Add, v13, v19);
-    let v21 = b.extract(v10, 8, Width::new(8));
-    let v22 = b.zext(v21, Width::W128);
-    let v23 = b.extract(v11, 8, Width::new(8));
-    let v24 = b.zext(v23, Width::W128);
-    let v25 = b.bin(BinOp::Mul, v22, v24);
-    let v26 = b.extract(v25, 0, Width::new(32));
-    let v27 = b.bin(BinOp::Add, v20, v26);
-    let v28 = b.extract(v10, 16, Width::new(8));
-    let v29 = b.zext(v28, Width::W128);
-    let v30 = b.extract(v11, 16, Width::new(8));
-    let v31 = b.zext(v30, Width::W128);
-    let v32 = b.bin(BinOp::Mul, v29, v31);
-    let v33 = b.extract(v32, 0, Width::new(32));
-    let v34 = b.bin(BinOp::Add, v27, v33);
-    let v35 = b.extract(v10, 24, Width::new(8));
-    let v36 = b.zext(v35, Width::W128);
-    let v37 = b.extract(v11, 24, Width::new(8));
-    let v38 = b.zext(v37, Width::W128);
-    let v39 = b.bin(BinOp::Mul, v36, v38);
-    let v40 = b.extract(v39, 0, Width::new(32));
-    let v41 = b.bin(BinOp::Add, v34, v40);
-    let v42 = b.extract(v10, 32, Width::new(8));
-    let v43 = b.zext(v42, Width::W128);
-    let v44 = b.extract(v11, 32, Width::new(8));
-    let v45 = b.zext(v44, Width::W128);
-    let v46 = b.bin(BinOp::Mul, v43, v45);
-    let v47 = b.extract(v46, 0, Width::new(32));
-    let v48 = b.bin(BinOp::Add, v41, v47);
-    let v49 = b.extract(v10, 40, Width::new(8));
-    let v50 = b.zext(v49, Width::W128);
-    let v51 = b.extract(v11, 40, Width::new(8));
-    let v52 = b.zext(v51, Width::W128);
-    let v53 = b.bin(BinOp::Mul, v50, v52);
-    let v54 = b.extract(v53, 0, Width::new(32));
-    let v55 = b.bin(BinOp::Add, v48, v54);
-    let v56 = b.extract(v10, 48, Width::new(8));
-    let v57 = b.zext(v56, Width::W128);
-    let v58 = b.extract(v11, 48, Width::new(8));
-    let v59 = b.zext(v58, Width::W128);
-    let v60 = b.bin(BinOp::Mul, v57, v59);
-    let v61 = b.extract(v60, 0, Width::new(32));
-    let v62 = b.bin(BinOp::Add, v55, v61);
-    let v63 = b.extract(v10, 56, Width::new(8));
-    let v64 = b.zext(v63, Width::W128);
-    let v65 = b.extract(v11, 56, Width::new(8));
-    let v66 = b.zext(v65, Width::W128);
-    let v67 = b.bin(BinOp::Mul, v64, v66);
-    let v68 = b.extract(v67, 0, Width::new(32));
-    let v69 = b.bin(BinOp::Add, v62, v68);
-    let v70 = b.konst(Width::new(96), 0x0);
-    let v71 = b.concat(v70, v69);
-    let v72 = b.extract(v12, 32, Width::new(32));
-    let v73 = b.extract(v10, 0, Width::new(8));
-    let v74 = b.zext(v73, Width::W128);
-    let v75 = b.extract(v11, 64, Width::new(8));
-    let v76 = b.zext(v75, Width::W128);
-    let v77 = b.bin(BinOp::Mul, v74, v76);
-    let v78 = b.extract(v77, 0, Width::new(32));
-    let v79 = b.bin(BinOp::Add, v72, v78);
-    let v80 = b.extract(v10, 8, Width::new(8));
-    let v81 = b.zext(v80, Width::W128);
-    let v82 = b.extract(v11, 72, Width::new(8));
-    let v83 = b.zext(v82, Width::W128);
-    let v84 = b.bin(BinOp::Mul, v81, v83);
-    let v85 = b.extract(v84, 0, Width::new(32));
-    let v86 = b.bin(BinOp::Add, v79, v85);
-    let v87 = b.extract(v10, 16, Width::new(8));
-    let v88 = b.zext(v87, Width::W128);
-    let v89 = b.extract(v11, 80, Width::new(8));
-    let v90 = b.zext(v89, Width::W128);
-    let v91 = b.bin(BinOp::Mul, v88, v90);
-    let v92 = b.extract(v91, 0, Width::new(32));
-    let v93 = b.bin(BinOp::Add, v86, v92);
-    let v94 = b.extract(v10, 24, Width::new(8));
-    let v95 = b.zext(v94, Width::W128);
-    let v96 = b.extract(v11, 88, Width::new(8));
-    let v97 = b.zext(v96, Width::W128);
-    let v98 = b.bin(BinOp::Mul, v95, v97);
-    let v99 = b.extract(v98, 0, Width::new(32));
-    let v100 = b.bin(BinOp::Add, v93, v99);
-    let v101 = b.extract(v10, 32, Width::new(8));
-    let v102 = b.zext(v101, Width::W128);
-    let v103 = b.extract(v11, 96, Width::new(8));
-    let v104 = b.zext(v103, Width::W128);
-    let v105 = b.bin(BinOp::Mul, v102, v104);
-    let v106 = b.extract(v105, 0, Width::new(32));
-    let v107 = b.bin(BinOp::Add, v100, v106);
-    let v108 = b.extract(v10, 40, Width::new(8));
-    let v109 = b.zext(v108, Width::W128);
-    let v110 = b.extract(v11, 104, Width::new(8));
-    let v111 = b.zext(v110, Width::W128);
-    let v112 = b.bin(BinOp::Mul, v109, v111);
-    let v113 = b.extract(v112, 0, Width::new(32));
-    let v114 = b.bin(BinOp::Add, v107, v113);
-    let v115 = b.extract(v10, 48, Width::new(8));
-    let v116 = b.zext(v115, Width::W128);
-    let v117 = b.extract(v11, 112, Width::new(8));
-    let v118 = b.zext(v117, Width::W128);
-    let v119 = b.bin(BinOp::Mul, v116, v118);
-    let v120 = b.extract(v119, 0, Width::new(32));
-    let v121 = b.bin(BinOp::Add, v114, v120);
-    let v122 = b.extract(v10, 56, Width::new(8));
-    let v123 = b.zext(v122, Width::W128);
-    let v124 = b.extract(v11, 120, Width::new(8));
-    let v125 = b.zext(v124, Width::W128);
-    let v126 = b.bin(BinOp::Mul, v123, v125);
-    let v127 = b.extract(v126, 0, Width::new(32));
-    let v128 = b.bin(BinOp::Add, v121, v127);
-    let v129 = b.extract(v71, 64, Width::new(64));
-    let v130 = b.concat(v129, v128);
-    let v131 = b.extract(v71, 0, Width::new(32));
-    let v132 = b.concat(v130, v131);
-    let v133 = b.extract(v12, 64, Width::new(32));
-    let v134 = b.extract(v10, 64, Width::new(8));
-    let v135 = b.zext(v134, Width::W128);
-    let v136 = b.extract(v11, 0, Width::new(8));
-    let v137 = b.zext(v136, Width::W128);
-    let v138 = b.bin(BinOp::Mul, v135, v137);
-    let v139 = b.extract(v138, 0, Width::new(32));
-    let v140 = b.bin(BinOp::Add, v133, v139);
-    let v141 = b.extract(v10, 72, Width::new(8));
-    let v142 = b.zext(v141, Width::W128);
-    let v143 = b.extract(v11, 8, Width::new(8));
-    let v144 = b.zext(v143, Width::W128);
-    let v145 = b.bin(BinOp::Mul, v142, v144);
-    let v146 = b.extract(v145, 0, Width::new(32));
-    let v147 = b.bin(BinOp::Add, v140, v146);
-    let v148 = b.extract(v10, 80, Width::new(8));
-    let v149 = b.zext(v148, Width::W128);
-    let v150 = b.extract(v11, 16, Width::new(8));
-    let v151 = b.zext(v150, Width::W128);
-    let v152 = b.bin(BinOp::Mul, v149, v151);
-    let v153 = b.extract(v152, 0, Width::new(32));
-    let v154 = b.bin(BinOp::Add, v147, v153);
-    let v155 = b.extract(v10, 88, Width::new(8));
-    let v156 = b.zext(v155, Width::W128);
-    let v157 = b.extract(v11, 24, Width::new(8));
-    let v158 = b.zext(v157, Width::W128);
-    let v159 = b.bin(BinOp::Mul, v156, v158);
-    let v160 = b.extract(v159, 0, Width::new(32));
-    let v161 = b.bin(BinOp::Add, v154, v160);
-    let v162 = b.extract(v10, 96, Width::new(8));
-    let v163 = b.zext(v162, Width::W128);
-    let v164 = b.extract(v11, 32, Width::new(8));
-    let v165 = b.zext(v164, Width::W128);
-    let v166 = b.bin(BinOp::Mul, v163, v165);
-    let v167 = b.extract(v166, 0, Width::new(32));
-    let v168 = b.bin(BinOp::Add, v161, v167);
-    let v169 = b.extract(v10, 104, Width::new(8));
-    let v170 = b.zext(v169, Width::W128);
-    let v171 = b.extract(v11, 40, Width::new(8));
-    let v172 = b.zext(v171, Width::W128);
-    let v173 = b.bin(BinOp::Mul, v170, v172);
-    let v174 = b.extract(v173, 0, Width::new(32));
-    let v175 = b.bin(BinOp::Add, v168, v174);
-    let v176 = b.extract(v10, 112, Width::new(8));
-    let v177 = b.zext(v176, Width::W128);
-    let v178 = b.extract(v11, 48, Width::new(8));
-    let v179 = b.zext(v178, Width::W128);
-    let v180 = b.bin(BinOp::Mul, v177, v179);
-    let v181 = b.extract(v180, 0, Width::new(32));
-    let v182 = b.bin(BinOp::Add, v175, v181);
-    let v183 = b.extract(v10, 120, Width::new(8));
-    let v184 = b.zext(v183, Width::W128);
-    let v185 = b.extract(v11, 56, Width::new(8));
-    let v186 = b.zext(v185, Width::W128);
-    let v187 = b.bin(BinOp::Mul, v184, v186);
-    let v188 = b.extract(v187, 0, Width::new(32));
-    let v189 = b.bin(BinOp::Add, v182, v188);
-    let v190 = b.extract(v132, 96, Width::new(32));
-    let v191 = b.concat(v190, v189);
-    let v192 = b.extract(v132, 0, Width::new(64));
-    let v193 = b.concat(v191, v192);
-    let v194 = b.extract(v12, 96, Width::new(32));
-    let v195 = b.extract(v10, 64, Width::new(8));
-    let v196 = b.zext(v195, Width::W128);
-    let v197 = b.extract(v11, 64, Width::new(8));
-    let v198 = b.zext(v197, Width::W128);
-    let v199 = b.bin(BinOp::Mul, v196, v198);
-    let v200 = b.extract(v199, 0, Width::new(32));
-    let v201 = b.bin(BinOp::Add, v194, v200);
-    let v202 = b.extract(v10, 72, Width::new(8));
-    let v203 = b.zext(v202, Width::W128);
-    let v204 = b.extract(v11, 72, Width::new(8));
-    let v205 = b.zext(v204, Width::W128);
-    let v206 = b.bin(BinOp::Mul, v203, v205);
-    let v207 = b.extract(v206, 0, Width::new(32));
-    let v208 = b.bin(BinOp::Add, v201, v207);
-    let v209 = b.extract(v10, 80, Width::new(8));
-    let v210 = b.zext(v209, Width::W128);
-    let v211 = b.extract(v11, 80, Width::new(8));
-    let v212 = b.zext(v211, Width::W128);
-    let v213 = b.bin(BinOp::Mul, v210, v212);
-    let v214 = b.extract(v213, 0, Width::new(32));
-    let v215 = b.bin(BinOp::Add, v208, v214);
-    let v216 = b.extract(v10, 88, Width::new(8));
-    let v217 = b.zext(v216, Width::W128);
-    let v218 = b.extract(v11, 88, Width::new(8));
-    let v219 = b.zext(v218, Width::W128);
-    let v220 = b.bin(BinOp::Mul, v217, v219);
-    let v221 = b.extract(v220, 0, Width::new(32));
-    let v222 = b.bin(BinOp::Add, v215, v221);
-    let v223 = b.extract(v10, 96, Width::new(8));
-    let v224 = b.zext(v223, Width::W128);
-    let v225 = b.extract(v11, 96, Width::new(8));
-    let v226 = b.zext(v225, Width::W128);
-    let v227 = b.bin(BinOp::Mul, v224, v226);
-    let v228 = b.extract(v227, 0, Width::new(32));
-    let v229 = b.bin(BinOp::Add, v222, v228);
-    let v230 = b.extract(v10, 104, Width::new(8));
-    let v231 = b.zext(v230, Width::W128);
-    let v232 = b.extract(v11, 104, Width::new(8));
-    let v233 = b.zext(v232, Width::W128);
-    let v234 = b.bin(BinOp::Mul, v231, v233);
-    let v235 = b.extract(v234, 0, Width::new(32));
-    let v236 = b.bin(BinOp::Add, v229, v235);
-    let v237 = b.extract(v10, 112, Width::new(8));
-    let v238 = b.zext(v237, Width::W128);
-    let v239 = b.extract(v11, 112, Width::new(8));
-    let v240 = b.zext(v239, Width::W128);
-    let v241 = b.bin(BinOp::Mul, v238, v240);
-    let v242 = b.extract(v241, 0, Width::new(32));
-    let v243 = b.bin(BinOp::Add, v236, v242);
-    let v244 = b.extract(v10, 120, Width::new(8));
-    let v245 = b.zext(v244, Width::W128);
-    let v246 = b.extract(v11, 120, Width::new(8));
-    let v247 = b.zext(v246, Width::W128);
-    let v248 = b.bin(BinOp::Mul, v245, v247);
-    let v249 = b.extract(v248, 0, Width::new(32));
-    let v250 = b.bin(BinOp::Add, v243, v249);
-    let v251 = b.extract(v193, 0, Width::new(96));
-    let v252 = b.concat(v250, v251);
+    v[10] = st.v_read(b, s7 as u32, 128);
+    v[11] = st.v_read(b, s8 as u32, 128);
+    v[12] = st.v_read(b, s9 as u32, 128);
+    tab::run(b, &mut v, &T243);
     if s6 {
-        st.v_set(b, s9 as u32, v252, None);
+        st.v_set(b, s9 as u32, v[252], None);
     }
     Ok(())
 }
@@ -8863,6 +4729,7 @@ pub(super) fn UMMLA_asimdsame2_G(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn USDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 141];
     const ENC: Encoding = Encoding::USDOT_asimdsame2_D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8880,73 +4747,12 @@ pub(super) fn USDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s2 as i128;
             let s8: i128 = s3 as i128;
             let s9: i128 = s1 as i128;
-            let v10 = st.v_read(b, s7 as u32, 64);
-            let v11 = st.v_read(b, s8 as u32, 64);
-            let v12 = st.v_read(b, s9 as u32, 64);
-            let v13 = b.extract(v12, 0, Width::new(32));
-            let v14 = b.extract(v10, 0, Width::new(8));
-            let v15 = b.zext(v14, Width::W128);
-            let v16 = b.extract(v11, 0, Width::new(8));
-            let v17 = b.sext(v16, Width::W128);
-            let v18 = b.bin(BinOp::Mul, v15, v17);
-            let v19 = b.extract(v18, 0, Width::new(32));
-            let v20 = b.bin(BinOp::Add, v13, v19);
-            let v21 = b.extract(v10, 8, Width::new(8));
-            let v22 = b.zext(v21, Width::W128);
-            let v23 = b.extract(v11, 8, Width::new(8));
-            let v24 = b.sext(v23, Width::W128);
-            let v25 = b.bin(BinOp::Mul, v22, v24);
-            let v26 = b.extract(v25, 0, Width::new(32));
-            let v27 = b.bin(BinOp::Add, v20, v26);
-            let v28 = b.extract(v10, 16, Width::new(8));
-            let v29 = b.zext(v28, Width::W128);
-            let v30 = b.extract(v11, 16, Width::new(8));
-            let v31 = b.sext(v30, Width::W128);
-            let v32 = b.bin(BinOp::Mul, v29, v31);
-            let v33 = b.extract(v32, 0, Width::new(32));
-            let v34 = b.bin(BinOp::Add, v27, v33);
-            let v35 = b.extract(v10, 24, Width::new(8));
-            let v36 = b.zext(v35, Width::W128);
-            let v37 = b.extract(v11, 24, Width::new(8));
-            let v38 = b.sext(v37, Width::W128);
-            let v39 = b.bin(BinOp::Mul, v36, v38);
-            let v40 = b.extract(v39, 0, Width::new(32));
-            let v41 = b.bin(BinOp::Add, v34, v40);
-            let v42 = b.konst(Width::new(32), 0x0);
-            let v43 = b.concat(v42, v41);
-            let v44 = b.extract(v12, 32, Width::new(32));
-            let v45 = b.extract(v10, 32, Width::new(8));
-            let v46 = b.zext(v45, Width::W128);
-            let v47 = b.extract(v11, 32, Width::new(8));
-            let v48 = b.sext(v47, Width::W128);
-            let v49 = b.bin(BinOp::Mul, v46, v48);
-            let v50 = b.extract(v49, 0, Width::new(32));
-            let v51 = b.bin(BinOp::Add, v44, v50);
-            let v52 = b.extract(v10, 40, Width::new(8));
-            let v53 = b.zext(v52, Width::W128);
-            let v54 = b.extract(v11, 40, Width::new(8));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.bin(BinOp::Mul, v53, v55);
-            let v57 = b.extract(v56, 0, Width::new(32));
-            let v58 = b.bin(BinOp::Add, v51, v57);
-            let v59 = b.extract(v10, 48, Width::new(8));
-            let v60 = b.zext(v59, Width::W128);
-            let v61 = b.extract(v11, 48, Width::new(8));
-            let v62 = b.sext(v61, Width::W128);
-            let v63 = b.bin(BinOp::Mul, v60, v62);
-            let v64 = b.extract(v63, 0, Width::new(32));
-            let v65 = b.bin(BinOp::Add, v58, v64);
-            let v66 = b.extract(v10, 56, Width::new(8));
-            let v67 = b.zext(v66, Width::W128);
-            let v68 = b.extract(v11, 56, Width::new(8));
-            let v69 = b.sext(v68, Width::W128);
-            let v70 = b.bin(BinOp::Mul, v67, v69);
-            let v71 = b.extract(v70, 0, Width::new(32));
-            let v72 = b.bin(BinOp::Add, v65, v71);
-            let v73 = b.extract(v43, 0, Width::new(32));
-            let v74 = b.concat(v72, v73);
+            v[10] = st.v_read(b, s7 as u32, 64);
+            v[11] = st.v_read(b, s8 as u32, 64);
+            v[12] = st.v_read(b, s9 as u32, 64);
+            tab::run(b, &mut v, &T244);
             if s6 {
-                st.v_set(b, s9 as u32, v74, None);
+                st.v_set(b, s9 as u32, v[74], None);
             }
             Ok(())
         }
@@ -8963,139 +4769,12 @@ pub(super) fn USDOT_asimdsame2_D(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s2 as i128;
             let s8: i128 = s3 as i128;
             let s9: i128 = s1 as i128;
-            let v10 = st.v_read(b, s7 as u32, 128);
-            let v11 = st.v_read(b, s8 as u32, 128);
-            let v12 = st.v_read(b, s9 as u32, 128);
-            let v13 = b.extract(v12, 0, Width::new(32));
-            let v14 = b.extract(v10, 0, Width::new(8));
-            let v15 = b.zext(v14, Width::W128);
-            let v16 = b.extract(v11, 0, Width::new(8));
-            let v17 = b.sext(v16, Width::W128);
-            let v18 = b.bin(BinOp::Mul, v15, v17);
-            let v19 = b.extract(v18, 0, Width::new(32));
-            let v20 = b.bin(BinOp::Add, v13, v19);
-            let v21 = b.extract(v10, 8, Width::new(8));
-            let v22 = b.zext(v21, Width::W128);
-            let v23 = b.extract(v11, 8, Width::new(8));
-            let v24 = b.sext(v23, Width::W128);
-            let v25 = b.bin(BinOp::Mul, v22, v24);
-            let v26 = b.extract(v25, 0, Width::new(32));
-            let v27 = b.bin(BinOp::Add, v20, v26);
-            let v28 = b.extract(v10, 16, Width::new(8));
-            let v29 = b.zext(v28, Width::W128);
-            let v30 = b.extract(v11, 16, Width::new(8));
-            let v31 = b.sext(v30, Width::W128);
-            let v32 = b.bin(BinOp::Mul, v29, v31);
-            let v33 = b.extract(v32, 0, Width::new(32));
-            let v34 = b.bin(BinOp::Add, v27, v33);
-            let v35 = b.extract(v10, 24, Width::new(8));
-            let v36 = b.zext(v35, Width::W128);
-            let v37 = b.extract(v11, 24, Width::new(8));
-            let v38 = b.sext(v37, Width::W128);
-            let v39 = b.bin(BinOp::Mul, v36, v38);
-            let v40 = b.extract(v39, 0, Width::new(32));
-            let v41 = b.bin(BinOp::Add, v34, v40);
-            let v42 = b.konst(Width::new(96), 0x0);
-            let v43 = b.concat(v42, v41);
-            let v44 = b.extract(v12, 32, Width::new(32));
-            let v45 = b.extract(v10, 32, Width::new(8));
-            let v46 = b.zext(v45, Width::W128);
-            let v47 = b.extract(v11, 32, Width::new(8));
-            let v48 = b.sext(v47, Width::W128);
-            let v49 = b.bin(BinOp::Mul, v46, v48);
-            let v50 = b.extract(v49, 0, Width::new(32));
-            let v51 = b.bin(BinOp::Add, v44, v50);
-            let v52 = b.extract(v10, 40, Width::new(8));
-            let v53 = b.zext(v52, Width::W128);
-            let v54 = b.extract(v11, 40, Width::new(8));
-            let v55 = b.sext(v54, Width::W128);
-            let v56 = b.bin(BinOp::Mul, v53, v55);
-            let v57 = b.extract(v56, 0, Width::new(32));
-            let v58 = b.bin(BinOp::Add, v51, v57);
-            let v59 = b.extract(v10, 48, Width::new(8));
-            let v60 = b.zext(v59, Width::W128);
-            let v61 = b.extract(v11, 48, Width::new(8));
-            let v62 = b.sext(v61, Width::W128);
-            let v63 = b.bin(BinOp::Mul, v60, v62);
-            let v64 = b.extract(v63, 0, Width::new(32));
-            let v65 = b.bin(BinOp::Add, v58, v64);
-            let v66 = b.extract(v10, 56, Width::new(8));
-            let v67 = b.zext(v66, Width::W128);
-            let v68 = b.extract(v11, 56, Width::new(8));
-            let v69 = b.sext(v68, Width::W128);
-            let v70 = b.bin(BinOp::Mul, v67, v69);
-            let v71 = b.extract(v70, 0, Width::new(32));
-            let v72 = b.bin(BinOp::Add, v65, v71);
-            let v73 = b.extract(v43, 64, Width::new(64));
-            let v74 = b.concat(v73, v72);
-            let v75 = b.extract(v43, 0, Width::new(32));
-            let v76 = b.concat(v74, v75);
-            let v77 = b.extract(v12, 64, Width::new(32));
-            let v78 = b.extract(v10, 64, Width::new(8));
-            let v79 = b.zext(v78, Width::W128);
-            let v80 = b.extract(v11, 64, Width::new(8));
-            let v81 = b.sext(v80, Width::W128);
-            let v82 = b.bin(BinOp::Mul, v79, v81);
-            let v83 = b.extract(v82, 0, Width::new(32));
-            let v84 = b.bin(BinOp::Add, v77, v83);
-            let v85 = b.extract(v10, 72, Width::new(8));
-            let v86 = b.zext(v85, Width::W128);
-            let v87 = b.extract(v11, 72, Width::new(8));
-            let v88 = b.sext(v87, Width::W128);
-            let v89 = b.bin(BinOp::Mul, v86, v88);
-            let v90 = b.extract(v89, 0, Width::new(32));
-            let v91 = b.bin(BinOp::Add, v84, v90);
-            let v92 = b.extract(v10, 80, Width::new(8));
-            let v93 = b.zext(v92, Width::W128);
-            let v94 = b.extract(v11, 80, Width::new(8));
-            let v95 = b.sext(v94, Width::W128);
-            let v96 = b.bin(BinOp::Mul, v93, v95);
-            let v97 = b.extract(v96, 0, Width::new(32));
-            let v98 = b.bin(BinOp::Add, v91, v97);
-            let v99 = b.extract(v10, 88, Width::new(8));
-            let v100 = b.zext(v99, Width::W128);
-            let v101 = b.extract(v11, 88, Width::new(8));
-            let v102 = b.sext(v101, Width::W128);
-            let v103 = b.bin(BinOp::Mul, v100, v102);
-            let v104 = b.extract(v103, 0, Width::new(32));
-            let v105 = b.bin(BinOp::Add, v98, v104);
-            let v106 = b.extract(v76, 96, Width::new(32));
-            let v107 = b.concat(v106, v105);
-            let v108 = b.extract(v76, 0, Width::new(64));
-            let v109 = b.concat(v107, v108);
-            let v110 = b.extract(v12, 96, Width::new(32));
-            let v111 = b.extract(v10, 96, Width::new(8));
-            let v112 = b.zext(v111, Width::W128);
-            let v113 = b.extract(v11, 96, Width::new(8));
-            let v114 = b.sext(v113, Width::W128);
-            let v115 = b.bin(BinOp::Mul, v112, v114);
-            let v116 = b.extract(v115, 0, Width::new(32));
-            let v117 = b.bin(BinOp::Add, v110, v116);
-            let v118 = b.extract(v10, 104, Width::new(8));
-            let v119 = b.zext(v118, Width::W128);
-            let v120 = b.extract(v11, 104, Width::new(8));
-            let v121 = b.sext(v120, Width::W128);
-            let v122 = b.bin(BinOp::Mul, v119, v121);
-            let v123 = b.extract(v122, 0, Width::new(32));
-            let v124 = b.bin(BinOp::Add, v117, v123);
-            let v125 = b.extract(v10, 112, Width::new(8));
-            let v126 = b.zext(v125, Width::W128);
-            let v127 = b.extract(v11, 112, Width::new(8));
-            let v128 = b.sext(v127, Width::W128);
-            let v129 = b.bin(BinOp::Mul, v126, v128);
-            let v130 = b.extract(v129, 0, Width::new(32));
-            let v131 = b.bin(BinOp::Add, v124, v130);
-            let v132 = b.extract(v10, 120, Width::new(8));
-            let v133 = b.zext(v132, Width::W128);
-            let v134 = b.extract(v11, 120, Width::new(8));
-            let v135 = b.sext(v134, Width::W128);
-            let v136 = b.bin(BinOp::Mul, v133, v135);
-            let v137 = b.extract(v136, 0, Width::new(32));
-            let v138 = b.bin(BinOp::Add, v131, v137);
-            let v139 = b.extract(v109, 0, Width::new(96));
-            let v140 = b.concat(v138, v139);
+            v[10] = st.v_read(b, s7 as u32, 128);
+            v[11] = st.v_read(b, s8 as u32, 128);
+            v[12] = st.v_read(b, s9 as u32, 128);
+            tab::run(b, &mut v, &T245);
             if s6 {
-                st.v_set(b, s9 as u32, v140, None);
+                st.v_set(b, s9 as u32, v[140], None);
             }
             Ok(())
         }
@@ -9111,6 +4790,7 @@ pub(super) fn USMMLA_asimdsame2_G(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 253];
     const ENC: Encoding = Encoding::USMMLA_asimdsame2_G;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9126,251 +4806,12 @@ pub(super) fn USMMLA_asimdsame2_G(
     let s7: i128 = s2 as i128;
     let s8: i128 = s3 as i128;
     let s9: i128 = s1 as i128;
-    let v10 = st.v_read(b, s7 as u32, 128);
-    let v11 = st.v_read(b, s8 as u32, 128);
-    let v12 = st.v_read(b, s9 as u32, 128);
-    let v13 = b.extract(v12, 0, Width::new(32));
-    let v14 = b.extract(v10, 0, Width::new(8));
-    let v15 = b.zext(v14, Width::W128);
-    let v16 = b.extract(v11, 0, Width::new(8));
-    let v17 = b.sext(v16, Width::W128);
-    let v18 = b.bin(BinOp::Mul, v15, v17);
-    let v19 = b.extract(v18, 0, Width::new(32));
-    let v20 = b.bin(BinOp::Add, v13, v19);
-    let v21 = b.extract(v10, 8, Width::new(8));
-    let v22 = b.zext(v21, Width::W128);
-    let v23 = b.extract(v11, 8, Width::new(8));
-    let v24 = b.sext(v23, Width::W128);
-    let v25 = b.bin(BinOp::Mul, v22, v24);
-    let v26 = b.extract(v25, 0, Width::new(32));
-    let v27 = b.bin(BinOp::Add, v20, v26);
-    let v28 = b.extract(v10, 16, Width::new(8));
-    let v29 = b.zext(v28, Width::W128);
-    let v30 = b.extract(v11, 16, Width::new(8));
-    let v31 = b.sext(v30, Width::W128);
-    let v32 = b.bin(BinOp::Mul, v29, v31);
-    let v33 = b.extract(v32, 0, Width::new(32));
-    let v34 = b.bin(BinOp::Add, v27, v33);
-    let v35 = b.extract(v10, 24, Width::new(8));
-    let v36 = b.zext(v35, Width::W128);
-    let v37 = b.extract(v11, 24, Width::new(8));
-    let v38 = b.sext(v37, Width::W128);
-    let v39 = b.bin(BinOp::Mul, v36, v38);
-    let v40 = b.extract(v39, 0, Width::new(32));
-    let v41 = b.bin(BinOp::Add, v34, v40);
-    let v42 = b.extract(v10, 32, Width::new(8));
-    let v43 = b.zext(v42, Width::W128);
-    let v44 = b.extract(v11, 32, Width::new(8));
-    let v45 = b.sext(v44, Width::W128);
-    let v46 = b.bin(BinOp::Mul, v43, v45);
-    let v47 = b.extract(v46, 0, Width::new(32));
-    let v48 = b.bin(BinOp::Add, v41, v47);
-    let v49 = b.extract(v10, 40, Width::new(8));
-    let v50 = b.zext(v49, Width::W128);
-    let v51 = b.extract(v11, 40, Width::new(8));
-    let v52 = b.sext(v51, Width::W128);
-    let v53 = b.bin(BinOp::Mul, v50, v52);
-    let v54 = b.extract(v53, 0, Width::new(32));
-    let v55 = b.bin(BinOp::Add, v48, v54);
-    let v56 = b.extract(v10, 48, Width::new(8));
-    let v57 = b.zext(v56, Width::W128);
-    let v58 = b.extract(v11, 48, Width::new(8));
-    let v59 = b.sext(v58, Width::W128);
-    let v60 = b.bin(BinOp::Mul, v57, v59);
-    let v61 = b.extract(v60, 0, Width::new(32));
-    let v62 = b.bin(BinOp::Add, v55, v61);
-    let v63 = b.extract(v10, 56, Width::new(8));
-    let v64 = b.zext(v63, Width::W128);
-    let v65 = b.extract(v11, 56, Width::new(8));
-    let v66 = b.sext(v65, Width::W128);
-    let v67 = b.bin(BinOp::Mul, v64, v66);
-    let v68 = b.extract(v67, 0, Width::new(32));
-    let v69 = b.bin(BinOp::Add, v62, v68);
-    let v70 = b.konst(Width::new(96), 0x0);
-    let v71 = b.concat(v70, v69);
-    let v72 = b.extract(v12, 32, Width::new(32));
-    let v73 = b.extract(v10, 0, Width::new(8));
-    let v74 = b.zext(v73, Width::W128);
-    let v75 = b.extract(v11, 64, Width::new(8));
-    let v76 = b.sext(v75, Width::W128);
-    let v77 = b.bin(BinOp::Mul, v74, v76);
-    let v78 = b.extract(v77, 0, Width::new(32));
-    let v79 = b.bin(BinOp::Add, v72, v78);
-    let v80 = b.extract(v10, 8, Width::new(8));
-    let v81 = b.zext(v80, Width::W128);
-    let v82 = b.extract(v11, 72, Width::new(8));
-    let v83 = b.sext(v82, Width::W128);
-    let v84 = b.bin(BinOp::Mul, v81, v83);
-    let v85 = b.extract(v84, 0, Width::new(32));
-    let v86 = b.bin(BinOp::Add, v79, v85);
-    let v87 = b.extract(v10, 16, Width::new(8));
-    let v88 = b.zext(v87, Width::W128);
-    let v89 = b.extract(v11, 80, Width::new(8));
-    let v90 = b.sext(v89, Width::W128);
-    let v91 = b.bin(BinOp::Mul, v88, v90);
-    let v92 = b.extract(v91, 0, Width::new(32));
-    let v93 = b.bin(BinOp::Add, v86, v92);
-    let v94 = b.extract(v10, 24, Width::new(8));
-    let v95 = b.zext(v94, Width::W128);
-    let v96 = b.extract(v11, 88, Width::new(8));
-    let v97 = b.sext(v96, Width::W128);
-    let v98 = b.bin(BinOp::Mul, v95, v97);
-    let v99 = b.extract(v98, 0, Width::new(32));
-    let v100 = b.bin(BinOp::Add, v93, v99);
-    let v101 = b.extract(v10, 32, Width::new(8));
-    let v102 = b.zext(v101, Width::W128);
-    let v103 = b.extract(v11, 96, Width::new(8));
-    let v104 = b.sext(v103, Width::W128);
-    let v105 = b.bin(BinOp::Mul, v102, v104);
-    let v106 = b.extract(v105, 0, Width::new(32));
-    let v107 = b.bin(BinOp::Add, v100, v106);
-    let v108 = b.extract(v10, 40, Width::new(8));
-    let v109 = b.zext(v108, Width::W128);
-    let v110 = b.extract(v11, 104, Width::new(8));
-    let v111 = b.sext(v110, Width::W128);
-    let v112 = b.bin(BinOp::Mul, v109, v111);
-    let v113 = b.extract(v112, 0, Width::new(32));
-    let v114 = b.bin(BinOp::Add, v107, v113);
-    let v115 = b.extract(v10, 48, Width::new(8));
-    let v116 = b.zext(v115, Width::W128);
-    let v117 = b.extract(v11, 112, Width::new(8));
-    let v118 = b.sext(v117, Width::W128);
-    let v119 = b.bin(BinOp::Mul, v116, v118);
-    let v120 = b.extract(v119, 0, Width::new(32));
-    let v121 = b.bin(BinOp::Add, v114, v120);
-    let v122 = b.extract(v10, 56, Width::new(8));
-    let v123 = b.zext(v122, Width::W128);
-    let v124 = b.extract(v11, 120, Width::new(8));
-    let v125 = b.sext(v124, Width::W128);
-    let v126 = b.bin(BinOp::Mul, v123, v125);
-    let v127 = b.extract(v126, 0, Width::new(32));
-    let v128 = b.bin(BinOp::Add, v121, v127);
-    let v129 = b.extract(v71, 64, Width::new(64));
-    let v130 = b.concat(v129, v128);
-    let v131 = b.extract(v71, 0, Width::new(32));
-    let v132 = b.concat(v130, v131);
-    let v133 = b.extract(v12, 64, Width::new(32));
-    let v134 = b.extract(v10, 64, Width::new(8));
-    let v135 = b.zext(v134, Width::W128);
-    let v136 = b.extract(v11, 0, Width::new(8));
-    let v137 = b.sext(v136, Width::W128);
-    let v138 = b.bin(BinOp::Mul, v135, v137);
-    let v139 = b.extract(v138, 0, Width::new(32));
-    let v140 = b.bin(BinOp::Add, v133, v139);
-    let v141 = b.extract(v10, 72, Width::new(8));
-    let v142 = b.zext(v141, Width::W128);
-    let v143 = b.extract(v11, 8, Width::new(8));
-    let v144 = b.sext(v143, Width::W128);
-    let v145 = b.bin(BinOp::Mul, v142, v144);
-    let v146 = b.extract(v145, 0, Width::new(32));
-    let v147 = b.bin(BinOp::Add, v140, v146);
-    let v148 = b.extract(v10, 80, Width::new(8));
-    let v149 = b.zext(v148, Width::W128);
-    let v150 = b.extract(v11, 16, Width::new(8));
-    let v151 = b.sext(v150, Width::W128);
-    let v152 = b.bin(BinOp::Mul, v149, v151);
-    let v153 = b.extract(v152, 0, Width::new(32));
-    let v154 = b.bin(BinOp::Add, v147, v153);
-    let v155 = b.extract(v10, 88, Width::new(8));
-    let v156 = b.zext(v155, Width::W128);
-    let v157 = b.extract(v11, 24, Width::new(8));
-    let v158 = b.sext(v157, Width::W128);
-    let v159 = b.bin(BinOp::Mul, v156, v158);
-    let v160 = b.extract(v159, 0, Width::new(32));
-    let v161 = b.bin(BinOp::Add, v154, v160);
-    let v162 = b.extract(v10, 96, Width::new(8));
-    let v163 = b.zext(v162, Width::W128);
-    let v164 = b.extract(v11, 32, Width::new(8));
-    let v165 = b.sext(v164, Width::W128);
-    let v166 = b.bin(BinOp::Mul, v163, v165);
-    let v167 = b.extract(v166, 0, Width::new(32));
-    let v168 = b.bin(BinOp::Add, v161, v167);
-    let v169 = b.extract(v10, 104, Width::new(8));
-    let v170 = b.zext(v169, Width::W128);
-    let v171 = b.extract(v11, 40, Width::new(8));
-    let v172 = b.sext(v171, Width::W128);
-    let v173 = b.bin(BinOp::Mul, v170, v172);
-    let v174 = b.extract(v173, 0, Width::new(32));
-    let v175 = b.bin(BinOp::Add, v168, v174);
-    let v176 = b.extract(v10, 112, Width::new(8));
-    let v177 = b.zext(v176, Width::W128);
-    let v178 = b.extract(v11, 48, Width::new(8));
-    let v179 = b.sext(v178, Width::W128);
-    let v180 = b.bin(BinOp::Mul, v177, v179);
-    let v181 = b.extract(v180, 0, Width::new(32));
-    let v182 = b.bin(BinOp::Add, v175, v181);
-    let v183 = b.extract(v10, 120, Width::new(8));
-    let v184 = b.zext(v183, Width::W128);
-    let v185 = b.extract(v11, 56, Width::new(8));
-    let v186 = b.sext(v185, Width::W128);
-    let v187 = b.bin(BinOp::Mul, v184, v186);
-    let v188 = b.extract(v187, 0, Width::new(32));
-    let v189 = b.bin(BinOp::Add, v182, v188);
-    let v190 = b.extract(v132, 96, Width::new(32));
-    let v191 = b.concat(v190, v189);
-    let v192 = b.extract(v132, 0, Width::new(64));
-    let v193 = b.concat(v191, v192);
-    let v194 = b.extract(v12, 96, Width::new(32));
-    let v195 = b.extract(v10, 64, Width::new(8));
-    let v196 = b.zext(v195, Width::W128);
-    let v197 = b.extract(v11, 64, Width::new(8));
-    let v198 = b.sext(v197, Width::W128);
-    let v199 = b.bin(BinOp::Mul, v196, v198);
-    let v200 = b.extract(v199, 0, Width::new(32));
-    let v201 = b.bin(BinOp::Add, v194, v200);
-    let v202 = b.extract(v10, 72, Width::new(8));
-    let v203 = b.zext(v202, Width::W128);
-    let v204 = b.extract(v11, 72, Width::new(8));
-    let v205 = b.sext(v204, Width::W128);
-    let v206 = b.bin(BinOp::Mul, v203, v205);
-    let v207 = b.extract(v206, 0, Width::new(32));
-    let v208 = b.bin(BinOp::Add, v201, v207);
-    let v209 = b.extract(v10, 80, Width::new(8));
-    let v210 = b.zext(v209, Width::W128);
-    let v211 = b.extract(v11, 80, Width::new(8));
-    let v212 = b.sext(v211, Width::W128);
-    let v213 = b.bin(BinOp::Mul, v210, v212);
-    let v214 = b.extract(v213, 0, Width::new(32));
-    let v215 = b.bin(BinOp::Add, v208, v214);
-    let v216 = b.extract(v10, 88, Width::new(8));
-    let v217 = b.zext(v216, Width::W128);
-    let v218 = b.extract(v11, 88, Width::new(8));
-    let v219 = b.sext(v218, Width::W128);
-    let v220 = b.bin(BinOp::Mul, v217, v219);
-    let v221 = b.extract(v220, 0, Width::new(32));
-    let v222 = b.bin(BinOp::Add, v215, v221);
-    let v223 = b.extract(v10, 96, Width::new(8));
-    let v224 = b.zext(v223, Width::W128);
-    let v225 = b.extract(v11, 96, Width::new(8));
-    let v226 = b.sext(v225, Width::W128);
-    let v227 = b.bin(BinOp::Mul, v224, v226);
-    let v228 = b.extract(v227, 0, Width::new(32));
-    let v229 = b.bin(BinOp::Add, v222, v228);
-    let v230 = b.extract(v10, 104, Width::new(8));
-    let v231 = b.zext(v230, Width::W128);
-    let v232 = b.extract(v11, 104, Width::new(8));
-    let v233 = b.sext(v232, Width::W128);
-    let v234 = b.bin(BinOp::Mul, v231, v233);
-    let v235 = b.extract(v234, 0, Width::new(32));
-    let v236 = b.bin(BinOp::Add, v229, v235);
-    let v237 = b.extract(v10, 112, Width::new(8));
-    let v238 = b.zext(v237, Width::W128);
-    let v239 = b.extract(v11, 112, Width::new(8));
-    let v240 = b.sext(v239, Width::W128);
-    let v241 = b.bin(BinOp::Mul, v238, v240);
-    let v242 = b.extract(v241, 0, Width::new(32));
-    let v243 = b.bin(BinOp::Add, v236, v242);
-    let v244 = b.extract(v10, 120, Width::new(8));
-    let v245 = b.zext(v244, Width::W128);
-    let v246 = b.extract(v11, 120, Width::new(8));
-    let v247 = b.sext(v246, Width::W128);
-    let v248 = b.bin(BinOp::Mul, v245, v247);
-    let v249 = b.extract(v248, 0, Width::new(32));
-    let v250 = b.bin(BinOp::Add, v243, v249);
-    let v251 = b.extract(v193, 0, Width::new(96));
-    let v252 = b.concat(v250, v251);
+    v[10] = st.v_read(b, s7 as u32, 128);
+    v[11] = st.v_read(b, s8 as u32, 128);
+    v[12] = st.v_read(b, s9 as u32, 128);
+    tab::run(b, &mut v, &T246);
     if s6 {
-        st.v_set(b, s9 as u32, v252, None);
+        st.v_set(b, s9 as u32, v[252], None);
     }
     Ok(())
 }
@@ -9425,3 +4866,4798 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         _ => return None,
     })
 }
+
+/// Table 0.
+static T0: [Op; 2] = [
+    Op::Bin(26, BinOp::LShr, 12, 25),
+    Op::Extract(27, 26, 0, Width::new(16)),
+];
+
+/// Table 1.
+static T1: [Op; 7] = [
+    Op::Bin(39, BinOp::LShr, 13, 38),
+    Op::Extract(40, 39, 0, Width::new(16)),
+    Op::Extract(41, 14, 0, Width::new(32)),
+    Op::Konst(42, Width::new(16), 0x0u128),
+    Op::Concat(43, 27, 42),
+    Op::Konst(44, Width::new(16), 0x0u128),
+    Op::Concat(45, 40, 44),
+];
+
+/// Table 2.
+static T2: [Op; 2] = [
+    Op::Konst(47, Width::new(96), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 3.
+static T3: [Op; 2] = [
+    Op::Bin(60, BinOp::LShr, 12, 59),
+    Op::Extract(61, 60, 0, Width::new(16)),
+];
+
+/// Table 4.
+static T4: [Op; 7] = [
+    Op::Bin(73, BinOp::LShr, 13, 72),
+    Op::Extract(74, 73, 0, Width::new(16)),
+    Op::Extract(75, 14, 32, Width::new(32)),
+    Op::Konst(76, Width::new(16), 0x0u128),
+    Op::Concat(77, 61, 76),
+    Op::Konst(78, Width::new(16), 0x0u128),
+    Op::Concat(79, 74, 78),
+];
+
+/// Table 5.
+static T5: [Op; 4] = [
+    Op::Extract(81, 48, 64, Width::new(64)),
+    Op::Concat(82, 81, 80),
+    Op::Extract(83, 48, 0, Width::new(32)),
+    Op::Concat(84, 82, 83),
+];
+
+/// Table 6.
+static T6: [Op; 2] = [
+    Op::Bin(96, BinOp::LShr, 12, 95),
+    Op::Extract(97, 96, 0, Width::new(16)),
+];
+
+/// Table 7.
+static T7: [Op; 7] = [
+    Op::Bin(109, BinOp::LShr, 13, 108),
+    Op::Extract(110, 109, 0, Width::new(16)),
+    Op::Extract(111, 14, 64, Width::new(32)),
+    Op::Konst(112, Width::new(16), 0x0u128),
+    Op::Concat(113, 97, 112),
+    Op::Konst(114, Width::new(16), 0x0u128),
+    Op::Concat(115, 110, 114),
+];
+
+/// Table 8.
+static T8: [Op; 4] = [
+    Op::Extract(117, 84, 96, Width::new(32)),
+    Op::Concat(118, 117, 116),
+    Op::Extract(119, 84, 0, Width::new(64)),
+    Op::Concat(120, 118, 119),
+];
+
+/// Table 9.
+static T9: [Op; 2] = [
+    Op::Bin(132, BinOp::LShr, 12, 131),
+    Op::Extract(133, 132, 0, Width::new(16)),
+];
+
+/// Table 10.
+static T10: [Op; 7] = [
+    Op::Bin(145, BinOp::LShr, 13, 144),
+    Op::Extract(146, 145, 0, Width::new(16)),
+    Op::Extract(147, 14, 96, Width::new(32)),
+    Op::Konst(148, Width::new(16), 0x0u128),
+    Op::Concat(149, 133, 148),
+    Op::Konst(150, Width::new(16), 0x0u128),
+    Op::Concat(151, 146, 150),
+];
+
+/// Table 11.
+static T11: [Op; 2] = [
+    Op::Extract(153, 120, 0, Width::new(96)),
+    Op::Concat(154, 152, 153),
+];
+
+/// Table 12.
+static T12: [Op; 2] = [
+    Op::Extract(12, 10, 0, Width::new(16)),
+    Op::Extract(13, 11, 0, Width::new(16)),
+];
+
+/// Table 13.
+static T13: [Op; 7] = [
+    Op::Extract(15, 14, 0, Width::new(15)),
+    Op::Konst(16, Width::new(1), 0x0u128),
+    Op::Concat(17, 16, 15),
+    Op::Konst(18, Width::new(112), 0x0u128),
+    Op::Concat(19, 18, 17),
+    Op::Extract(20, 10, 16, Width::new(16)),
+    Op::Extract(21, 11, 16, Width::new(16)),
+];
+
+/// Table 14.
+static T14: [Op; 9] = [
+    Op::Extract(23, 22, 0, Width::new(15)),
+    Op::Konst(24, Width::new(1), 0x0u128),
+    Op::Concat(25, 24, 23),
+    Op::Extract(26, 19, 32, Width::new(96)),
+    Op::Concat(27, 26, 25),
+    Op::Extract(28, 19, 0, Width::new(16)),
+    Op::Concat(29, 27, 28),
+    Op::Extract(30, 10, 32, Width::new(16)),
+    Op::Extract(31, 11, 32, Width::new(16)),
+];
+
+/// Table 15.
+static T15: [Op; 9] = [
+    Op::Extract(33, 32, 0, Width::new(15)),
+    Op::Konst(34, Width::new(1), 0x0u128),
+    Op::Concat(35, 34, 33),
+    Op::Extract(36, 29, 48, Width::new(80)),
+    Op::Concat(37, 36, 35),
+    Op::Extract(38, 29, 0, Width::new(32)),
+    Op::Concat(39, 37, 38),
+    Op::Extract(40, 10, 48, Width::new(16)),
+    Op::Extract(41, 11, 48, Width::new(16)),
+];
+
+/// Table 16.
+static T16: [Op; 7] = [
+    Op::Extract(43, 42, 0, Width::new(15)),
+    Op::Konst(44, Width::new(1), 0x0u128),
+    Op::Concat(45, 44, 43),
+    Op::Extract(46, 39, 64, Width::new(64)),
+    Op::Concat(47, 46, 45),
+    Op::Extract(48, 39, 0, Width::new(48)),
+    Op::Concat(49, 47, 48),
+];
+
+/// Table 17.
+static T17: [Op; 9] = [
+    Op::Extract(43, 42, 0, Width::new(15)),
+    Op::Konst(44, Width::new(1), 0x0u128),
+    Op::Concat(45, 44, 43),
+    Op::Extract(46, 39, 64, Width::new(64)),
+    Op::Concat(47, 46, 45),
+    Op::Extract(48, 39, 0, Width::new(48)),
+    Op::Concat(49, 47, 48),
+    Op::Extract(50, 10, 64, Width::new(16)),
+    Op::Extract(51, 11, 64, Width::new(16)),
+];
+
+/// Table 18.
+static T18: [Op; 9] = [
+    Op::Extract(53, 52, 0, Width::new(15)),
+    Op::Konst(54, Width::new(1), 0x0u128),
+    Op::Concat(55, 54, 53),
+    Op::Extract(56, 49, 80, Width::new(48)),
+    Op::Concat(57, 56, 55),
+    Op::Extract(58, 49, 0, Width::new(64)),
+    Op::Concat(59, 57, 58),
+    Op::Extract(60, 10, 80, Width::new(16)),
+    Op::Extract(61, 11, 80, Width::new(16)),
+];
+
+/// Table 19.
+static T19: [Op; 9] = [
+    Op::Extract(63, 62, 0, Width::new(15)),
+    Op::Konst(64, Width::new(1), 0x0u128),
+    Op::Concat(65, 64, 63),
+    Op::Extract(66, 59, 96, Width::new(32)),
+    Op::Concat(67, 66, 65),
+    Op::Extract(68, 59, 0, Width::new(80)),
+    Op::Concat(69, 67, 68),
+    Op::Extract(70, 10, 96, Width::new(16)),
+    Op::Extract(71, 11, 96, Width::new(16)),
+];
+
+/// Table 20.
+static T20: [Op; 9] = [
+    Op::Extract(73, 72, 0, Width::new(15)),
+    Op::Konst(74, Width::new(1), 0x0u128),
+    Op::Concat(75, 74, 73),
+    Op::Extract(76, 69, 112, Width::new(16)),
+    Op::Concat(77, 76, 75),
+    Op::Extract(78, 69, 0, Width::new(96)),
+    Op::Concat(79, 77, 78),
+    Op::Extract(80, 10, 112, Width::new(16)),
+    Op::Extract(81, 11, 112, Width::new(16)),
+];
+
+/// Table 21.
+static T21: [Op; 5] = [
+    Op::Extract(83, 82, 0, Width::new(15)),
+    Op::Konst(84, Width::new(1), 0x0u128),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 79, 0, Width::new(112)),
+    Op::Concat(87, 85, 86),
+];
+
+/// Table 22.
+static T22: [Op; 5] = [
+    Op::Extract(13, 12, 0, Width::new(15)),
+    Op::Konst(14, Width::new(1), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Konst(16, Width::new(112), 0x0u128),
+    Op::Concat(17, 16, 15),
+];
+
+/// Table 23.
+static T23: [Op; 8] = [
+    Op::Extract(12, 10, 0, Width::new(16)),
+    Op::Extract(13, 11, 0, Width::new(16)),
+    Op::Extract(14, 12, 0, Width::new(15)),
+    Op::Konst(15, Width::new(1), 0x0u128),
+    Op::Concat(16, 15, 14),
+    Op::Extract(17, 13, 0, Width::new(15)),
+    Op::Konst(18, Width::new(1), 0x0u128),
+    Op::Concat(19, 18, 17),
+];
+
+/// Table 24.
+static T24: [Op; 13] = [
+    Op::Konst(22, Width::new(16), 0xffffu128),
+    Op::Konst(23, Width::new(16), 0x0u128),
+    Op::Select(24, 20, 22, 23),
+    Op::Konst(25, Width::new(112), 0x0u128),
+    Op::Concat(26, 25, 24),
+    Op::Extract(27, 10, 16, Width::new(16)),
+    Op::Extract(28, 11, 16, Width::new(16)),
+    Op::Extract(29, 27, 0, Width::new(15)),
+    Op::Konst(30, Width::new(1), 0x0u128),
+    Op::Concat(31, 30, 29),
+    Op::Extract(32, 28, 0, Width::new(15)),
+    Op::Konst(33, Width::new(1), 0x0u128),
+    Op::Concat(34, 33, 32),
+];
+
+/// Table 25.
+static T25: [Op; 15] = [
+    Op::Konst(37, Width::new(16), 0xffffu128),
+    Op::Konst(38, Width::new(16), 0x0u128),
+    Op::Select(39, 35, 37, 38),
+    Op::Extract(40, 26, 32, Width::new(96)),
+    Op::Concat(41, 40, 39),
+    Op::Extract(42, 26, 0, Width::new(16)),
+    Op::Concat(43, 41, 42),
+    Op::Extract(44, 10, 32, Width::new(16)),
+    Op::Extract(45, 11, 32, Width::new(16)),
+    Op::Extract(46, 44, 0, Width::new(15)),
+    Op::Konst(47, Width::new(1), 0x0u128),
+    Op::Concat(48, 47, 46),
+    Op::Extract(49, 45, 0, Width::new(15)),
+    Op::Konst(50, Width::new(1), 0x0u128),
+    Op::Concat(51, 50, 49),
+];
+
+/// Table 26.
+static T26: [Op; 15] = [
+    Op::Konst(54, Width::new(16), 0xffffu128),
+    Op::Konst(55, Width::new(16), 0x0u128),
+    Op::Select(56, 52, 54, 55),
+    Op::Extract(57, 43, 48, Width::new(80)),
+    Op::Concat(58, 57, 56),
+    Op::Extract(59, 43, 0, Width::new(32)),
+    Op::Concat(60, 58, 59),
+    Op::Extract(61, 10, 48, Width::new(16)),
+    Op::Extract(62, 11, 48, Width::new(16)),
+    Op::Extract(63, 61, 0, Width::new(15)),
+    Op::Konst(64, Width::new(1), 0x0u128),
+    Op::Concat(65, 64, 63),
+    Op::Extract(66, 62, 0, Width::new(15)),
+    Op::Konst(67, Width::new(1), 0x0u128),
+    Op::Concat(68, 67, 66),
+];
+
+/// Table 27.
+static T27: [Op; 7] = [
+    Op::Konst(71, Width::new(16), 0xffffu128),
+    Op::Konst(72, Width::new(16), 0x0u128),
+    Op::Select(73, 69, 71, 72),
+    Op::Extract(74, 60, 64, Width::new(64)),
+    Op::Concat(75, 74, 73),
+    Op::Extract(76, 60, 0, Width::new(48)),
+    Op::Concat(77, 75, 76),
+];
+
+/// Table 28.
+static T28: [Op; 15] = [
+    Op::Konst(71, Width::new(16), 0xffffu128),
+    Op::Konst(72, Width::new(16), 0x0u128),
+    Op::Select(73, 69, 71, 72),
+    Op::Extract(74, 60, 64, Width::new(64)),
+    Op::Concat(75, 74, 73),
+    Op::Extract(76, 60, 0, Width::new(48)),
+    Op::Concat(77, 75, 76),
+    Op::Extract(78, 10, 64, Width::new(16)),
+    Op::Extract(79, 11, 64, Width::new(16)),
+    Op::Extract(80, 78, 0, Width::new(15)),
+    Op::Konst(81, Width::new(1), 0x0u128),
+    Op::Concat(82, 81, 80),
+    Op::Extract(83, 79, 0, Width::new(15)),
+    Op::Konst(84, Width::new(1), 0x0u128),
+    Op::Concat(85, 84, 83),
+];
+
+/// Table 29.
+static T29: [Op; 15] = [
+    Op::Konst(88, Width::new(16), 0xffffu128),
+    Op::Konst(89, Width::new(16), 0x0u128),
+    Op::Select(90, 86, 88, 89),
+    Op::Extract(91, 77, 80, Width::new(48)),
+    Op::Concat(92, 91, 90),
+    Op::Extract(93, 77, 0, Width::new(64)),
+    Op::Concat(94, 92, 93),
+    Op::Extract(95, 10, 80, Width::new(16)),
+    Op::Extract(96, 11, 80, Width::new(16)),
+    Op::Extract(97, 95, 0, Width::new(15)),
+    Op::Konst(98, Width::new(1), 0x0u128),
+    Op::Concat(99, 98, 97),
+    Op::Extract(100, 96, 0, Width::new(15)),
+    Op::Konst(101, Width::new(1), 0x0u128),
+    Op::Concat(102, 101, 100),
+];
+
+/// Table 30.
+static T30: [Op; 15] = [
+    Op::Konst(105, Width::new(16), 0xffffu128),
+    Op::Konst(106, Width::new(16), 0x0u128),
+    Op::Select(107, 103, 105, 106),
+    Op::Extract(108, 94, 96, Width::new(32)),
+    Op::Concat(109, 108, 107),
+    Op::Extract(110, 94, 0, Width::new(80)),
+    Op::Concat(111, 109, 110),
+    Op::Extract(112, 10, 96, Width::new(16)),
+    Op::Extract(113, 11, 96, Width::new(16)),
+    Op::Extract(114, 112, 0, Width::new(15)),
+    Op::Konst(115, Width::new(1), 0x0u128),
+    Op::Concat(116, 115, 114),
+    Op::Extract(117, 113, 0, Width::new(15)),
+    Op::Konst(118, Width::new(1), 0x0u128),
+    Op::Concat(119, 118, 117),
+];
+
+/// Table 31.
+static T31: [Op; 15] = [
+    Op::Konst(122, Width::new(16), 0xffffu128),
+    Op::Konst(123, Width::new(16), 0x0u128),
+    Op::Select(124, 120, 122, 123),
+    Op::Extract(125, 111, 112, Width::new(16)),
+    Op::Concat(126, 125, 124),
+    Op::Extract(127, 111, 0, Width::new(96)),
+    Op::Concat(128, 126, 127),
+    Op::Extract(129, 10, 112, Width::new(16)),
+    Op::Extract(130, 11, 112, Width::new(16)),
+    Op::Extract(131, 129, 0, Width::new(15)),
+    Op::Konst(132, Width::new(1), 0x0u128),
+    Op::Concat(133, 132, 131),
+    Op::Extract(134, 130, 0, Width::new(15)),
+    Op::Konst(135, Width::new(1), 0x0u128),
+    Op::Concat(136, 135, 134),
+];
+
+/// Table 32.
+static T32: [Op; 5] = [
+    Op::Konst(139, Width::new(16), 0xffffu128),
+    Op::Konst(140, Width::new(16), 0x0u128),
+    Op::Select(141, 137, 139, 140),
+    Op::Extract(142, 128, 0, Width::new(112)),
+    Op::Concat(143, 141, 142),
+];
+
+/// Table 33.
+static T33: [Op; 6] = [
+    Op::Extract(12, 10, 0, Width::new(15)),
+    Op::Konst(13, Width::new(1), 0x0u128),
+    Op::Concat(14, 13, 12),
+    Op::Extract(15, 11, 0, Width::new(15)),
+    Op::Konst(16, Width::new(1), 0x0u128),
+    Op::Concat(17, 16, 15),
+];
+
+/// Table 34.
+static T34: [Op; 5] = [
+    Op::Konst(20, Width::new(16), 0xffffu128),
+    Op::Konst(21, Width::new(16), 0x0u128),
+    Op::Select(22, 18, 20, 21),
+    Op::Konst(23, Width::new(112), 0x0u128),
+    Op::Concat(24, 23, 22),
+];
+
+/// Table 35.
+static T35: [Op; 3] = [
+    Op::Concat(12, 11, 10),
+    Op::Extract(13, 12, 0, Width::new(16)),
+    Op::Extract(14, 12, 16, Width::new(16)),
+];
+
+/// Table 36.
+static T36: [Op; 4] = [
+    Op::Konst(16, Width::new(48), 0x0u128),
+    Op::Concat(17, 16, 15),
+    Op::Extract(18, 12, 32, Width::new(16)),
+    Op::Extract(19, 12, 48, Width::new(16)),
+];
+
+/// Table 37.
+static T37: [Op; 6] = [
+    Op::Extract(21, 17, 32, Width::new(32)),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 17, 0, Width::new(16)),
+    Op::Concat(24, 22, 23),
+    Op::Extract(25, 12, 64, Width::new(16)),
+    Op::Extract(26, 12, 80, Width::new(16)),
+];
+
+/// Table 38.
+static T38: [Op; 6] = [
+    Op::Extract(28, 24, 48, Width::new(16)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 24, 0, Width::new(32)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 12, 96, Width::new(16)),
+    Op::Extract(33, 12, 112, Width::new(16)),
+];
+
+/// Table 39.
+static T39: [Op; 2] = [
+    Op::Extract(35, 31, 0, Width::new(48)),
+    Op::Concat(36, 34, 35),
+];
+
+/// Table 40.
+static T40: [Op; 2] = [
+    Op::Extract(12, 10, 0, Width::new(16)),
+    Op::Extract(13, 10, 16, Width::new(16)),
+];
+
+/// Table 41.
+static T41: [Op; 4] = [
+    Op::Konst(15, Width::new(112), 0x0u128),
+    Op::Concat(16, 15, 14),
+    Op::Extract(17, 10, 32, Width::new(16)),
+    Op::Extract(18, 10, 48, Width::new(16)),
+];
+
+/// Table 42.
+static T42: [Op; 6] = [
+    Op::Extract(20, 16, 32, Width::new(96)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 16, 0, Width::new(16)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 10, 64, Width::new(16)),
+    Op::Extract(25, 10, 80, Width::new(16)),
+];
+
+/// Table 43.
+static T43: [Op; 6] = [
+    Op::Extract(27, 23, 48, Width::new(80)),
+    Op::Concat(28, 27, 26),
+    Op::Extract(29, 23, 0, Width::new(32)),
+    Op::Concat(30, 28, 29),
+    Op::Extract(31, 10, 96, Width::new(16)),
+    Op::Extract(32, 10, 112, Width::new(16)),
+];
+
+/// Table 44.
+static T44: [Op; 6] = [
+    Op::Extract(34, 30, 64, Width::new(64)),
+    Op::Concat(35, 34, 33),
+    Op::Extract(36, 30, 0, Width::new(48)),
+    Op::Concat(37, 35, 36),
+    Op::Extract(38, 11, 0, Width::new(16)),
+    Op::Extract(39, 11, 16, Width::new(16)),
+];
+
+/// Table 45.
+static T45: [Op; 6] = [
+    Op::Extract(41, 37, 80, Width::new(48)),
+    Op::Concat(42, 41, 40),
+    Op::Extract(43, 37, 0, Width::new(64)),
+    Op::Concat(44, 42, 43),
+    Op::Extract(45, 11, 32, Width::new(16)),
+    Op::Extract(46, 11, 48, Width::new(16)),
+];
+
+/// Table 46.
+static T46: [Op; 6] = [
+    Op::Extract(48, 44, 96, Width::new(32)),
+    Op::Concat(49, 48, 47),
+    Op::Extract(50, 44, 0, Width::new(80)),
+    Op::Concat(51, 49, 50),
+    Op::Extract(52, 11, 64, Width::new(16)),
+    Op::Extract(53, 11, 80, Width::new(16)),
+];
+
+/// Table 47.
+static T47: [Op; 6] = [
+    Op::Extract(55, 51, 112, Width::new(16)),
+    Op::Concat(56, 55, 54),
+    Op::Extract(57, 51, 0, Width::new(96)),
+    Op::Concat(58, 56, 57),
+    Op::Extract(59, 11, 96, Width::new(16)),
+    Op::Extract(60, 11, 112, Width::new(16)),
+];
+
+/// Table 48.
+static T48: [Op; 2] = [
+    Op::Extract(62, 58, 0, Width::new(112)),
+    Op::Concat(63, 61, 62),
+];
+
+/// Table 49.
+static T49: [Op; 2] = [
+    Op::Extract(13, 10, 0, Width::new(16)),
+    Op::Extract(14, 11, 0, Width::new(16)),
+];
+
+/// Table 50.
+static T50: [Op; 4] = [
+    Op::Konst(16, Width::new(48), 0x0u128),
+    Op::Concat(17, 16, 15),
+    Op::Extract(18, 10, 16, Width::new(16)),
+    Op::Extract(19, 11, 16, Width::new(16)),
+];
+
+/// Table 51.
+static T51: [Op; 6] = [
+    Op::Extract(21, 17, 32, Width::new(32)),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 17, 0, Width::new(16)),
+    Op::Concat(24, 22, 23),
+    Op::Extract(25, 10, 32, Width::new(16)),
+    Op::Extract(26, 11, 32, Width::new(16)),
+];
+
+/// Table 52.
+static T52: [Op; 6] = [
+    Op::Extract(28, 24, 48, Width::new(16)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 24, 0, Width::new(32)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 10, 48, Width::new(16)),
+    Op::Extract(33, 11, 48, Width::new(16)),
+];
+
+/// Table 53.
+static T53: [Op; 4] = [
+    Op::Konst(15, Width::new(112), 0x0u128),
+    Op::Concat(16, 15, 14),
+    Op::Extract(17, 10, 16, Width::new(16)),
+    Op::Extract(18, 11, 16, Width::new(16)),
+];
+
+/// Table 54.
+static T54: [Op; 6] = [
+    Op::Extract(20, 16, 32, Width::new(96)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 16, 0, Width::new(16)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 10, 32, Width::new(16)),
+    Op::Extract(25, 11, 32, Width::new(16)),
+];
+
+/// Table 55.
+static T55: [Op; 6] = [
+    Op::Extract(27, 23, 48, Width::new(80)),
+    Op::Concat(28, 27, 26),
+    Op::Extract(29, 23, 0, Width::new(32)),
+    Op::Concat(30, 28, 29),
+    Op::Extract(31, 10, 48, Width::new(16)),
+    Op::Extract(32, 11, 48, Width::new(16)),
+];
+
+/// Table 56.
+static T56: [Op; 6] = [
+    Op::Extract(34, 30, 64, Width::new(64)),
+    Op::Concat(35, 34, 33),
+    Op::Extract(36, 30, 0, Width::new(48)),
+    Op::Concat(37, 35, 36),
+    Op::Extract(38, 10, 64, Width::new(16)),
+    Op::Extract(39, 11, 64, Width::new(16)),
+];
+
+/// Table 57.
+static T57: [Op; 6] = [
+    Op::Extract(41, 37, 80, Width::new(48)),
+    Op::Concat(42, 41, 40),
+    Op::Extract(43, 37, 0, Width::new(64)),
+    Op::Concat(44, 42, 43),
+    Op::Extract(45, 10, 80, Width::new(16)),
+    Op::Extract(46, 11, 80, Width::new(16)),
+];
+
+/// Table 58.
+static T58: [Op; 6] = [
+    Op::Extract(48, 44, 96, Width::new(32)),
+    Op::Concat(49, 48, 47),
+    Op::Extract(50, 44, 0, Width::new(80)),
+    Op::Concat(51, 49, 50),
+    Op::Extract(52, 10, 96, Width::new(16)),
+    Op::Extract(53, 11, 96, Width::new(16)),
+];
+
+/// Table 59.
+static T59: [Op; 6] = [
+    Op::Extract(55, 51, 112, Width::new(16)),
+    Op::Concat(56, 55, 54),
+    Op::Extract(57, 51, 0, Width::new(96)),
+    Op::Concat(58, 56, 57),
+    Op::Extract(59, 10, 112, Width::new(16)),
+    Op::Extract(60, 11, 112, Width::new(16)),
+];
+
+/// Table 60.
+static T60: [Op; 6] = [
+    Op::Extract(20, 17, 16, Width::new(16)),
+    Op::Extract(21, 20, 15, Width::new(1)),
+    Op::Not(22, 21),
+    Op::Extract(23, 20, 0, Width::new(15)),
+    Op::Concat(24, 22, 23),
+    Op::Extract(25, 17, 0, Width::new(16)),
+];
+
+/// Table 61.
+static T61: [Op; 6] = [
+    Op::Extract(30, 17, 16, Width::new(16)),
+    Op::Extract(31, 17, 0, Width::new(16)),
+    Op::Extract(32, 31, 15, Width::new(1)),
+    Op::Not(33, 32),
+    Op::Extract(34, 31, 0, Width::new(15)),
+    Op::Concat(35, 33, 34),
+];
+
+/// Table 62.
+static T62: [Op; 3] = [
+    Op::Konst(43, Width::new(48), 0x0u128),
+    Op::Concat(44, 43, 42),
+    Op::Extract(45, 16, 16, Width::new(16)),
+];
+
+/// Table 63.
+static T63: [Op; 4] = [
+    Op::Extract(47, 44, 32, Width::new(32)),
+    Op::Concat(48, 47, 46),
+    Op::Extract(49, 44, 0, Width::new(16)),
+    Op::Concat(50, 48, 49),
+];
+
+/// Table 64.
+static T64: [Op; 6] = [
+    Op::Extract(53, 17, 48, Width::new(16)),
+    Op::Extract(54, 53, 15, Width::new(1)),
+    Op::Not(55, 54),
+    Op::Extract(56, 53, 0, Width::new(15)),
+    Op::Concat(57, 55, 56),
+    Op::Extract(58, 17, 32, Width::new(16)),
+];
+
+/// Table 65.
+static T65: [Op; 6] = [
+    Op::Extract(63, 17, 48, Width::new(16)),
+    Op::Extract(64, 17, 32, Width::new(16)),
+    Op::Extract(65, 64, 15, Width::new(1)),
+    Op::Not(66, 65),
+    Op::Extract(67, 64, 0, Width::new(15)),
+    Op::Concat(68, 66, 67),
+];
+
+/// Table 66.
+static T66: [Op; 5] = [
+    Op::Extract(76, 50, 48, Width::new(16)),
+    Op::Concat(77, 76, 75),
+    Op::Extract(78, 50, 0, Width::new(32)),
+    Op::Concat(79, 77, 78),
+    Op::Extract(80, 16, 48, Width::new(16)),
+];
+
+/// Table 67.
+static T67: [Op; 2] = [
+    Op::Extract(82, 79, 0, Width::new(48)),
+    Op::Concat(83, 81, 82),
+];
+
+/// Table 68.
+static T68: [Op; 6] = [
+    Op::Extract(17, 14, 32, Width::new(32)),
+    Op::Extract(18, 17, 31, Width::new(1)),
+    Op::Not(19, 18),
+    Op::Extract(20, 17, 0, Width::new(31)),
+    Op::Concat(21, 19, 20),
+    Op::Extract(22, 14, 0, Width::new(32)),
+];
+
+/// Table 69.
+static T69: [Op; 6] = [
+    Op::Extract(27, 14, 32, Width::new(32)),
+    Op::Extract(28, 14, 0, Width::new(32)),
+    Op::Extract(29, 28, 31, Width::new(1)),
+    Op::Not(30, 29),
+    Op::Extract(31, 28, 0, Width::new(31)),
+    Op::Concat(32, 30, 31),
+];
+
+/// Table 70.
+static T70: [Op; 3] = [
+    Op::Konst(40, Width::new(32), 0x0u128),
+    Op::Concat(41, 40, 39),
+    Op::Extract(42, 13, 32, Width::new(32)),
+];
+
+/// Table 71.
+static T71: [Op; 2] = [
+    Op::Extract(44, 41, 0, Width::new(32)),
+    Op::Concat(45, 43, 44),
+];
+
+/// Table 72.
+static T72: [Op; 3] = [
+    Op::Konst(43, Width::new(112), 0x0u128),
+    Op::Concat(44, 43, 42),
+    Op::Extract(45, 16, 16, Width::new(16)),
+];
+
+/// Table 73.
+static T73: [Op; 4] = [
+    Op::Extract(47, 44, 32, Width::new(96)),
+    Op::Concat(48, 47, 46),
+    Op::Extract(49, 44, 0, Width::new(16)),
+    Op::Concat(50, 48, 49),
+];
+
+/// Table 74.
+static T74: [Op; 5] = [
+    Op::Extract(76, 50, 48, Width::new(80)),
+    Op::Concat(77, 76, 75),
+    Op::Extract(78, 50, 0, Width::new(32)),
+    Op::Concat(79, 77, 78),
+    Op::Extract(80, 16, 48, Width::new(16)),
+];
+
+/// Table 75.
+static T75: [Op; 4] = [
+    Op::Extract(82, 79, 64, Width::new(64)),
+    Op::Concat(83, 82, 81),
+    Op::Extract(84, 79, 0, Width::new(48)),
+    Op::Concat(85, 83, 84),
+];
+
+/// Table 76.
+static T76: [Op; 6] = [
+    Op::Extract(88, 17, 80, Width::new(16)),
+    Op::Extract(89, 88, 15, Width::new(1)),
+    Op::Not(90, 89),
+    Op::Extract(91, 88, 0, Width::new(15)),
+    Op::Concat(92, 90, 91),
+    Op::Extract(93, 17, 64, Width::new(16)),
+];
+
+/// Table 77.
+static T77: [Op; 6] = [
+    Op::Extract(98, 17, 80, Width::new(16)),
+    Op::Extract(99, 17, 64, Width::new(16)),
+    Op::Extract(100, 99, 15, Width::new(1)),
+    Op::Not(101, 100),
+    Op::Extract(102, 99, 0, Width::new(15)),
+    Op::Concat(103, 101, 102),
+];
+
+/// Table 78.
+static T78: [Op; 5] = [
+    Op::Extract(111, 85, 80, Width::new(48)),
+    Op::Concat(112, 111, 110),
+    Op::Extract(113, 85, 0, Width::new(64)),
+    Op::Concat(114, 112, 113),
+    Op::Extract(115, 16, 80, Width::new(16)),
+];
+
+/// Table 79.
+static T79: [Op; 4] = [
+    Op::Extract(117, 114, 96, Width::new(32)),
+    Op::Concat(118, 117, 116),
+    Op::Extract(119, 114, 0, Width::new(80)),
+    Op::Concat(120, 118, 119),
+];
+
+/// Table 80.
+static T80: [Op; 6] = [
+    Op::Extract(123, 17, 112, Width::new(16)),
+    Op::Extract(124, 123, 15, Width::new(1)),
+    Op::Not(125, 124),
+    Op::Extract(126, 123, 0, Width::new(15)),
+    Op::Concat(127, 125, 126),
+    Op::Extract(128, 17, 96, Width::new(16)),
+];
+
+/// Table 81.
+static T81: [Op; 6] = [
+    Op::Extract(133, 17, 112, Width::new(16)),
+    Op::Extract(134, 17, 96, Width::new(16)),
+    Op::Extract(135, 134, 15, Width::new(1)),
+    Op::Not(136, 135),
+    Op::Extract(137, 134, 0, Width::new(15)),
+    Op::Concat(138, 136, 137),
+];
+
+/// Table 82.
+static T82: [Op; 5] = [
+    Op::Extract(146, 120, 112, Width::new(16)),
+    Op::Concat(147, 146, 145),
+    Op::Extract(148, 120, 0, Width::new(96)),
+    Op::Concat(149, 147, 148),
+    Op::Extract(150, 16, 112, Width::new(16)),
+];
+
+/// Table 83.
+static T83: [Op; 2] = [
+    Op::Extract(152, 149, 0, Width::new(112)),
+    Op::Concat(153, 151, 152),
+];
+
+/// Table 84.
+static T84: [Op; 3] = [
+    Op::Konst(40, Width::new(96), 0x0u128),
+    Op::Concat(41, 40, 39),
+    Op::Extract(42, 13, 32, Width::new(32)),
+];
+
+/// Table 85.
+static T85: [Op; 4] = [
+    Op::Extract(44, 41, 64, Width::new(64)),
+    Op::Concat(45, 44, 43),
+    Op::Extract(46, 41, 0, Width::new(32)),
+    Op::Concat(47, 45, 46),
+];
+
+/// Table 86.
+static T86: [Op; 6] = [
+    Op::Extract(50, 14, 96, Width::new(32)),
+    Op::Extract(51, 50, 31, Width::new(1)),
+    Op::Not(52, 51),
+    Op::Extract(53, 50, 0, Width::new(31)),
+    Op::Concat(54, 52, 53),
+    Op::Extract(55, 14, 64, Width::new(32)),
+];
+
+/// Table 87.
+static T87: [Op; 6] = [
+    Op::Extract(60, 14, 96, Width::new(32)),
+    Op::Extract(61, 14, 64, Width::new(32)),
+    Op::Extract(62, 61, 31, Width::new(1)),
+    Op::Not(63, 62),
+    Op::Extract(64, 61, 0, Width::new(31)),
+    Op::Concat(65, 63, 64),
+];
+
+/// Table 88.
+static T88: [Op; 5] = [
+    Op::Extract(73, 47, 96, Width::new(32)),
+    Op::Concat(74, 73, 72),
+    Op::Extract(75, 47, 0, Width::new(64)),
+    Op::Concat(76, 74, 75),
+    Op::Extract(77, 13, 96, Width::new(32)),
+];
+
+/// Table 89.
+static T89: [Op; 2] = [
+    Op::Extract(79, 76, 0, Width::new(96)),
+    Op::Concat(80, 78, 79),
+];
+
+/// Table 90.
+static T90: [Op; 6] = [
+    Op::Extract(17, 14, 64, Width::new(64)),
+    Op::Extract(18, 17, 63, Width::new(1)),
+    Op::Not(19, 18),
+    Op::Extract(20, 17, 0, Width::new(63)),
+    Op::Concat(21, 19, 20),
+    Op::Extract(22, 14, 0, Width::new(64)),
+];
+
+/// Table 91.
+static T91: [Op; 6] = [
+    Op::Extract(27, 14, 64, Width::new(64)),
+    Op::Extract(28, 14, 0, Width::new(64)),
+    Op::Extract(29, 28, 63, Width::new(1)),
+    Op::Not(30, 29),
+    Op::Extract(31, 28, 0, Width::new(63)),
+    Op::Concat(32, 30, 31),
+];
+
+/// Table 92.
+static T92: [Op; 3] = [
+    Op::Konst(40, Width::new(64), 0x0u128),
+    Op::Concat(41, 40, 39),
+    Op::Extract(42, 13, 64, Width::new(64)),
+];
+
+/// Table 93.
+static T93: [Op; 2] = [
+    Op::Extract(44, 41, 0, Width::new(64)),
+    Op::Concat(45, 43, 44),
+];
+
+/// Table 94.
+static T94: [Op; 7] = [
+    Op::Konst(16, Width::new(16), 0xffffu128),
+    Op::Konst(17, Width::new(16), 0x0u128),
+    Op::Select(18, 14, 16, 17),
+    Op::Konst(19, Width::new(112), 0x0u128),
+    Op::Concat(20, 19, 18),
+    Op::Extract(21, 10, 16, Width::new(16)),
+    Op::Extract(22, 11, 16, Width::new(16)),
+];
+
+/// Table 95.
+static T95: [Op; 9] = [
+    Op::Konst(25, Width::new(16), 0xffffu128),
+    Op::Konst(26, Width::new(16), 0x0u128),
+    Op::Select(27, 23, 25, 26),
+    Op::Extract(28, 20, 32, Width::new(96)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 20, 0, Width::new(16)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 10, 32, Width::new(16)),
+    Op::Extract(33, 11, 32, Width::new(16)),
+];
+
+/// Table 96.
+static T96: [Op; 9] = [
+    Op::Konst(36, Width::new(16), 0xffffu128),
+    Op::Konst(37, Width::new(16), 0x0u128),
+    Op::Select(38, 34, 36, 37),
+    Op::Extract(39, 31, 48, Width::new(80)),
+    Op::Concat(40, 39, 38),
+    Op::Extract(41, 31, 0, Width::new(32)),
+    Op::Concat(42, 40, 41),
+    Op::Extract(43, 10, 48, Width::new(16)),
+    Op::Extract(44, 11, 48, Width::new(16)),
+];
+
+/// Table 97.
+static T97: [Op; 7] = [
+    Op::Konst(47, Width::new(16), 0xffffu128),
+    Op::Konst(48, Width::new(16), 0x0u128),
+    Op::Select(49, 45, 47, 48),
+    Op::Extract(50, 42, 64, Width::new(64)),
+    Op::Concat(51, 50, 49),
+    Op::Extract(52, 42, 0, Width::new(48)),
+    Op::Concat(53, 51, 52),
+];
+
+/// Table 98.
+static T98: [Op; 9] = [
+    Op::Konst(47, Width::new(16), 0xffffu128),
+    Op::Konst(48, Width::new(16), 0x0u128),
+    Op::Select(49, 45, 47, 48),
+    Op::Extract(50, 42, 64, Width::new(64)),
+    Op::Concat(51, 50, 49),
+    Op::Extract(52, 42, 0, Width::new(48)),
+    Op::Concat(53, 51, 52),
+    Op::Extract(54, 10, 64, Width::new(16)),
+    Op::Extract(55, 11, 64, Width::new(16)),
+];
+
+/// Table 99.
+static T99: [Op; 9] = [
+    Op::Konst(58, Width::new(16), 0xffffu128),
+    Op::Konst(59, Width::new(16), 0x0u128),
+    Op::Select(60, 56, 58, 59),
+    Op::Extract(61, 53, 80, Width::new(48)),
+    Op::Concat(62, 61, 60),
+    Op::Extract(63, 53, 0, Width::new(64)),
+    Op::Concat(64, 62, 63),
+    Op::Extract(65, 10, 80, Width::new(16)),
+    Op::Extract(66, 11, 80, Width::new(16)),
+];
+
+/// Table 100.
+static T100: [Op; 9] = [
+    Op::Konst(69, Width::new(16), 0xffffu128),
+    Op::Konst(70, Width::new(16), 0x0u128),
+    Op::Select(71, 67, 69, 70),
+    Op::Extract(72, 64, 96, Width::new(32)),
+    Op::Concat(73, 72, 71),
+    Op::Extract(74, 64, 0, Width::new(80)),
+    Op::Concat(75, 73, 74),
+    Op::Extract(76, 10, 96, Width::new(16)),
+    Op::Extract(77, 11, 96, Width::new(16)),
+];
+
+/// Table 101.
+static T101: [Op; 9] = [
+    Op::Konst(80, Width::new(16), 0xffffu128),
+    Op::Konst(81, Width::new(16), 0x0u128),
+    Op::Select(82, 78, 80, 81),
+    Op::Extract(83, 75, 112, Width::new(16)),
+    Op::Concat(84, 83, 82),
+    Op::Extract(85, 75, 0, Width::new(96)),
+    Op::Concat(86, 84, 85),
+    Op::Extract(87, 10, 112, Width::new(16)),
+    Op::Extract(88, 11, 112, Width::new(16)),
+];
+
+/// Table 102.
+static T102: [Op; 5] = [
+    Op::Konst(91, Width::new(16), 0xffffu128),
+    Op::Konst(92, Width::new(16), 0x0u128),
+    Op::Select(93, 89, 91, 92),
+    Op::Extract(94, 86, 0, Width::new(112)),
+    Op::Concat(95, 93, 94),
+];
+
+/// Table 103.
+static T103: [Op; 5] = [
+    Op::Konst(14, Width::new(16), 0xffffu128),
+    Op::Konst(15, Width::new(16), 0x0u128),
+    Op::Select(16, 12, 14, 15),
+    Op::Konst(17, Width::new(112), 0x0u128),
+    Op::Concat(18, 17, 16),
+];
+
+/// Table 104.
+static T104: [Op; 4] = [
+    Op::Extract(21, 17, 0, Width::new(16)),
+    Op::Extract(22, 16, 0, Width::new(16)),
+    Op::Extract(23, 17, 16, Width::new(16)),
+    Op::Extract(24, 16, 0, Width::new(16)),
+];
+
+/// Table 105.
+static T105: [Op; 8] = [
+    Op::Extract(29, 17, 16, Width::new(16)),
+    Op::Extract(30, 29, 15, Width::new(1)),
+    Op::Not(31, 30),
+    Op::Extract(32, 29, 0, Width::new(15)),
+    Op::Concat(33, 31, 32),
+    Op::Extract(34, 16, 16, Width::new(16)),
+    Op::Extract(35, 17, 0, Width::new(16)),
+    Op::Extract(36, 16, 16, Width::new(16)),
+];
+
+/// Table 106.
+static T106: [Op; 12] = [
+    Op::Extract(41, 17, 0, Width::new(16)),
+    Op::Extract(42, 41, 15, Width::new(1)),
+    Op::Not(43, 42),
+    Op::Extract(44, 41, 0, Width::new(15)),
+    Op::Concat(45, 43, 44),
+    Op::Extract(46, 16, 0, Width::new(16)),
+    Op::Extract(47, 17, 16, Width::new(16)),
+    Op::Extract(48, 47, 15, Width::new(1)),
+    Op::Not(49, 48),
+    Op::Extract(50, 47, 0, Width::new(15)),
+    Op::Concat(51, 49, 50),
+    Op::Extract(52, 16, 0, Width::new(16)),
+];
+
+/// Table 107.
+static T107: [Op; 8] = [
+    Op::Extract(57, 17, 16, Width::new(16)),
+    Op::Extract(58, 16, 16, Width::new(16)),
+    Op::Extract(59, 17, 0, Width::new(16)),
+    Op::Extract(60, 59, 15, Width::new(1)),
+    Op::Not(61, 60),
+    Op::Extract(62, 59, 0, Width::new(15)),
+    Op::Concat(63, 61, 62),
+    Op::Extract(64, 16, 16, Width::new(16)),
+];
+
+/// Table 108.
+static T108: [Op; 3] = [
+    Op::Konst(84, Width::new(48), 0x0u128),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 18, 16, Width::new(16)),
+];
+
+/// Table 109.
+static T109: [Op; 4] = [
+    Op::Extract(88, 85, 32, Width::new(32)),
+    Op::Concat(89, 88, 87),
+    Op::Extract(90, 85, 0, Width::new(16)),
+    Op::Concat(91, 89, 90),
+];
+
+/// Table 110.
+static T110: [Op; 4] = [
+    Op::Extract(94, 17, 32, Width::new(16)),
+    Op::Extract(95, 16, 32, Width::new(16)),
+    Op::Extract(96, 17, 48, Width::new(16)),
+    Op::Extract(97, 16, 32, Width::new(16)),
+];
+
+/// Table 111.
+static T111: [Op; 8] = [
+    Op::Extract(102, 17, 48, Width::new(16)),
+    Op::Extract(103, 102, 15, Width::new(1)),
+    Op::Not(104, 103),
+    Op::Extract(105, 102, 0, Width::new(15)),
+    Op::Concat(106, 104, 105),
+    Op::Extract(107, 16, 48, Width::new(16)),
+    Op::Extract(108, 17, 32, Width::new(16)),
+    Op::Extract(109, 16, 48, Width::new(16)),
+];
+
+/// Table 112.
+static T112: [Op; 12] = [
+    Op::Extract(114, 17, 32, Width::new(16)),
+    Op::Extract(115, 114, 15, Width::new(1)),
+    Op::Not(116, 115),
+    Op::Extract(117, 114, 0, Width::new(15)),
+    Op::Concat(118, 116, 117),
+    Op::Extract(119, 16, 32, Width::new(16)),
+    Op::Extract(120, 17, 48, Width::new(16)),
+    Op::Extract(121, 120, 15, Width::new(1)),
+    Op::Not(122, 121),
+    Op::Extract(123, 120, 0, Width::new(15)),
+    Op::Concat(124, 122, 123),
+    Op::Extract(125, 16, 32, Width::new(16)),
+];
+
+/// Table 113.
+static T113: [Op; 8] = [
+    Op::Extract(130, 17, 48, Width::new(16)),
+    Op::Extract(131, 16, 48, Width::new(16)),
+    Op::Extract(132, 17, 32, Width::new(16)),
+    Op::Extract(133, 132, 15, Width::new(1)),
+    Op::Not(134, 133),
+    Op::Extract(135, 132, 0, Width::new(15)),
+    Op::Concat(136, 134, 135),
+    Op::Extract(137, 16, 48, Width::new(16)),
+];
+
+/// Table 114.
+static T114: [Op; 5] = [
+    Op::Extract(157, 91, 48, Width::new(16)),
+    Op::Concat(158, 157, 156),
+    Op::Extract(159, 91, 0, Width::new(32)),
+    Op::Concat(160, 158, 159),
+    Op::Extract(161, 18, 48, Width::new(16)),
+];
+
+/// Table 115.
+static T115: [Op; 2] = [
+    Op::Extract(163, 160, 0, Width::new(48)),
+    Op::Concat(164, 162, 163),
+];
+
+/// Table 116.
+static T116: [Op; 4] = [
+    Op::Extract(18, 14, 0, Width::new(32)),
+    Op::Extract(19, 13, 0, Width::new(32)),
+    Op::Extract(20, 14, 32, Width::new(32)),
+    Op::Extract(21, 13, 0, Width::new(32)),
+];
+
+/// Table 117.
+static T117: [Op; 8] = [
+    Op::Extract(26, 14, 32, Width::new(32)),
+    Op::Extract(27, 26, 31, Width::new(1)),
+    Op::Not(28, 27),
+    Op::Extract(29, 26, 0, Width::new(31)),
+    Op::Concat(30, 28, 29),
+    Op::Extract(31, 13, 32, Width::new(32)),
+    Op::Extract(32, 14, 0, Width::new(32)),
+    Op::Extract(33, 13, 32, Width::new(32)),
+];
+
+/// Table 118.
+static T118: [Op; 12] = [
+    Op::Extract(38, 14, 0, Width::new(32)),
+    Op::Extract(39, 38, 31, Width::new(1)),
+    Op::Not(40, 39),
+    Op::Extract(41, 38, 0, Width::new(31)),
+    Op::Concat(42, 40, 41),
+    Op::Extract(43, 13, 0, Width::new(32)),
+    Op::Extract(44, 14, 32, Width::new(32)),
+    Op::Extract(45, 44, 31, Width::new(1)),
+    Op::Not(46, 45),
+    Op::Extract(47, 44, 0, Width::new(31)),
+    Op::Concat(48, 46, 47),
+    Op::Extract(49, 13, 0, Width::new(32)),
+];
+
+/// Table 119.
+static T119: [Op; 8] = [
+    Op::Extract(54, 14, 32, Width::new(32)),
+    Op::Extract(55, 13, 32, Width::new(32)),
+    Op::Extract(56, 14, 0, Width::new(32)),
+    Op::Extract(57, 56, 31, Width::new(1)),
+    Op::Not(58, 57),
+    Op::Extract(59, 56, 0, Width::new(31)),
+    Op::Concat(60, 58, 59),
+    Op::Extract(61, 13, 32, Width::new(32)),
+];
+
+/// Table 120.
+static T120: [Op; 3] = [
+    Op::Konst(81, Width::new(32), 0x0u128),
+    Op::Concat(82, 81, 80),
+    Op::Extract(83, 15, 32, Width::new(32)),
+];
+
+/// Table 121.
+static T121: [Op; 2] = [
+    Op::Extract(85, 82, 0, Width::new(32)),
+    Op::Concat(86, 84, 85),
+];
+
+/// Table 122.
+static T122: [Op; 3] = [
+    Op::Konst(84, Width::new(112), 0x0u128),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 18, 16, Width::new(16)),
+];
+
+/// Table 123.
+static T123: [Op; 4] = [
+    Op::Extract(88, 85, 32, Width::new(96)),
+    Op::Concat(89, 88, 87),
+    Op::Extract(90, 85, 0, Width::new(16)),
+    Op::Concat(91, 89, 90),
+];
+
+/// Table 124.
+static T124: [Op; 5] = [
+    Op::Extract(157, 91, 48, Width::new(80)),
+    Op::Concat(158, 157, 156),
+    Op::Extract(159, 91, 0, Width::new(32)),
+    Op::Concat(160, 158, 159),
+    Op::Extract(161, 18, 48, Width::new(16)),
+];
+
+/// Table 125.
+static T125: [Op; 4] = [
+    Op::Extract(163, 160, 64, Width::new(64)),
+    Op::Concat(164, 163, 162),
+    Op::Extract(165, 160, 0, Width::new(48)),
+    Op::Concat(166, 164, 165),
+];
+
+/// Table 126.
+static T126: [Op; 4] = [
+    Op::Extract(169, 17, 64, Width::new(16)),
+    Op::Extract(170, 16, 64, Width::new(16)),
+    Op::Extract(171, 17, 80, Width::new(16)),
+    Op::Extract(172, 16, 64, Width::new(16)),
+];
+
+/// Table 127.
+static T127: [Op; 8] = [
+    Op::Extract(177, 17, 80, Width::new(16)),
+    Op::Extract(178, 177, 15, Width::new(1)),
+    Op::Not(179, 178),
+    Op::Extract(180, 177, 0, Width::new(15)),
+    Op::Concat(181, 179, 180),
+    Op::Extract(182, 16, 80, Width::new(16)),
+    Op::Extract(183, 17, 64, Width::new(16)),
+    Op::Extract(184, 16, 80, Width::new(16)),
+];
+
+/// Table 128.
+static T128: [Op; 12] = [
+    Op::Extract(189, 17, 64, Width::new(16)),
+    Op::Extract(190, 189, 15, Width::new(1)),
+    Op::Not(191, 190),
+    Op::Extract(192, 189, 0, Width::new(15)),
+    Op::Concat(193, 191, 192),
+    Op::Extract(194, 16, 64, Width::new(16)),
+    Op::Extract(195, 17, 80, Width::new(16)),
+    Op::Extract(196, 195, 15, Width::new(1)),
+    Op::Not(197, 196),
+    Op::Extract(198, 195, 0, Width::new(15)),
+    Op::Concat(199, 197, 198),
+    Op::Extract(200, 16, 64, Width::new(16)),
+];
+
+/// Table 129.
+static T129: [Op; 8] = [
+    Op::Extract(205, 17, 80, Width::new(16)),
+    Op::Extract(206, 16, 80, Width::new(16)),
+    Op::Extract(207, 17, 64, Width::new(16)),
+    Op::Extract(208, 207, 15, Width::new(1)),
+    Op::Not(209, 208),
+    Op::Extract(210, 207, 0, Width::new(15)),
+    Op::Concat(211, 209, 210),
+    Op::Extract(212, 16, 80, Width::new(16)),
+];
+
+/// Table 130.
+static T130: [Op; 5] = [
+    Op::Extract(232, 166, 80, Width::new(48)),
+    Op::Concat(233, 232, 231),
+    Op::Extract(234, 166, 0, Width::new(64)),
+    Op::Concat(235, 233, 234),
+    Op::Extract(236, 18, 80, Width::new(16)),
+];
+
+/// Table 131.
+static T131: [Op; 4] = [
+    Op::Extract(238, 235, 96, Width::new(32)),
+    Op::Concat(239, 238, 237),
+    Op::Extract(240, 235, 0, Width::new(80)),
+    Op::Concat(241, 239, 240),
+];
+
+/// Table 132.
+static T132: [Op; 4] = [
+    Op::Extract(244, 17, 96, Width::new(16)),
+    Op::Extract(245, 16, 96, Width::new(16)),
+    Op::Extract(246, 17, 112, Width::new(16)),
+    Op::Extract(247, 16, 96, Width::new(16)),
+];
+
+/// Table 133.
+static T133: [Op; 8] = [
+    Op::Extract(252, 17, 112, Width::new(16)),
+    Op::Extract(253, 252, 15, Width::new(1)),
+    Op::Not(254, 253),
+    Op::Extract(255, 252, 0, Width::new(15)),
+    Op::Concat(256, 254, 255),
+    Op::Extract(257, 16, 112, Width::new(16)),
+    Op::Extract(258, 17, 96, Width::new(16)),
+    Op::Extract(259, 16, 112, Width::new(16)),
+];
+
+/// Table 134.
+static T134: [Op; 12] = [
+    Op::Extract(264, 17, 96, Width::new(16)),
+    Op::Extract(265, 264, 15, Width::new(1)),
+    Op::Not(266, 265),
+    Op::Extract(267, 264, 0, Width::new(15)),
+    Op::Concat(268, 266, 267),
+    Op::Extract(269, 16, 96, Width::new(16)),
+    Op::Extract(270, 17, 112, Width::new(16)),
+    Op::Extract(271, 270, 15, Width::new(1)),
+    Op::Not(272, 271),
+    Op::Extract(273, 270, 0, Width::new(15)),
+    Op::Concat(274, 272, 273),
+    Op::Extract(275, 16, 96, Width::new(16)),
+];
+
+/// Table 135.
+static T135: [Op; 8] = [
+    Op::Extract(280, 17, 112, Width::new(16)),
+    Op::Extract(281, 16, 112, Width::new(16)),
+    Op::Extract(282, 17, 96, Width::new(16)),
+    Op::Extract(283, 282, 15, Width::new(1)),
+    Op::Not(284, 283),
+    Op::Extract(285, 282, 0, Width::new(15)),
+    Op::Concat(286, 284, 285),
+    Op::Extract(287, 16, 112, Width::new(16)),
+];
+
+/// Table 136.
+static T136: [Op; 5] = [
+    Op::Extract(307, 241, 112, Width::new(16)),
+    Op::Concat(308, 307, 306),
+    Op::Extract(309, 241, 0, Width::new(96)),
+    Op::Concat(310, 308, 309),
+    Op::Extract(311, 18, 112, Width::new(16)),
+];
+
+/// Table 137.
+static T137: [Op; 2] = [
+    Op::Extract(313, 310, 0, Width::new(112)),
+    Op::Concat(314, 312, 313),
+];
+
+/// Table 138.
+static T138: [Op; 3] = [
+    Op::Konst(81, Width::new(96), 0x0u128),
+    Op::Concat(82, 81, 80),
+    Op::Extract(83, 15, 32, Width::new(32)),
+];
+
+/// Table 139.
+static T139: [Op; 4] = [
+    Op::Extract(85, 82, 64, Width::new(64)),
+    Op::Concat(86, 85, 84),
+    Op::Extract(87, 82, 0, Width::new(32)),
+    Op::Concat(88, 86, 87),
+];
+
+/// Table 140.
+static T140: [Op; 4] = [
+    Op::Extract(91, 14, 64, Width::new(32)),
+    Op::Extract(92, 13, 64, Width::new(32)),
+    Op::Extract(93, 14, 96, Width::new(32)),
+    Op::Extract(94, 13, 64, Width::new(32)),
+];
+
+/// Table 141.
+static T141: [Op; 8] = [
+    Op::Extract(99, 14, 96, Width::new(32)),
+    Op::Extract(100, 99, 31, Width::new(1)),
+    Op::Not(101, 100),
+    Op::Extract(102, 99, 0, Width::new(31)),
+    Op::Concat(103, 101, 102),
+    Op::Extract(104, 13, 96, Width::new(32)),
+    Op::Extract(105, 14, 64, Width::new(32)),
+    Op::Extract(106, 13, 96, Width::new(32)),
+];
+
+/// Table 142.
+static T142: [Op; 12] = [
+    Op::Extract(111, 14, 64, Width::new(32)),
+    Op::Extract(112, 111, 31, Width::new(1)),
+    Op::Not(113, 112),
+    Op::Extract(114, 111, 0, Width::new(31)),
+    Op::Concat(115, 113, 114),
+    Op::Extract(116, 13, 64, Width::new(32)),
+    Op::Extract(117, 14, 96, Width::new(32)),
+    Op::Extract(118, 117, 31, Width::new(1)),
+    Op::Not(119, 118),
+    Op::Extract(120, 117, 0, Width::new(31)),
+    Op::Concat(121, 119, 120),
+    Op::Extract(122, 13, 64, Width::new(32)),
+];
+
+/// Table 143.
+static T143: [Op; 8] = [
+    Op::Extract(127, 14, 96, Width::new(32)),
+    Op::Extract(128, 13, 96, Width::new(32)),
+    Op::Extract(129, 14, 64, Width::new(32)),
+    Op::Extract(130, 129, 31, Width::new(1)),
+    Op::Not(131, 130),
+    Op::Extract(132, 129, 0, Width::new(31)),
+    Op::Concat(133, 131, 132),
+    Op::Extract(134, 13, 96, Width::new(32)),
+];
+
+/// Table 144.
+static T144: [Op; 5] = [
+    Op::Extract(154, 88, 96, Width::new(32)),
+    Op::Concat(155, 154, 153),
+    Op::Extract(156, 88, 0, Width::new(64)),
+    Op::Concat(157, 155, 156),
+    Op::Extract(158, 15, 96, Width::new(32)),
+];
+
+/// Table 145.
+static T145: [Op; 2] = [
+    Op::Extract(160, 157, 0, Width::new(96)),
+    Op::Concat(161, 159, 160),
+];
+
+/// Table 146.
+static T146: [Op; 4] = [
+    Op::Extract(18, 14, 0, Width::new(64)),
+    Op::Extract(19, 13, 0, Width::new(64)),
+    Op::Extract(20, 14, 64, Width::new(64)),
+    Op::Extract(21, 13, 0, Width::new(64)),
+];
+
+/// Table 147.
+static T147: [Op; 8] = [
+    Op::Extract(26, 14, 64, Width::new(64)),
+    Op::Extract(27, 26, 63, Width::new(1)),
+    Op::Not(28, 27),
+    Op::Extract(29, 26, 0, Width::new(63)),
+    Op::Concat(30, 28, 29),
+    Op::Extract(31, 13, 64, Width::new(64)),
+    Op::Extract(32, 14, 0, Width::new(64)),
+    Op::Extract(33, 13, 64, Width::new(64)),
+];
+
+/// Table 148.
+static T148: [Op; 12] = [
+    Op::Extract(38, 14, 0, Width::new(64)),
+    Op::Extract(39, 38, 63, Width::new(1)),
+    Op::Not(40, 39),
+    Op::Extract(41, 38, 0, Width::new(63)),
+    Op::Concat(42, 40, 41),
+    Op::Extract(43, 13, 0, Width::new(64)),
+    Op::Extract(44, 14, 64, Width::new(64)),
+    Op::Extract(45, 44, 63, Width::new(1)),
+    Op::Not(46, 45),
+    Op::Extract(47, 44, 0, Width::new(63)),
+    Op::Concat(48, 46, 47),
+    Op::Extract(49, 13, 0, Width::new(64)),
+];
+
+/// Table 149.
+static T149: [Op; 8] = [
+    Op::Extract(54, 14, 64, Width::new(64)),
+    Op::Extract(55, 13, 64, Width::new(64)),
+    Op::Extract(56, 14, 0, Width::new(64)),
+    Op::Extract(57, 56, 63, Width::new(1)),
+    Op::Not(58, 57),
+    Op::Extract(59, 56, 0, Width::new(63)),
+    Op::Concat(60, 58, 59),
+    Op::Extract(61, 13, 64, Width::new(64)),
+];
+
+/// Table 150.
+static T150: [Op; 3] = [
+    Op::Konst(81, Width::new(64), 0x0u128),
+    Op::Concat(82, 81, 80),
+    Op::Extract(83, 15, 64, Width::new(64)),
+];
+
+/// Table 151.
+static T151: [Op; 2] = [
+    Op::Extract(85, 82, 0, Width::new(64)),
+    Op::Concat(86, 84, 85),
+];
+
+/// Table 152.
+static T152: [Op; 4] = [
+    Op::Konst(15, Width::new(48), 0x0u128),
+    Op::Concat(16, 15, 14),
+    Op::Extract(17, 10, 16, Width::new(16)),
+    Op::Extract(18, 11, 16, Width::new(16)),
+];
+
+/// Table 153.
+static T153: [Op; 6] = [
+    Op::Extract(20, 16, 32, Width::new(32)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 16, 0, Width::new(16)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 10, 32, Width::new(16)),
+    Op::Extract(25, 11, 32, Width::new(16)),
+];
+
+/// Table 154.
+static T154: [Op; 6] = [
+    Op::Extract(27, 23, 48, Width::new(16)),
+    Op::Concat(28, 27, 26),
+    Op::Extract(29, 23, 0, Width::new(32)),
+    Op::Concat(30, 28, 29),
+    Op::Extract(31, 10, 48, Width::new(16)),
+    Op::Extract(32, 11, 48, Width::new(16)),
+];
+
+/// Table 155.
+static T155: [Op; 2] = [
+    Op::Extract(34, 30, 0, Width::new(48)),
+    Op::Concat(35, 33, 34),
+];
+
+/// Table 156.
+static T156: [Op; 3] = [
+    Op::Extract(13, 10, 0, Width::new(16)),
+    Op::Extract(14, 11, 0, Width::new(16)),
+    Op::Extract(15, 12, 0, Width::new(16)),
+];
+
+/// Table 157.
+static T157: [Op; 5] = [
+    Op::Konst(17, Width::new(48), 0x0u128),
+    Op::Concat(18, 17, 16),
+    Op::Extract(19, 10, 16, Width::new(16)),
+    Op::Extract(20, 11, 16, Width::new(16)),
+    Op::Extract(21, 12, 16, Width::new(16)),
+];
+
+/// Table 158.
+static T158: [Op; 7] = [
+    Op::Extract(23, 18, 32, Width::new(32)),
+    Op::Concat(24, 23, 22),
+    Op::Extract(25, 18, 0, Width::new(16)),
+    Op::Concat(26, 24, 25),
+    Op::Extract(27, 10, 32, Width::new(16)),
+    Op::Extract(28, 11, 32, Width::new(16)),
+    Op::Extract(29, 12, 32, Width::new(16)),
+];
+
+/// Table 159.
+static T159: [Op; 7] = [
+    Op::Extract(31, 26, 48, Width::new(16)),
+    Op::Concat(32, 31, 30),
+    Op::Extract(33, 26, 0, Width::new(32)),
+    Op::Concat(34, 32, 33),
+    Op::Extract(35, 10, 48, Width::new(16)),
+    Op::Extract(36, 11, 48, Width::new(16)),
+    Op::Extract(37, 12, 48, Width::new(16)),
+];
+
+/// Table 160.
+static T160: [Op; 2] = [
+    Op::Extract(39, 34, 0, Width::new(48)),
+    Op::Concat(40, 38, 39),
+];
+
+/// Table 161.
+static T161: [Op; 5] = [
+    Op::Konst(17, Width::new(112), 0x0u128),
+    Op::Concat(18, 17, 16),
+    Op::Extract(19, 10, 16, Width::new(16)),
+    Op::Extract(20, 11, 16, Width::new(16)),
+    Op::Extract(21, 12, 16, Width::new(16)),
+];
+
+/// Table 162.
+static T162: [Op; 7] = [
+    Op::Extract(23, 18, 32, Width::new(96)),
+    Op::Concat(24, 23, 22),
+    Op::Extract(25, 18, 0, Width::new(16)),
+    Op::Concat(26, 24, 25),
+    Op::Extract(27, 10, 32, Width::new(16)),
+    Op::Extract(28, 11, 32, Width::new(16)),
+    Op::Extract(29, 12, 32, Width::new(16)),
+];
+
+/// Table 163.
+static T163: [Op; 7] = [
+    Op::Extract(31, 26, 48, Width::new(80)),
+    Op::Concat(32, 31, 30),
+    Op::Extract(33, 26, 0, Width::new(32)),
+    Op::Concat(34, 32, 33),
+    Op::Extract(35, 10, 48, Width::new(16)),
+    Op::Extract(36, 11, 48, Width::new(16)),
+    Op::Extract(37, 12, 48, Width::new(16)),
+];
+
+/// Table 164.
+static T164: [Op; 7] = [
+    Op::Extract(39, 34, 64, Width::new(64)),
+    Op::Concat(40, 39, 38),
+    Op::Extract(41, 34, 0, Width::new(48)),
+    Op::Concat(42, 40, 41),
+    Op::Extract(43, 10, 64, Width::new(16)),
+    Op::Extract(44, 11, 64, Width::new(16)),
+    Op::Extract(45, 12, 64, Width::new(16)),
+];
+
+/// Table 165.
+static T165: [Op; 7] = [
+    Op::Extract(47, 42, 80, Width::new(48)),
+    Op::Concat(48, 47, 46),
+    Op::Extract(49, 42, 0, Width::new(64)),
+    Op::Concat(50, 48, 49),
+    Op::Extract(51, 10, 80, Width::new(16)),
+    Op::Extract(52, 11, 80, Width::new(16)),
+    Op::Extract(53, 12, 80, Width::new(16)),
+];
+
+/// Table 166.
+static T166: [Op; 7] = [
+    Op::Extract(55, 50, 96, Width::new(32)),
+    Op::Concat(56, 55, 54),
+    Op::Extract(57, 50, 0, Width::new(80)),
+    Op::Concat(58, 56, 57),
+    Op::Extract(59, 10, 96, Width::new(16)),
+    Op::Extract(60, 11, 96, Width::new(16)),
+    Op::Extract(61, 12, 96, Width::new(16)),
+];
+
+/// Table 167.
+static T167: [Op; 7] = [
+    Op::Extract(63, 58, 112, Width::new(16)),
+    Op::Concat(64, 63, 62),
+    Op::Extract(65, 58, 0, Width::new(96)),
+    Op::Concat(66, 64, 65),
+    Op::Extract(67, 10, 112, Width::new(16)),
+    Op::Extract(68, 11, 112, Width::new(16)),
+    Op::Extract(69, 12, 112, Width::new(16)),
+];
+
+/// Table 168.
+static T168: [Op; 2] = [
+    Op::Extract(71, 66, 0, Width::new(112)),
+    Op::Concat(72, 70, 71),
+];
+
+/// Table 169.
+static T169: [Op; 7] = [
+    Op::Extract(13, 10, 0, Width::new(16)),
+    Op::Extract(14, 11, 0, Width::new(16)),
+    Op::Extract(15, 13, 15, Width::new(1)),
+    Op::Not(16, 15),
+    Op::Extract(17, 13, 0, Width::new(15)),
+    Op::Concat(18, 16, 17),
+    Op::Extract(19, 12, 0, Width::new(16)),
+];
+
+/// Table 170.
+static T170: [Op; 9] = [
+    Op::Konst(21, Width::new(48), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 10, 16, Width::new(16)),
+    Op::Extract(24, 11, 16, Width::new(16)),
+    Op::Extract(25, 23, 15, Width::new(1)),
+    Op::Not(26, 25),
+    Op::Extract(27, 23, 0, Width::new(15)),
+    Op::Concat(28, 26, 27),
+    Op::Extract(29, 12, 16, Width::new(16)),
+];
+
+/// Table 171.
+static T171: [Op; 11] = [
+    Op::Extract(31, 22, 32, Width::new(32)),
+    Op::Concat(32, 31, 30),
+    Op::Extract(33, 22, 0, Width::new(16)),
+    Op::Concat(34, 32, 33),
+    Op::Extract(35, 10, 32, Width::new(16)),
+    Op::Extract(36, 11, 32, Width::new(16)),
+    Op::Extract(37, 35, 15, Width::new(1)),
+    Op::Not(38, 37),
+    Op::Extract(39, 35, 0, Width::new(15)),
+    Op::Concat(40, 38, 39),
+    Op::Extract(41, 12, 32, Width::new(16)),
+];
+
+/// Table 172.
+static T172: [Op; 11] = [
+    Op::Extract(43, 34, 48, Width::new(16)),
+    Op::Concat(44, 43, 42),
+    Op::Extract(45, 34, 0, Width::new(32)),
+    Op::Concat(46, 44, 45),
+    Op::Extract(47, 10, 48, Width::new(16)),
+    Op::Extract(48, 11, 48, Width::new(16)),
+    Op::Extract(49, 47, 15, Width::new(1)),
+    Op::Not(50, 49),
+    Op::Extract(51, 47, 0, Width::new(15)),
+    Op::Concat(52, 50, 51),
+    Op::Extract(53, 12, 48, Width::new(16)),
+];
+
+/// Table 173.
+static T173: [Op; 2] = [
+    Op::Extract(55, 46, 0, Width::new(48)),
+    Op::Concat(56, 54, 55),
+];
+
+/// Table 174.
+static T174: [Op; 9] = [
+    Op::Konst(21, Width::new(112), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 10, 16, Width::new(16)),
+    Op::Extract(24, 11, 16, Width::new(16)),
+    Op::Extract(25, 23, 15, Width::new(1)),
+    Op::Not(26, 25),
+    Op::Extract(27, 23, 0, Width::new(15)),
+    Op::Concat(28, 26, 27),
+    Op::Extract(29, 12, 16, Width::new(16)),
+];
+
+/// Table 175.
+static T175: [Op; 11] = [
+    Op::Extract(31, 22, 32, Width::new(96)),
+    Op::Concat(32, 31, 30),
+    Op::Extract(33, 22, 0, Width::new(16)),
+    Op::Concat(34, 32, 33),
+    Op::Extract(35, 10, 32, Width::new(16)),
+    Op::Extract(36, 11, 32, Width::new(16)),
+    Op::Extract(37, 35, 15, Width::new(1)),
+    Op::Not(38, 37),
+    Op::Extract(39, 35, 0, Width::new(15)),
+    Op::Concat(40, 38, 39),
+    Op::Extract(41, 12, 32, Width::new(16)),
+];
+
+/// Table 176.
+static T176: [Op; 11] = [
+    Op::Extract(43, 34, 48, Width::new(80)),
+    Op::Concat(44, 43, 42),
+    Op::Extract(45, 34, 0, Width::new(32)),
+    Op::Concat(46, 44, 45),
+    Op::Extract(47, 10, 48, Width::new(16)),
+    Op::Extract(48, 11, 48, Width::new(16)),
+    Op::Extract(49, 47, 15, Width::new(1)),
+    Op::Not(50, 49),
+    Op::Extract(51, 47, 0, Width::new(15)),
+    Op::Concat(52, 50, 51),
+    Op::Extract(53, 12, 48, Width::new(16)),
+];
+
+/// Table 177.
+static T177: [Op; 11] = [
+    Op::Extract(55, 46, 64, Width::new(64)),
+    Op::Concat(56, 55, 54),
+    Op::Extract(57, 46, 0, Width::new(48)),
+    Op::Concat(58, 56, 57),
+    Op::Extract(59, 10, 64, Width::new(16)),
+    Op::Extract(60, 11, 64, Width::new(16)),
+    Op::Extract(61, 59, 15, Width::new(1)),
+    Op::Not(62, 61),
+    Op::Extract(63, 59, 0, Width::new(15)),
+    Op::Concat(64, 62, 63),
+    Op::Extract(65, 12, 64, Width::new(16)),
+];
+
+/// Table 178.
+static T178: [Op; 11] = [
+    Op::Extract(67, 58, 80, Width::new(48)),
+    Op::Concat(68, 67, 66),
+    Op::Extract(69, 58, 0, Width::new(64)),
+    Op::Concat(70, 68, 69),
+    Op::Extract(71, 10, 80, Width::new(16)),
+    Op::Extract(72, 11, 80, Width::new(16)),
+    Op::Extract(73, 71, 15, Width::new(1)),
+    Op::Not(74, 73),
+    Op::Extract(75, 71, 0, Width::new(15)),
+    Op::Concat(76, 74, 75),
+    Op::Extract(77, 12, 80, Width::new(16)),
+];
+
+/// Table 179.
+static T179: [Op; 11] = [
+    Op::Extract(79, 70, 96, Width::new(32)),
+    Op::Concat(80, 79, 78),
+    Op::Extract(81, 70, 0, Width::new(80)),
+    Op::Concat(82, 80, 81),
+    Op::Extract(83, 10, 96, Width::new(16)),
+    Op::Extract(84, 11, 96, Width::new(16)),
+    Op::Extract(85, 83, 15, Width::new(1)),
+    Op::Not(86, 85),
+    Op::Extract(87, 83, 0, Width::new(15)),
+    Op::Concat(88, 86, 87),
+    Op::Extract(89, 12, 96, Width::new(16)),
+];
+
+/// Table 180.
+static T180: [Op; 11] = [
+    Op::Extract(91, 82, 112, Width::new(16)),
+    Op::Concat(92, 91, 90),
+    Op::Extract(93, 82, 0, Width::new(96)),
+    Op::Concat(94, 92, 93),
+    Op::Extract(95, 10, 112, Width::new(16)),
+    Op::Extract(96, 11, 112, Width::new(16)),
+    Op::Extract(97, 95, 15, Width::new(1)),
+    Op::Not(98, 97),
+    Op::Extract(99, 95, 0, Width::new(15)),
+    Op::Concat(100, 98, 99),
+    Op::Extract(101, 12, 112, Width::new(16)),
+];
+
+/// Table 181.
+static T181: [Op; 2] = [
+    Op::Extract(103, 94, 0, Width::new(112)),
+    Op::Concat(104, 102, 103),
+];
+
+/// Table 182.
+static T182: [Op; 4] = [
+    Op::Extract(34, 30, 64, Width::new(64)),
+    Op::Concat(35, 34, 33),
+    Op::Extract(36, 30, 0, Width::new(48)),
+    Op::Concat(37, 35, 36),
+];
+
+/// Table 183.
+static T183: [Op; 2] = [
+    Op::Konst(13, Width::new(112), 0x0u128),
+    Op::Concat(14, 13, 12),
+];
+
+/// Table 184.
+static T184: [Op; 60] = [
+    Op::Extract(13, 10, 0, Width::new(8)),
+    Op::Sext(14, 13, Width::W128),
+    Op::Extract(15, 11, 0, Width::new(8)),
+    Op::Sext(16, 15, Width::W128),
+    Op::Bin(17, BinOp::Mul, 14, 16),
+    Op::Konst(18, Width::new(128), 0u128),
+    Op::Bin(19, BinOp::Add, 18, 17),
+    Op::Extract(20, 10, 8, Width::new(8)),
+    Op::Sext(21, 20, Width::W128),
+    Op::Extract(22, 11, 8, Width::new(8)),
+    Op::Sext(23, 22, Width::W128),
+    Op::Bin(24, BinOp::Mul, 21, 23),
+    Op::Bin(25, BinOp::Add, 19, 24),
+    Op::Extract(26, 10, 16, Width::new(8)),
+    Op::Sext(27, 26, Width::W128),
+    Op::Extract(28, 11, 16, Width::new(8)),
+    Op::Sext(29, 28, Width::W128),
+    Op::Bin(30, BinOp::Mul, 27, 29),
+    Op::Bin(31, BinOp::Add, 25, 30),
+    Op::Extract(32, 10, 24, Width::new(8)),
+    Op::Sext(33, 32, Width::W128),
+    Op::Extract(34, 11, 24, Width::new(8)),
+    Op::Sext(35, 34, Width::W128),
+    Op::Bin(36, BinOp::Mul, 33, 35),
+    Op::Bin(37, BinOp::Add, 31, 36),
+    Op::Extract(38, 12, 0, Width::new(32)),
+    Op::Extract(39, 37, 0, Width::new(32)),
+    Op::Bin(40, BinOp::Add, 38, 39),
+    Op::Extract(41, 12, 32, Width::new(32)),
+    Op::Concat(42, 41, 40),
+    Op::Extract(43, 10, 32, Width::new(8)),
+    Op::Sext(44, 43, Width::W128),
+    Op::Extract(45, 11, 32, Width::new(8)),
+    Op::Sext(46, 45, Width::W128),
+    Op::Bin(47, BinOp::Mul, 44, 46),
+    Op::Konst(48, Width::new(128), 0u128),
+    Op::Bin(49, BinOp::Add, 48, 47),
+    Op::Extract(50, 10, 40, Width::new(8)),
+    Op::Sext(51, 50, Width::W128),
+    Op::Extract(52, 11, 40, Width::new(8)),
+    Op::Sext(53, 52, Width::W128),
+    Op::Bin(54, BinOp::Mul, 51, 53),
+    Op::Bin(55, BinOp::Add, 49, 54),
+    Op::Extract(56, 10, 48, Width::new(8)),
+    Op::Sext(57, 56, Width::W128),
+    Op::Extract(58, 11, 48, Width::new(8)),
+    Op::Sext(59, 58, Width::W128),
+    Op::Bin(60, BinOp::Mul, 57, 59),
+    Op::Bin(61, BinOp::Add, 55, 60),
+    Op::Extract(62, 10, 56, Width::new(8)),
+    Op::Sext(63, 62, Width::W128),
+    Op::Extract(64, 11, 56, Width::new(8)),
+    Op::Sext(65, 64, Width::W128),
+    Op::Bin(66, BinOp::Mul, 63, 65),
+    Op::Bin(67, BinOp::Add, 61, 66),
+    Op::Extract(68, 42, 32, Width::new(32)),
+    Op::Extract(69, 67, 0, Width::new(32)),
+    Op::Bin(70, BinOp::Add, 68, 69),
+    Op::Extract(71, 42, 0, Width::new(32)),
+    Op::Concat(72, 70, 71),
+];
+
+/// Table 185.
+static T185: [Op; 124] = [
+    Op::Extract(13, 10, 0, Width::new(8)),
+    Op::Sext(14, 13, Width::W128),
+    Op::Extract(15, 11, 0, Width::new(8)),
+    Op::Sext(16, 15, Width::W128),
+    Op::Bin(17, BinOp::Mul, 14, 16),
+    Op::Konst(18, Width::new(128), 0u128),
+    Op::Bin(19, BinOp::Add, 18, 17),
+    Op::Extract(20, 10, 8, Width::new(8)),
+    Op::Sext(21, 20, Width::W128),
+    Op::Extract(22, 11, 8, Width::new(8)),
+    Op::Sext(23, 22, Width::W128),
+    Op::Bin(24, BinOp::Mul, 21, 23),
+    Op::Bin(25, BinOp::Add, 19, 24),
+    Op::Extract(26, 10, 16, Width::new(8)),
+    Op::Sext(27, 26, Width::W128),
+    Op::Extract(28, 11, 16, Width::new(8)),
+    Op::Sext(29, 28, Width::W128),
+    Op::Bin(30, BinOp::Mul, 27, 29),
+    Op::Bin(31, BinOp::Add, 25, 30),
+    Op::Extract(32, 10, 24, Width::new(8)),
+    Op::Sext(33, 32, Width::W128),
+    Op::Extract(34, 11, 24, Width::new(8)),
+    Op::Sext(35, 34, Width::W128),
+    Op::Bin(36, BinOp::Mul, 33, 35),
+    Op::Bin(37, BinOp::Add, 31, 36),
+    Op::Extract(38, 12, 0, Width::new(32)),
+    Op::Extract(39, 37, 0, Width::new(32)),
+    Op::Bin(40, BinOp::Add, 38, 39),
+    Op::Extract(41, 12, 32, Width::new(96)),
+    Op::Concat(42, 41, 40),
+    Op::Extract(43, 10, 32, Width::new(8)),
+    Op::Sext(44, 43, Width::W128),
+    Op::Extract(45, 11, 32, Width::new(8)),
+    Op::Sext(46, 45, Width::W128),
+    Op::Bin(47, BinOp::Mul, 44, 46),
+    Op::Konst(48, Width::new(128), 0u128),
+    Op::Bin(49, BinOp::Add, 48, 47),
+    Op::Extract(50, 10, 40, Width::new(8)),
+    Op::Sext(51, 50, Width::W128),
+    Op::Extract(52, 11, 40, Width::new(8)),
+    Op::Sext(53, 52, Width::W128),
+    Op::Bin(54, BinOp::Mul, 51, 53),
+    Op::Bin(55, BinOp::Add, 49, 54),
+    Op::Extract(56, 10, 48, Width::new(8)),
+    Op::Sext(57, 56, Width::W128),
+    Op::Extract(58, 11, 48, Width::new(8)),
+    Op::Sext(59, 58, Width::W128),
+    Op::Bin(60, BinOp::Mul, 57, 59),
+    Op::Bin(61, BinOp::Add, 55, 60),
+    Op::Extract(62, 10, 56, Width::new(8)),
+    Op::Sext(63, 62, Width::W128),
+    Op::Extract(64, 11, 56, Width::new(8)),
+    Op::Sext(65, 64, Width::W128),
+    Op::Bin(66, BinOp::Mul, 63, 65),
+    Op::Bin(67, BinOp::Add, 61, 66),
+    Op::Extract(68, 42, 32, Width::new(32)),
+    Op::Extract(69, 67, 0, Width::new(32)),
+    Op::Bin(70, BinOp::Add, 68, 69),
+    Op::Extract(71, 42, 64, Width::new(64)),
+    Op::Concat(72, 71, 70),
+    Op::Extract(73, 42, 0, Width::new(32)),
+    Op::Concat(74, 72, 73),
+    Op::Extract(75, 10, 64, Width::new(8)),
+    Op::Sext(76, 75, Width::W128),
+    Op::Extract(77, 11, 64, Width::new(8)),
+    Op::Sext(78, 77, Width::W128),
+    Op::Bin(79, BinOp::Mul, 76, 78),
+    Op::Konst(80, Width::new(128), 0u128),
+    Op::Bin(81, BinOp::Add, 80, 79),
+    Op::Extract(82, 10, 72, Width::new(8)),
+    Op::Sext(83, 82, Width::W128),
+    Op::Extract(84, 11, 72, Width::new(8)),
+    Op::Sext(85, 84, Width::W128),
+    Op::Bin(86, BinOp::Mul, 83, 85),
+    Op::Bin(87, BinOp::Add, 81, 86),
+    Op::Extract(88, 10, 80, Width::new(8)),
+    Op::Sext(89, 88, Width::W128),
+    Op::Extract(90, 11, 80, Width::new(8)),
+    Op::Sext(91, 90, Width::W128),
+    Op::Bin(92, BinOp::Mul, 89, 91),
+    Op::Bin(93, BinOp::Add, 87, 92),
+    Op::Extract(94, 10, 88, Width::new(8)),
+    Op::Sext(95, 94, Width::W128),
+    Op::Extract(96, 11, 88, Width::new(8)),
+    Op::Sext(97, 96, Width::W128),
+    Op::Bin(98, BinOp::Mul, 95, 97),
+    Op::Bin(99, BinOp::Add, 93, 98),
+    Op::Extract(100, 74, 64, Width::new(32)),
+    Op::Extract(101, 99, 0, Width::new(32)),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Extract(103, 74, 96, Width::new(32)),
+    Op::Concat(104, 103, 102),
+    Op::Extract(105, 74, 0, Width::new(64)),
+    Op::Concat(106, 104, 105),
+    Op::Extract(107, 10, 96, Width::new(8)),
+    Op::Sext(108, 107, Width::W128),
+    Op::Extract(109, 11, 96, Width::new(8)),
+    Op::Sext(110, 109, Width::W128),
+    Op::Bin(111, BinOp::Mul, 108, 110),
+    Op::Konst(112, Width::new(128), 0u128),
+    Op::Bin(113, BinOp::Add, 112, 111),
+    Op::Extract(114, 10, 104, Width::new(8)),
+    Op::Sext(115, 114, Width::W128),
+    Op::Extract(116, 11, 104, Width::new(8)),
+    Op::Sext(117, 116, Width::W128),
+    Op::Bin(118, BinOp::Mul, 115, 117),
+    Op::Bin(119, BinOp::Add, 113, 118),
+    Op::Extract(120, 10, 112, Width::new(8)),
+    Op::Sext(121, 120, Width::W128),
+    Op::Extract(122, 11, 112, Width::new(8)),
+    Op::Sext(123, 122, Width::W128),
+    Op::Bin(124, BinOp::Mul, 121, 123),
+    Op::Bin(125, BinOp::Add, 119, 124),
+    Op::Extract(126, 10, 120, Width::new(8)),
+    Op::Sext(127, 126, Width::W128),
+    Op::Extract(128, 11, 120, Width::new(8)),
+    Op::Sext(129, 128, Width::W128),
+    Op::Bin(130, BinOp::Mul, 127, 129),
+    Op::Bin(131, BinOp::Add, 125, 130),
+    Op::Extract(132, 106, 96, Width::new(32)),
+    Op::Extract(133, 131, 0, Width::new(32)),
+    Op::Bin(134, BinOp::Add, 132, 133),
+    Op::Extract(135, 106, 0, Width::new(96)),
+    Op::Concat(136, 134, 135),
+];
+
+/// Table 186.
+static T186: [Op; 240] = [
+    Op::Extract(13, 12, 0, Width::new(32)),
+    Op::Extract(14, 10, 0, Width::new(8)),
+    Op::Sext(15, 14, Width::W128),
+    Op::Extract(16, 11, 0, Width::new(8)),
+    Op::Sext(17, 16, Width::W128),
+    Op::Bin(18, BinOp::Mul, 15, 17),
+    Op::Extract(19, 18, 0, Width::new(32)),
+    Op::Bin(20, BinOp::Add, 13, 19),
+    Op::Extract(21, 10, 8, Width::new(8)),
+    Op::Sext(22, 21, Width::W128),
+    Op::Extract(23, 11, 8, Width::new(8)),
+    Op::Sext(24, 23, Width::W128),
+    Op::Bin(25, BinOp::Mul, 22, 24),
+    Op::Extract(26, 25, 0, Width::new(32)),
+    Op::Bin(27, BinOp::Add, 20, 26),
+    Op::Extract(28, 10, 16, Width::new(8)),
+    Op::Sext(29, 28, Width::W128),
+    Op::Extract(30, 11, 16, Width::new(8)),
+    Op::Sext(31, 30, Width::W128),
+    Op::Bin(32, BinOp::Mul, 29, 31),
+    Op::Extract(33, 32, 0, Width::new(32)),
+    Op::Bin(34, BinOp::Add, 27, 33),
+    Op::Extract(35, 10, 24, Width::new(8)),
+    Op::Sext(36, 35, Width::W128),
+    Op::Extract(37, 11, 24, Width::new(8)),
+    Op::Sext(38, 37, Width::W128),
+    Op::Bin(39, BinOp::Mul, 36, 38),
+    Op::Extract(40, 39, 0, Width::new(32)),
+    Op::Bin(41, BinOp::Add, 34, 40),
+    Op::Extract(42, 10, 32, Width::new(8)),
+    Op::Sext(43, 42, Width::W128),
+    Op::Extract(44, 11, 32, Width::new(8)),
+    Op::Sext(45, 44, Width::W128),
+    Op::Bin(46, BinOp::Mul, 43, 45),
+    Op::Extract(47, 46, 0, Width::new(32)),
+    Op::Bin(48, BinOp::Add, 41, 47),
+    Op::Extract(49, 10, 40, Width::new(8)),
+    Op::Sext(50, 49, Width::W128),
+    Op::Extract(51, 11, 40, Width::new(8)),
+    Op::Sext(52, 51, Width::W128),
+    Op::Bin(53, BinOp::Mul, 50, 52),
+    Op::Extract(54, 53, 0, Width::new(32)),
+    Op::Bin(55, BinOp::Add, 48, 54),
+    Op::Extract(56, 10, 48, Width::new(8)),
+    Op::Sext(57, 56, Width::W128),
+    Op::Extract(58, 11, 48, Width::new(8)),
+    Op::Sext(59, 58, Width::W128),
+    Op::Bin(60, BinOp::Mul, 57, 59),
+    Op::Extract(61, 60, 0, Width::new(32)),
+    Op::Bin(62, BinOp::Add, 55, 61),
+    Op::Extract(63, 10, 56, Width::new(8)),
+    Op::Sext(64, 63, Width::W128),
+    Op::Extract(65, 11, 56, Width::new(8)),
+    Op::Sext(66, 65, Width::W128),
+    Op::Bin(67, BinOp::Mul, 64, 66),
+    Op::Extract(68, 67, 0, Width::new(32)),
+    Op::Bin(69, BinOp::Add, 62, 68),
+    Op::Konst(70, Width::new(96), 0x0u128),
+    Op::Concat(71, 70, 69),
+    Op::Extract(72, 12, 32, Width::new(32)),
+    Op::Extract(73, 10, 0, Width::new(8)),
+    Op::Sext(74, 73, Width::W128),
+    Op::Extract(75, 11, 64, Width::new(8)),
+    Op::Sext(76, 75, Width::W128),
+    Op::Bin(77, BinOp::Mul, 74, 76),
+    Op::Extract(78, 77, 0, Width::new(32)),
+    Op::Bin(79, BinOp::Add, 72, 78),
+    Op::Extract(80, 10, 8, Width::new(8)),
+    Op::Sext(81, 80, Width::W128),
+    Op::Extract(82, 11, 72, Width::new(8)),
+    Op::Sext(83, 82, Width::W128),
+    Op::Bin(84, BinOp::Mul, 81, 83),
+    Op::Extract(85, 84, 0, Width::new(32)),
+    Op::Bin(86, BinOp::Add, 79, 85),
+    Op::Extract(87, 10, 16, Width::new(8)),
+    Op::Sext(88, 87, Width::W128),
+    Op::Extract(89, 11, 80, Width::new(8)),
+    Op::Sext(90, 89, Width::W128),
+    Op::Bin(91, BinOp::Mul, 88, 90),
+    Op::Extract(92, 91, 0, Width::new(32)),
+    Op::Bin(93, BinOp::Add, 86, 92),
+    Op::Extract(94, 10, 24, Width::new(8)),
+    Op::Sext(95, 94, Width::W128),
+    Op::Extract(96, 11, 88, Width::new(8)),
+    Op::Sext(97, 96, Width::W128),
+    Op::Bin(98, BinOp::Mul, 95, 97),
+    Op::Extract(99, 98, 0, Width::new(32)),
+    Op::Bin(100, BinOp::Add, 93, 99),
+    Op::Extract(101, 10, 32, Width::new(8)),
+    Op::Sext(102, 101, Width::W128),
+    Op::Extract(103, 11, 96, Width::new(8)),
+    Op::Sext(104, 103, Width::W128),
+    Op::Bin(105, BinOp::Mul, 102, 104),
+    Op::Extract(106, 105, 0, Width::new(32)),
+    Op::Bin(107, BinOp::Add, 100, 106),
+    Op::Extract(108, 10, 40, Width::new(8)),
+    Op::Sext(109, 108, Width::W128),
+    Op::Extract(110, 11, 104, Width::new(8)),
+    Op::Sext(111, 110, Width::W128),
+    Op::Bin(112, BinOp::Mul, 109, 111),
+    Op::Extract(113, 112, 0, Width::new(32)),
+    Op::Bin(114, BinOp::Add, 107, 113),
+    Op::Extract(115, 10, 48, Width::new(8)),
+    Op::Sext(116, 115, Width::W128),
+    Op::Extract(117, 11, 112, Width::new(8)),
+    Op::Sext(118, 117, Width::W128),
+    Op::Bin(119, BinOp::Mul, 116, 118),
+    Op::Extract(120, 119, 0, Width::new(32)),
+    Op::Bin(121, BinOp::Add, 114, 120),
+    Op::Extract(122, 10, 56, Width::new(8)),
+    Op::Sext(123, 122, Width::W128),
+    Op::Extract(124, 11, 120, Width::new(8)),
+    Op::Sext(125, 124, Width::W128),
+    Op::Bin(126, BinOp::Mul, 123, 125),
+    Op::Extract(127, 126, 0, Width::new(32)),
+    Op::Bin(128, BinOp::Add, 121, 127),
+    Op::Extract(129, 71, 64, Width::new(64)),
+    Op::Concat(130, 129, 128),
+    Op::Extract(131, 71, 0, Width::new(32)),
+    Op::Concat(132, 130, 131),
+    Op::Extract(133, 12, 64, Width::new(32)),
+    Op::Extract(134, 10, 64, Width::new(8)),
+    Op::Sext(135, 134, Width::W128),
+    Op::Extract(136, 11, 0, Width::new(8)),
+    Op::Sext(137, 136, Width::W128),
+    Op::Bin(138, BinOp::Mul, 135, 137),
+    Op::Extract(139, 138, 0, Width::new(32)),
+    Op::Bin(140, BinOp::Add, 133, 139),
+    Op::Extract(141, 10, 72, Width::new(8)),
+    Op::Sext(142, 141, Width::W128),
+    Op::Extract(143, 11, 8, Width::new(8)),
+    Op::Sext(144, 143, Width::W128),
+    Op::Bin(145, BinOp::Mul, 142, 144),
+    Op::Extract(146, 145, 0, Width::new(32)),
+    Op::Bin(147, BinOp::Add, 140, 146),
+    Op::Extract(148, 10, 80, Width::new(8)),
+    Op::Sext(149, 148, Width::W128),
+    Op::Extract(150, 11, 16, Width::new(8)),
+    Op::Sext(151, 150, Width::W128),
+    Op::Bin(152, BinOp::Mul, 149, 151),
+    Op::Extract(153, 152, 0, Width::new(32)),
+    Op::Bin(154, BinOp::Add, 147, 153),
+    Op::Extract(155, 10, 88, Width::new(8)),
+    Op::Sext(156, 155, Width::W128),
+    Op::Extract(157, 11, 24, Width::new(8)),
+    Op::Sext(158, 157, Width::W128),
+    Op::Bin(159, BinOp::Mul, 156, 158),
+    Op::Extract(160, 159, 0, Width::new(32)),
+    Op::Bin(161, BinOp::Add, 154, 160),
+    Op::Extract(162, 10, 96, Width::new(8)),
+    Op::Sext(163, 162, Width::W128),
+    Op::Extract(164, 11, 32, Width::new(8)),
+    Op::Sext(165, 164, Width::W128),
+    Op::Bin(166, BinOp::Mul, 163, 165),
+    Op::Extract(167, 166, 0, Width::new(32)),
+    Op::Bin(168, BinOp::Add, 161, 167),
+    Op::Extract(169, 10, 104, Width::new(8)),
+    Op::Sext(170, 169, Width::W128),
+    Op::Extract(171, 11, 40, Width::new(8)),
+    Op::Sext(172, 171, Width::W128),
+    Op::Bin(173, BinOp::Mul, 170, 172),
+    Op::Extract(174, 173, 0, Width::new(32)),
+    Op::Bin(175, BinOp::Add, 168, 174),
+    Op::Extract(176, 10, 112, Width::new(8)),
+    Op::Sext(177, 176, Width::W128),
+    Op::Extract(178, 11, 48, Width::new(8)),
+    Op::Sext(179, 178, Width::W128),
+    Op::Bin(180, BinOp::Mul, 177, 179),
+    Op::Extract(181, 180, 0, Width::new(32)),
+    Op::Bin(182, BinOp::Add, 175, 181),
+    Op::Extract(183, 10, 120, Width::new(8)),
+    Op::Sext(184, 183, Width::W128),
+    Op::Extract(185, 11, 56, Width::new(8)),
+    Op::Sext(186, 185, Width::W128),
+    Op::Bin(187, BinOp::Mul, 184, 186),
+    Op::Extract(188, 187, 0, Width::new(32)),
+    Op::Bin(189, BinOp::Add, 182, 188),
+    Op::Extract(190, 132, 96, Width::new(32)),
+    Op::Concat(191, 190, 189),
+    Op::Extract(192, 132, 0, Width::new(64)),
+    Op::Concat(193, 191, 192),
+    Op::Extract(194, 12, 96, Width::new(32)),
+    Op::Extract(195, 10, 64, Width::new(8)),
+    Op::Sext(196, 195, Width::W128),
+    Op::Extract(197, 11, 64, Width::new(8)),
+    Op::Sext(198, 197, Width::W128),
+    Op::Bin(199, BinOp::Mul, 196, 198),
+    Op::Extract(200, 199, 0, Width::new(32)),
+    Op::Bin(201, BinOp::Add, 194, 200),
+    Op::Extract(202, 10, 72, Width::new(8)),
+    Op::Sext(203, 202, Width::W128),
+    Op::Extract(204, 11, 72, Width::new(8)),
+    Op::Sext(205, 204, Width::W128),
+    Op::Bin(206, BinOp::Mul, 203, 205),
+    Op::Extract(207, 206, 0, Width::new(32)),
+    Op::Bin(208, BinOp::Add, 201, 207),
+    Op::Extract(209, 10, 80, Width::new(8)),
+    Op::Sext(210, 209, Width::W128),
+    Op::Extract(211, 11, 80, Width::new(8)),
+    Op::Sext(212, 211, Width::W128),
+    Op::Bin(213, BinOp::Mul, 210, 212),
+    Op::Extract(214, 213, 0, Width::new(32)),
+    Op::Bin(215, BinOp::Add, 208, 214),
+    Op::Extract(216, 10, 88, Width::new(8)),
+    Op::Sext(217, 216, Width::W128),
+    Op::Extract(218, 11, 88, Width::new(8)),
+    Op::Sext(219, 218, Width::W128),
+    Op::Bin(220, BinOp::Mul, 217, 219),
+    Op::Extract(221, 220, 0, Width::new(32)),
+    Op::Bin(222, BinOp::Add, 215, 221),
+    Op::Extract(223, 10, 96, Width::new(8)),
+    Op::Sext(224, 223, Width::W128),
+    Op::Extract(225, 11, 96, Width::new(8)),
+    Op::Sext(226, 225, Width::W128),
+    Op::Bin(227, BinOp::Mul, 224, 226),
+    Op::Extract(228, 227, 0, Width::new(32)),
+    Op::Bin(229, BinOp::Add, 222, 228),
+    Op::Extract(230, 10, 104, Width::new(8)),
+    Op::Sext(231, 230, Width::W128),
+    Op::Extract(232, 11, 104, Width::new(8)),
+    Op::Sext(233, 232, Width::W128),
+    Op::Bin(234, BinOp::Mul, 231, 233),
+    Op::Extract(235, 234, 0, Width::new(32)),
+    Op::Bin(236, BinOp::Add, 229, 235),
+    Op::Extract(237, 10, 112, Width::new(8)),
+    Op::Sext(238, 237, Width::W128),
+    Op::Extract(239, 11, 112, Width::new(8)),
+    Op::Sext(240, 239, Width::W128),
+    Op::Bin(241, BinOp::Mul, 238, 240),
+    Op::Extract(242, 241, 0, Width::new(32)),
+    Op::Bin(243, BinOp::Add, 236, 242),
+    Op::Extract(244, 10, 120, Width::new(8)),
+    Op::Sext(245, 244, Width::W128),
+    Op::Extract(246, 11, 120, Width::new(8)),
+    Op::Sext(247, 246, Width::W128),
+    Op::Bin(248, BinOp::Mul, 245, 247),
+    Op::Extract(249, 248, 0, Width::new(32)),
+    Op::Bin(250, BinOp::Add, 243, 249),
+    Op::Extract(251, 193, 0, Width::new(96)),
+    Op::Concat(252, 250, 251),
+];
+
+/// Table 187.
+static T187: [Op; 7] = [
+    Op::Extract(13, 10, 0, Width::new(16)),
+    Op::Sext(14, 13, Width::W128),
+    Op::Extract(15, 11, 0, Width::new(16)),
+    Op::Sext(16, 15, Width::W128),
+    Op::Extract(17, 12, 0, Width::new(16)),
+    Op::Sext(18, 17, Width::W128),
+    Op::Konst(19, Width::new(128), 16u128),
+];
+
+/// Table 188.
+static T188: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Add, 20, 23),
+    Op::Konst(25, Width::new(128), 32768u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 16u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 32767u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 32767u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(16)),
+    Op::Konst(47, Width::new(48), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 189.
+static T189: [Op; 7] = [
+    Op::Extract(50, 10, 16, Width::new(16)),
+    Op::Sext(51, 50, Width::W128),
+    Op::Extract(52, 11, 16, Width::new(16)),
+    Op::Sext(53, 52, Width::W128),
+    Op::Extract(54, 12, 16, Width::new(16)),
+    Op::Sext(55, 54, Width::W128),
+    Op::Konst(56, Width::new(128), 16u128),
+];
+
+/// Table 190.
+static T190: [Op; 26] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Add, 57, 60),
+    Op::Konst(62, Width::new(128), 32768u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 16u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 32767u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 32767u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(16)),
+    Op::Extract(84, 48, 32, Width::new(32)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 48, 0, Width::new(16)),
+    Op::Concat(87, 85, 86),
+];
+
+/// Table 191.
+static T191: [Op; 7] = [
+    Op::Extract(89, 10, 32, Width::new(16)),
+    Op::Sext(90, 89, Width::W128),
+    Op::Extract(91, 11, 32, Width::new(16)),
+    Op::Sext(92, 91, Width::W128),
+    Op::Extract(93, 12, 32, Width::new(16)),
+    Op::Sext(94, 93, Width::W128),
+    Op::Konst(95, Width::new(128), 16u128),
+];
+
+/// Table 192.
+static T192: [Op; 26] = [
+    Op::Bin(97, BinOp::Mul, 90, 92),
+    Op::Konst(98, Width::new(128), 2u128),
+    Op::Bin(99, BinOp::Mul, 98, 97),
+    Op::Bin(100, BinOp::Add, 96, 99),
+    Op::Konst(101, Width::new(128), 32768u128),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Konst(103, Width::new(128), 16u128),
+    Op::Bin(104, BinOp::AShr, 102, 103),
+    Op::Konst(105, Width::new(128), 32767u128),
+    Op::Cmp(106, CmpOp::Slt, 105, 104),
+    Op::Konst(
+        108,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(109, CmpOp::Slt, 104, 108),
+    Op::Konst(
+        113,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(114, 109, 113, 104),
+    Op::Konst(115, Width::new(1), 1u128),
+    Op::Konst(116, Width::new(1), 0u128),
+    Op::Select(117, 109, 115, 116),
+    Op::Konst(118, Width::new(128), 32767u128),
+    Op::Select(119, 106, 118, 114),
+    Op::Konst(120, Width::new(1), 1u128),
+    Op::Select(121, 106, 120, 117),
+    Op::Extract(122, 119, 0, Width::new(16)),
+    Op::Extract(123, 87, 48, Width::new(16)),
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 87, 0, Width::new(32)),
+    Op::Concat(126, 124, 125),
+];
+
+/// Table 193.
+static T193: [Op; 7] = [
+    Op::Extract(128, 10, 48, Width::new(16)),
+    Op::Sext(129, 128, Width::W128),
+    Op::Extract(130, 11, 48, Width::new(16)),
+    Op::Sext(131, 130, Width::W128),
+    Op::Extract(132, 12, 48, Width::new(16)),
+    Op::Sext(133, 132, Width::W128),
+    Op::Konst(134, Width::new(128), 16u128),
+];
+
+/// Table 194.
+static T194: [Op; 24] = [
+    Op::Bin(136, BinOp::Mul, 129, 131),
+    Op::Konst(137, Width::new(128), 2u128),
+    Op::Bin(138, BinOp::Mul, 137, 136),
+    Op::Bin(139, BinOp::Add, 135, 138),
+    Op::Konst(140, Width::new(128), 32768u128),
+    Op::Bin(141, BinOp::Add, 139, 140),
+    Op::Konst(142, Width::new(128), 16u128),
+    Op::Bin(143, BinOp::AShr, 141, 142),
+    Op::Konst(144, Width::new(128), 32767u128),
+    Op::Cmp(145, CmpOp::Slt, 144, 143),
+    Op::Konst(
+        147,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(148, CmpOp::Slt, 143, 147),
+    Op::Konst(
+        152,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(153, 148, 152, 143),
+    Op::Konst(154, Width::new(1), 1u128),
+    Op::Konst(155, Width::new(1), 0u128),
+    Op::Select(156, 148, 154, 155),
+    Op::Konst(157, Width::new(128), 32767u128),
+    Op::Select(158, 145, 157, 153),
+    Op::Konst(159, Width::new(1), 1u128),
+    Op::Select(160, 145, 159, 156),
+    Op::Extract(161, 158, 0, Width::new(16)),
+    Op::Extract(162, 126, 0, Width::new(48)),
+    Op::Concat(163, 161, 162),
+];
+
+/// Table 195.
+static T195: [Op; 7] = [
+    Op::Extract(13, 10, 0, Width::new(32)),
+    Op::Sext(14, 13, Width::W128),
+    Op::Extract(15, 11, 0, Width::new(32)),
+    Op::Sext(16, 15, Width::W128),
+    Op::Extract(17, 12, 0, Width::new(32)),
+    Op::Sext(18, 17, Width::W128),
+    Op::Konst(19, Width::new(128), 32u128),
+];
+
+/// Table 196.
+static T196: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Add, 20, 23),
+    Op::Konst(25, Width::new(128), 2147483648u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 32u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 2147483647u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 2147483647u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(32)),
+    Op::Konst(47, Width::new(32), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 197.
+static T197: [Op; 7] = [
+    Op::Extract(50, 10, 32, Width::new(32)),
+    Op::Sext(51, 50, Width::W128),
+    Op::Extract(52, 11, 32, Width::new(32)),
+    Op::Sext(53, 52, Width::W128),
+    Op::Extract(54, 12, 32, Width::new(32)),
+    Op::Sext(55, 54, Width::W128),
+    Op::Konst(56, Width::new(128), 32u128),
+];
+
+/// Table 198.
+static T198: [Op; 24] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Add, 57, 60),
+    Op::Konst(62, Width::new(128), 2147483648u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 32u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 2147483647u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 2147483647u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(32)),
+    Op::Extract(84, 48, 0, Width::new(32)),
+    Op::Concat(85, 83, 84),
+];
+
+/// Table 199.
+static T199: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Add, 20, 23),
+    Op::Konst(25, Width::new(128), 32768u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 16u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 32767u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 32767u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(16)),
+    Op::Konst(47, Width::new(112), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 200.
+static T200: [Op; 26] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Add, 57, 60),
+    Op::Konst(62, Width::new(128), 32768u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 16u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 32767u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 32767u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(16)),
+    Op::Extract(84, 48, 32, Width::new(96)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 48, 0, Width::new(16)),
+    Op::Concat(87, 85, 86),
+];
+
+/// Table 201.
+static T201: [Op; 26] = [
+    Op::Bin(97, BinOp::Mul, 90, 92),
+    Op::Konst(98, Width::new(128), 2u128),
+    Op::Bin(99, BinOp::Mul, 98, 97),
+    Op::Bin(100, BinOp::Add, 96, 99),
+    Op::Konst(101, Width::new(128), 32768u128),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Konst(103, Width::new(128), 16u128),
+    Op::Bin(104, BinOp::AShr, 102, 103),
+    Op::Konst(105, Width::new(128), 32767u128),
+    Op::Cmp(106, CmpOp::Slt, 105, 104),
+    Op::Konst(
+        108,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(109, CmpOp::Slt, 104, 108),
+    Op::Konst(
+        113,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(114, 109, 113, 104),
+    Op::Konst(115, Width::new(1), 1u128),
+    Op::Konst(116, Width::new(1), 0u128),
+    Op::Select(117, 109, 115, 116),
+    Op::Konst(118, Width::new(128), 32767u128),
+    Op::Select(119, 106, 118, 114),
+    Op::Konst(120, Width::new(1), 1u128),
+    Op::Select(121, 106, 120, 117),
+    Op::Extract(122, 119, 0, Width::new(16)),
+    Op::Extract(123, 87, 48, Width::new(80)),
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 87, 0, Width::new(32)),
+    Op::Concat(126, 124, 125),
+];
+
+/// Table 202.
+static T202: [Op; 26] = [
+    Op::Bin(136, BinOp::Mul, 129, 131),
+    Op::Konst(137, Width::new(128), 2u128),
+    Op::Bin(138, BinOp::Mul, 137, 136),
+    Op::Bin(139, BinOp::Add, 135, 138),
+    Op::Konst(140, Width::new(128), 32768u128),
+    Op::Bin(141, BinOp::Add, 139, 140),
+    Op::Konst(142, Width::new(128), 16u128),
+    Op::Bin(143, BinOp::AShr, 141, 142),
+    Op::Konst(144, Width::new(128), 32767u128),
+    Op::Cmp(145, CmpOp::Slt, 144, 143),
+    Op::Konst(
+        147,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(148, CmpOp::Slt, 143, 147),
+    Op::Konst(
+        152,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(153, 148, 152, 143),
+    Op::Konst(154, Width::new(1), 1u128),
+    Op::Konst(155, Width::new(1), 0u128),
+    Op::Select(156, 148, 154, 155),
+    Op::Konst(157, Width::new(128), 32767u128),
+    Op::Select(158, 145, 157, 153),
+    Op::Konst(159, Width::new(1), 1u128),
+    Op::Select(160, 145, 159, 156),
+    Op::Extract(161, 158, 0, Width::new(16)),
+    Op::Extract(162, 126, 64, Width::new(64)),
+    Op::Concat(163, 162, 161),
+    Op::Extract(164, 126, 0, Width::new(48)),
+    Op::Concat(165, 163, 164),
+];
+
+/// Table 203.
+static T203: [Op; 7] = [
+    Op::Extract(167, 10, 64, Width::new(16)),
+    Op::Sext(168, 167, Width::W128),
+    Op::Extract(169, 11, 64, Width::new(16)),
+    Op::Sext(170, 169, Width::W128),
+    Op::Extract(171, 12, 64, Width::new(16)),
+    Op::Sext(172, 171, Width::W128),
+    Op::Konst(173, Width::new(128), 16u128),
+];
+
+/// Table 204.
+static T204: [Op; 26] = [
+    Op::Bin(175, BinOp::Mul, 168, 170),
+    Op::Konst(176, Width::new(128), 2u128),
+    Op::Bin(177, BinOp::Mul, 176, 175),
+    Op::Bin(178, BinOp::Add, 174, 177),
+    Op::Konst(179, Width::new(128), 32768u128),
+    Op::Bin(180, BinOp::Add, 178, 179),
+    Op::Konst(181, Width::new(128), 16u128),
+    Op::Bin(182, BinOp::AShr, 180, 181),
+    Op::Konst(183, Width::new(128), 32767u128),
+    Op::Cmp(184, CmpOp::Slt, 183, 182),
+    Op::Konst(
+        186,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(187, CmpOp::Slt, 182, 186),
+    Op::Konst(
+        191,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(192, 187, 191, 182),
+    Op::Konst(193, Width::new(1), 1u128),
+    Op::Konst(194, Width::new(1), 0u128),
+    Op::Select(195, 187, 193, 194),
+    Op::Konst(196, Width::new(128), 32767u128),
+    Op::Select(197, 184, 196, 192),
+    Op::Konst(198, Width::new(1), 1u128),
+    Op::Select(199, 184, 198, 195),
+    Op::Extract(200, 197, 0, Width::new(16)),
+    Op::Extract(201, 165, 80, Width::new(48)),
+    Op::Concat(202, 201, 200),
+    Op::Extract(203, 165, 0, Width::new(64)),
+    Op::Concat(204, 202, 203),
+];
+
+/// Table 205.
+static T205: [Op; 7] = [
+    Op::Extract(206, 10, 80, Width::new(16)),
+    Op::Sext(207, 206, Width::W128),
+    Op::Extract(208, 11, 80, Width::new(16)),
+    Op::Sext(209, 208, Width::W128),
+    Op::Extract(210, 12, 80, Width::new(16)),
+    Op::Sext(211, 210, Width::W128),
+    Op::Konst(212, Width::new(128), 16u128),
+];
+
+/// Table 206.
+static T206: [Op; 26] = [
+    Op::Bin(214, BinOp::Mul, 207, 209),
+    Op::Konst(215, Width::new(128), 2u128),
+    Op::Bin(216, BinOp::Mul, 215, 214),
+    Op::Bin(217, BinOp::Add, 213, 216),
+    Op::Konst(218, Width::new(128), 32768u128),
+    Op::Bin(219, BinOp::Add, 217, 218),
+    Op::Konst(220, Width::new(128), 16u128),
+    Op::Bin(221, BinOp::AShr, 219, 220),
+    Op::Konst(222, Width::new(128), 32767u128),
+    Op::Cmp(223, CmpOp::Slt, 222, 221),
+    Op::Konst(
+        225,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(226, CmpOp::Slt, 221, 225),
+    Op::Konst(
+        230,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(231, 226, 230, 221),
+    Op::Konst(232, Width::new(1), 1u128),
+    Op::Konst(233, Width::new(1), 0u128),
+    Op::Select(234, 226, 232, 233),
+    Op::Konst(235, Width::new(128), 32767u128),
+    Op::Select(236, 223, 235, 231),
+    Op::Konst(237, Width::new(1), 1u128),
+    Op::Select(238, 223, 237, 234),
+    Op::Extract(239, 236, 0, Width::new(16)),
+    Op::Extract(240, 204, 96, Width::new(32)),
+    Op::Concat(241, 240, 239),
+    Op::Extract(242, 204, 0, Width::new(80)),
+    Op::Concat(243, 241, 242),
+];
+
+/// Table 207.
+static T207: [Op; 7] = [
+    Op::Extract(245, 10, 96, Width::new(16)),
+    Op::Sext(246, 245, Width::W128),
+    Op::Extract(247, 11, 96, Width::new(16)),
+    Op::Sext(248, 247, Width::W128),
+    Op::Extract(249, 12, 96, Width::new(16)),
+    Op::Sext(250, 249, Width::W128),
+    Op::Konst(251, Width::new(128), 16u128),
+];
+
+/// Table 208.
+static T208: [Op; 26] = [
+    Op::Bin(253, BinOp::Mul, 246, 248),
+    Op::Konst(254, Width::new(128), 2u128),
+    Op::Bin(255, BinOp::Mul, 254, 253),
+    Op::Bin(256, BinOp::Add, 252, 255),
+    Op::Konst(257, Width::new(128), 32768u128),
+    Op::Bin(258, BinOp::Add, 256, 257),
+    Op::Konst(259, Width::new(128), 16u128),
+    Op::Bin(260, BinOp::AShr, 258, 259),
+    Op::Konst(261, Width::new(128), 32767u128),
+    Op::Cmp(262, CmpOp::Slt, 261, 260),
+    Op::Konst(
+        264,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(265, CmpOp::Slt, 260, 264),
+    Op::Konst(
+        269,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(270, 265, 269, 260),
+    Op::Konst(271, Width::new(1), 1u128),
+    Op::Konst(272, Width::new(1), 0u128),
+    Op::Select(273, 265, 271, 272),
+    Op::Konst(274, Width::new(128), 32767u128),
+    Op::Select(275, 262, 274, 270),
+    Op::Konst(276, Width::new(1), 1u128),
+    Op::Select(277, 262, 276, 273),
+    Op::Extract(278, 275, 0, Width::new(16)),
+    Op::Extract(279, 243, 112, Width::new(16)),
+    Op::Concat(280, 279, 278),
+    Op::Extract(281, 243, 0, Width::new(96)),
+    Op::Concat(282, 280, 281),
+];
+
+/// Table 209.
+static T209: [Op; 7] = [
+    Op::Extract(284, 10, 112, Width::new(16)),
+    Op::Sext(285, 284, Width::W128),
+    Op::Extract(286, 11, 112, Width::new(16)),
+    Op::Sext(287, 286, Width::W128),
+    Op::Extract(288, 12, 112, Width::new(16)),
+    Op::Sext(289, 288, Width::W128),
+    Op::Konst(290, Width::new(128), 16u128),
+];
+
+/// Table 210.
+static T210: [Op; 24] = [
+    Op::Bin(292, BinOp::Mul, 285, 287),
+    Op::Konst(293, Width::new(128), 2u128),
+    Op::Bin(294, BinOp::Mul, 293, 292),
+    Op::Bin(295, BinOp::Add, 291, 294),
+    Op::Konst(296, Width::new(128), 32768u128),
+    Op::Bin(297, BinOp::Add, 295, 296),
+    Op::Konst(298, Width::new(128), 16u128),
+    Op::Bin(299, BinOp::AShr, 297, 298),
+    Op::Konst(300, Width::new(128), 32767u128),
+    Op::Cmp(301, CmpOp::Slt, 300, 299),
+    Op::Konst(
+        303,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(304, CmpOp::Slt, 299, 303),
+    Op::Konst(
+        308,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(309, 304, 308, 299),
+    Op::Konst(310, Width::new(1), 1u128),
+    Op::Konst(311, Width::new(1), 0u128),
+    Op::Select(312, 304, 310, 311),
+    Op::Konst(313, Width::new(128), 32767u128),
+    Op::Select(314, 301, 313, 309),
+    Op::Konst(315, Width::new(1), 1u128),
+    Op::Select(316, 301, 315, 312),
+    Op::Extract(317, 314, 0, Width::new(16)),
+    Op::Extract(318, 282, 0, Width::new(112)),
+    Op::Concat(319, 317, 318),
+];
+
+/// Table 211.
+static T211: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Add, 20, 23),
+    Op::Konst(25, Width::new(128), 2147483648u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 32u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 2147483647u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 2147483647u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(32)),
+    Op::Konst(47, Width::new(96), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 212.
+static T212: [Op; 26] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Add, 57, 60),
+    Op::Konst(62, Width::new(128), 2147483648u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 32u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 2147483647u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 2147483647u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(32)),
+    Op::Extract(84, 48, 64, Width::new(64)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 48, 0, Width::new(32)),
+    Op::Concat(87, 85, 86),
+];
+
+/// Table 213.
+static T213: [Op; 7] = [
+    Op::Extract(89, 10, 64, Width::new(32)),
+    Op::Sext(90, 89, Width::W128),
+    Op::Extract(91, 11, 64, Width::new(32)),
+    Op::Sext(92, 91, Width::W128),
+    Op::Extract(93, 12, 64, Width::new(32)),
+    Op::Sext(94, 93, Width::W128),
+    Op::Konst(95, Width::new(128), 32u128),
+];
+
+/// Table 214.
+static T214: [Op; 26] = [
+    Op::Bin(97, BinOp::Mul, 90, 92),
+    Op::Konst(98, Width::new(128), 2u128),
+    Op::Bin(99, BinOp::Mul, 98, 97),
+    Op::Bin(100, BinOp::Add, 96, 99),
+    Op::Konst(101, Width::new(128), 2147483648u128),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Konst(103, Width::new(128), 32u128),
+    Op::Bin(104, BinOp::AShr, 102, 103),
+    Op::Konst(105, Width::new(128), 2147483647u128),
+    Op::Cmp(106, CmpOp::Slt, 105, 104),
+    Op::Konst(
+        108,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(109, CmpOp::Slt, 104, 108),
+    Op::Konst(
+        113,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(114, 109, 113, 104),
+    Op::Konst(115, Width::new(1), 1u128),
+    Op::Konst(116, Width::new(1), 0u128),
+    Op::Select(117, 109, 115, 116),
+    Op::Konst(118, Width::new(128), 2147483647u128),
+    Op::Select(119, 106, 118, 114),
+    Op::Konst(120, Width::new(1), 1u128),
+    Op::Select(121, 106, 120, 117),
+    Op::Extract(122, 119, 0, Width::new(32)),
+    Op::Extract(123, 87, 96, Width::new(32)),
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 87, 0, Width::new(64)),
+    Op::Concat(126, 124, 125),
+];
+
+/// Table 215.
+static T215: [Op; 7] = [
+    Op::Extract(128, 10, 96, Width::new(32)),
+    Op::Sext(129, 128, Width::W128),
+    Op::Extract(130, 11, 96, Width::new(32)),
+    Op::Sext(131, 130, Width::W128),
+    Op::Extract(132, 12, 96, Width::new(32)),
+    Op::Sext(133, 132, Width::W128),
+    Op::Konst(134, Width::new(128), 32u128),
+];
+
+/// Table 216.
+static T216: [Op; 24] = [
+    Op::Bin(136, BinOp::Mul, 129, 131),
+    Op::Konst(137, Width::new(128), 2u128),
+    Op::Bin(138, BinOp::Mul, 137, 136),
+    Op::Bin(139, BinOp::Add, 135, 138),
+    Op::Konst(140, Width::new(128), 2147483648u128),
+    Op::Bin(141, BinOp::Add, 139, 140),
+    Op::Konst(142, Width::new(128), 32u128),
+    Op::Bin(143, BinOp::AShr, 141, 142),
+    Op::Konst(144, Width::new(128), 2147483647u128),
+    Op::Cmp(145, CmpOp::Slt, 144, 143),
+    Op::Konst(
+        147,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(148, CmpOp::Slt, 143, 147),
+    Op::Konst(
+        152,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(153, 148, 152, 143),
+    Op::Konst(154, Width::new(1), 1u128),
+    Op::Konst(155, Width::new(1), 0u128),
+    Op::Select(156, 148, 154, 155),
+    Op::Konst(157, Width::new(128), 2147483647u128),
+    Op::Select(158, 145, 157, 153),
+    Op::Konst(159, Width::new(1), 1u128),
+    Op::Select(160, 145, 159, 156),
+    Op::Extract(161, 158, 0, Width::new(32)),
+    Op::Extract(162, 126, 0, Width::new(96)),
+    Op::Concat(163, 161, 162),
+];
+
+/// Table 217.
+static T217: [Op; 4] = [
+    Op::Sext(13, 10, Width::W128),
+    Op::Sext(14, 11, Width::W128),
+    Op::Sext(15, 12, Width::W128),
+    Op::Konst(16, Width::new(128), 16u128),
+];
+
+/// Table 218.
+static T218: [Op; 22] = [
+    Op::Bin(18, BinOp::Mul, 13, 14),
+    Op::Konst(19, Width::new(128), 2u128),
+    Op::Bin(20, BinOp::Mul, 19, 18),
+    Op::Bin(21, BinOp::Add, 17, 20),
+    Op::Konst(22, Width::new(128), 32768u128),
+    Op::Bin(23, BinOp::Add, 21, 22),
+    Op::Konst(24, Width::new(128), 16u128),
+    Op::Bin(25, BinOp::AShr, 23, 24),
+    Op::Konst(26, Width::new(128), 32767u128),
+    Op::Cmp(27, CmpOp::Slt, 26, 25),
+    Op::Konst(
+        29,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(30, CmpOp::Slt, 25, 29),
+    Op::Konst(
+        34,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(35, 30, 34, 25),
+    Op::Konst(36, Width::new(1), 1u128),
+    Op::Konst(37, Width::new(1), 0u128),
+    Op::Select(38, 30, 36, 37),
+    Op::Konst(39, Width::new(128), 32767u128),
+    Op::Select(40, 27, 39, 35),
+    Op::Konst(41, Width::new(1), 1u128),
+    Op::Select(42, 27, 41, 38),
+    Op::Extract(43, 40, 0, Width::new(16)),
+];
+
+/// Table 219.
+static T219: [Op; 4] = [
+    Op::Sext(13, 10, Width::W128),
+    Op::Sext(14, 11, Width::W128),
+    Op::Sext(15, 12, Width::W128),
+    Op::Konst(16, Width::new(128), 32u128),
+];
+
+/// Table 220.
+static T220: [Op; 22] = [
+    Op::Bin(18, BinOp::Mul, 13, 14),
+    Op::Konst(19, Width::new(128), 2u128),
+    Op::Bin(20, BinOp::Mul, 19, 18),
+    Op::Bin(21, BinOp::Add, 17, 20),
+    Op::Konst(22, Width::new(128), 2147483648u128),
+    Op::Bin(23, BinOp::Add, 21, 22),
+    Op::Konst(24, Width::new(128), 32u128),
+    Op::Bin(25, BinOp::AShr, 23, 24),
+    Op::Konst(26, Width::new(128), 2147483647u128),
+    Op::Cmp(27, CmpOp::Slt, 26, 25),
+    Op::Konst(
+        29,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(30, CmpOp::Slt, 25, 29),
+    Op::Konst(
+        34,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(35, 30, 34, 25),
+    Op::Konst(36, Width::new(1), 1u128),
+    Op::Konst(37, Width::new(1), 0u128),
+    Op::Select(38, 30, 36, 37),
+    Op::Konst(39, Width::new(128), 2147483647u128),
+    Op::Select(40, 27, 39, 35),
+    Op::Konst(41, Width::new(1), 1u128),
+    Op::Select(42, 27, 41, 38),
+    Op::Extract(43, 40, 0, Width::new(32)),
+];
+
+/// Table 221.
+static T221: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Sub, 20, 23),
+    Op::Konst(25, Width::new(128), 32768u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 16u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 32767u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 32767u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(16)),
+    Op::Konst(47, Width::new(48), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 222.
+static T222: [Op; 26] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Sub, 57, 60),
+    Op::Konst(62, Width::new(128), 32768u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 16u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 32767u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 32767u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(16)),
+    Op::Extract(84, 48, 32, Width::new(32)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 48, 0, Width::new(16)),
+    Op::Concat(87, 85, 86),
+];
+
+/// Table 223.
+static T223: [Op; 26] = [
+    Op::Bin(97, BinOp::Mul, 90, 92),
+    Op::Konst(98, Width::new(128), 2u128),
+    Op::Bin(99, BinOp::Mul, 98, 97),
+    Op::Bin(100, BinOp::Sub, 96, 99),
+    Op::Konst(101, Width::new(128), 32768u128),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Konst(103, Width::new(128), 16u128),
+    Op::Bin(104, BinOp::AShr, 102, 103),
+    Op::Konst(105, Width::new(128), 32767u128),
+    Op::Cmp(106, CmpOp::Slt, 105, 104),
+    Op::Konst(
+        108,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(109, CmpOp::Slt, 104, 108),
+    Op::Konst(
+        113,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(114, 109, 113, 104),
+    Op::Konst(115, Width::new(1), 1u128),
+    Op::Konst(116, Width::new(1), 0u128),
+    Op::Select(117, 109, 115, 116),
+    Op::Konst(118, Width::new(128), 32767u128),
+    Op::Select(119, 106, 118, 114),
+    Op::Konst(120, Width::new(1), 1u128),
+    Op::Select(121, 106, 120, 117),
+    Op::Extract(122, 119, 0, Width::new(16)),
+    Op::Extract(123, 87, 48, Width::new(16)),
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 87, 0, Width::new(32)),
+    Op::Concat(126, 124, 125),
+];
+
+/// Table 224.
+static T224: [Op; 24] = [
+    Op::Bin(136, BinOp::Mul, 129, 131),
+    Op::Konst(137, Width::new(128), 2u128),
+    Op::Bin(138, BinOp::Mul, 137, 136),
+    Op::Bin(139, BinOp::Sub, 135, 138),
+    Op::Konst(140, Width::new(128), 32768u128),
+    Op::Bin(141, BinOp::Add, 139, 140),
+    Op::Konst(142, Width::new(128), 16u128),
+    Op::Bin(143, BinOp::AShr, 141, 142),
+    Op::Konst(144, Width::new(128), 32767u128),
+    Op::Cmp(145, CmpOp::Slt, 144, 143),
+    Op::Konst(
+        147,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(148, CmpOp::Slt, 143, 147),
+    Op::Konst(
+        152,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(153, 148, 152, 143),
+    Op::Konst(154, Width::new(1), 1u128),
+    Op::Konst(155, Width::new(1), 0u128),
+    Op::Select(156, 148, 154, 155),
+    Op::Konst(157, Width::new(128), 32767u128),
+    Op::Select(158, 145, 157, 153),
+    Op::Konst(159, Width::new(1), 1u128),
+    Op::Select(160, 145, 159, 156),
+    Op::Extract(161, 158, 0, Width::new(16)),
+    Op::Extract(162, 126, 0, Width::new(48)),
+    Op::Concat(163, 161, 162),
+];
+
+/// Table 225.
+static T225: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Sub, 20, 23),
+    Op::Konst(25, Width::new(128), 2147483648u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 32u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 2147483647u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 2147483647u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(32)),
+    Op::Konst(47, Width::new(32), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 226.
+static T226: [Op; 24] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Sub, 57, 60),
+    Op::Konst(62, Width::new(128), 2147483648u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 32u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 2147483647u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 2147483647u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(32)),
+    Op::Extract(84, 48, 0, Width::new(32)),
+    Op::Concat(85, 83, 84),
+];
+
+/// Table 227.
+static T227: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Sub, 20, 23),
+    Op::Konst(25, Width::new(128), 32768u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 16u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 32767u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 32767u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(16)),
+    Op::Konst(47, Width::new(112), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 228.
+static T228: [Op; 26] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Sub, 57, 60),
+    Op::Konst(62, Width::new(128), 32768u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 16u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 32767u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 32767u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(16)),
+    Op::Extract(84, 48, 32, Width::new(96)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 48, 0, Width::new(16)),
+    Op::Concat(87, 85, 86),
+];
+
+/// Table 229.
+static T229: [Op; 26] = [
+    Op::Bin(97, BinOp::Mul, 90, 92),
+    Op::Konst(98, Width::new(128), 2u128),
+    Op::Bin(99, BinOp::Mul, 98, 97),
+    Op::Bin(100, BinOp::Sub, 96, 99),
+    Op::Konst(101, Width::new(128), 32768u128),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Konst(103, Width::new(128), 16u128),
+    Op::Bin(104, BinOp::AShr, 102, 103),
+    Op::Konst(105, Width::new(128), 32767u128),
+    Op::Cmp(106, CmpOp::Slt, 105, 104),
+    Op::Konst(
+        108,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(109, CmpOp::Slt, 104, 108),
+    Op::Konst(
+        113,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(114, 109, 113, 104),
+    Op::Konst(115, Width::new(1), 1u128),
+    Op::Konst(116, Width::new(1), 0u128),
+    Op::Select(117, 109, 115, 116),
+    Op::Konst(118, Width::new(128), 32767u128),
+    Op::Select(119, 106, 118, 114),
+    Op::Konst(120, Width::new(1), 1u128),
+    Op::Select(121, 106, 120, 117),
+    Op::Extract(122, 119, 0, Width::new(16)),
+    Op::Extract(123, 87, 48, Width::new(80)),
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 87, 0, Width::new(32)),
+    Op::Concat(126, 124, 125),
+];
+
+/// Table 230.
+static T230: [Op; 26] = [
+    Op::Bin(136, BinOp::Mul, 129, 131),
+    Op::Konst(137, Width::new(128), 2u128),
+    Op::Bin(138, BinOp::Mul, 137, 136),
+    Op::Bin(139, BinOp::Sub, 135, 138),
+    Op::Konst(140, Width::new(128), 32768u128),
+    Op::Bin(141, BinOp::Add, 139, 140),
+    Op::Konst(142, Width::new(128), 16u128),
+    Op::Bin(143, BinOp::AShr, 141, 142),
+    Op::Konst(144, Width::new(128), 32767u128),
+    Op::Cmp(145, CmpOp::Slt, 144, 143),
+    Op::Konst(
+        147,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(148, CmpOp::Slt, 143, 147),
+    Op::Konst(
+        152,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(153, 148, 152, 143),
+    Op::Konst(154, Width::new(1), 1u128),
+    Op::Konst(155, Width::new(1), 0u128),
+    Op::Select(156, 148, 154, 155),
+    Op::Konst(157, Width::new(128), 32767u128),
+    Op::Select(158, 145, 157, 153),
+    Op::Konst(159, Width::new(1), 1u128),
+    Op::Select(160, 145, 159, 156),
+    Op::Extract(161, 158, 0, Width::new(16)),
+    Op::Extract(162, 126, 64, Width::new(64)),
+    Op::Concat(163, 162, 161),
+    Op::Extract(164, 126, 0, Width::new(48)),
+    Op::Concat(165, 163, 164),
+];
+
+/// Table 231.
+static T231: [Op; 26] = [
+    Op::Bin(175, BinOp::Mul, 168, 170),
+    Op::Konst(176, Width::new(128), 2u128),
+    Op::Bin(177, BinOp::Mul, 176, 175),
+    Op::Bin(178, BinOp::Sub, 174, 177),
+    Op::Konst(179, Width::new(128), 32768u128),
+    Op::Bin(180, BinOp::Add, 178, 179),
+    Op::Konst(181, Width::new(128), 16u128),
+    Op::Bin(182, BinOp::AShr, 180, 181),
+    Op::Konst(183, Width::new(128), 32767u128),
+    Op::Cmp(184, CmpOp::Slt, 183, 182),
+    Op::Konst(
+        186,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(187, CmpOp::Slt, 182, 186),
+    Op::Konst(
+        191,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(192, 187, 191, 182),
+    Op::Konst(193, Width::new(1), 1u128),
+    Op::Konst(194, Width::new(1), 0u128),
+    Op::Select(195, 187, 193, 194),
+    Op::Konst(196, Width::new(128), 32767u128),
+    Op::Select(197, 184, 196, 192),
+    Op::Konst(198, Width::new(1), 1u128),
+    Op::Select(199, 184, 198, 195),
+    Op::Extract(200, 197, 0, Width::new(16)),
+    Op::Extract(201, 165, 80, Width::new(48)),
+    Op::Concat(202, 201, 200),
+    Op::Extract(203, 165, 0, Width::new(64)),
+    Op::Concat(204, 202, 203),
+];
+
+/// Table 232.
+static T232: [Op; 26] = [
+    Op::Bin(214, BinOp::Mul, 207, 209),
+    Op::Konst(215, Width::new(128), 2u128),
+    Op::Bin(216, BinOp::Mul, 215, 214),
+    Op::Bin(217, BinOp::Sub, 213, 216),
+    Op::Konst(218, Width::new(128), 32768u128),
+    Op::Bin(219, BinOp::Add, 217, 218),
+    Op::Konst(220, Width::new(128), 16u128),
+    Op::Bin(221, BinOp::AShr, 219, 220),
+    Op::Konst(222, Width::new(128), 32767u128),
+    Op::Cmp(223, CmpOp::Slt, 222, 221),
+    Op::Konst(
+        225,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(226, CmpOp::Slt, 221, 225),
+    Op::Konst(
+        230,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(231, 226, 230, 221),
+    Op::Konst(232, Width::new(1), 1u128),
+    Op::Konst(233, Width::new(1), 0u128),
+    Op::Select(234, 226, 232, 233),
+    Op::Konst(235, Width::new(128), 32767u128),
+    Op::Select(236, 223, 235, 231),
+    Op::Konst(237, Width::new(1), 1u128),
+    Op::Select(238, 223, 237, 234),
+    Op::Extract(239, 236, 0, Width::new(16)),
+    Op::Extract(240, 204, 96, Width::new(32)),
+    Op::Concat(241, 240, 239),
+    Op::Extract(242, 204, 0, Width::new(80)),
+    Op::Concat(243, 241, 242),
+];
+
+/// Table 233.
+static T233: [Op; 26] = [
+    Op::Bin(253, BinOp::Mul, 246, 248),
+    Op::Konst(254, Width::new(128), 2u128),
+    Op::Bin(255, BinOp::Mul, 254, 253),
+    Op::Bin(256, BinOp::Sub, 252, 255),
+    Op::Konst(257, Width::new(128), 32768u128),
+    Op::Bin(258, BinOp::Add, 256, 257),
+    Op::Konst(259, Width::new(128), 16u128),
+    Op::Bin(260, BinOp::AShr, 258, 259),
+    Op::Konst(261, Width::new(128), 32767u128),
+    Op::Cmp(262, CmpOp::Slt, 261, 260),
+    Op::Konst(
+        264,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(265, CmpOp::Slt, 260, 264),
+    Op::Konst(
+        269,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(270, 265, 269, 260),
+    Op::Konst(271, Width::new(1), 1u128),
+    Op::Konst(272, Width::new(1), 0u128),
+    Op::Select(273, 265, 271, 272),
+    Op::Konst(274, Width::new(128), 32767u128),
+    Op::Select(275, 262, 274, 270),
+    Op::Konst(276, Width::new(1), 1u128),
+    Op::Select(277, 262, 276, 273),
+    Op::Extract(278, 275, 0, Width::new(16)),
+    Op::Extract(279, 243, 112, Width::new(16)),
+    Op::Concat(280, 279, 278),
+    Op::Extract(281, 243, 0, Width::new(96)),
+    Op::Concat(282, 280, 281),
+];
+
+/// Table 234.
+static T234: [Op; 24] = [
+    Op::Bin(292, BinOp::Mul, 285, 287),
+    Op::Konst(293, Width::new(128), 2u128),
+    Op::Bin(294, BinOp::Mul, 293, 292),
+    Op::Bin(295, BinOp::Sub, 291, 294),
+    Op::Konst(296, Width::new(128), 32768u128),
+    Op::Bin(297, BinOp::Add, 295, 296),
+    Op::Konst(298, Width::new(128), 16u128),
+    Op::Bin(299, BinOp::AShr, 297, 298),
+    Op::Konst(300, Width::new(128), 32767u128),
+    Op::Cmp(301, CmpOp::Slt, 300, 299),
+    Op::Konst(
+        303,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(304, CmpOp::Slt, 299, 303),
+    Op::Konst(
+        308,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(309, 304, 308, 299),
+    Op::Konst(310, Width::new(1), 1u128),
+    Op::Konst(311, Width::new(1), 0u128),
+    Op::Select(312, 304, 310, 311),
+    Op::Konst(313, Width::new(128), 32767u128),
+    Op::Select(314, 301, 313, 309),
+    Op::Konst(315, Width::new(1), 1u128),
+    Op::Select(316, 301, 315, 312),
+    Op::Extract(317, 314, 0, Width::new(16)),
+    Op::Extract(318, 282, 0, Width::new(112)),
+    Op::Concat(319, 317, 318),
+];
+
+/// Table 235.
+static T235: [Op; 24] = [
+    Op::Bin(21, BinOp::Mul, 14, 16),
+    Op::Konst(22, Width::new(128), 2u128),
+    Op::Bin(23, BinOp::Mul, 22, 21),
+    Op::Bin(24, BinOp::Sub, 20, 23),
+    Op::Konst(25, Width::new(128), 2147483648u128),
+    Op::Bin(26, BinOp::Add, 24, 25),
+    Op::Konst(27, Width::new(128), 32u128),
+    Op::Bin(28, BinOp::AShr, 26, 27),
+    Op::Konst(29, Width::new(128), 2147483647u128),
+    Op::Cmp(30, CmpOp::Slt, 29, 28),
+    Op::Konst(
+        32,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(33, CmpOp::Slt, 28, 32),
+    Op::Konst(
+        37,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(38, 33, 37, 28),
+    Op::Konst(39, Width::new(1), 1u128),
+    Op::Konst(40, Width::new(1), 0u128),
+    Op::Select(41, 33, 39, 40),
+    Op::Konst(42, Width::new(128), 2147483647u128),
+    Op::Select(43, 30, 42, 38),
+    Op::Konst(44, Width::new(1), 1u128),
+    Op::Select(45, 30, 44, 41),
+    Op::Extract(46, 43, 0, Width::new(32)),
+    Op::Konst(47, Width::new(96), 0x0u128),
+    Op::Concat(48, 47, 46),
+];
+
+/// Table 236.
+static T236: [Op; 26] = [
+    Op::Bin(58, BinOp::Mul, 51, 53),
+    Op::Konst(59, Width::new(128), 2u128),
+    Op::Bin(60, BinOp::Mul, 59, 58),
+    Op::Bin(61, BinOp::Sub, 57, 60),
+    Op::Konst(62, Width::new(128), 2147483648u128),
+    Op::Bin(63, BinOp::Add, 61, 62),
+    Op::Konst(64, Width::new(128), 32u128),
+    Op::Bin(65, BinOp::AShr, 63, 64),
+    Op::Konst(66, Width::new(128), 2147483647u128),
+    Op::Cmp(67, CmpOp::Slt, 66, 65),
+    Op::Konst(
+        69,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(70, CmpOp::Slt, 65, 69),
+    Op::Konst(
+        74,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(75, 70, 74, 65),
+    Op::Konst(76, Width::new(1), 1u128),
+    Op::Konst(77, Width::new(1), 0u128),
+    Op::Select(78, 70, 76, 77),
+    Op::Konst(79, Width::new(128), 2147483647u128),
+    Op::Select(80, 67, 79, 75),
+    Op::Konst(81, Width::new(1), 1u128),
+    Op::Select(82, 67, 81, 78),
+    Op::Extract(83, 80, 0, Width::new(32)),
+    Op::Extract(84, 48, 64, Width::new(64)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 48, 0, Width::new(32)),
+    Op::Concat(87, 85, 86),
+];
+
+/// Table 237.
+static T237: [Op; 26] = [
+    Op::Bin(97, BinOp::Mul, 90, 92),
+    Op::Konst(98, Width::new(128), 2u128),
+    Op::Bin(99, BinOp::Mul, 98, 97),
+    Op::Bin(100, BinOp::Sub, 96, 99),
+    Op::Konst(101, Width::new(128), 2147483648u128),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Konst(103, Width::new(128), 32u128),
+    Op::Bin(104, BinOp::AShr, 102, 103),
+    Op::Konst(105, Width::new(128), 2147483647u128),
+    Op::Cmp(106, CmpOp::Slt, 105, 104),
+    Op::Konst(
+        108,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(109, CmpOp::Slt, 104, 108),
+    Op::Konst(
+        113,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(114, 109, 113, 104),
+    Op::Konst(115, Width::new(1), 1u128),
+    Op::Konst(116, Width::new(1), 0u128),
+    Op::Select(117, 109, 115, 116),
+    Op::Konst(118, Width::new(128), 2147483647u128),
+    Op::Select(119, 106, 118, 114),
+    Op::Konst(120, Width::new(1), 1u128),
+    Op::Select(121, 106, 120, 117),
+    Op::Extract(122, 119, 0, Width::new(32)),
+    Op::Extract(123, 87, 96, Width::new(32)),
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 87, 0, Width::new(64)),
+    Op::Concat(126, 124, 125),
+];
+
+/// Table 238.
+static T238: [Op; 24] = [
+    Op::Bin(136, BinOp::Mul, 129, 131),
+    Op::Konst(137, Width::new(128), 2u128),
+    Op::Bin(138, BinOp::Mul, 137, 136),
+    Op::Bin(139, BinOp::Sub, 135, 138),
+    Op::Konst(140, Width::new(128), 2147483648u128),
+    Op::Bin(141, BinOp::Add, 139, 140),
+    Op::Konst(142, Width::new(128), 32u128),
+    Op::Bin(143, BinOp::AShr, 141, 142),
+    Op::Konst(144, Width::new(128), 2147483647u128),
+    Op::Cmp(145, CmpOp::Slt, 144, 143),
+    Op::Konst(
+        147,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(148, CmpOp::Slt, 143, 147),
+    Op::Konst(
+        152,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(153, 148, 152, 143),
+    Op::Konst(154, Width::new(1), 1u128),
+    Op::Konst(155, Width::new(1), 0u128),
+    Op::Select(156, 148, 154, 155),
+    Op::Konst(157, Width::new(128), 2147483647u128),
+    Op::Select(158, 145, 157, 153),
+    Op::Konst(159, Width::new(1), 1u128),
+    Op::Select(160, 145, 159, 156),
+    Op::Extract(161, 158, 0, Width::new(32)),
+    Op::Extract(162, 126, 0, Width::new(96)),
+    Op::Concat(163, 161, 162),
+];
+
+/// Table 239.
+static T239: [Op; 22] = [
+    Op::Bin(18, BinOp::Mul, 13, 14),
+    Op::Konst(19, Width::new(128), 2u128),
+    Op::Bin(20, BinOp::Mul, 19, 18),
+    Op::Bin(21, BinOp::Sub, 17, 20),
+    Op::Konst(22, Width::new(128), 32768u128),
+    Op::Bin(23, BinOp::Add, 21, 22),
+    Op::Konst(24, Width::new(128), 16u128),
+    Op::Bin(25, BinOp::AShr, 23, 24),
+    Op::Konst(26, Width::new(128), 32767u128),
+    Op::Cmp(27, CmpOp::Slt, 26, 25),
+    Op::Konst(
+        29,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(30, CmpOp::Slt, 25, 29),
+    Op::Konst(
+        34,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(35, 30, 34, 25),
+    Op::Konst(36, Width::new(1), 1u128),
+    Op::Konst(37, Width::new(1), 0u128),
+    Op::Select(38, 30, 36, 37),
+    Op::Konst(39, Width::new(128), 32767u128),
+    Op::Select(40, 27, 39, 35),
+    Op::Konst(41, Width::new(1), 1u128),
+    Op::Select(42, 27, 41, 38),
+    Op::Extract(43, 40, 0, Width::new(16)),
+];
+
+/// Table 240.
+static T240: [Op; 22] = [
+    Op::Bin(18, BinOp::Mul, 13, 14),
+    Op::Konst(19, Width::new(128), 2u128),
+    Op::Bin(20, BinOp::Mul, 19, 18),
+    Op::Bin(21, BinOp::Sub, 17, 20),
+    Op::Konst(22, Width::new(128), 2147483648u128),
+    Op::Bin(23, BinOp::Add, 21, 22),
+    Op::Konst(24, Width::new(128), 32u128),
+    Op::Bin(25, BinOp::AShr, 23, 24),
+    Op::Konst(26, Width::new(128), 2147483647u128),
+    Op::Cmp(27, CmpOp::Slt, 26, 25),
+    Op::Konst(
+        29,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(30, CmpOp::Slt, 25, 29),
+    Op::Konst(
+        34,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(35, 30, 34, 25),
+    Op::Konst(36, Width::new(1), 1u128),
+    Op::Konst(37, Width::new(1), 0u128),
+    Op::Select(38, 30, 36, 37),
+    Op::Konst(39, Width::new(128), 2147483647u128),
+    Op::Select(40, 27, 39, 35),
+    Op::Konst(41, Width::new(1), 1u128),
+    Op::Select(42, 27, 41, 38),
+    Op::Extract(43, 40, 0, Width::new(32)),
+];
+
+/// Table 241.
+static T241: [Op; 60] = [
+    Op::Extract(13, 10, 0, Width::new(8)),
+    Op::Zext(14, 13, Width::W128),
+    Op::Extract(15, 11, 0, Width::new(8)),
+    Op::Zext(16, 15, Width::W128),
+    Op::Bin(17, BinOp::Mul, 14, 16),
+    Op::Konst(18, Width::new(128), 0u128),
+    Op::Bin(19, BinOp::Add, 18, 17),
+    Op::Extract(20, 10, 8, Width::new(8)),
+    Op::Zext(21, 20, Width::W128),
+    Op::Extract(22, 11, 8, Width::new(8)),
+    Op::Zext(23, 22, Width::W128),
+    Op::Bin(24, BinOp::Mul, 21, 23),
+    Op::Bin(25, BinOp::Add, 19, 24),
+    Op::Extract(26, 10, 16, Width::new(8)),
+    Op::Zext(27, 26, Width::W128),
+    Op::Extract(28, 11, 16, Width::new(8)),
+    Op::Zext(29, 28, Width::W128),
+    Op::Bin(30, BinOp::Mul, 27, 29),
+    Op::Bin(31, BinOp::Add, 25, 30),
+    Op::Extract(32, 10, 24, Width::new(8)),
+    Op::Zext(33, 32, Width::W128),
+    Op::Extract(34, 11, 24, Width::new(8)),
+    Op::Zext(35, 34, Width::W128),
+    Op::Bin(36, BinOp::Mul, 33, 35),
+    Op::Bin(37, BinOp::Add, 31, 36),
+    Op::Extract(38, 12, 0, Width::new(32)),
+    Op::Extract(39, 37, 0, Width::new(32)),
+    Op::Bin(40, BinOp::Add, 38, 39),
+    Op::Extract(41, 12, 32, Width::new(32)),
+    Op::Concat(42, 41, 40),
+    Op::Extract(43, 10, 32, Width::new(8)),
+    Op::Zext(44, 43, Width::W128),
+    Op::Extract(45, 11, 32, Width::new(8)),
+    Op::Zext(46, 45, Width::W128),
+    Op::Bin(47, BinOp::Mul, 44, 46),
+    Op::Konst(48, Width::new(128), 0u128),
+    Op::Bin(49, BinOp::Add, 48, 47),
+    Op::Extract(50, 10, 40, Width::new(8)),
+    Op::Zext(51, 50, Width::W128),
+    Op::Extract(52, 11, 40, Width::new(8)),
+    Op::Zext(53, 52, Width::W128),
+    Op::Bin(54, BinOp::Mul, 51, 53),
+    Op::Bin(55, BinOp::Add, 49, 54),
+    Op::Extract(56, 10, 48, Width::new(8)),
+    Op::Zext(57, 56, Width::W128),
+    Op::Extract(58, 11, 48, Width::new(8)),
+    Op::Zext(59, 58, Width::W128),
+    Op::Bin(60, BinOp::Mul, 57, 59),
+    Op::Bin(61, BinOp::Add, 55, 60),
+    Op::Extract(62, 10, 56, Width::new(8)),
+    Op::Zext(63, 62, Width::W128),
+    Op::Extract(64, 11, 56, Width::new(8)),
+    Op::Zext(65, 64, Width::W128),
+    Op::Bin(66, BinOp::Mul, 63, 65),
+    Op::Bin(67, BinOp::Add, 61, 66),
+    Op::Extract(68, 42, 32, Width::new(32)),
+    Op::Extract(69, 67, 0, Width::new(32)),
+    Op::Bin(70, BinOp::Add, 68, 69),
+    Op::Extract(71, 42, 0, Width::new(32)),
+    Op::Concat(72, 70, 71),
+];
+
+/// Table 242.
+static T242: [Op; 124] = [
+    Op::Extract(13, 10, 0, Width::new(8)),
+    Op::Zext(14, 13, Width::W128),
+    Op::Extract(15, 11, 0, Width::new(8)),
+    Op::Zext(16, 15, Width::W128),
+    Op::Bin(17, BinOp::Mul, 14, 16),
+    Op::Konst(18, Width::new(128), 0u128),
+    Op::Bin(19, BinOp::Add, 18, 17),
+    Op::Extract(20, 10, 8, Width::new(8)),
+    Op::Zext(21, 20, Width::W128),
+    Op::Extract(22, 11, 8, Width::new(8)),
+    Op::Zext(23, 22, Width::W128),
+    Op::Bin(24, BinOp::Mul, 21, 23),
+    Op::Bin(25, BinOp::Add, 19, 24),
+    Op::Extract(26, 10, 16, Width::new(8)),
+    Op::Zext(27, 26, Width::W128),
+    Op::Extract(28, 11, 16, Width::new(8)),
+    Op::Zext(29, 28, Width::W128),
+    Op::Bin(30, BinOp::Mul, 27, 29),
+    Op::Bin(31, BinOp::Add, 25, 30),
+    Op::Extract(32, 10, 24, Width::new(8)),
+    Op::Zext(33, 32, Width::W128),
+    Op::Extract(34, 11, 24, Width::new(8)),
+    Op::Zext(35, 34, Width::W128),
+    Op::Bin(36, BinOp::Mul, 33, 35),
+    Op::Bin(37, BinOp::Add, 31, 36),
+    Op::Extract(38, 12, 0, Width::new(32)),
+    Op::Extract(39, 37, 0, Width::new(32)),
+    Op::Bin(40, BinOp::Add, 38, 39),
+    Op::Extract(41, 12, 32, Width::new(96)),
+    Op::Concat(42, 41, 40),
+    Op::Extract(43, 10, 32, Width::new(8)),
+    Op::Zext(44, 43, Width::W128),
+    Op::Extract(45, 11, 32, Width::new(8)),
+    Op::Zext(46, 45, Width::W128),
+    Op::Bin(47, BinOp::Mul, 44, 46),
+    Op::Konst(48, Width::new(128), 0u128),
+    Op::Bin(49, BinOp::Add, 48, 47),
+    Op::Extract(50, 10, 40, Width::new(8)),
+    Op::Zext(51, 50, Width::W128),
+    Op::Extract(52, 11, 40, Width::new(8)),
+    Op::Zext(53, 52, Width::W128),
+    Op::Bin(54, BinOp::Mul, 51, 53),
+    Op::Bin(55, BinOp::Add, 49, 54),
+    Op::Extract(56, 10, 48, Width::new(8)),
+    Op::Zext(57, 56, Width::W128),
+    Op::Extract(58, 11, 48, Width::new(8)),
+    Op::Zext(59, 58, Width::W128),
+    Op::Bin(60, BinOp::Mul, 57, 59),
+    Op::Bin(61, BinOp::Add, 55, 60),
+    Op::Extract(62, 10, 56, Width::new(8)),
+    Op::Zext(63, 62, Width::W128),
+    Op::Extract(64, 11, 56, Width::new(8)),
+    Op::Zext(65, 64, Width::W128),
+    Op::Bin(66, BinOp::Mul, 63, 65),
+    Op::Bin(67, BinOp::Add, 61, 66),
+    Op::Extract(68, 42, 32, Width::new(32)),
+    Op::Extract(69, 67, 0, Width::new(32)),
+    Op::Bin(70, BinOp::Add, 68, 69),
+    Op::Extract(71, 42, 64, Width::new(64)),
+    Op::Concat(72, 71, 70),
+    Op::Extract(73, 42, 0, Width::new(32)),
+    Op::Concat(74, 72, 73),
+    Op::Extract(75, 10, 64, Width::new(8)),
+    Op::Zext(76, 75, Width::W128),
+    Op::Extract(77, 11, 64, Width::new(8)),
+    Op::Zext(78, 77, Width::W128),
+    Op::Bin(79, BinOp::Mul, 76, 78),
+    Op::Konst(80, Width::new(128), 0u128),
+    Op::Bin(81, BinOp::Add, 80, 79),
+    Op::Extract(82, 10, 72, Width::new(8)),
+    Op::Zext(83, 82, Width::W128),
+    Op::Extract(84, 11, 72, Width::new(8)),
+    Op::Zext(85, 84, Width::W128),
+    Op::Bin(86, BinOp::Mul, 83, 85),
+    Op::Bin(87, BinOp::Add, 81, 86),
+    Op::Extract(88, 10, 80, Width::new(8)),
+    Op::Zext(89, 88, Width::W128),
+    Op::Extract(90, 11, 80, Width::new(8)),
+    Op::Zext(91, 90, Width::W128),
+    Op::Bin(92, BinOp::Mul, 89, 91),
+    Op::Bin(93, BinOp::Add, 87, 92),
+    Op::Extract(94, 10, 88, Width::new(8)),
+    Op::Zext(95, 94, Width::W128),
+    Op::Extract(96, 11, 88, Width::new(8)),
+    Op::Zext(97, 96, Width::W128),
+    Op::Bin(98, BinOp::Mul, 95, 97),
+    Op::Bin(99, BinOp::Add, 93, 98),
+    Op::Extract(100, 74, 64, Width::new(32)),
+    Op::Extract(101, 99, 0, Width::new(32)),
+    Op::Bin(102, BinOp::Add, 100, 101),
+    Op::Extract(103, 74, 96, Width::new(32)),
+    Op::Concat(104, 103, 102),
+    Op::Extract(105, 74, 0, Width::new(64)),
+    Op::Concat(106, 104, 105),
+    Op::Extract(107, 10, 96, Width::new(8)),
+    Op::Zext(108, 107, Width::W128),
+    Op::Extract(109, 11, 96, Width::new(8)),
+    Op::Zext(110, 109, Width::W128),
+    Op::Bin(111, BinOp::Mul, 108, 110),
+    Op::Konst(112, Width::new(128), 0u128),
+    Op::Bin(113, BinOp::Add, 112, 111),
+    Op::Extract(114, 10, 104, Width::new(8)),
+    Op::Zext(115, 114, Width::W128),
+    Op::Extract(116, 11, 104, Width::new(8)),
+    Op::Zext(117, 116, Width::W128),
+    Op::Bin(118, BinOp::Mul, 115, 117),
+    Op::Bin(119, BinOp::Add, 113, 118),
+    Op::Extract(120, 10, 112, Width::new(8)),
+    Op::Zext(121, 120, Width::W128),
+    Op::Extract(122, 11, 112, Width::new(8)),
+    Op::Zext(123, 122, Width::W128),
+    Op::Bin(124, BinOp::Mul, 121, 123),
+    Op::Bin(125, BinOp::Add, 119, 124),
+    Op::Extract(126, 10, 120, Width::new(8)),
+    Op::Zext(127, 126, Width::W128),
+    Op::Extract(128, 11, 120, Width::new(8)),
+    Op::Zext(129, 128, Width::W128),
+    Op::Bin(130, BinOp::Mul, 127, 129),
+    Op::Bin(131, BinOp::Add, 125, 130),
+    Op::Extract(132, 106, 96, Width::new(32)),
+    Op::Extract(133, 131, 0, Width::new(32)),
+    Op::Bin(134, BinOp::Add, 132, 133),
+    Op::Extract(135, 106, 0, Width::new(96)),
+    Op::Concat(136, 134, 135),
+];
+
+/// Table 243.
+static T243: [Op; 240] = [
+    Op::Extract(13, 12, 0, Width::new(32)),
+    Op::Extract(14, 10, 0, Width::new(8)),
+    Op::Zext(15, 14, Width::W128),
+    Op::Extract(16, 11, 0, Width::new(8)),
+    Op::Zext(17, 16, Width::W128),
+    Op::Bin(18, BinOp::Mul, 15, 17),
+    Op::Extract(19, 18, 0, Width::new(32)),
+    Op::Bin(20, BinOp::Add, 13, 19),
+    Op::Extract(21, 10, 8, Width::new(8)),
+    Op::Zext(22, 21, Width::W128),
+    Op::Extract(23, 11, 8, Width::new(8)),
+    Op::Zext(24, 23, Width::W128),
+    Op::Bin(25, BinOp::Mul, 22, 24),
+    Op::Extract(26, 25, 0, Width::new(32)),
+    Op::Bin(27, BinOp::Add, 20, 26),
+    Op::Extract(28, 10, 16, Width::new(8)),
+    Op::Zext(29, 28, Width::W128),
+    Op::Extract(30, 11, 16, Width::new(8)),
+    Op::Zext(31, 30, Width::W128),
+    Op::Bin(32, BinOp::Mul, 29, 31),
+    Op::Extract(33, 32, 0, Width::new(32)),
+    Op::Bin(34, BinOp::Add, 27, 33),
+    Op::Extract(35, 10, 24, Width::new(8)),
+    Op::Zext(36, 35, Width::W128),
+    Op::Extract(37, 11, 24, Width::new(8)),
+    Op::Zext(38, 37, Width::W128),
+    Op::Bin(39, BinOp::Mul, 36, 38),
+    Op::Extract(40, 39, 0, Width::new(32)),
+    Op::Bin(41, BinOp::Add, 34, 40),
+    Op::Extract(42, 10, 32, Width::new(8)),
+    Op::Zext(43, 42, Width::W128),
+    Op::Extract(44, 11, 32, Width::new(8)),
+    Op::Zext(45, 44, Width::W128),
+    Op::Bin(46, BinOp::Mul, 43, 45),
+    Op::Extract(47, 46, 0, Width::new(32)),
+    Op::Bin(48, BinOp::Add, 41, 47),
+    Op::Extract(49, 10, 40, Width::new(8)),
+    Op::Zext(50, 49, Width::W128),
+    Op::Extract(51, 11, 40, Width::new(8)),
+    Op::Zext(52, 51, Width::W128),
+    Op::Bin(53, BinOp::Mul, 50, 52),
+    Op::Extract(54, 53, 0, Width::new(32)),
+    Op::Bin(55, BinOp::Add, 48, 54),
+    Op::Extract(56, 10, 48, Width::new(8)),
+    Op::Zext(57, 56, Width::W128),
+    Op::Extract(58, 11, 48, Width::new(8)),
+    Op::Zext(59, 58, Width::W128),
+    Op::Bin(60, BinOp::Mul, 57, 59),
+    Op::Extract(61, 60, 0, Width::new(32)),
+    Op::Bin(62, BinOp::Add, 55, 61),
+    Op::Extract(63, 10, 56, Width::new(8)),
+    Op::Zext(64, 63, Width::W128),
+    Op::Extract(65, 11, 56, Width::new(8)),
+    Op::Zext(66, 65, Width::W128),
+    Op::Bin(67, BinOp::Mul, 64, 66),
+    Op::Extract(68, 67, 0, Width::new(32)),
+    Op::Bin(69, BinOp::Add, 62, 68),
+    Op::Konst(70, Width::new(96), 0x0u128),
+    Op::Concat(71, 70, 69),
+    Op::Extract(72, 12, 32, Width::new(32)),
+    Op::Extract(73, 10, 0, Width::new(8)),
+    Op::Zext(74, 73, Width::W128),
+    Op::Extract(75, 11, 64, Width::new(8)),
+    Op::Zext(76, 75, Width::W128),
+    Op::Bin(77, BinOp::Mul, 74, 76),
+    Op::Extract(78, 77, 0, Width::new(32)),
+    Op::Bin(79, BinOp::Add, 72, 78),
+    Op::Extract(80, 10, 8, Width::new(8)),
+    Op::Zext(81, 80, Width::W128),
+    Op::Extract(82, 11, 72, Width::new(8)),
+    Op::Zext(83, 82, Width::W128),
+    Op::Bin(84, BinOp::Mul, 81, 83),
+    Op::Extract(85, 84, 0, Width::new(32)),
+    Op::Bin(86, BinOp::Add, 79, 85),
+    Op::Extract(87, 10, 16, Width::new(8)),
+    Op::Zext(88, 87, Width::W128),
+    Op::Extract(89, 11, 80, Width::new(8)),
+    Op::Zext(90, 89, Width::W128),
+    Op::Bin(91, BinOp::Mul, 88, 90),
+    Op::Extract(92, 91, 0, Width::new(32)),
+    Op::Bin(93, BinOp::Add, 86, 92),
+    Op::Extract(94, 10, 24, Width::new(8)),
+    Op::Zext(95, 94, Width::W128),
+    Op::Extract(96, 11, 88, Width::new(8)),
+    Op::Zext(97, 96, Width::W128),
+    Op::Bin(98, BinOp::Mul, 95, 97),
+    Op::Extract(99, 98, 0, Width::new(32)),
+    Op::Bin(100, BinOp::Add, 93, 99),
+    Op::Extract(101, 10, 32, Width::new(8)),
+    Op::Zext(102, 101, Width::W128),
+    Op::Extract(103, 11, 96, Width::new(8)),
+    Op::Zext(104, 103, Width::W128),
+    Op::Bin(105, BinOp::Mul, 102, 104),
+    Op::Extract(106, 105, 0, Width::new(32)),
+    Op::Bin(107, BinOp::Add, 100, 106),
+    Op::Extract(108, 10, 40, Width::new(8)),
+    Op::Zext(109, 108, Width::W128),
+    Op::Extract(110, 11, 104, Width::new(8)),
+    Op::Zext(111, 110, Width::W128),
+    Op::Bin(112, BinOp::Mul, 109, 111),
+    Op::Extract(113, 112, 0, Width::new(32)),
+    Op::Bin(114, BinOp::Add, 107, 113),
+    Op::Extract(115, 10, 48, Width::new(8)),
+    Op::Zext(116, 115, Width::W128),
+    Op::Extract(117, 11, 112, Width::new(8)),
+    Op::Zext(118, 117, Width::W128),
+    Op::Bin(119, BinOp::Mul, 116, 118),
+    Op::Extract(120, 119, 0, Width::new(32)),
+    Op::Bin(121, BinOp::Add, 114, 120),
+    Op::Extract(122, 10, 56, Width::new(8)),
+    Op::Zext(123, 122, Width::W128),
+    Op::Extract(124, 11, 120, Width::new(8)),
+    Op::Zext(125, 124, Width::W128),
+    Op::Bin(126, BinOp::Mul, 123, 125),
+    Op::Extract(127, 126, 0, Width::new(32)),
+    Op::Bin(128, BinOp::Add, 121, 127),
+    Op::Extract(129, 71, 64, Width::new(64)),
+    Op::Concat(130, 129, 128),
+    Op::Extract(131, 71, 0, Width::new(32)),
+    Op::Concat(132, 130, 131),
+    Op::Extract(133, 12, 64, Width::new(32)),
+    Op::Extract(134, 10, 64, Width::new(8)),
+    Op::Zext(135, 134, Width::W128),
+    Op::Extract(136, 11, 0, Width::new(8)),
+    Op::Zext(137, 136, Width::W128),
+    Op::Bin(138, BinOp::Mul, 135, 137),
+    Op::Extract(139, 138, 0, Width::new(32)),
+    Op::Bin(140, BinOp::Add, 133, 139),
+    Op::Extract(141, 10, 72, Width::new(8)),
+    Op::Zext(142, 141, Width::W128),
+    Op::Extract(143, 11, 8, Width::new(8)),
+    Op::Zext(144, 143, Width::W128),
+    Op::Bin(145, BinOp::Mul, 142, 144),
+    Op::Extract(146, 145, 0, Width::new(32)),
+    Op::Bin(147, BinOp::Add, 140, 146),
+    Op::Extract(148, 10, 80, Width::new(8)),
+    Op::Zext(149, 148, Width::W128),
+    Op::Extract(150, 11, 16, Width::new(8)),
+    Op::Zext(151, 150, Width::W128),
+    Op::Bin(152, BinOp::Mul, 149, 151),
+    Op::Extract(153, 152, 0, Width::new(32)),
+    Op::Bin(154, BinOp::Add, 147, 153),
+    Op::Extract(155, 10, 88, Width::new(8)),
+    Op::Zext(156, 155, Width::W128),
+    Op::Extract(157, 11, 24, Width::new(8)),
+    Op::Zext(158, 157, Width::W128),
+    Op::Bin(159, BinOp::Mul, 156, 158),
+    Op::Extract(160, 159, 0, Width::new(32)),
+    Op::Bin(161, BinOp::Add, 154, 160),
+    Op::Extract(162, 10, 96, Width::new(8)),
+    Op::Zext(163, 162, Width::W128),
+    Op::Extract(164, 11, 32, Width::new(8)),
+    Op::Zext(165, 164, Width::W128),
+    Op::Bin(166, BinOp::Mul, 163, 165),
+    Op::Extract(167, 166, 0, Width::new(32)),
+    Op::Bin(168, BinOp::Add, 161, 167),
+    Op::Extract(169, 10, 104, Width::new(8)),
+    Op::Zext(170, 169, Width::W128),
+    Op::Extract(171, 11, 40, Width::new(8)),
+    Op::Zext(172, 171, Width::W128),
+    Op::Bin(173, BinOp::Mul, 170, 172),
+    Op::Extract(174, 173, 0, Width::new(32)),
+    Op::Bin(175, BinOp::Add, 168, 174),
+    Op::Extract(176, 10, 112, Width::new(8)),
+    Op::Zext(177, 176, Width::W128),
+    Op::Extract(178, 11, 48, Width::new(8)),
+    Op::Zext(179, 178, Width::W128),
+    Op::Bin(180, BinOp::Mul, 177, 179),
+    Op::Extract(181, 180, 0, Width::new(32)),
+    Op::Bin(182, BinOp::Add, 175, 181),
+    Op::Extract(183, 10, 120, Width::new(8)),
+    Op::Zext(184, 183, Width::W128),
+    Op::Extract(185, 11, 56, Width::new(8)),
+    Op::Zext(186, 185, Width::W128),
+    Op::Bin(187, BinOp::Mul, 184, 186),
+    Op::Extract(188, 187, 0, Width::new(32)),
+    Op::Bin(189, BinOp::Add, 182, 188),
+    Op::Extract(190, 132, 96, Width::new(32)),
+    Op::Concat(191, 190, 189),
+    Op::Extract(192, 132, 0, Width::new(64)),
+    Op::Concat(193, 191, 192),
+    Op::Extract(194, 12, 96, Width::new(32)),
+    Op::Extract(195, 10, 64, Width::new(8)),
+    Op::Zext(196, 195, Width::W128),
+    Op::Extract(197, 11, 64, Width::new(8)),
+    Op::Zext(198, 197, Width::W128),
+    Op::Bin(199, BinOp::Mul, 196, 198),
+    Op::Extract(200, 199, 0, Width::new(32)),
+    Op::Bin(201, BinOp::Add, 194, 200),
+    Op::Extract(202, 10, 72, Width::new(8)),
+    Op::Zext(203, 202, Width::W128),
+    Op::Extract(204, 11, 72, Width::new(8)),
+    Op::Zext(205, 204, Width::W128),
+    Op::Bin(206, BinOp::Mul, 203, 205),
+    Op::Extract(207, 206, 0, Width::new(32)),
+    Op::Bin(208, BinOp::Add, 201, 207),
+    Op::Extract(209, 10, 80, Width::new(8)),
+    Op::Zext(210, 209, Width::W128),
+    Op::Extract(211, 11, 80, Width::new(8)),
+    Op::Zext(212, 211, Width::W128),
+    Op::Bin(213, BinOp::Mul, 210, 212),
+    Op::Extract(214, 213, 0, Width::new(32)),
+    Op::Bin(215, BinOp::Add, 208, 214),
+    Op::Extract(216, 10, 88, Width::new(8)),
+    Op::Zext(217, 216, Width::W128),
+    Op::Extract(218, 11, 88, Width::new(8)),
+    Op::Zext(219, 218, Width::W128),
+    Op::Bin(220, BinOp::Mul, 217, 219),
+    Op::Extract(221, 220, 0, Width::new(32)),
+    Op::Bin(222, BinOp::Add, 215, 221),
+    Op::Extract(223, 10, 96, Width::new(8)),
+    Op::Zext(224, 223, Width::W128),
+    Op::Extract(225, 11, 96, Width::new(8)),
+    Op::Zext(226, 225, Width::W128),
+    Op::Bin(227, BinOp::Mul, 224, 226),
+    Op::Extract(228, 227, 0, Width::new(32)),
+    Op::Bin(229, BinOp::Add, 222, 228),
+    Op::Extract(230, 10, 104, Width::new(8)),
+    Op::Zext(231, 230, Width::W128),
+    Op::Extract(232, 11, 104, Width::new(8)),
+    Op::Zext(233, 232, Width::W128),
+    Op::Bin(234, BinOp::Mul, 231, 233),
+    Op::Extract(235, 234, 0, Width::new(32)),
+    Op::Bin(236, BinOp::Add, 229, 235),
+    Op::Extract(237, 10, 112, Width::new(8)),
+    Op::Zext(238, 237, Width::W128),
+    Op::Extract(239, 11, 112, Width::new(8)),
+    Op::Zext(240, 239, Width::W128),
+    Op::Bin(241, BinOp::Mul, 238, 240),
+    Op::Extract(242, 241, 0, Width::new(32)),
+    Op::Bin(243, BinOp::Add, 236, 242),
+    Op::Extract(244, 10, 120, Width::new(8)),
+    Op::Zext(245, 244, Width::W128),
+    Op::Extract(246, 11, 120, Width::new(8)),
+    Op::Zext(247, 246, Width::W128),
+    Op::Bin(248, BinOp::Mul, 245, 247),
+    Op::Extract(249, 248, 0, Width::new(32)),
+    Op::Bin(250, BinOp::Add, 243, 249),
+    Op::Extract(251, 193, 0, Width::new(96)),
+    Op::Concat(252, 250, 251),
+];
+
+/// Table 244.
+static T244: [Op; 62] = [
+    Op::Extract(13, 12, 0, Width::new(32)),
+    Op::Extract(14, 10, 0, Width::new(8)),
+    Op::Zext(15, 14, Width::W128),
+    Op::Extract(16, 11, 0, Width::new(8)),
+    Op::Sext(17, 16, Width::W128),
+    Op::Bin(18, BinOp::Mul, 15, 17),
+    Op::Extract(19, 18, 0, Width::new(32)),
+    Op::Bin(20, BinOp::Add, 13, 19),
+    Op::Extract(21, 10, 8, Width::new(8)),
+    Op::Zext(22, 21, Width::W128),
+    Op::Extract(23, 11, 8, Width::new(8)),
+    Op::Sext(24, 23, Width::W128),
+    Op::Bin(25, BinOp::Mul, 22, 24),
+    Op::Extract(26, 25, 0, Width::new(32)),
+    Op::Bin(27, BinOp::Add, 20, 26),
+    Op::Extract(28, 10, 16, Width::new(8)),
+    Op::Zext(29, 28, Width::W128),
+    Op::Extract(30, 11, 16, Width::new(8)),
+    Op::Sext(31, 30, Width::W128),
+    Op::Bin(32, BinOp::Mul, 29, 31),
+    Op::Extract(33, 32, 0, Width::new(32)),
+    Op::Bin(34, BinOp::Add, 27, 33),
+    Op::Extract(35, 10, 24, Width::new(8)),
+    Op::Zext(36, 35, Width::W128),
+    Op::Extract(37, 11, 24, Width::new(8)),
+    Op::Sext(38, 37, Width::W128),
+    Op::Bin(39, BinOp::Mul, 36, 38),
+    Op::Extract(40, 39, 0, Width::new(32)),
+    Op::Bin(41, BinOp::Add, 34, 40),
+    Op::Konst(42, Width::new(32), 0x0u128),
+    Op::Concat(43, 42, 41),
+    Op::Extract(44, 12, 32, Width::new(32)),
+    Op::Extract(45, 10, 32, Width::new(8)),
+    Op::Zext(46, 45, Width::W128),
+    Op::Extract(47, 11, 32, Width::new(8)),
+    Op::Sext(48, 47, Width::W128),
+    Op::Bin(49, BinOp::Mul, 46, 48),
+    Op::Extract(50, 49, 0, Width::new(32)),
+    Op::Bin(51, BinOp::Add, 44, 50),
+    Op::Extract(52, 10, 40, Width::new(8)),
+    Op::Zext(53, 52, Width::W128),
+    Op::Extract(54, 11, 40, Width::new(8)),
+    Op::Sext(55, 54, Width::W128),
+    Op::Bin(56, BinOp::Mul, 53, 55),
+    Op::Extract(57, 56, 0, Width::new(32)),
+    Op::Bin(58, BinOp::Add, 51, 57),
+    Op::Extract(59, 10, 48, Width::new(8)),
+    Op::Zext(60, 59, Width::W128),
+    Op::Extract(61, 11, 48, Width::new(8)),
+    Op::Sext(62, 61, Width::W128),
+    Op::Bin(63, BinOp::Mul, 60, 62),
+    Op::Extract(64, 63, 0, Width::new(32)),
+    Op::Bin(65, BinOp::Add, 58, 64),
+    Op::Extract(66, 10, 56, Width::new(8)),
+    Op::Zext(67, 66, Width::W128),
+    Op::Extract(68, 11, 56, Width::new(8)),
+    Op::Sext(69, 68, Width::W128),
+    Op::Bin(70, BinOp::Mul, 67, 69),
+    Op::Extract(71, 70, 0, Width::new(32)),
+    Op::Bin(72, BinOp::Add, 65, 71),
+    Op::Extract(73, 43, 0, Width::new(32)),
+    Op::Concat(74, 72, 73),
+];
+
+/// Table 245.
+static T245: [Op; 128] = [
+    Op::Extract(13, 12, 0, Width::new(32)),
+    Op::Extract(14, 10, 0, Width::new(8)),
+    Op::Zext(15, 14, Width::W128),
+    Op::Extract(16, 11, 0, Width::new(8)),
+    Op::Sext(17, 16, Width::W128),
+    Op::Bin(18, BinOp::Mul, 15, 17),
+    Op::Extract(19, 18, 0, Width::new(32)),
+    Op::Bin(20, BinOp::Add, 13, 19),
+    Op::Extract(21, 10, 8, Width::new(8)),
+    Op::Zext(22, 21, Width::W128),
+    Op::Extract(23, 11, 8, Width::new(8)),
+    Op::Sext(24, 23, Width::W128),
+    Op::Bin(25, BinOp::Mul, 22, 24),
+    Op::Extract(26, 25, 0, Width::new(32)),
+    Op::Bin(27, BinOp::Add, 20, 26),
+    Op::Extract(28, 10, 16, Width::new(8)),
+    Op::Zext(29, 28, Width::W128),
+    Op::Extract(30, 11, 16, Width::new(8)),
+    Op::Sext(31, 30, Width::W128),
+    Op::Bin(32, BinOp::Mul, 29, 31),
+    Op::Extract(33, 32, 0, Width::new(32)),
+    Op::Bin(34, BinOp::Add, 27, 33),
+    Op::Extract(35, 10, 24, Width::new(8)),
+    Op::Zext(36, 35, Width::W128),
+    Op::Extract(37, 11, 24, Width::new(8)),
+    Op::Sext(38, 37, Width::W128),
+    Op::Bin(39, BinOp::Mul, 36, 38),
+    Op::Extract(40, 39, 0, Width::new(32)),
+    Op::Bin(41, BinOp::Add, 34, 40),
+    Op::Konst(42, Width::new(96), 0x0u128),
+    Op::Concat(43, 42, 41),
+    Op::Extract(44, 12, 32, Width::new(32)),
+    Op::Extract(45, 10, 32, Width::new(8)),
+    Op::Zext(46, 45, Width::W128),
+    Op::Extract(47, 11, 32, Width::new(8)),
+    Op::Sext(48, 47, Width::W128),
+    Op::Bin(49, BinOp::Mul, 46, 48),
+    Op::Extract(50, 49, 0, Width::new(32)),
+    Op::Bin(51, BinOp::Add, 44, 50),
+    Op::Extract(52, 10, 40, Width::new(8)),
+    Op::Zext(53, 52, Width::W128),
+    Op::Extract(54, 11, 40, Width::new(8)),
+    Op::Sext(55, 54, Width::W128),
+    Op::Bin(56, BinOp::Mul, 53, 55),
+    Op::Extract(57, 56, 0, Width::new(32)),
+    Op::Bin(58, BinOp::Add, 51, 57),
+    Op::Extract(59, 10, 48, Width::new(8)),
+    Op::Zext(60, 59, Width::W128),
+    Op::Extract(61, 11, 48, Width::new(8)),
+    Op::Sext(62, 61, Width::W128),
+    Op::Bin(63, BinOp::Mul, 60, 62),
+    Op::Extract(64, 63, 0, Width::new(32)),
+    Op::Bin(65, BinOp::Add, 58, 64),
+    Op::Extract(66, 10, 56, Width::new(8)),
+    Op::Zext(67, 66, Width::W128),
+    Op::Extract(68, 11, 56, Width::new(8)),
+    Op::Sext(69, 68, Width::W128),
+    Op::Bin(70, BinOp::Mul, 67, 69),
+    Op::Extract(71, 70, 0, Width::new(32)),
+    Op::Bin(72, BinOp::Add, 65, 71),
+    Op::Extract(73, 43, 64, Width::new(64)),
+    Op::Concat(74, 73, 72),
+    Op::Extract(75, 43, 0, Width::new(32)),
+    Op::Concat(76, 74, 75),
+    Op::Extract(77, 12, 64, Width::new(32)),
+    Op::Extract(78, 10, 64, Width::new(8)),
+    Op::Zext(79, 78, Width::W128),
+    Op::Extract(80, 11, 64, Width::new(8)),
+    Op::Sext(81, 80, Width::W128),
+    Op::Bin(82, BinOp::Mul, 79, 81),
+    Op::Extract(83, 82, 0, Width::new(32)),
+    Op::Bin(84, BinOp::Add, 77, 83),
+    Op::Extract(85, 10, 72, Width::new(8)),
+    Op::Zext(86, 85, Width::W128),
+    Op::Extract(87, 11, 72, Width::new(8)),
+    Op::Sext(88, 87, Width::W128),
+    Op::Bin(89, BinOp::Mul, 86, 88),
+    Op::Extract(90, 89, 0, Width::new(32)),
+    Op::Bin(91, BinOp::Add, 84, 90),
+    Op::Extract(92, 10, 80, Width::new(8)),
+    Op::Zext(93, 92, Width::W128),
+    Op::Extract(94, 11, 80, Width::new(8)),
+    Op::Sext(95, 94, Width::W128),
+    Op::Bin(96, BinOp::Mul, 93, 95),
+    Op::Extract(97, 96, 0, Width::new(32)),
+    Op::Bin(98, BinOp::Add, 91, 97),
+    Op::Extract(99, 10, 88, Width::new(8)),
+    Op::Zext(100, 99, Width::W128),
+    Op::Extract(101, 11, 88, Width::new(8)),
+    Op::Sext(102, 101, Width::W128),
+    Op::Bin(103, BinOp::Mul, 100, 102),
+    Op::Extract(104, 103, 0, Width::new(32)),
+    Op::Bin(105, BinOp::Add, 98, 104),
+    Op::Extract(106, 76, 96, Width::new(32)),
+    Op::Concat(107, 106, 105),
+    Op::Extract(108, 76, 0, Width::new(64)),
+    Op::Concat(109, 107, 108),
+    Op::Extract(110, 12, 96, Width::new(32)),
+    Op::Extract(111, 10, 96, Width::new(8)),
+    Op::Zext(112, 111, Width::W128),
+    Op::Extract(113, 11, 96, Width::new(8)),
+    Op::Sext(114, 113, Width::W128),
+    Op::Bin(115, BinOp::Mul, 112, 114),
+    Op::Extract(116, 115, 0, Width::new(32)),
+    Op::Bin(117, BinOp::Add, 110, 116),
+    Op::Extract(118, 10, 104, Width::new(8)),
+    Op::Zext(119, 118, Width::W128),
+    Op::Extract(120, 11, 104, Width::new(8)),
+    Op::Sext(121, 120, Width::W128),
+    Op::Bin(122, BinOp::Mul, 119, 121),
+    Op::Extract(123, 122, 0, Width::new(32)),
+    Op::Bin(124, BinOp::Add, 117, 123),
+    Op::Extract(125, 10, 112, Width::new(8)),
+    Op::Zext(126, 125, Width::W128),
+    Op::Extract(127, 11, 112, Width::new(8)),
+    Op::Sext(128, 127, Width::W128),
+    Op::Bin(129, BinOp::Mul, 126, 128),
+    Op::Extract(130, 129, 0, Width::new(32)),
+    Op::Bin(131, BinOp::Add, 124, 130),
+    Op::Extract(132, 10, 120, Width::new(8)),
+    Op::Zext(133, 132, Width::W128),
+    Op::Extract(134, 11, 120, Width::new(8)),
+    Op::Sext(135, 134, Width::W128),
+    Op::Bin(136, BinOp::Mul, 133, 135),
+    Op::Extract(137, 136, 0, Width::new(32)),
+    Op::Bin(138, BinOp::Add, 131, 137),
+    Op::Extract(139, 109, 0, Width::new(96)),
+    Op::Concat(140, 138, 139),
+];
+
+/// Table 246.
+static T246: [Op; 240] = [
+    Op::Extract(13, 12, 0, Width::new(32)),
+    Op::Extract(14, 10, 0, Width::new(8)),
+    Op::Zext(15, 14, Width::W128),
+    Op::Extract(16, 11, 0, Width::new(8)),
+    Op::Sext(17, 16, Width::W128),
+    Op::Bin(18, BinOp::Mul, 15, 17),
+    Op::Extract(19, 18, 0, Width::new(32)),
+    Op::Bin(20, BinOp::Add, 13, 19),
+    Op::Extract(21, 10, 8, Width::new(8)),
+    Op::Zext(22, 21, Width::W128),
+    Op::Extract(23, 11, 8, Width::new(8)),
+    Op::Sext(24, 23, Width::W128),
+    Op::Bin(25, BinOp::Mul, 22, 24),
+    Op::Extract(26, 25, 0, Width::new(32)),
+    Op::Bin(27, BinOp::Add, 20, 26),
+    Op::Extract(28, 10, 16, Width::new(8)),
+    Op::Zext(29, 28, Width::W128),
+    Op::Extract(30, 11, 16, Width::new(8)),
+    Op::Sext(31, 30, Width::W128),
+    Op::Bin(32, BinOp::Mul, 29, 31),
+    Op::Extract(33, 32, 0, Width::new(32)),
+    Op::Bin(34, BinOp::Add, 27, 33),
+    Op::Extract(35, 10, 24, Width::new(8)),
+    Op::Zext(36, 35, Width::W128),
+    Op::Extract(37, 11, 24, Width::new(8)),
+    Op::Sext(38, 37, Width::W128),
+    Op::Bin(39, BinOp::Mul, 36, 38),
+    Op::Extract(40, 39, 0, Width::new(32)),
+    Op::Bin(41, BinOp::Add, 34, 40),
+    Op::Extract(42, 10, 32, Width::new(8)),
+    Op::Zext(43, 42, Width::W128),
+    Op::Extract(44, 11, 32, Width::new(8)),
+    Op::Sext(45, 44, Width::W128),
+    Op::Bin(46, BinOp::Mul, 43, 45),
+    Op::Extract(47, 46, 0, Width::new(32)),
+    Op::Bin(48, BinOp::Add, 41, 47),
+    Op::Extract(49, 10, 40, Width::new(8)),
+    Op::Zext(50, 49, Width::W128),
+    Op::Extract(51, 11, 40, Width::new(8)),
+    Op::Sext(52, 51, Width::W128),
+    Op::Bin(53, BinOp::Mul, 50, 52),
+    Op::Extract(54, 53, 0, Width::new(32)),
+    Op::Bin(55, BinOp::Add, 48, 54),
+    Op::Extract(56, 10, 48, Width::new(8)),
+    Op::Zext(57, 56, Width::W128),
+    Op::Extract(58, 11, 48, Width::new(8)),
+    Op::Sext(59, 58, Width::W128),
+    Op::Bin(60, BinOp::Mul, 57, 59),
+    Op::Extract(61, 60, 0, Width::new(32)),
+    Op::Bin(62, BinOp::Add, 55, 61),
+    Op::Extract(63, 10, 56, Width::new(8)),
+    Op::Zext(64, 63, Width::W128),
+    Op::Extract(65, 11, 56, Width::new(8)),
+    Op::Sext(66, 65, Width::W128),
+    Op::Bin(67, BinOp::Mul, 64, 66),
+    Op::Extract(68, 67, 0, Width::new(32)),
+    Op::Bin(69, BinOp::Add, 62, 68),
+    Op::Konst(70, Width::new(96), 0x0u128),
+    Op::Concat(71, 70, 69),
+    Op::Extract(72, 12, 32, Width::new(32)),
+    Op::Extract(73, 10, 0, Width::new(8)),
+    Op::Zext(74, 73, Width::W128),
+    Op::Extract(75, 11, 64, Width::new(8)),
+    Op::Sext(76, 75, Width::W128),
+    Op::Bin(77, BinOp::Mul, 74, 76),
+    Op::Extract(78, 77, 0, Width::new(32)),
+    Op::Bin(79, BinOp::Add, 72, 78),
+    Op::Extract(80, 10, 8, Width::new(8)),
+    Op::Zext(81, 80, Width::W128),
+    Op::Extract(82, 11, 72, Width::new(8)),
+    Op::Sext(83, 82, Width::W128),
+    Op::Bin(84, BinOp::Mul, 81, 83),
+    Op::Extract(85, 84, 0, Width::new(32)),
+    Op::Bin(86, BinOp::Add, 79, 85),
+    Op::Extract(87, 10, 16, Width::new(8)),
+    Op::Zext(88, 87, Width::W128),
+    Op::Extract(89, 11, 80, Width::new(8)),
+    Op::Sext(90, 89, Width::W128),
+    Op::Bin(91, BinOp::Mul, 88, 90),
+    Op::Extract(92, 91, 0, Width::new(32)),
+    Op::Bin(93, BinOp::Add, 86, 92),
+    Op::Extract(94, 10, 24, Width::new(8)),
+    Op::Zext(95, 94, Width::W128),
+    Op::Extract(96, 11, 88, Width::new(8)),
+    Op::Sext(97, 96, Width::W128),
+    Op::Bin(98, BinOp::Mul, 95, 97),
+    Op::Extract(99, 98, 0, Width::new(32)),
+    Op::Bin(100, BinOp::Add, 93, 99),
+    Op::Extract(101, 10, 32, Width::new(8)),
+    Op::Zext(102, 101, Width::W128),
+    Op::Extract(103, 11, 96, Width::new(8)),
+    Op::Sext(104, 103, Width::W128),
+    Op::Bin(105, BinOp::Mul, 102, 104),
+    Op::Extract(106, 105, 0, Width::new(32)),
+    Op::Bin(107, BinOp::Add, 100, 106),
+    Op::Extract(108, 10, 40, Width::new(8)),
+    Op::Zext(109, 108, Width::W128),
+    Op::Extract(110, 11, 104, Width::new(8)),
+    Op::Sext(111, 110, Width::W128),
+    Op::Bin(112, BinOp::Mul, 109, 111),
+    Op::Extract(113, 112, 0, Width::new(32)),
+    Op::Bin(114, BinOp::Add, 107, 113),
+    Op::Extract(115, 10, 48, Width::new(8)),
+    Op::Zext(116, 115, Width::W128),
+    Op::Extract(117, 11, 112, Width::new(8)),
+    Op::Sext(118, 117, Width::W128),
+    Op::Bin(119, BinOp::Mul, 116, 118),
+    Op::Extract(120, 119, 0, Width::new(32)),
+    Op::Bin(121, BinOp::Add, 114, 120),
+    Op::Extract(122, 10, 56, Width::new(8)),
+    Op::Zext(123, 122, Width::W128),
+    Op::Extract(124, 11, 120, Width::new(8)),
+    Op::Sext(125, 124, Width::W128),
+    Op::Bin(126, BinOp::Mul, 123, 125),
+    Op::Extract(127, 126, 0, Width::new(32)),
+    Op::Bin(128, BinOp::Add, 121, 127),
+    Op::Extract(129, 71, 64, Width::new(64)),
+    Op::Concat(130, 129, 128),
+    Op::Extract(131, 71, 0, Width::new(32)),
+    Op::Concat(132, 130, 131),
+    Op::Extract(133, 12, 64, Width::new(32)),
+    Op::Extract(134, 10, 64, Width::new(8)),
+    Op::Zext(135, 134, Width::W128),
+    Op::Extract(136, 11, 0, Width::new(8)),
+    Op::Sext(137, 136, Width::W128),
+    Op::Bin(138, BinOp::Mul, 135, 137),
+    Op::Extract(139, 138, 0, Width::new(32)),
+    Op::Bin(140, BinOp::Add, 133, 139),
+    Op::Extract(141, 10, 72, Width::new(8)),
+    Op::Zext(142, 141, Width::W128),
+    Op::Extract(143, 11, 8, Width::new(8)),
+    Op::Sext(144, 143, Width::W128),
+    Op::Bin(145, BinOp::Mul, 142, 144),
+    Op::Extract(146, 145, 0, Width::new(32)),
+    Op::Bin(147, BinOp::Add, 140, 146),
+    Op::Extract(148, 10, 80, Width::new(8)),
+    Op::Zext(149, 148, Width::W128),
+    Op::Extract(150, 11, 16, Width::new(8)),
+    Op::Sext(151, 150, Width::W128),
+    Op::Bin(152, BinOp::Mul, 149, 151),
+    Op::Extract(153, 152, 0, Width::new(32)),
+    Op::Bin(154, BinOp::Add, 147, 153),
+    Op::Extract(155, 10, 88, Width::new(8)),
+    Op::Zext(156, 155, Width::W128),
+    Op::Extract(157, 11, 24, Width::new(8)),
+    Op::Sext(158, 157, Width::W128),
+    Op::Bin(159, BinOp::Mul, 156, 158),
+    Op::Extract(160, 159, 0, Width::new(32)),
+    Op::Bin(161, BinOp::Add, 154, 160),
+    Op::Extract(162, 10, 96, Width::new(8)),
+    Op::Zext(163, 162, Width::W128),
+    Op::Extract(164, 11, 32, Width::new(8)),
+    Op::Sext(165, 164, Width::W128),
+    Op::Bin(166, BinOp::Mul, 163, 165),
+    Op::Extract(167, 166, 0, Width::new(32)),
+    Op::Bin(168, BinOp::Add, 161, 167),
+    Op::Extract(169, 10, 104, Width::new(8)),
+    Op::Zext(170, 169, Width::W128),
+    Op::Extract(171, 11, 40, Width::new(8)),
+    Op::Sext(172, 171, Width::W128),
+    Op::Bin(173, BinOp::Mul, 170, 172),
+    Op::Extract(174, 173, 0, Width::new(32)),
+    Op::Bin(175, BinOp::Add, 168, 174),
+    Op::Extract(176, 10, 112, Width::new(8)),
+    Op::Zext(177, 176, Width::W128),
+    Op::Extract(178, 11, 48, Width::new(8)),
+    Op::Sext(179, 178, Width::W128),
+    Op::Bin(180, BinOp::Mul, 177, 179),
+    Op::Extract(181, 180, 0, Width::new(32)),
+    Op::Bin(182, BinOp::Add, 175, 181),
+    Op::Extract(183, 10, 120, Width::new(8)),
+    Op::Zext(184, 183, Width::W128),
+    Op::Extract(185, 11, 56, Width::new(8)),
+    Op::Sext(186, 185, Width::W128),
+    Op::Bin(187, BinOp::Mul, 184, 186),
+    Op::Extract(188, 187, 0, Width::new(32)),
+    Op::Bin(189, BinOp::Add, 182, 188),
+    Op::Extract(190, 132, 96, Width::new(32)),
+    Op::Concat(191, 190, 189),
+    Op::Extract(192, 132, 0, Width::new(64)),
+    Op::Concat(193, 191, 192),
+    Op::Extract(194, 12, 96, Width::new(32)),
+    Op::Extract(195, 10, 64, Width::new(8)),
+    Op::Zext(196, 195, Width::W128),
+    Op::Extract(197, 11, 64, Width::new(8)),
+    Op::Sext(198, 197, Width::W128),
+    Op::Bin(199, BinOp::Mul, 196, 198),
+    Op::Extract(200, 199, 0, Width::new(32)),
+    Op::Bin(201, BinOp::Add, 194, 200),
+    Op::Extract(202, 10, 72, Width::new(8)),
+    Op::Zext(203, 202, Width::W128),
+    Op::Extract(204, 11, 72, Width::new(8)),
+    Op::Sext(205, 204, Width::W128),
+    Op::Bin(206, BinOp::Mul, 203, 205),
+    Op::Extract(207, 206, 0, Width::new(32)),
+    Op::Bin(208, BinOp::Add, 201, 207),
+    Op::Extract(209, 10, 80, Width::new(8)),
+    Op::Zext(210, 209, Width::W128),
+    Op::Extract(211, 11, 80, Width::new(8)),
+    Op::Sext(212, 211, Width::W128),
+    Op::Bin(213, BinOp::Mul, 210, 212),
+    Op::Extract(214, 213, 0, Width::new(32)),
+    Op::Bin(215, BinOp::Add, 208, 214),
+    Op::Extract(216, 10, 88, Width::new(8)),
+    Op::Zext(217, 216, Width::W128),
+    Op::Extract(218, 11, 88, Width::new(8)),
+    Op::Sext(219, 218, Width::W128),
+    Op::Bin(220, BinOp::Mul, 217, 219),
+    Op::Extract(221, 220, 0, Width::new(32)),
+    Op::Bin(222, BinOp::Add, 215, 221),
+    Op::Extract(223, 10, 96, Width::new(8)),
+    Op::Zext(224, 223, Width::W128),
+    Op::Extract(225, 11, 96, Width::new(8)),
+    Op::Sext(226, 225, Width::W128),
+    Op::Bin(227, BinOp::Mul, 224, 226),
+    Op::Extract(228, 227, 0, Width::new(32)),
+    Op::Bin(229, BinOp::Add, 222, 228),
+    Op::Extract(230, 10, 104, Width::new(8)),
+    Op::Zext(231, 230, Width::W128),
+    Op::Extract(232, 11, 104, Width::new(8)),
+    Op::Sext(233, 232, Width::W128),
+    Op::Bin(234, BinOp::Mul, 231, 233),
+    Op::Extract(235, 234, 0, Width::new(32)),
+    Op::Bin(236, BinOp::Add, 229, 235),
+    Op::Extract(237, 10, 112, Width::new(8)),
+    Op::Zext(238, 237, Width::W128),
+    Op::Extract(239, 11, 112, Width::new(8)),
+    Op::Sext(240, 239, Width::W128),
+    Op::Bin(241, BinOp::Mul, 238, 240),
+    Op::Extract(242, 241, 0, Width::new(32)),
+    Op::Bin(243, BinOp::Add, 236, 242),
+    Op::Extract(244, 10, 120, Width::new(8)),
+    Op::Zext(245, 244, Width::W128),
+    Op::Extract(246, 11, 120, Width::new(8)),
+    Op::Sext(247, 246, Width::W128),
+    Op::Bin(248, BinOp::Mul, 245, 247),
+    Op::Extract(249, 248, 0, Width::new(32)),
+    Op::Bin(250, BinOp::Add, 243, 249),
+    Op::Extract(251, 193, 0, Width::new(96)),
+    Op::Concat(252, 250, 251),
+];

@@ -13,6 +13,7 @@ use relift_ir::{
 use crate::decode::{Encoding, Feature};
 use crate::lift::LiftError;
 use crate::lift::sail::rt::{self, Kind, St, Target};
+use crate::lift::sail::tab::{self, Op};
 use crate::lift::sail::{GenFn, align, half};
 use crate::regs;
 
@@ -20,6 +21,7 @@ use crate::regs;
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FABS_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FABS_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -27,13 +29,9 @@ pub(super) fn FABS_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
-    let v6 = b.extract(v5, 0, Width::new(63));
-    let v7 = b.konst(Width::new(1), 0x0);
-    let v8 = b.concat(v7, v6);
-    let v9 = b.konst(Width::new(64), 0x0);
-    let v10 = b.concat(v9, v8);
-    st.v_set(b, s3 as u32, v10, None);
+    v[5] = st.v_read(b, s4 as u32, 64);
+    tab::run(b, &mut v, &T0);
+    st.v_set(b, s3 as u32, v[10], None);
     Ok(())
 }
 
@@ -41,6 +39,7 @@ pub(super) fn FABS_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FABS_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 13];
     const ENC: Encoding = Encoding::FABS_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53,14 +52,10 @@ pub(super) fn FABS_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
-    let v8 = b.extract(v7, 0, Width::new(15));
-    let v9 = b.konst(Width::new(1), 0x0);
-    let v10 = b.concat(v9, v8);
-    let v11 = b.konst(Width::new(112), 0x0);
-    let v12 = b.concat(v11, v10);
+    v[7] = st.v_read(b, s4 as u32, 16);
+    tab::run(b, &mut v, &T1);
     if s5 {
-        st.v_set(b, s3 as u32, v12, None);
+        st.v_set(b, s3 as u32, v[12], None);
     }
     Ok(())
 }
@@ -69,6 +64,7 @@ pub(super) fn FABS_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FABS_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FABS_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -76,13 +72,9 @@ pub(super) fn FABS_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
-    let v6 = b.extract(v5, 0, Width::new(31));
-    let v7 = b.konst(Width::new(1), 0x0);
-    let v8 = b.concat(v7, v6);
-    let v9 = b.konst(Width::new(96), 0x0);
-    let v10 = b.concat(v9, v8);
-    st.v_set(b, s3 as u32, v10, None);
+    v[5] = st.v_read(b, s4 as u32, 32);
+    tab::run(b, &mut v, &T2);
+    st.v_set(b, s3 as u32, v[10], None);
     Ok(())
 }
 
@@ -90,6 +82,7 @@ pub(super) fn FABS_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FADD_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FADD_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -99,13 +92,12 @@ pub(super) fn FADD_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).bin(b, FpOp::Add, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).bin(b, FpOp::Add, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -113,6 +105,7 @@ pub(super) fn FADD_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FPAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FADD_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FADD_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -127,15 +120,14 @@ pub(super) fn FADD_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v11 = rt::Fp::new(16).bin(b, FpOp::Add, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).bin(b, FpOp::Add, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -144,6 +136,7 @@ pub(super) fn FADD_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FADD_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FADD_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -153,13 +146,12 @@ pub(super) fn FADD_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).bin(b, FpOp::Add, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).bin(b, FpOp::Add, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -167,6 +159,7 @@ pub(super) fn FADD_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCCMPE_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 104];
     const ENC: Encoding = Encoding::FCCMPE_D_floatccmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -176,71 +169,62 @@ pub(super) fn FCCMPE_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = (w >> 16) & 0x1f;
     let s5: i128 = s2 as i128;
     let s6: i128 = s4 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     let s9: u128 = (s3 >> 1) & 0x7;
     let s10: bool = s9 == 0x0u128;
-    let v11 = st.get(b, regs::Z);
-    let v12 = b.konst(Width::new(1), 0x1);
-    let v13 = b.cmp(CmpOp::Eq, v11, v12);
+    v[11] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T6);
     let s15: bool = s9 == 0x1u128;
-    let v17 = st.get(b, regs::C);
-    let v18 = b.konst(Width::new(1), 0x1);
-    let v19 = b.cmp(CmpOp::Eq, v17, v18);
+    v[17] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T7);
     let s22: bool = s9 == 0x2u128;
-    let v24 = st.get(b, regs::N);
-    let v25 = b.konst(Width::new(1), 0x1);
-    let v26 = b.cmp(CmpOp::Eq, v24, v25);
+    v[24] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T8);
     let s29: bool = s9 == 0x3u128;
-    let v31 = st.get(b, regs::V);
-    let v32 = b.konst(Width::new(1), 0x1);
-    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    v[31] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T9);
     let s36: bool = s9 == 0x4u128;
-    let v38 = st.get(b, regs::C);
-    let v39 = b.konst(Width::new(1), 0x1);
-    let v40 = b.cmp(CmpOp::Eq, v38, v39);
-    let v41 = st.get(b, regs::Z);
-    let v42 = b.konst(Width::new(1), 0x0);
-    let v43 = b.cmp(CmpOp::Eq, v41, v42);
-    let v44 = b.and(v40, v43);
+    v[38] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T10);
+    v[41] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T11);
     let s47: bool = s9 == 0x5u128;
-    let v49 = st.get(b, regs::N);
-    let v50 = st.get(b, regs::V);
-    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    v[49] = st.get(b, regs::N);
+    v[50] = st.get(b, regs::V);
+    v[51] = b.cmp(CmpOp::Eq, v[49], v[50]);
     let s54: bool = s9 == 0x6u128;
-    let v56 = st.get(b, regs::N);
-    let v57 = st.get(b, regs::V);
-    let v58 = b.cmp(CmpOp::Eq, v56, v57);
-    let v59 = st.get(b, regs::Z);
-    let v60 = b.konst(Width::new(1), 0x0);
-    let v61 = b.cmp(CmpOp::Eq, v59, v60);
-    let v62 = b.and(v58, v61);
-    let v69 = b.konst(Width::new(1), 1);
-    let v70 = if s54 { v62 } else { v69 };
-    let v72 = if s47 { v51 } else { v70 };
-    let v74 = if s36 { v44 } else { v72 };
-    let v76 = if s29 { v33 } else { v74 };
-    let v78 = if s22 { v26 } else { v76 };
-    let v80 = if s15 { v19 } else { v78 };
-    let v82 = if s10 { v13 } else { v80 };
+    v[56] = st.get(b, regs::N);
+    v[57] = st.get(b, regs::V);
+    v[58] = b.cmp(CmpOp::Eq, v[56], v[57]);
+    v[59] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T12);
+    v[70] = if s54 { v[62] } else { v[69] };
+    v[72] = if s47 { v[51] } else { v[70] };
+    v[74] = if s36 { v[44] } else { v[72] };
+    v[76] = if s29 { v[33] } else { v[74] };
+    v[78] = if s22 { v[26] } else { v[76] };
+    v[80] = if s15 { v[19] } else { v[78] };
+    v[82] = if s10 { v[13] } else { v[80] };
     let s84: u128 = (s3 >> 0) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
-    let v89 = b.not(v82);
-    let v92 = if s87 { v89 } else { v82 };
+    v[89] = b.not(v[82]);
+    v[92] = if s87 { v[89] } else { v[82] };
     st.assume_default_fpcr();
-    let v93 = rt::Fp::new(64).guarded(Some(v92)).compare(b, v7, v8, true);
-    let v95 = b.konst(Width::new(4), s1);
-    let v96 = b.select(v92, v93, v95);
-    let v100 = b.extract(v96, 3, Width::new(1));
-    st.set(b, regs::N, v100, None);
-    let v101 = b.extract(v96, 2, Width::new(1));
-    st.set(b, regs::Z, v101, None);
-    let v102 = b.extract(v96, 1, Width::new(1));
-    st.set(b, regs::C, v102, None);
-    let v103 = b.extract(v96, 0, Width::new(1));
-    st.set(b, regs::V, v103, None);
+    v[93] = rt::Fp::new(64)
+        .guarded(Some(v[92]))
+        .compare(b, v[7], v[8], true);
+    v[95] = b.konst(Width::new(4), s1);
+    tab::run(b, &mut v, &T13);
+    st.set(b, regs::N, v[100], None);
+    v[101] = b.extract(v[96], 2, Width::new(1));
+    st.set(b, regs::Z, v[101], None);
+    v[102] = b.extract(v[96], 1, Width::new(1));
+    st.set(b, regs::C, v[102], None);
+    v[103] = b.extract(v[96], 0, Width::new(1));
+    st.set(b, regs::V, v[103], None);
     Ok(())
 }
 
@@ -248,6 +232,7 @@ pub(super) fn FCCMPE_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, FEAT, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCCMPE_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 108];
     const ENC: Encoding = Encoding::FCCMPE_H_floatccmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -262,78 +247,69 @@ pub(super) fn FCCMPE_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     let s11: u128 = (s3 >> 1) & 0x7;
     let s12: bool = s11 == 0x0u128;
-    let v14 = st.get(b, regs::Z);
-    let v15 = b.konst(Width::new(1), 0x1);
-    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    v[14] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T14);
     let s19: bool = s11 == 0x1u128;
-    let v21 = st.get(b, regs::C);
-    let v22 = b.konst(Width::new(1), 0x1);
-    let v23 = b.cmp(CmpOp::Eq, v21, v22);
+    v[21] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T15);
     let s26: bool = s11 == 0x2u128;
-    let v28 = st.get(b, regs::N);
-    let v29 = b.konst(Width::new(1), 0x1);
-    let v30 = b.cmp(CmpOp::Eq, v28, v29);
+    v[28] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T16);
     let s33: bool = s11 == 0x3u128;
-    let v35 = st.get(b, regs::V);
-    let v36 = b.konst(Width::new(1), 0x1);
-    let v37 = b.cmp(CmpOp::Eq, v35, v36);
+    v[35] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T17);
     let s40: bool = s11 == 0x4u128;
-    let v42 = st.get(b, regs::C);
-    let v43 = b.konst(Width::new(1), 0x1);
-    let v44 = b.cmp(CmpOp::Eq, v42, v43);
-    let v45 = st.get(b, regs::Z);
-    let v46 = b.konst(Width::new(1), 0x0);
-    let v47 = b.cmp(CmpOp::Eq, v45, v46);
-    let v48 = b.and(v44, v47);
+    v[42] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T18);
+    v[45] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T19);
     let s51: bool = s11 == 0x5u128;
-    let v53 = st.get(b, regs::N);
-    let v54 = st.get(b, regs::V);
-    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    v[53] = st.get(b, regs::N);
+    v[54] = st.get(b, regs::V);
+    v[55] = b.cmp(CmpOp::Eq, v[53], v[54]);
     let s58: bool = s11 == 0x6u128;
-    let v60 = st.get(b, regs::N);
-    let v61 = st.get(b, regs::V);
-    let v62 = b.cmp(CmpOp::Eq, v60, v61);
-    let v63 = st.get(b, regs::Z);
-    let v64 = b.konst(Width::new(1), 0x0);
-    let v65 = b.cmp(CmpOp::Eq, v63, v64);
-    let v66 = b.and(v62, v65);
-    let v73 = b.konst(Width::new(1), 1);
-    let v74 = if s58 { v66 } else { v73 };
-    let v76 = if s51 { v55 } else { v74 };
-    let v78 = if s40 { v48 } else { v76 };
-    let v80 = if s33 { v37 } else { v78 };
-    let v82 = if s26 { v30 } else { v80 };
-    let v84 = if s19 { v23 } else { v82 };
-    let v86 = if s12 { v16 } else { v84 };
+    v[60] = st.get(b, regs::N);
+    v[61] = st.get(b, regs::V);
+    v[62] = b.cmp(CmpOp::Eq, v[60], v[61]);
+    v[63] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T20);
+    v[74] = if s58 { v[66] } else { v[73] };
+    v[76] = if s51 { v[55] } else { v[74] };
+    v[78] = if s40 { v[48] } else { v[76] };
+    v[80] = if s33 { v[37] } else { v[78] };
+    v[82] = if s26 { v[30] } else { v[80] };
+    v[84] = if s19 { v[23] } else { v[82] };
+    v[86] = if s12 { v[16] } else { v[84] };
     let s88: u128 = (s3 >> 0) & 0x1;
     let s89: bool = s88 == 0x1u128;
     let s90: bool = s3 != 0xfu128;
     let s91: bool = s89 && s90;
-    let v93 = b.not(v86);
-    let v96 = if s91 { v93 } else { v86 };
+    v[93] = b.not(v[86]);
+    v[96] = if s91 { v[93] } else { v[86] };
     st.assume_default_fpcr();
-    let v97 = rt::Fp::new(16).guarded(Some(v96)).compare(b, v9, v10, true);
-    let v99 = b.konst(Width::new(4), s1);
-    let v100 = b.select(v96, v97, v99);
-    let v104 = b.extract(v100, 3, Width::new(1));
+    v[97] = rt::Fp::new(16)
+        .guarded(Some(v[96]))
+        .compare(b, v[9], v[10], true);
+    v[99] = b.konst(Width::new(4), s1);
+    tab::run(b, &mut v, &T21);
     if s7 {
-        st.set(b, regs::N, v104, None);
+        st.set(b, regs::N, v[104], None);
     }
-    let v105 = b.extract(v100, 2, Width::new(1));
+    v[105] = b.extract(v[100], 2, Width::new(1));
     if s7 {
-        st.set(b, regs::Z, v105, None);
+        st.set(b, regs::Z, v[105], None);
     }
-    let v106 = b.extract(v100, 1, Width::new(1));
+    v[106] = b.extract(v[100], 1, Width::new(1));
     if s7 {
-        st.set(b, regs::C, v106, None);
+        st.set(b, regs::C, v[106], None);
     }
-    let v107 = b.extract(v100, 0, Width::new(1));
+    v[107] = b.extract(v[100], 0, Width::new(1));
     if s7 {
-        st.set(b, regs::V, v107, None);
+        st.set(b, regs::V, v[107], None);
     }
     Ok(())
 }
@@ -342,6 +318,7 @@ pub(super) fn FCCMPE_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCCMPE_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 104];
     const ENC: Encoding = Encoding::FCCMPE_S_floatccmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -351,71 +328,62 @@ pub(super) fn FCCMPE_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = (w >> 16) & 0x1f;
     let s5: i128 = s2 as i128;
     let s6: i128 = s4 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     let s9: u128 = (s3 >> 1) & 0x7;
     let s10: bool = s9 == 0x0u128;
-    let v11 = st.get(b, regs::Z);
-    let v12 = b.konst(Width::new(1), 0x1);
-    let v13 = b.cmp(CmpOp::Eq, v11, v12);
+    v[11] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T6);
     let s15: bool = s9 == 0x1u128;
-    let v17 = st.get(b, regs::C);
-    let v18 = b.konst(Width::new(1), 0x1);
-    let v19 = b.cmp(CmpOp::Eq, v17, v18);
+    v[17] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T7);
     let s22: bool = s9 == 0x2u128;
-    let v24 = st.get(b, regs::N);
-    let v25 = b.konst(Width::new(1), 0x1);
-    let v26 = b.cmp(CmpOp::Eq, v24, v25);
+    v[24] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T8);
     let s29: bool = s9 == 0x3u128;
-    let v31 = st.get(b, regs::V);
-    let v32 = b.konst(Width::new(1), 0x1);
-    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    v[31] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T9);
     let s36: bool = s9 == 0x4u128;
-    let v38 = st.get(b, regs::C);
-    let v39 = b.konst(Width::new(1), 0x1);
-    let v40 = b.cmp(CmpOp::Eq, v38, v39);
-    let v41 = st.get(b, regs::Z);
-    let v42 = b.konst(Width::new(1), 0x0);
-    let v43 = b.cmp(CmpOp::Eq, v41, v42);
-    let v44 = b.and(v40, v43);
+    v[38] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T10);
+    v[41] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T11);
     let s47: bool = s9 == 0x5u128;
-    let v49 = st.get(b, regs::N);
-    let v50 = st.get(b, regs::V);
-    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    v[49] = st.get(b, regs::N);
+    v[50] = st.get(b, regs::V);
+    v[51] = b.cmp(CmpOp::Eq, v[49], v[50]);
     let s54: bool = s9 == 0x6u128;
-    let v56 = st.get(b, regs::N);
-    let v57 = st.get(b, regs::V);
-    let v58 = b.cmp(CmpOp::Eq, v56, v57);
-    let v59 = st.get(b, regs::Z);
-    let v60 = b.konst(Width::new(1), 0x0);
-    let v61 = b.cmp(CmpOp::Eq, v59, v60);
-    let v62 = b.and(v58, v61);
-    let v69 = b.konst(Width::new(1), 1);
-    let v70 = if s54 { v62 } else { v69 };
-    let v72 = if s47 { v51 } else { v70 };
-    let v74 = if s36 { v44 } else { v72 };
-    let v76 = if s29 { v33 } else { v74 };
-    let v78 = if s22 { v26 } else { v76 };
-    let v80 = if s15 { v19 } else { v78 };
-    let v82 = if s10 { v13 } else { v80 };
+    v[56] = st.get(b, regs::N);
+    v[57] = st.get(b, regs::V);
+    v[58] = b.cmp(CmpOp::Eq, v[56], v[57]);
+    v[59] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T12);
+    v[70] = if s54 { v[62] } else { v[69] };
+    v[72] = if s47 { v[51] } else { v[70] };
+    v[74] = if s36 { v[44] } else { v[72] };
+    v[76] = if s29 { v[33] } else { v[74] };
+    v[78] = if s22 { v[26] } else { v[76] };
+    v[80] = if s15 { v[19] } else { v[78] };
+    v[82] = if s10 { v[13] } else { v[80] };
     let s84: u128 = (s3 >> 0) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
-    let v89 = b.not(v82);
-    let v92 = if s87 { v89 } else { v82 };
+    v[89] = b.not(v[82]);
+    v[92] = if s87 { v[89] } else { v[82] };
     st.assume_default_fpcr();
-    let v93 = rt::Fp::new(32).guarded(Some(v92)).compare(b, v7, v8, true);
-    let v95 = b.konst(Width::new(4), s1);
-    let v96 = b.select(v92, v93, v95);
-    let v100 = b.extract(v96, 3, Width::new(1));
-    st.set(b, regs::N, v100, None);
-    let v101 = b.extract(v96, 2, Width::new(1));
-    st.set(b, regs::Z, v101, None);
-    let v102 = b.extract(v96, 1, Width::new(1));
-    st.set(b, regs::C, v102, None);
-    let v103 = b.extract(v96, 0, Width::new(1));
-    st.set(b, regs::V, v103, None);
+    v[93] = rt::Fp::new(32)
+        .guarded(Some(v[92]))
+        .compare(b, v[7], v[8], true);
+    v[95] = b.konst(Width::new(4), s1);
+    tab::run(b, &mut v, &T13);
+    st.set(b, regs::N, v[100], None);
+    v[101] = b.extract(v[96], 2, Width::new(1));
+    st.set(b, regs::Z, v[101], None);
+    v[102] = b.extract(v[96], 1, Width::new(1));
+    st.set(b, regs::C, v[102], None);
+    v[103] = b.extract(v[96], 0, Width::new(1));
+    st.set(b, regs::V, v[103], None);
     Ok(())
 }
 
@@ -423,6 +391,7 @@ pub(super) fn FCCMPE_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCCMP_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 104];
     const ENC: Encoding = Encoding::FCCMP_D_floatccmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -432,71 +401,62 @@ pub(super) fn FCCMP_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = (w >> 16) & 0x1f;
     let s5: i128 = s2 as i128;
     let s6: i128 = s4 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     let s9: u128 = (s3 >> 1) & 0x7;
     let s10: bool = s9 == 0x0u128;
-    let v11 = st.get(b, regs::Z);
-    let v12 = b.konst(Width::new(1), 0x1);
-    let v13 = b.cmp(CmpOp::Eq, v11, v12);
+    v[11] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T6);
     let s15: bool = s9 == 0x1u128;
-    let v17 = st.get(b, regs::C);
-    let v18 = b.konst(Width::new(1), 0x1);
-    let v19 = b.cmp(CmpOp::Eq, v17, v18);
+    v[17] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T7);
     let s22: bool = s9 == 0x2u128;
-    let v24 = st.get(b, regs::N);
-    let v25 = b.konst(Width::new(1), 0x1);
-    let v26 = b.cmp(CmpOp::Eq, v24, v25);
+    v[24] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T8);
     let s29: bool = s9 == 0x3u128;
-    let v31 = st.get(b, regs::V);
-    let v32 = b.konst(Width::new(1), 0x1);
-    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    v[31] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T9);
     let s36: bool = s9 == 0x4u128;
-    let v38 = st.get(b, regs::C);
-    let v39 = b.konst(Width::new(1), 0x1);
-    let v40 = b.cmp(CmpOp::Eq, v38, v39);
-    let v41 = st.get(b, regs::Z);
-    let v42 = b.konst(Width::new(1), 0x0);
-    let v43 = b.cmp(CmpOp::Eq, v41, v42);
-    let v44 = b.and(v40, v43);
+    v[38] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T10);
+    v[41] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T11);
     let s47: bool = s9 == 0x5u128;
-    let v49 = st.get(b, regs::N);
-    let v50 = st.get(b, regs::V);
-    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    v[49] = st.get(b, regs::N);
+    v[50] = st.get(b, regs::V);
+    v[51] = b.cmp(CmpOp::Eq, v[49], v[50]);
     let s54: bool = s9 == 0x6u128;
-    let v56 = st.get(b, regs::N);
-    let v57 = st.get(b, regs::V);
-    let v58 = b.cmp(CmpOp::Eq, v56, v57);
-    let v59 = st.get(b, regs::Z);
-    let v60 = b.konst(Width::new(1), 0x0);
-    let v61 = b.cmp(CmpOp::Eq, v59, v60);
-    let v62 = b.and(v58, v61);
-    let v69 = b.konst(Width::new(1), 1);
-    let v70 = if s54 { v62 } else { v69 };
-    let v72 = if s47 { v51 } else { v70 };
-    let v74 = if s36 { v44 } else { v72 };
-    let v76 = if s29 { v33 } else { v74 };
-    let v78 = if s22 { v26 } else { v76 };
-    let v80 = if s15 { v19 } else { v78 };
-    let v82 = if s10 { v13 } else { v80 };
+    v[56] = st.get(b, regs::N);
+    v[57] = st.get(b, regs::V);
+    v[58] = b.cmp(CmpOp::Eq, v[56], v[57]);
+    v[59] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T12);
+    v[70] = if s54 { v[62] } else { v[69] };
+    v[72] = if s47 { v[51] } else { v[70] };
+    v[74] = if s36 { v[44] } else { v[72] };
+    v[76] = if s29 { v[33] } else { v[74] };
+    v[78] = if s22 { v[26] } else { v[76] };
+    v[80] = if s15 { v[19] } else { v[78] };
+    v[82] = if s10 { v[13] } else { v[80] };
     let s84: u128 = (s3 >> 0) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
-    let v89 = b.not(v82);
-    let v92 = if s87 { v89 } else { v82 };
+    v[89] = b.not(v[82]);
+    v[92] = if s87 { v[89] } else { v[82] };
     st.assume_default_fpcr();
-    let v93 = rt::Fp::new(64).guarded(Some(v92)).compare(b, v7, v8, false);
-    let v95 = b.konst(Width::new(4), s1);
-    let v96 = b.select(v92, v93, v95);
-    let v100 = b.extract(v96, 3, Width::new(1));
-    st.set(b, regs::N, v100, None);
-    let v101 = b.extract(v96, 2, Width::new(1));
-    st.set(b, regs::Z, v101, None);
-    let v102 = b.extract(v96, 1, Width::new(1));
-    st.set(b, regs::C, v102, None);
-    let v103 = b.extract(v96, 0, Width::new(1));
-    st.set(b, regs::V, v103, None);
+    v[93] = rt::Fp::new(64)
+        .guarded(Some(v[92]))
+        .compare(b, v[7], v[8], false);
+    v[95] = b.konst(Width::new(4), s1);
+    tab::run(b, &mut v, &T13);
+    st.set(b, regs::N, v[100], None);
+    v[101] = b.extract(v[96], 2, Width::new(1));
+    st.set(b, regs::Z, v[101], None);
+    v[102] = b.extract(v[96], 1, Width::new(1));
+    st.set(b, regs::C, v[102], None);
+    v[103] = b.extract(v[96], 0, Width::new(1));
+    st.set(b, regs::V, v[103], None);
     Ok(())
 }
 
@@ -504,6 +464,7 @@ pub(super) fn FCCMP_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCCMP_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 108];
     const ENC: Encoding = Encoding::FCCMP_H_floatccmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -518,80 +479,69 @@ pub(super) fn FCCMP_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     let s11: u128 = (s3 >> 1) & 0x7;
     let s12: bool = s11 == 0x0u128;
-    let v14 = st.get(b, regs::Z);
-    let v15 = b.konst(Width::new(1), 0x1);
-    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    v[14] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T14);
     let s19: bool = s11 == 0x1u128;
-    let v21 = st.get(b, regs::C);
-    let v22 = b.konst(Width::new(1), 0x1);
-    let v23 = b.cmp(CmpOp::Eq, v21, v22);
+    v[21] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T15);
     let s26: bool = s11 == 0x2u128;
-    let v28 = st.get(b, regs::N);
-    let v29 = b.konst(Width::new(1), 0x1);
-    let v30 = b.cmp(CmpOp::Eq, v28, v29);
+    v[28] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T16);
     let s33: bool = s11 == 0x3u128;
-    let v35 = st.get(b, regs::V);
-    let v36 = b.konst(Width::new(1), 0x1);
-    let v37 = b.cmp(CmpOp::Eq, v35, v36);
+    v[35] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T17);
     let s40: bool = s11 == 0x4u128;
-    let v42 = st.get(b, regs::C);
-    let v43 = b.konst(Width::new(1), 0x1);
-    let v44 = b.cmp(CmpOp::Eq, v42, v43);
-    let v45 = st.get(b, regs::Z);
-    let v46 = b.konst(Width::new(1), 0x0);
-    let v47 = b.cmp(CmpOp::Eq, v45, v46);
-    let v48 = b.and(v44, v47);
+    v[42] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T18);
+    v[45] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T19);
     let s51: bool = s11 == 0x5u128;
-    let v53 = st.get(b, regs::N);
-    let v54 = st.get(b, regs::V);
-    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    v[53] = st.get(b, regs::N);
+    v[54] = st.get(b, regs::V);
+    v[55] = b.cmp(CmpOp::Eq, v[53], v[54]);
     let s58: bool = s11 == 0x6u128;
-    let v60 = st.get(b, regs::N);
-    let v61 = st.get(b, regs::V);
-    let v62 = b.cmp(CmpOp::Eq, v60, v61);
-    let v63 = st.get(b, regs::Z);
-    let v64 = b.konst(Width::new(1), 0x0);
-    let v65 = b.cmp(CmpOp::Eq, v63, v64);
-    let v66 = b.and(v62, v65);
-    let v73 = b.konst(Width::new(1), 1);
-    let v74 = if s58 { v66 } else { v73 };
-    let v76 = if s51 { v55 } else { v74 };
-    let v78 = if s40 { v48 } else { v76 };
-    let v80 = if s33 { v37 } else { v78 };
-    let v82 = if s26 { v30 } else { v80 };
-    let v84 = if s19 { v23 } else { v82 };
-    let v86 = if s12 { v16 } else { v84 };
+    v[60] = st.get(b, regs::N);
+    v[61] = st.get(b, regs::V);
+    v[62] = b.cmp(CmpOp::Eq, v[60], v[61]);
+    v[63] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T20);
+    v[74] = if s58 { v[66] } else { v[73] };
+    v[76] = if s51 { v[55] } else { v[74] };
+    v[78] = if s40 { v[48] } else { v[76] };
+    v[80] = if s33 { v[37] } else { v[78] };
+    v[82] = if s26 { v[30] } else { v[80] };
+    v[84] = if s19 { v[23] } else { v[82] };
+    v[86] = if s12 { v[16] } else { v[84] };
     let s88: u128 = (s3 >> 0) & 0x1;
     let s89: bool = s88 == 0x1u128;
     let s90: bool = s3 != 0xfu128;
     let s91: bool = s89 && s90;
-    let v93 = b.not(v86);
-    let v96 = if s91 { v93 } else { v86 };
+    v[93] = b.not(v[86]);
+    v[96] = if s91 { v[93] } else { v[86] };
     st.assume_default_fpcr();
-    let v97 = rt::Fp::new(16)
-        .guarded(Some(v96))
-        .compare(b, v9, v10, false);
-    let v99 = b.konst(Width::new(4), s1);
-    let v100 = b.select(v96, v97, v99);
-    let v104 = b.extract(v100, 3, Width::new(1));
+    v[97] = rt::Fp::new(16)
+        .guarded(Some(v[96]))
+        .compare(b, v[9], v[10], false);
+    v[99] = b.konst(Width::new(4), s1);
+    tab::run(b, &mut v, &T21);
     if s7 {
-        st.set(b, regs::N, v104, None);
+        st.set(b, regs::N, v[104], None);
     }
-    let v105 = b.extract(v100, 2, Width::new(1));
+    v[105] = b.extract(v[100], 2, Width::new(1));
     if s7 {
-        st.set(b, regs::Z, v105, None);
+        st.set(b, regs::Z, v[105], None);
     }
-    let v106 = b.extract(v100, 1, Width::new(1));
+    v[106] = b.extract(v[100], 1, Width::new(1));
     if s7 {
-        st.set(b, regs::C, v106, None);
+        st.set(b, regs::C, v[106], None);
     }
-    let v107 = b.extract(v100, 0, Width::new(1));
+    v[107] = b.extract(v[100], 0, Width::new(1));
     if s7 {
-        st.set(b, regs::V, v107, None);
+        st.set(b, regs::V, v[107], None);
     }
     Ok(())
 }
@@ -600,6 +550,7 @@ pub(super) fn FCCMP_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCCMP_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 104];
     const ENC: Encoding = Encoding::FCCMP_S_floatccmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -609,71 +560,62 @@ pub(super) fn FCCMP_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = (w >> 16) & 0x1f;
     let s5: i128 = s2 as i128;
     let s6: i128 = s4 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     let s9: u128 = (s3 >> 1) & 0x7;
     let s10: bool = s9 == 0x0u128;
-    let v11 = st.get(b, regs::Z);
-    let v12 = b.konst(Width::new(1), 0x1);
-    let v13 = b.cmp(CmpOp::Eq, v11, v12);
+    v[11] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T6);
     let s15: bool = s9 == 0x1u128;
-    let v17 = st.get(b, regs::C);
-    let v18 = b.konst(Width::new(1), 0x1);
-    let v19 = b.cmp(CmpOp::Eq, v17, v18);
+    v[17] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T7);
     let s22: bool = s9 == 0x2u128;
-    let v24 = st.get(b, regs::N);
-    let v25 = b.konst(Width::new(1), 0x1);
-    let v26 = b.cmp(CmpOp::Eq, v24, v25);
+    v[24] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T8);
     let s29: bool = s9 == 0x3u128;
-    let v31 = st.get(b, regs::V);
-    let v32 = b.konst(Width::new(1), 0x1);
-    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    v[31] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T9);
     let s36: bool = s9 == 0x4u128;
-    let v38 = st.get(b, regs::C);
-    let v39 = b.konst(Width::new(1), 0x1);
-    let v40 = b.cmp(CmpOp::Eq, v38, v39);
-    let v41 = st.get(b, regs::Z);
-    let v42 = b.konst(Width::new(1), 0x0);
-    let v43 = b.cmp(CmpOp::Eq, v41, v42);
-    let v44 = b.and(v40, v43);
+    v[38] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T10);
+    v[41] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T11);
     let s47: bool = s9 == 0x5u128;
-    let v49 = st.get(b, regs::N);
-    let v50 = st.get(b, regs::V);
-    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    v[49] = st.get(b, regs::N);
+    v[50] = st.get(b, regs::V);
+    v[51] = b.cmp(CmpOp::Eq, v[49], v[50]);
     let s54: bool = s9 == 0x6u128;
-    let v56 = st.get(b, regs::N);
-    let v57 = st.get(b, regs::V);
-    let v58 = b.cmp(CmpOp::Eq, v56, v57);
-    let v59 = st.get(b, regs::Z);
-    let v60 = b.konst(Width::new(1), 0x0);
-    let v61 = b.cmp(CmpOp::Eq, v59, v60);
-    let v62 = b.and(v58, v61);
-    let v69 = b.konst(Width::new(1), 1);
-    let v70 = if s54 { v62 } else { v69 };
-    let v72 = if s47 { v51 } else { v70 };
-    let v74 = if s36 { v44 } else { v72 };
-    let v76 = if s29 { v33 } else { v74 };
-    let v78 = if s22 { v26 } else { v76 };
-    let v80 = if s15 { v19 } else { v78 };
-    let v82 = if s10 { v13 } else { v80 };
+    v[56] = st.get(b, regs::N);
+    v[57] = st.get(b, regs::V);
+    v[58] = b.cmp(CmpOp::Eq, v[56], v[57]);
+    v[59] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T12);
+    v[70] = if s54 { v[62] } else { v[69] };
+    v[72] = if s47 { v[51] } else { v[70] };
+    v[74] = if s36 { v[44] } else { v[72] };
+    v[76] = if s29 { v[33] } else { v[74] };
+    v[78] = if s22 { v[26] } else { v[76] };
+    v[80] = if s15 { v[19] } else { v[78] };
+    v[82] = if s10 { v[13] } else { v[80] };
     let s84: u128 = (s3 >> 0) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
-    let v89 = b.not(v82);
-    let v92 = if s87 { v89 } else { v82 };
+    v[89] = b.not(v[82]);
+    v[92] = if s87 { v[89] } else { v[82] };
     st.assume_default_fpcr();
-    let v93 = rt::Fp::new(32).guarded(Some(v92)).compare(b, v7, v8, false);
-    let v95 = b.konst(Width::new(4), s1);
-    let v96 = b.select(v92, v93, v95);
-    let v100 = b.extract(v96, 3, Width::new(1));
-    st.set(b, regs::N, v100, None);
-    let v101 = b.extract(v96, 2, Width::new(1));
-    st.set(b, regs::Z, v101, None);
-    let v102 = b.extract(v96, 1, Width::new(1));
-    st.set(b, regs::C, v102, None);
-    let v103 = b.extract(v96, 0, Width::new(1));
-    st.set(b, regs::V, v103, None);
+    v[93] = rt::Fp::new(32)
+        .guarded(Some(v[92]))
+        .compare(b, v[7], v[8], false);
+    v[95] = b.konst(Width::new(4), s1);
+    tab::run(b, &mut v, &T13);
+    st.set(b, regs::N, v[100], None);
+    v[101] = b.extract(v[96], 2, Width::new(1));
+    st.set(b, regs::Z, v[101], None);
+    v[102] = b.extract(v[96], 1, Width::new(1));
+    st.set(b, regs::C, v[102], None);
+    v[103] = b.extract(v[96], 0, Width::new(1));
+    st.set(b, regs::V, v[103], None);
     Ok(())
 }
 
@@ -681,23 +623,24 @@ pub(super) fn FCCMP_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMPE_DZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 10];
     const ENC: Encoding = Encoding::FCMPE_DZ_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 5) & 0x1f;
     let s2: i128 = s1 as i128;
-    let v3 = st.v_read(b, s2 as u32, 64);
-    let v4 = b.konst(Width::new(64), 0x0);
+    v[3] = st.v_read(b, s2 as u32, 64);
+    v[4] = b.konst(Width::new(64), 0x0);
     st.assume_default_fpcr();
-    let v5 = rt::Fp::new(64).compare(b, v3, v4, true);
-    let v6 = b.extract(v5, 3, Width::new(1));
-    st.set(b, regs::N, v6, None);
-    let v7 = b.extract(v5, 2, Width::new(1));
-    st.set(b, regs::Z, v7, None);
-    let v8 = b.extract(v5, 1, Width::new(1));
-    st.set(b, regs::C, v8, None);
-    let v9 = b.extract(v5, 0, Width::new(1));
-    st.set(b, regs::V, v9, None);
+    v[5] = rt::Fp::new(64).compare(b, v[3], v[4], true);
+    v[6] = b.extract(v[5], 3, Width::new(1));
+    st.set(b, regs::N, v[6], None);
+    v[7] = b.extract(v[5], 2, Width::new(1));
+    st.set(b, regs::Z, v[7], None);
+    v[8] = b.extract(v[5], 1, Width::new(1));
+    st.set(b, regs::C, v[8], None);
+    v[9] = b.extract(v[5], 0, Width::new(1));
+    st.set(b, regs::V, v[9], None);
     Ok(())
 }
 
@@ -705,6 +648,7 @@ pub(super) fn FCMPE_DZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMPE_D_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCMPE_D_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -712,18 +656,18 @@ pub(super) fn FCMPE_D_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 16) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s3 as u32, 64);
-    let v6 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s3 as u32, 64);
+    v[6] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v7 = rt::Fp::new(64).compare(b, v5, v6, true);
-    let v8 = b.extract(v7, 3, Width::new(1));
-    st.set(b, regs::N, v8, None);
-    let v9 = b.extract(v7, 2, Width::new(1));
-    st.set(b, regs::Z, v9, None);
-    let v10 = b.extract(v7, 1, Width::new(1));
-    st.set(b, regs::C, v10, None);
-    let v11 = b.extract(v7, 0, Width::new(1));
-    st.set(b, regs::V, v11, None);
+    v[7] = rt::Fp::new(64).compare(b, v[5], v[6], true);
+    v[8] = b.extract(v[7], 3, Width::new(1));
+    st.set(b, regs::N, v[8], None);
+    v[9] = b.extract(v[7], 2, Width::new(1));
+    st.set(b, regs::Z, v[9], None);
+    v[10] = b.extract(v[7], 1, Width::new(1));
+    st.set(b, regs::C, v[10], None);
+    v[11] = b.extract(v[7], 0, Width::new(1));
+    st.set(b, regs::V, v[11], None);
     Ok(())
 }
 
@@ -731,6 +675,7 @@ pub(super) fn FCMPE_D_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FEAT, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMPE_HZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCMPE_HZ_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -741,25 +686,25 @@ pub(super) fn FCMPE_HZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s4 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v5 = st.v_read(b, s2 as u32, 16);
-    let v6 = b.konst(Width::new(16), 0x0);
+    v[5] = st.v_read(b, s2 as u32, 16);
+    v[6] = b.konst(Width::new(16), 0x0);
     st.assume_default_fpcr();
-    let v7 = rt::Fp::new(16).compare(b, v5, v6, true);
-    let v8 = b.extract(v7, 3, Width::new(1));
+    v[7] = rt::Fp::new(16).compare(b, v[5], v[6], true);
+    v[8] = b.extract(v[7], 3, Width::new(1));
     if s3 {
-        st.set(b, regs::N, v8, None);
+        st.set(b, regs::N, v[8], None);
     }
-    let v9 = b.extract(v7, 2, Width::new(1));
+    v[9] = b.extract(v[7], 2, Width::new(1));
     if s3 {
-        st.set(b, regs::Z, v9, None);
+        st.set(b, regs::Z, v[9], None);
     }
-    let v10 = b.extract(v7, 1, Width::new(1));
+    v[10] = b.extract(v[7], 1, Width::new(1));
     if s3 {
-        st.set(b, regs::C, v10, None);
+        st.set(b, regs::C, v[10], None);
     }
-    let v11 = b.extract(v7, 0, Width::new(1));
+    v[11] = b.extract(v[7], 0, Width::new(1));
     if s3 {
-        st.set(b, regs::V, v11, None);
+        st.set(b, regs::V, v[11], None);
     }
     Ok(())
 }
@@ -768,6 +713,7 @@ pub(super) fn FCMPE_HZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMPE_H_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FCMPE_H_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -780,25 +726,25 @@ pub(super) fn FCMPE_H_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s3 as u32, 16);
-    let v8 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s3 as u32, 16);
+    v[8] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(16).compare(b, v7, v8, true);
-    let v10 = b.extract(v9, 3, Width::new(1));
+    v[9] = rt::Fp::new(16).compare(b, v[7], v[8], true);
+    v[10] = b.extract(v[9], 3, Width::new(1));
     if s5 {
-        st.set(b, regs::N, v10, None);
+        st.set(b, regs::N, v[10], None);
     }
-    let v11 = b.extract(v9, 2, Width::new(1));
+    v[11] = b.extract(v[9], 2, Width::new(1));
     if s5 {
-        st.set(b, regs::Z, v11, None);
+        st.set(b, regs::Z, v[11], None);
     }
-    let v12 = b.extract(v9, 1, Width::new(1));
+    v[12] = b.extract(v[9], 1, Width::new(1));
     if s5 {
-        st.set(b, regs::C, v12, None);
+        st.set(b, regs::C, v[12], None);
     }
-    let v13 = b.extract(v9, 0, Width::new(1));
+    v[13] = b.extract(v[9], 0, Width::new(1));
     if s5 {
-        st.set(b, regs::V, v13, None);
+        st.set(b, regs::V, v[13], None);
     }
     Ok(())
 }
@@ -807,23 +753,24 @@ pub(super) fn FCMPE_H_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMPE_SZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 10];
     const ENC: Encoding = Encoding::FCMPE_SZ_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 5) & 0x1f;
     let s2: i128 = s1 as i128;
-    let v3 = st.v_read(b, s2 as u32, 32);
-    let v4 = b.konst(Width::new(32), 0x0);
+    v[3] = st.v_read(b, s2 as u32, 32);
+    v[4] = b.konst(Width::new(32), 0x0);
     st.assume_default_fpcr();
-    let v5 = rt::Fp::new(32).compare(b, v3, v4, true);
-    let v6 = b.extract(v5, 3, Width::new(1));
-    st.set(b, regs::N, v6, None);
-    let v7 = b.extract(v5, 2, Width::new(1));
-    st.set(b, regs::Z, v7, None);
-    let v8 = b.extract(v5, 1, Width::new(1));
-    st.set(b, regs::C, v8, None);
-    let v9 = b.extract(v5, 0, Width::new(1));
-    st.set(b, regs::V, v9, None);
+    v[5] = rt::Fp::new(32).compare(b, v[3], v[4], true);
+    v[6] = b.extract(v[5], 3, Width::new(1));
+    st.set(b, regs::N, v[6], None);
+    v[7] = b.extract(v[5], 2, Width::new(1));
+    st.set(b, regs::Z, v[7], None);
+    v[8] = b.extract(v[5], 1, Width::new(1));
+    st.set(b, regs::C, v[8], None);
+    v[9] = b.extract(v[5], 0, Width::new(1));
+    st.set(b, regs::V, v[9], None);
     Ok(())
 }
 
@@ -831,6 +778,7 @@ pub(super) fn FCMPE_SZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMPE_S_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCMPE_S_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -838,18 +786,18 @@ pub(super) fn FCMPE_S_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 16) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s3 as u32, 32);
-    let v6 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s3 as u32, 32);
+    v[6] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v7 = rt::Fp::new(32).compare(b, v5, v6, true);
-    let v8 = b.extract(v7, 3, Width::new(1));
-    st.set(b, regs::N, v8, None);
-    let v9 = b.extract(v7, 2, Width::new(1));
-    st.set(b, regs::Z, v9, None);
-    let v10 = b.extract(v7, 1, Width::new(1));
-    st.set(b, regs::C, v10, None);
-    let v11 = b.extract(v7, 0, Width::new(1));
-    st.set(b, regs::V, v11, None);
+    v[7] = rt::Fp::new(32).compare(b, v[5], v[6], true);
+    v[8] = b.extract(v[7], 3, Width::new(1));
+    st.set(b, regs::N, v[8], None);
+    v[9] = b.extract(v[7], 2, Width::new(1));
+    st.set(b, regs::Z, v[9], None);
+    v[10] = b.extract(v[7], 1, Width::new(1));
+    st.set(b, regs::C, v[10], None);
+    v[11] = b.extract(v[7], 0, Width::new(1));
+    st.set(b, regs::V, v[11], None);
     Ok(())
 }
 
@@ -857,23 +805,24 @@ pub(super) fn FCMPE_S_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMP_DZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 10];
     const ENC: Encoding = Encoding::FCMP_DZ_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 5) & 0x1f;
     let s2: i128 = s1 as i128;
-    let v3 = st.v_read(b, s2 as u32, 64);
-    let v4 = b.konst(Width::new(64), 0x0);
+    v[3] = st.v_read(b, s2 as u32, 64);
+    v[4] = b.konst(Width::new(64), 0x0);
     st.assume_default_fpcr();
-    let v5 = rt::Fp::new(64).compare(b, v3, v4, false);
-    let v6 = b.extract(v5, 3, Width::new(1));
-    st.set(b, regs::N, v6, None);
-    let v7 = b.extract(v5, 2, Width::new(1));
-    st.set(b, regs::Z, v7, None);
-    let v8 = b.extract(v5, 1, Width::new(1));
-    st.set(b, regs::C, v8, None);
-    let v9 = b.extract(v5, 0, Width::new(1));
-    st.set(b, regs::V, v9, None);
+    v[5] = rt::Fp::new(64).compare(b, v[3], v[4], false);
+    v[6] = b.extract(v[5], 3, Width::new(1));
+    st.set(b, regs::N, v[6], None);
+    v[7] = b.extract(v[5], 2, Width::new(1));
+    st.set(b, regs::Z, v[7], None);
+    v[8] = b.extract(v[5], 1, Width::new(1));
+    st.set(b, regs::C, v[8], None);
+    v[9] = b.extract(v[5], 0, Width::new(1));
+    st.set(b, regs::V, v[9], None);
     Ok(())
 }
 
@@ -881,6 +830,7 @@ pub(super) fn FCMP_DZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMP_D_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCMP_D_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -888,18 +838,18 @@ pub(super) fn FCMP_D_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 16) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s3 as u32, 64);
-    let v6 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s3 as u32, 64);
+    v[6] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v7 = rt::Fp::new(64).compare(b, v5, v6, false);
-    let v8 = b.extract(v7, 3, Width::new(1));
-    st.set(b, regs::N, v8, None);
-    let v9 = b.extract(v7, 2, Width::new(1));
-    st.set(b, regs::Z, v9, None);
-    let v10 = b.extract(v7, 1, Width::new(1));
-    st.set(b, regs::C, v10, None);
-    let v11 = b.extract(v7, 0, Width::new(1));
-    st.set(b, regs::V, v11, None);
+    v[7] = rt::Fp::new(64).compare(b, v[5], v[6], false);
+    v[8] = b.extract(v[7], 3, Width::new(1));
+    st.set(b, regs::N, v[8], None);
+    v[9] = b.extract(v[7], 2, Width::new(1));
+    st.set(b, regs::Z, v[9], None);
+    v[10] = b.extract(v[7], 1, Width::new(1));
+    st.set(b, regs::C, v[10], None);
+    v[11] = b.extract(v[7], 0, Width::new(1));
+    st.set(b, regs::V, v[11], None);
     Ok(())
 }
 
@@ -907,6 +857,7 @@ pub(super) fn FCMP_D_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMP_HZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCMP_HZ_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -917,25 +868,25 @@ pub(super) fn FCMP_HZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
     if s4 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v5 = st.v_read(b, s2 as u32, 16);
-    let v6 = b.konst(Width::new(16), 0x0);
+    v[5] = st.v_read(b, s2 as u32, 16);
+    v[6] = b.konst(Width::new(16), 0x0);
     st.assume_default_fpcr();
-    let v7 = rt::Fp::new(16).compare(b, v5, v6, false);
-    let v8 = b.extract(v7, 3, Width::new(1));
+    v[7] = rt::Fp::new(16).compare(b, v[5], v[6], false);
+    v[8] = b.extract(v[7], 3, Width::new(1));
     if s3 {
-        st.set(b, regs::N, v8, None);
+        st.set(b, regs::N, v[8], None);
     }
-    let v9 = b.extract(v7, 2, Width::new(1));
+    v[9] = b.extract(v[7], 2, Width::new(1));
     if s3 {
-        st.set(b, regs::Z, v9, None);
+        st.set(b, regs::Z, v[9], None);
     }
-    let v10 = b.extract(v7, 1, Width::new(1));
+    v[10] = b.extract(v[7], 1, Width::new(1));
     if s3 {
-        st.set(b, regs::C, v10, None);
+        st.set(b, regs::C, v[10], None);
     }
-    let v11 = b.extract(v7, 0, Width::new(1));
+    v[11] = b.extract(v[7], 0, Width::new(1));
     if s3 {
-        st.set(b, regs::V, v11, None);
+        st.set(b, regs::V, v[11], None);
     }
     Ok(())
 }
@@ -944,6 +895,7 @@ pub(super) fn FCMP_HZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FEAT, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMP_H_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FCMP_H_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -956,25 +908,25 @@ pub(super) fn FCMP_H_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s3 as u32, 16);
-    let v8 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s3 as u32, 16);
+    v[8] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(16).compare(b, v7, v8, false);
-    let v10 = b.extract(v9, 3, Width::new(1));
+    v[9] = rt::Fp::new(16).compare(b, v[7], v[8], false);
+    v[10] = b.extract(v[9], 3, Width::new(1));
     if s5 {
-        st.set(b, regs::N, v10, None);
+        st.set(b, regs::N, v[10], None);
     }
-    let v11 = b.extract(v9, 2, Width::new(1));
+    v[11] = b.extract(v[9], 2, Width::new(1));
     if s5 {
-        st.set(b, regs::Z, v11, None);
+        st.set(b, regs::Z, v[11], None);
     }
-    let v12 = b.extract(v9, 1, Width::new(1));
+    v[12] = b.extract(v[9], 1, Width::new(1));
     if s5 {
-        st.set(b, regs::C, v12, None);
+        st.set(b, regs::C, v[12], None);
     }
-    let v13 = b.extract(v9, 0, Width::new(1));
+    v[13] = b.extract(v[9], 0, Width::new(1));
     if s5 {
-        st.set(b, regs::V, v13, None);
+        st.set(b, regs::V, v[13], None);
     }
     Ok(())
 }
@@ -983,23 +935,24 @@ pub(super) fn FCMP_H_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMP_SZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 10];
     const ENC: Encoding = Encoding::FCMP_SZ_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 5) & 0x1f;
     let s2: i128 = s1 as i128;
-    let v3 = st.v_read(b, s2 as u32, 32);
-    let v4 = b.konst(Width::new(32), 0x0);
+    v[3] = st.v_read(b, s2 as u32, 32);
+    v[4] = b.konst(Width::new(32), 0x0);
     st.assume_default_fpcr();
-    let v5 = rt::Fp::new(32).compare(b, v3, v4, false);
-    let v6 = b.extract(v5, 3, Width::new(1));
-    st.set(b, regs::N, v6, None);
-    let v7 = b.extract(v5, 2, Width::new(1));
-    st.set(b, regs::Z, v7, None);
-    let v8 = b.extract(v5, 1, Width::new(1));
-    st.set(b, regs::C, v8, None);
-    let v9 = b.extract(v5, 0, Width::new(1));
-    st.set(b, regs::V, v9, None);
+    v[5] = rt::Fp::new(32).compare(b, v[3], v[4], false);
+    v[6] = b.extract(v[5], 3, Width::new(1));
+    st.set(b, regs::N, v[6], None);
+    v[7] = b.extract(v[5], 2, Width::new(1));
+    st.set(b, regs::Z, v[7], None);
+    v[8] = b.extract(v[5], 1, Width::new(1));
+    st.set(b, regs::C, v[8], None);
+    v[9] = b.extract(v[5], 0, Width::new(1));
+    st.set(b, regs::V, v[9], None);
     Ok(())
 }
 
@@ -1007,6 +960,7 @@ pub(super) fn FCMP_SZ_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPCompare, PSTATE.NZCV, V_read.
 pub(super) fn FCMP_S_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCMP_S_floatcmp;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1014,18 +968,18 @@ pub(super) fn FCMP_S_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 16) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s3 as u32, 32);
-    let v6 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s3 as u32, 32);
+    v[6] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v7 = rt::Fp::new(32).compare(b, v5, v6, false);
-    let v8 = b.extract(v7, 3, Width::new(1));
-    st.set(b, regs::N, v8, None);
-    let v9 = b.extract(v7, 2, Width::new(1));
-    st.set(b, regs::Z, v9, None);
-    let v10 = b.extract(v7, 1, Width::new(1));
-    st.set(b, regs::C, v10, None);
-    let v11 = b.extract(v7, 0, Width::new(1));
-    st.set(b, regs::V, v11, None);
+    v[7] = rt::Fp::new(32).compare(b, v[5], v[6], false);
+    v[8] = b.extract(v[7], 3, Width::new(1));
+    st.set(b, regs::N, v[8], None);
+    v[9] = b.extract(v[7], 2, Width::new(1));
+    st.set(b, regs::Z, v[9], None);
+    v[10] = b.extract(v[7], 1, Width::new(1));
+    st.set(b, regs::C, v[10], None);
+    v[11] = b.extract(v[7], 0, Width::new(1));
+    st.set(b, regs::V, v[11], None);
     Ok(())
 }
 
@@ -1033,6 +987,7 @@ pub(super) fn FCMP_S_floatcmp(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, PSTATE.NZCV, V_read, V_set.
 pub(super) fn FCSEL_D_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 96];
     const ENC: Encoding = Encoding::FCSEL_D_floatsel;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1045,59 +1000,49 @@ pub(super) fn FCSEL_D_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s7: i128 = s4 as i128;
     let s8: u128 = (s3 >> 1) & 0x7;
     let s9: bool = s8 == 0x0u128;
-    let v10 = st.get(b, regs::Z);
-    let v11 = b.konst(Width::new(1), 0x1);
-    let v12 = b.cmp(CmpOp::Eq, v10, v11);
+    v[10] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T22);
     let s14: bool = s8 == 0x1u128;
-    let v16 = st.get(b, regs::C);
-    let v17 = b.konst(Width::new(1), 0x1);
-    let v18 = b.cmp(CmpOp::Eq, v16, v17);
+    v[16] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T23);
     let s21: bool = s8 == 0x2u128;
-    let v23 = st.get(b, regs::N);
-    let v24 = b.konst(Width::new(1), 0x1);
-    let v25 = b.cmp(CmpOp::Eq, v23, v24);
+    v[23] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T24);
     let s28: bool = s8 == 0x3u128;
-    let v30 = st.get(b, regs::V);
-    let v31 = b.konst(Width::new(1), 0x1);
-    let v32 = b.cmp(CmpOp::Eq, v30, v31);
+    v[30] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T25);
     let s35: bool = s8 == 0x4u128;
-    let v37 = st.get(b, regs::C);
-    let v38 = b.konst(Width::new(1), 0x1);
-    let v39 = b.cmp(CmpOp::Eq, v37, v38);
-    let v40 = st.get(b, regs::Z);
-    let v41 = b.konst(Width::new(1), 0x0);
-    let v42 = b.cmp(CmpOp::Eq, v40, v41);
-    let v43 = b.and(v39, v42);
+    v[37] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T26);
+    v[40] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T27);
     let s46: bool = s8 == 0x5u128;
-    let v48 = st.get(b, regs::N);
-    let v49 = st.get(b, regs::V);
-    let v50 = b.cmp(CmpOp::Eq, v48, v49);
+    v[48] = st.get(b, regs::N);
+    v[49] = st.get(b, regs::V);
+    v[50] = b.cmp(CmpOp::Eq, v[48], v[49]);
     let s53: bool = s8 == 0x6u128;
-    let v55 = st.get(b, regs::N);
-    let v56 = st.get(b, regs::V);
-    let v57 = b.cmp(CmpOp::Eq, v55, v56);
-    let v58 = st.get(b, regs::Z);
-    let v59 = b.konst(Width::new(1), 0x0);
-    let v60 = b.cmp(CmpOp::Eq, v58, v59);
-    let v61 = b.and(v57, v60);
-    let v68 = b.konst(Width::new(1), 1);
-    let v69 = if s53 { v61 } else { v68 };
-    let v71 = if s46 { v50 } else { v69 };
-    let v73 = if s35 { v43 } else { v71 };
-    let v75 = if s28 { v32 } else { v73 };
-    let v77 = if s21 { v25 } else { v75 };
-    let v79 = if s14 { v18 } else { v77 };
-    let v81 = if s9 { v12 } else { v79 };
+    v[55] = st.get(b, regs::N);
+    v[56] = st.get(b, regs::V);
+    v[57] = b.cmp(CmpOp::Eq, v[55], v[56]);
+    v[58] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T28);
+    v[69] = if s53 { v[61] } else { v[68] };
+    v[71] = if s46 { v[50] } else { v[69] };
+    v[73] = if s35 { v[43] } else { v[71] };
+    v[75] = if s28 { v[32] } else { v[73] };
+    v[77] = if s21 { v[25] } else { v[75] };
+    v[79] = if s14 { v[18] } else { v[77] };
+    v[81] = if s9 { v[12] } else { v[79] };
     let s83: u128 = (s3 >> 0) & 0x1;
     let s84: bool = s83 == 0x1u128;
     let s85: bool = s3 != 0xfu128;
     let s86: bool = s84 && s85;
-    let v88 = b.not(v81);
-    let v91 = if s86 { v88 } else { v81 };
-    let v92 = st.v_read(b, s6 as u32, 64);
-    let v94 = st.v_read(b, s7 as u32, 64);
-    let v95 = b.select(v91, v92, v94);
-    st.v_set(b, s5 as u32, v95, None);
+    v[88] = b.not(v[81]);
+    v[91] = if s86 { v[88] } else { v[81] };
+    v[92] = st.v_read(b, s6 as u32, 64);
+    v[94] = st.v_read(b, s7 as u32, 64);
+    v[95] = b.select(v[91], v[92], v[94]);
+    st.v_set(b, s5 as u32, v[95], None);
     Ok(())
 }
 
@@ -1105,6 +1050,7 @@ pub(super) fn FCSEL_D_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FEAT, PSTATE.NZCV, V_read, V_set.
 pub(super) fn FCSEL_H_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 100];
     const ENC: Encoding = Encoding::FCSEL_H_floatsel;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1122,60 +1068,50 @@ pub(super) fn FCSEL_H_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     }
     let s10: u128 = (s3 >> 1) & 0x7;
     let s11: bool = s10 == 0x0u128;
-    let v13 = st.get(b, regs::Z);
-    let v14 = b.konst(Width::new(1), 0x1);
-    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    v[13] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T29);
     let s18: bool = s10 == 0x1u128;
-    let v20 = st.get(b, regs::C);
-    let v21 = b.konst(Width::new(1), 0x1);
-    let v22 = b.cmp(CmpOp::Eq, v20, v21);
+    v[20] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T30);
     let s25: bool = s10 == 0x2u128;
-    let v27 = st.get(b, regs::N);
-    let v28 = b.konst(Width::new(1), 0x1);
-    let v29 = b.cmp(CmpOp::Eq, v27, v28);
+    v[27] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T31);
     let s32: bool = s10 == 0x3u128;
-    let v34 = st.get(b, regs::V);
-    let v35 = b.konst(Width::new(1), 0x1);
-    let v36 = b.cmp(CmpOp::Eq, v34, v35);
+    v[34] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T32);
     let s39: bool = s10 == 0x4u128;
-    let v41 = st.get(b, regs::C);
-    let v42 = b.konst(Width::new(1), 0x1);
-    let v43 = b.cmp(CmpOp::Eq, v41, v42);
-    let v44 = st.get(b, regs::Z);
-    let v45 = b.konst(Width::new(1), 0x0);
-    let v46 = b.cmp(CmpOp::Eq, v44, v45);
-    let v47 = b.and(v43, v46);
+    v[41] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T33);
+    v[44] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T34);
     let s50: bool = s10 == 0x5u128;
-    let v52 = st.get(b, regs::N);
-    let v53 = st.get(b, regs::V);
-    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    v[52] = st.get(b, regs::N);
+    v[53] = st.get(b, regs::V);
+    v[54] = b.cmp(CmpOp::Eq, v[52], v[53]);
     let s57: bool = s10 == 0x6u128;
-    let v59 = st.get(b, regs::N);
-    let v60 = st.get(b, regs::V);
-    let v61 = b.cmp(CmpOp::Eq, v59, v60);
-    let v62 = st.get(b, regs::Z);
-    let v63 = b.konst(Width::new(1), 0x0);
-    let v64 = b.cmp(CmpOp::Eq, v62, v63);
-    let v65 = b.and(v61, v64);
-    let v72 = b.konst(Width::new(1), 1);
-    let v73 = if s57 { v65 } else { v72 };
-    let v75 = if s50 { v54 } else { v73 };
-    let v77 = if s39 { v47 } else { v75 };
-    let v79 = if s32 { v36 } else { v77 };
-    let v81 = if s25 { v29 } else { v79 };
-    let v83 = if s18 { v22 } else { v81 };
-    let v85 = if s11 { v15 } else { v83 };
+    v[59] = st.get(b, regs::N);
+    v[60] = st.get(b, regs::V);
+    v[61] = b.cmp(CmpOp::Eq, v[59], v[60]);
+    v[62] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T35);
+    v[73] = if s57 { v[65] } else { v[72] };
+    v[75] = if s50 { v[54] } else { v[73] };
+    v[77] = if s39 { v[47] } else { v[75] };
+    v[79] = if s32 { v[36] } else { v[77] };
+    v[81] = if s25 { v[29] } else { v[79] };
+    v[83] = if s18 { v[22] } else { v[81] };
+    v[85] = if s11 { v[15] } else { v[83] };
     let s87: u128 = (s3 >> 0) & 0x1;
     let s88: bool = s87 == 0x1u128;
     let s89: bool = s3 != 0xfu128;
     let s90: bool = s88 && s89;
-    let v92 = b.not(v85);
-    let v95 = if s90 { v92 } else { v85 };
-    let v96 = st.v_read(b, s6 as u32, 16);
-    let v98 = st.v_read(b, s7 as u32, 16);
-    let v99 = b.select(v95, v96, v98);
+    v[92] = b.not(v[85]);
+    v[95] = if s90 { v[92] } else { v[85] };
+    v[96] = st.v_read(b, s6 as u32, 16);
+    v[98] = st.v_read(b, s7 as u32, 16);
+    v[99] = b.select(v[95], v[96], v[98]);
     if s8 {
-        st.v_set(b, s5 as u32, v99, None);
+        st.v_set(b, s5 as u32, v[99], None);
     }
     Ok(())
 }
@@ -1184,6 +1120,7 @@ pub(super) fn FCSEL_H_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, PSTATE.NZCV, V_read, V_set.
 pub(super) fn FCSEL_S_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 96];
     const ENC: Encoding = Encoding::FCSEL_S_floatsel;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1196,59 +1133,49 @@ pub(super) fn FCSEL_S_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s7: i128 = s4 as i128;
     let s8: u128 = (s3 >> 1) & 0x7;
     let s9: bool = s8 == 0x0u128;
-    let v10 = st.get(b, regs::Z);
-    let v11 = b.konst(Width::new(1), 0x1);
-    let v12 = b.cmp(CmpOp::Eq, v10, v11);
+    v[10] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T22);
     let s14: bool = s8 == 0x1u128;
-    let v16 = st.get(b, regs::C);
-    let v17 = b.konst(Width::new(1), 0x1);
-    let v18 = b.cmp(CmpOp::Eq, v16, v17);
+    v[16] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T23);
     let s21: bool = s8 == 0x2u128;
-    let v23 = st.get(b, regs::N);
-    let v24 = b.konst(Width::new(1), 0x1);
-    let v25 = b.cmp(CmpOp::Eq, v23, v24);
+    v[23] = st.get(b, regs::N);
+    tab::run(b, &mut v, &T24);
     let s28: bool = s8 == 0x3u128;
-    let v30 = st.get(b, regs::V);
-    let v31 = b.konst(Width::new(1), 0x1);
-    let v32 = b.cmp(CmpOp::Eq, v30, v31);
+    v[30] = st.get(b, regs::V);
+    tab::run(b, &mut v, &T25);
     let s35: bool = s8 == 0x4u128;
-    let v37 = st.get(b, regs::C);
-    let v38 = b.konst(Width::new(1), 0x1);
-    let v39 = b.cmp(CmpOp::Eq, v37, v38);
-    let v40 = st.get(b, regs::Z);
-    let v41 = b.konst(Width::new(1), 0x0);
-    let v42 = b.cmp(CmpOp::Eq, v40, v41);
-    let v43 = b.and(v39, v42);
+    v[37] = st.get(b, regs::C);
+    tab::run(b, &mut v, &T26);
+    v[40] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T27);
     let s46: bool = s8 == 0x5u128;
-    let v48 = st.get(b, regs::N);
-    let v49 = st.get(b, regs::V);
-    let v50 = b.cmp(CmpOp::Eq, v48, v49);
+    v[48] = st.get(b, regs::N);
+    v[49] = st.get(b, regs::V);
+    v[50] = b.cmp(CmpOp::Eq, v[48], v[49]);
     let s53: bool = s8 == 0x6u128;
-    let v55 = st.get(b, regs::N);
-    let v56 = st.get(b, regs::V);
-    let v57 = b.cmp(CmpOp::Eq, v55, v56);
-    let v58 = st.get(b, regs::Z);
-    let v59 = b.konst(Width::new(1), 0x0);
-    let v60 = b.cmp(CmpOp::Eq, v58, v59);
-    let v61 = b.and(v57, v60);
-    let v68 = b.konst(Width::new(1), 1);
-    let v69 = if s53 { v61 } else { v68 };
-    let v71 = if s46 { v50 } else { v69 };
-    let v73 = if s35 { v43 } else { v71 };
-    let v75 = if s28 { v32 } else { v73 };
-    let v77 = if s21 { v25 } else { v75 };
-    let v79 = if s14 { v18 } else { v77 };
-    let v81 = if s9 { v12 } else { v79 };
+    v[55] = st.get(b, regs::N);
+    v[56] = st.get(b, regs::V);
+    v[57] = b.cmp(CmpOp::Eq, v[55], v[56]);
+    v[58] = st.get(b, regs::Z);
+    tab::run(b, &mut v, &T28);
+    v[69] = if s53 { v[61] } else { v[68] };
+    v[71] = if s46 { v[50] } else { v[69] };
+    v[73] = if s35 { v[43] } else { v[71] };
+    v[75] = if s28 { v[32] } else { v[73] };
+    v[77] = if s21 { v[25] } else { v[75] };
+    v[79] = if s14 { v[18] } else { v[77] };
+    v[81] = if s9 { v[12] } else { v[79] };
     let s83: u128 = (s3 >> 0) & 0x1;
     let s84: bool = s83 == 0x1u128;
     let s85: bool = s3 != 0xfu128;
     let s86: bool = s84 && s85;
-    let v88 = b.not(v81);
-    let v91 = if s86 { v88 } else { v81 };
-    let v92 = st.v_read(b, s6 as u32, 32);
-    let v94 = st.v_read(b, s7 as u32, 32);
-    let v95 = b.select(v91, v92, v94);
-    st.v_set(b, s5 as u32, v95, None);
+    v[88] = b.not(v[81]);
+    v[91] = if s86 { v[88] } else { v[81] };
+    v[92] = st.v_read(b, s6 as u32, 32);
+    v[94] = st.v_read(b, s7 as u32, 32);
+    v[95] = b.select(v[91], v[92], v[94]);
+    st.v_set(b, s5 as u32, v[95], None);
     Ok(())
 }
 
@@ -1260,6 +1187,7 @@ pub(super) fn FCVTAS_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAS_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1267,10 +1195,10 @@ pub(super) fn FCVTAS_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::TiesAway, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::TiesAway, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1282,6 +1210,7 @@ pub(super) fn FCVTAS_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTAS_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1294,12 +1223,12 @@ pub(super) fn FCVTAS_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::TiesAway, 32);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::TiesAway, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1312,6 +1241,7 @@ pub(super) fn FCVTAS_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAS_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1319,10 +1249,10 @@ pub(super) fn FCVTAS_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::TiesAway, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::TiesAway, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1334,6 +1264,7 @@ pub(super) fn FCVTAS_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAS_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1341,10 +1272,10 @@ pub(super) fn FCVTAS_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::TiesAway, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::TiesAway, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1356,6 +1287,7 @@ pub(super) fn FCVTAS_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTAS_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1368,12 +1300,12 @@ pub(super) fn FCVTAS_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::TiesAway, 64);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::TiesAway, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1386,6 +1318,7 @@ pub(super) fn FCVTAS_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAS_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1393,10 +1326,10 @@ pub(super) fn FCVTAS_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::TiesAway, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::TiesAway, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1408,6 +1341,7 @@ pub(super) fn FCVTAU_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAU_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1415,10 +1349,10 @@ pub(super) fn FCVTAU_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::TiesAway, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::TiesAway, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1430,6 +1364,7 @@ pub(super) fn FCVTAU_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTAU_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1442,12 +1377,12 @@ pub(super) fn FCVTAU_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::TiesAway, 32);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::TiesAway, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1460,6 +1395,7 @@ pub(super) fn FCVTAU_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAU_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1467,10 +1403,10 @@ pub(super) fn FCVTAU_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::TiesAway, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::TiesAway, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1482,6 +1418,7 @@ pub(super) fn FCVTAU_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAU_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1489,10 +1426,10 @@ pub(super) fn FCVTAU_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::TiesAway, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::TiesAway, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1504,6 +1441,7 @@ pub(super) fn FCVTAU_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTAU_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1516,12 +1454,12 @@ pub(super) fn FCVTAU_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::TiesAway, 64);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::TiesAway, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1534,6 +1472,7 @@ pub(super) fn FCVTAU_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTAU_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1541,10 +1480,10 @@ pub(super) fn FCVTAU_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::TiesAway, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::TiesAway, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1556,6 +1495,7 @@ pub(super) fn FCVTMS_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMS_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1563,10 +1503,10 @@ pub(super) fn FCVTMS_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::Floor, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::Floor, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1578,6 +1518,7 @@ pub(super) fn FCVTMS_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTMS_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1590,12 +1531,12 @@ pub(super) fn FCVTMS_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::Floor, 32);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::Floor, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1608,6 +1549,7 @@ pub(super) fn FCVTMS_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMS_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1615,10 +1557,10 @@ pub(super) fn FCVTMS_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::Floor, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::Floor, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1630,6 +1572,7 @@ pub(super) fn FCVTMS_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMS_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1637,10 +1580,10 @@ pub(super) fn FCVTMS_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::Floor, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::Floor, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1652,6 +1595,7 @@ pub(super) fn FCVTMS_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTMS_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1664,12 +1608,12 @@ pub(super) fn FCVTMS_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::Floor, 64);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::Floor, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1682,6 +1626,7 @@ pub(super) fn FCVTMS_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMS_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1689,10 +1634,10 @@ pub(super) fn FCVTMS_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::Floor, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::Floor, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1704,6 +1649,7 @@ pub(super) fn FCVTMU_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMU_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1711,10 +1657,10 @@ pub(super) fn FCVTMU_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::Floor, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::Floor, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1726,6 +1672,7 @@ pub(super) fn FCVTMU_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTMU_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1738,12 +1685,12 @@ pub(super) fn FCVTMU_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::Floor, 32);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::Floor, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1756,6 +1703,7 @@ pub(super) fn FCVTMU_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMU_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1763,10 +1711,10 @@ pub(super) fn FCVTMU_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::Floor, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::Floor, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1778,6 +1726,7 @@ pub(super) fn FCVTMU_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMU_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1785,10 +1734,10 @@ pub(super) fn FCVTMU_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::Floor, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::Floor, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1800,6 +1749,7 @@ pub(super) fn FCVTMU_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTMU_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1812,12 +1762,12 @@ pub(super) fn FCVTMU_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::Floor, 64);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::Floor, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1830,6 +1780,7 @@ pub(super) fn FCVTMU_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTMU_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1837,10 +1788,10 @@ pub(super) fn FCVTMU_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::Floor, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::Floor, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1852,6 +1803,7 @@ pub(super) fn FCVTNS_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNS_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1859,10 +1811,10 @@ pub(super) fn FCVTNS_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::TiesEven, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::TiesEven, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1874,6 +1826,7 @@ pub(super) fn FCVTNS_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTNS_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1886,12 +1839,12 @@ pub(super) fn FCVTNS_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::TiesEven, 32);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::TiesEven, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1904,6 +1857,7 @@ pub(super) fn FCVTNS_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNS_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1911,10 +1865,10 @@ pub(super) fn FCVTNS_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::TiesEven, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::TiesEven, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1926,6 +1880,7 @@ pub(super) fn FCVTNS_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNS_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1933,10 +1888,10 @@ pub(super) fn FCVTNS_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::TiesEven, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::TiesEven, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -1948,6 +1903,7 @@ pub(super) fn FCVTNS_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTNS_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1960,12 +1916,12 @@ pub(super) fn FCVTNS_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::TiesEven, 64);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::TiesEven, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -1978,6 +1934,7 @@ pub(super) fn FCVTNS_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNS_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1985,10 +1942,10 @@ pub(super) fn FCVTNS_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::TiesEven, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::TiesEven, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2000,6 +1957,7 @@ pub(super) fn FCVTNU_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNU_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2007,10 +1965,10 @@ pub(super) fn FCVTNU_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::TiesEven, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::TiesEven, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2022,6 +1980,7 @@ pub(super) fn FCVTNU_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTNU_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2034,12 +1993,12 @@ pub(super) fn FCVTNU_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::TiesEven, 32);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::TiesEven, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -2052,6 +2011,7 @@ pub(super) fn FCVTNU_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNU_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2059,10 +2019,10 @@ pub(super) fn FCVTNU_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::TiesEven, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::TiesEven, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2074,6 +2034,7 @@ pub(super) fn FCVTNU_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNU_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2081,10 +2042,10 @@ pub(super) fn FCVTNU_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::TiesEven, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::TiesEven, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2096,6 +2057,7 @@ pub(super) fn FCVTNU_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTNU_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2108,12 +2070,12 @@ pub(super) fn FCVTNU_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::TiesEven, 64);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::TiesEven, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -2126,6 +2088,7 @@ pub(super) fn FCVTNU_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTNU_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2133,10 +2096,10 @@ pub(super) fn FCVTNU_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::TiesEven, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::TiesEven, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2148,6 +2111,7 @@ pub(super) fn FCVTPS_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPS_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2155,10 +2119,10 @@ pub(super) fn FCVTPS_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::Ceil, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::Ceil, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2170,6 +2134,7 @@ pub(super) fn FCVTPS_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTPS_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2182,12 +2147,12 @@ pub(super) fn FCVTPS_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::Ceil, 32);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::Ceil, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -2200,6 +2165,7 @@ pub(super) fn FCVTPS_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPS_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2207,10 +2173,10 @@ pub(super) fn FCVTPS_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::Ceil, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::Ceil, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2222,6 +2188,7 @@ pub(super) fn FCVTPS_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPS_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2229,10 +2196,10 @@ pub(super) fn FCVTPS_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::Ceil, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::Ceil, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2244,6 +2211,7 @@ pub(super) fn FCVTPS_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTPS_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2256,12 +2224,12 @@ pub(super) fn FCVTPS_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::Ceil, 64);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::Ceil, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -2274,6 +2242,7 @@ pub(super) fn FCVTPS_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPS_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2281,10 +2250,10 @@ pub(super) fn FCVTPS_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::Ceil, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::Ceil, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2296,6 +2265,7 @@ pub(super) fn FCVTPU_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPU_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2303,10 +2273,10 @@ pub(super) fn FCVTPU_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::Ceil, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::Ceil, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2318,6 +2288,7 @@ pub(super) fn FCVTPU_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTPU_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2330,12 +2301,12 @@ pub(super) fn FCVTPU_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::Ceil, 32);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::Ceil, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -2348,6 +2319,7 @@ pub(super) fn FCVTPU_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPU_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2355,10 +2327,10 @@ pub(super) fn FCVTPU_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::Ceil, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::Ceil, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2370,6 +2342,7 @@ pub(super) fn FCVTPU_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPU_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2377,10 +2350,10 @@ pub(super) fn FCVTPU_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::Ceil, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::Ceil, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2392,6 +2365,7 @@ pub(super) fn FCVTPU_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTPU_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2404,12 +2378,12 @@ pub(super) fn FCVTPU_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::Ceil, 64);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::Ceil, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -2422,6 +2396,7 @@ pub(super) fn FCVTPU_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTPU_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2429,10 +2404,10 @@ pub(super) fn FCVTPU_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::Ceil, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::Ceil, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2446,6 +2421,7 @@ pub(super) fn FCVTZS_32D_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_32D_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2583,10 +2559,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 32, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 32, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -2594,10 +2570,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 31, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 31, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -2605,10 +2581,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 30, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 30, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -2616,10 +2592,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 29, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 29, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -2627,10 +2603,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 28, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 28, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -2638,10 +2614,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 27, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 27, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -2649,10 +2625,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 26, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 26, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -2660,10 +2636,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 25, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 25, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -2671,10 +2647,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 24, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 24, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -2682,10 +2658,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 23, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 23, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -2693,10 +2669,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 22, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 22, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -2704,10 +2680,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 21, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 21, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -2715,10 +2691,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 20, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 20, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -2726,10 +2702,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 19, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 19, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -2737,10 +2713,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 18, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 18, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -2748,10 +2724,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 17, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 17, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -2759,10 +2735,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 16, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 16, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -2770,10 +2746,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 15, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 15, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -2781,10 +2757,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 14, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 14, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -2792,10 +2768,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 13, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 13, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -2803,10 +2779,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 12, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 12, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -2814,10 +2790,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 11, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 11, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -2825,10 +2801,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 10, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 10, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -2836,10 +2812,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 9, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 9, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -2847,10 +2823,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 8, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 8, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -2858,10 +2834,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 7, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 7, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -2869,10 +2845,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 6, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 6, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -2880,10 +2856,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 5, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 5, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -2891,10 +2867,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 4, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 4, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -2902,10 +2878,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 3, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 3, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -2913,10 +2889,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 2, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 2, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -2924,10 +2900,10 @@ pub(super) fn FCVTZS_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 1, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 1, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -2942,6 +2918,7 @@ pub(super) fn FCVTZS_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2949,10 +2926,10 @@ pub(super) fn FCVTZS_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::Zero, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::Zero, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -2966,6 +2943,7 @@ pub(super) fn FCVTZS_32H_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZS_32H_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3332,12 +3310,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 32, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 32, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3351,12 +3329,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 31, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 31, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3370,12 +3348,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 30, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 30, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3389,12 +3367,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 29, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 29, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3408,12 +3386,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 28, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 28, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3427,12 +3405,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 27, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 27, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3446,12 +3424,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 26, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 26, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3465,12 +3443,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 25, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 25, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3484,12 +3462,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 24, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 24, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3503,12 +3481,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 23, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 23, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3522,12 +3500,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 22, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 22, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3541,12 +3519,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 21, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 21, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3560,12 +3538,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 20, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 20, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3579,12 +3557,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 19, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 19, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3598,12 +3576,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 18, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 18, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3617,12 +3595,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 17, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 17, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3636,12 +3614,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 16, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 16, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3655,12 +3633,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 15, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 15, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3674,12 +3652,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 14, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 14, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3693,12 +3671,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 13, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 13, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3712,12 +3690,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 12, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 12, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3731,12 +3709,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 11, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 11, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3750,12 +3728,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 10, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 10, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3769,12 +3747,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 9, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 9, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3788,12 +3766,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 8, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 8, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3807,12 +3785,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 7, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 7, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3826,12 +3804,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 6, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 6, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3845,12 +3823,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 5, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 5, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3864,12 +3842,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 4, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 4, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3883,12 +3861,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 3, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 3, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3902,12 +3880,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 2, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 2, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3921,12 +3899,12 @@ pub(super) fn FCVTZS_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 1, true, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 1, true, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -3942,6 +3920,7 @@ pub(super) fn FCVTZS_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZS_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3954,12 +3933,12 @@ pub(super) fn FCVTZS_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::Zero, 32);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::Zero, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -3974,6 +3953,7 @@ pub(super) fn FCVTZS_32S_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_32S_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4111,10 +4091,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 32, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 32, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -4122,10 +4102,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 31, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 31, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -4133,10 +4113,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 30, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 30, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -4144,10 +4124,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 29, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 29, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -4155,10 +4135,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 28, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 28, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -4166,10 +4146,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 27, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 27, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -4177,10 +4157,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 26, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 26, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -4188,10 +4168,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 25, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 25, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -4199,10 +4179,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 24, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 24, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -4210,10 +4190,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 23, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 23, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -4221,10 +4201,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 22, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 22, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -4232,10 +4212,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 21, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 21, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -4243,10 +4223,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 20, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 20, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -4254,10 +4234,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 19, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 19, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -4265,10 +4245,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 18, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 18, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -4276,10 +4256,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 17, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 17, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -4287,10 +4267,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 16, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 16, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -4298,10 +4278,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 15, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 15, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -4309,10 +4289,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 14, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 14, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -4320,10 +4300,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 13, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 13, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -4331,10 +4311,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 12, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 12, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -4342,10 +4322,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 11, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 11, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -4353,10 +4333,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 10, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 10, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -4364,10 +4344,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 9, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 9, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -4375,10 +4355,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 8, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 8, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -4386,10 +4366,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 7, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 7, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -4397,10 +4377,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 6, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 6, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -4408,10 +4388,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 5, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 5, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -4419,10 +4399,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 4, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 4, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -4430,10 +4410,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 3, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 3, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -4441,10 +4421,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 2, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 2, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -4452,10 +4432,10 @@ pub(super) fn FCVTZS_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 1, true, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 1, true, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -4470,6 +4450,7 @@ pub(super) fn FCVTZS_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4477,10 +4458,10 @@ pub(super) fn FCVTZS_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::Zero, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::Zero, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -4494,6 +4475,7 @@ pub(super) fn FCVTZS_64D_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_64D_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4503,10 +4485,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 64, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 64, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -4514,10 +4496,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 63, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 63, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -4525,10 +4507,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 62, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 62, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -4536,10 +4518,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 61, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 61, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -4547,10 +4529,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 60, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 60, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -4558,10 +4540,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 59, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 59, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -4569,10 +4551,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 58, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 58, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -4580,10 +4562,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 57, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 57, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -4591,10 +4573,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 56, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 56, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -4602,10 +4584,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 55, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 55, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -4613,10 +4595,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 54, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 54, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -4624,10 +4606,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 53, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 53, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -4635,10 +4617,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 52, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 52, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -4646,10 +4628,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 51, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 51, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -4657,10 +4639,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 50, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 50, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -4668,10 +4650,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 49, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 49, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -4679,10 +4661,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 48, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 48, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -4690,10 +4672,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 47, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 47, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -4701,10 +4683,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 46, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 46, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -4712,10 +4694,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 45, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 45, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -4723,10 +4705,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 44, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 44, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -4734,10 +4716,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 43, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 43, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -4745,10 +4727,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 42, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 42, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -4756,10 +4738,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 41, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 41, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -4767,10 +4749,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 40, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 40, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -4778,10 +4760,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 39, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 39, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -4789,10 +4771,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 38, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 38, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -4800,10 +4782,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 37, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 37, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -4811,10 +4793,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 36, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 36, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -4822,10 +4804,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 35, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 35, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -4833,10 +4815,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 34, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 34, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -4844,10 +4826,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 33, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 33, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -4855,10 +4837,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 32, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 32, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -4866,10 +4848,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 31, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 31, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -4877,10 +4859,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 30, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 30, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -4888,10 +4870,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 29, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 29, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -4899,10 +4881,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 28, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 28, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -4910,10 +4892,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 27, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 27, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -4921,10 +4903,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 26, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 26, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -4932,10 +4914,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 25, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 25, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -4943,10 +4925,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 24, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 24, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -4954,10 +4936,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 23, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 23, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -4965,10 +4947,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 22, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 22, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -4976,10 +4958,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 21, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 21, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -4987,10 +4969,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 20, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 20, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -4998,10 +4980,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 19, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 19, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -5009,10 +4991,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 18, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 18, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -5020,10 +5002,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 17, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 17, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -5031,10 +5013,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 16, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 16, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -5042,10 +5024,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 15, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 15, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -5053,10 +5035,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 14, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 14, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -5064,10 +5046,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 13, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 13, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -5075,10 +5057,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 12, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 12, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -5086,10 +5068,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 11, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 11, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -5097,10 +5079,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 10, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 10, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -5108,10 +5090,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 9, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 9, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -5119,10 +5101,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 8, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 8, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -5130,10 +5112,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 7, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 7, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -5141,10 +5123,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 6, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 6, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -5152,10 +5134,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 5, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 5, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -5163,10 +5145,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 4, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 4, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -5174,10 +5156,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 3, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 3, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -5185,10 +5167,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 2, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 2, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -5196,10 +5178,10 @@ pub(super) fn FCVTZS_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 1, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 1, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -5214,6 +5196,7 @@ pub(super) fn FCVTZS_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5221,10 +5204,10 @@ pub(super) fn FCVTZS_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, true, FpRound::Zero, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, true, FpRound::Zero, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -5238,6 +5221,7 @@ pub(super) fn FCVTZS_64H_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZS_64H_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5252,12 +5236,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 64, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 64, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5271,12 +5255,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 63, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 63, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5290,12 +5274,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 62, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 62, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5309,12 +5293,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 61, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 61, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5328,12 +5312,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 60, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 60, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5347,12 +5331,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 59, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 59, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5366,12 +5350,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 58, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 58, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5385,12 +5369,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 57, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 57, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5404,12 +5388,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 56, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 56, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5423,12 +5407,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 55, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 55, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5442,12 +5426,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 54, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 54, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5461,12 +5445,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 53, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 53, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5480,12 +5464,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 52, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 52, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5499,12 +5483,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 51, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 51, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5518,12 +5502,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 50, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 50, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5537,12 +5521,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 49, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 49, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5556,12 +5540,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 48, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 48, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5575,12 +5559,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 47, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 47, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5594,12 +5578,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 46, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 46, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5613,12 +5597,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 45, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 45, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5632,12 +5616,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 44, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 44, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5651,12 +5635,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 43, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 43, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5670,12 +5654,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 42, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 42, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5689,12 +5673,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 41, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 41, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5708,12 +5692,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 40, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 40, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5727,12 +5711,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 39, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 39, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5746,12 +5730,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 38, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 38, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5765,12 +5749,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 37, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 37, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5784,12 +5768,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 36, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 36, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5803,12 +5787,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 35, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 35, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5822,12 +5806,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 34, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 34, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5841,12 +5825,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 33, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 33, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5860,12 +5844,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 32, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 32, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5879,12 +5863,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 31, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 31, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5898,12 +5882,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 30, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 30, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5917,12 +5901,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 29, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 29, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5936,12 +5920,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 28, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 28, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5955,12 +5939,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 27, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 27, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5974,12 +5958,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 26, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 26, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -5993,12 +5977,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 25, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 25, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6012,12 +5996,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 24, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 24, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6031,12 +6015,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 23, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 23, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6050,12 +6034,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 22, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 22, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6069,12 +6053,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 21, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 21, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6088,12 +6072,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 20, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 20, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6107,12 +6091,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 19, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 19, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6126,12 +6110,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 18, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 18, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6145,12 +6129,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 17, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 17, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6164,12 +6148,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 16, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 16, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6183,12 +6167,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 15, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 15, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6202,12 +6186,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 14, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 14, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6221,12 +6205,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 13, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 13, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6240,12 +6224,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 12, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 12, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6259,12 +6243,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 11, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 11, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6278,12 +6262,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 10, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 10, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6297,12 +6281,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 9, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 9, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6316,12 +6300,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 8, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 8, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6335,12 +6319,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 7, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 7, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6354,12 +6338,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 6, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 6, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6373,12 +6357,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 5, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 5, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6392,12 +6376,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 4, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 4, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6411,12 +6395,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 3, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 3, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6430,12 +6414,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 2, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 2, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6449,12 +6433,12 @@ pub(super) fn FCVTZS_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 1, true, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 1, true, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -6470,6 +6454,7 @@ pub(super) fn FCVTZS_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZS_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6482,12 +6467,12 @@ pub(super) fn FCVTZS_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, true, FpRound::Zero, 64);
+    v[8] = half::to_fixed(b, v[7], 0, true, FpRound::Zero, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -6502,6 +6487,7 @@ pub(super) fn FCVTZS_64S_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_64S_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6511,10 +6497,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 64, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 64, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -6522,10 +6508,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 63, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 63, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -6533,10 +6519,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 62, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 62, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -6544,10 +6530,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 61, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 61, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -6555,10 +6541,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 60, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 60, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -6566,10 +6552,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 59, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 59, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -6577,10 +6563,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 58, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 58, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -6588,10 +6574,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 57, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 57, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -6599,10 +6585,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 56, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 56, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -6610,10 +6596,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 55, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 55, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -6621,10 +6607,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 54, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 54, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -6632,10 +6618,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 53, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 53, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -6643,10 +6629,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 52, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 52, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -6654,10 +6640,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 51, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 51, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -6665,10 +6651,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 50, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 50, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -6676,10 +6662,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 49, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 49, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -6687,10 +6673,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 48, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 48, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -6698,10 +6684,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 47, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 47, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -6709,10 +6695,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 46, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 46, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -6720,10 +6706,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 45, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 45, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -6731,10 +6717,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 44, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 44, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -6742,10 +6728,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 43, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 43, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -6753,10 +6739,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 42, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 42, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -6764,10 +6750,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 41, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 41, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -6775,10 +6761,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 40, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 40, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -6786,10 +6772,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 39, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 39, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -6797,10 +6783,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 38, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 38, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -6808,10 +6794,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 37, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 37, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -6819,10 +6805,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 36, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 36, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -6830,10 +6816,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 35, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 35, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -6841,10 +6827,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 34, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 34, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -6852,10 +6838,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 33, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 33, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -6863,10 +6849,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 32, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 32, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -6874,10 +6860,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 31, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 31, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -6885,10 +6871,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 30, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 30, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -6896,10 +6882,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 29, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 29, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -6907,10 +6893,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 28, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 28, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -6918,10 +6904,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 27, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 27, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -6929,10 +6915,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 26, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 26, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -6940,10 +6926,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 25, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 25, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -6951,10 +6937,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 24, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 24, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -6962,10 +6948,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 23, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 23, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -6973,10 +6959,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 22, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 22, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -6984,10 +6970,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 21, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 21, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -6995,10 +6981,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 20, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 20, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -7006,10 +6992,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 19, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 19, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -7017,10 +7003,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 18, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 18, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -7028,10 +7014,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 17, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 17, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -7039,10 +7025,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 16, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 16, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -7050,10 +7036,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 15, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 15, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -7061,10 +7047,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 14, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 14, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -7072,10 +7058,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 13, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 13, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -7083,10 +7069,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 12, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 12, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -7094,10 +7080,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 11, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 11, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -7105,10 +7091,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 10, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 10, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -7116,10 +7102,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 9, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 9, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -7127,10 +7113,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 8, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 8, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -7138,10 +7124,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 7, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 7, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -7149,10 +7135,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 6, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 6, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -7160,10 +7146,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 5, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 5, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -7171,10 +7157,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 4, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 4, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -7182,10 +7168,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 3, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 3, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -7193,10 +7179,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 2, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 2, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -7204,10 +7190,10 @@ pub(super) fn FCVTZS_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 1, true, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 1, true, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -7222,6 +7208,7 @@ pub(super) fn FCVTZS_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZS_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7229,10 +7216,10 @@ pub(super) fn FCVTZS_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, true, FpRound::Zero, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, true, FpRound::Zero, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -7246,6 +7233,7 @@ pub(super) fn FCVTZU_32D_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_32D_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7383,10 +7371,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 32, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 32, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -7394,10 +7382,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 31, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 31, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -7405,10 +7393,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 30, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 30, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -7416,10 +7404,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 29, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 29, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -7427,10 +7415,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 28, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 28, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -7438,10 +7426,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 27, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 27, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -7449,10 +7437,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 26, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 26, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -7460,10 +7448,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 25, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 25, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -7471,10 +7459,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 24, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 24, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -7482,10 +7470,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 23, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 23, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -7493,10 +7481,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 22, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 22, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -7504,10 +7492,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 21, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 21, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -7515,10 +7503,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 20, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 20, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -7526,10 +7514,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 19, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 19, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -7537,10 +7525,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 18, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 18, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -7548,10 +7536,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 17, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 17, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -7559,10 +7547,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 16, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 16, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -7570,10 +7558,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 15, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 15, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -7581,10 +7569,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 14, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 14, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -7592,10 +7580,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 13, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 13, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -7603,10 +7591,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 12, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 12, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -7614,10 +7602,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 11, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 11, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -7625,10 +7613,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 10, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 10, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -7636,10 +7624,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 9, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 9, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -7647,10 +7635,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 8, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 8, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -7658,10 +7646,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 7, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 7, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -7669,10 +7657,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 6, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 6, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -7680,10 +7668,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 5, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 5, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -7691,10 +7679,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 4, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 4, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -7702,10 +7690,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 3, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 3, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -7713,10 +7701,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 2, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 2, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -7724,10 +7712,10 @@ pub(super) fn FCVTZU_32D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 1, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 1, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -7742,6 +7730,7 @@ pub(super) fn FCVTZU_32D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_32D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7749,10 +7738,10 @@ pub(super) fn FCVTZU_32D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::Zero, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::Zero, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -7766,6 +7755,7 @@ pub(super) fn FCVTZU_32H_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZU_32H_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8132,12 +8122,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 32, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 32, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8151,12 +8141,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 31, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 31, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8170,12 +8160,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 30, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 30, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8189,12 +8179,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 29, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 29, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8208,12 +8198,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 28, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 28, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8227,12 +8217,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 27, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 27, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8246,12 +8236,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 26, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 26, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8265,12 +8255,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 25, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 25, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8284,12 +8274,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 24, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 24, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8303,12 +8293,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 23, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 23, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8322,12 +8312,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 22, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 22, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8341,12 +8331,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 21, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 21, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8360,12 +8350,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 20, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 20, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8379,12 +8369,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 19, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 19, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8398,12 +8388,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 18, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 18, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8417,12 +8407,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 17, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 17, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8436,12 +8426,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 16, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 16, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8455,12 +8445,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 15, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 15, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8474,12 +8464,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 14, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 14, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8493,12 +8483,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 13, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 13, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8512,12 +8502,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 12, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 12, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8531,12 +8521,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 11, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 11, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8550,12 +8540,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 10, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 10, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8569,12 +8559,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 9, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 9, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8588,12 +8578,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 8, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 8, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8607,12 +8597,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 7, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 7, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8626,12 +8616,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 6, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 6, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8645,12 +8635,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 5, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 5, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8664,12 +8654,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 4, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 4, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8683,12 +8673,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 3, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 3, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8702,12 +8692,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 2, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 2, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8721,12 +8711,12 @@ pub(super) fn FCVTZU_32H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 1, false, FpRound::Zero, 32);
+            v[8] = half::to_fixed(b, v[7], 1, false, FpRound::Zero, 32);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -8742,6 +8732,7 @@ pub(super) fn FCVTZU_32H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZU_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8754,12 +8745,12 @@ pub(super) fn FCVTZU_32H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::Zero, 32);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::Zero, 32);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -8774,6 +8765,7 @@ pub(super) fn FCVTZU_32S_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_32S_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8911,10 +8903,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 32, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 32, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -8922,10 +8914,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 31, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 31, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -8933,10 +8925,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 30, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 30, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -8944,10 +8936,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 29, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 29, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -8955,10 +8947,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 28, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 28, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -8966,10 +8958,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 27, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 27, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -8977,10 +8969,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 26, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 26, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -8988,10 +8980,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 25, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 25, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -8999,10 +8991,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 24, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 24, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -9010,10 +9002,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 23, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 23, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -9021,10 +9013,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 22, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 22, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -9032,10 +9024,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 21, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 21, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -9043,10 +9035,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 20, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 20, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -9054,10 +9046,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 19, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 19, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -9065,10 +9057,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 18, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 18, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -9076,10 +9068,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 17, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 17, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -9087,10 +9079,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 16, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 16, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -9098,10 +9090,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 15, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 15, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -9109,10 +9101,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 14, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 14, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -9120,10 +9112,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 13, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 13, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -9131,10 +9123,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 12, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 12, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -9142,10 +9134,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 11, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 11, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -9153,10 +9145,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 10, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 10, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -9164,10 +9156,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 9, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 9, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -9175,10 +9167,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 8, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 8, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -9186,10 +9178,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 7, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 7, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -9197,10 +9189,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 6, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 6, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -9208,10 +9200,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 5, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 5, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -9219,10 +9211,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 4, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 4, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -9230,10 +9222,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 3, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 3, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -9241,10 +9233,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 2, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 2, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -9252,10 +9244,10 @@ pub(super) fn FCVTZU_32S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 1, false, FpRound::Zero, 32);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 1, false, FpRound::Zero, 32);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -9270,6 +9262,7 @@ pub(super) fn FCVTZU_32S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9277,10 +9270,10 @@ pub(super) fn FCVTZU_32S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::Zero, 32);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::Zero, 32);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -9294,6 +9287,7 @@ pub(super) fn FCVTZU_64D_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_64D_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9303,10 +9297,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 64, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 64, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -9314,10 +9308,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 63, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 63, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -9325,10 +9319,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 62, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 62, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -9336,10 +9330,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 61, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 61, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -9347,10 +9341,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 60, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 60, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -9358,10 +9352,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 59, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 59, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -9369,10 +9363,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 58, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 58, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -9380,10 +9374,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 57, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 57, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -9391,10 +9385,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 56, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 56, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -9402,10 +9396,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 55, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 55, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -9413,10 +9407,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 54, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 54, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -9424,10 +9418,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 53, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 53, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -9435,10 +9429,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 52, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 52, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -9446,10 +9440,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 51, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 51, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -9457,10 +9451,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 50, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 50, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -9468,10 +9462,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 49, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 49, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -9479,10 +9473,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 48, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 48, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -9490,10 +9484,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 47, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 47, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -9501,10 +9495,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 46, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 46, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -9512,10 +9506,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 45, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 45, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -9523,10 +9517,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 44, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 44, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -9534,10 +9528,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 43, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 43, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -9545,10 +9539,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 42, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 42, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -9556,10 +9550,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 41, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 41, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -9567,10 +9561,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 40, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 40, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -9578,10 +9572,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 39, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 39, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -9589,10 +9583,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 38, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 38, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -9600,10 +9594,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 37, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 37, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -9611,10 +9605,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 36, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 36, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -9622,10 +9616,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 35, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 35, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -9633,10 +9627,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 34, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 34, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -9644,10 +9638,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 33, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 33, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -9655,10 +9649,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 32, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 32, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -9666,10 +9660,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 31, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 31, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -9677,10 +9671,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 30, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 30, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -9688,10 +9682,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 29, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 29, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -9699,10 +9693,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 28, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 28, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -9710,10 +9704,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 27, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 27, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -9721,10 +9715,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 26, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 26, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -9732,10 +9726,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 25, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 25, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -9743,10 +9737,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 24, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 24, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -9754,10 +9748,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 23, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 23, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -9765,10 +9759,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 22, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 22, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -9776,10 +9770,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 21, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 21, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -9787,10 +9781,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 20, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 20, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -9798,10 +9792,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 19, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 19, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -9809,10 +9803,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 18, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 18, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -9820,10 +9814,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 17, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 17, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -9831,10 +9825,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 16, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 16, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -9842,10 +9836,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 15, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 15, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -9853,10 +9847,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 14, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 14, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -9864,10 +9858,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 13, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 13, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -9875,10 +9869,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 12, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 12, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -9886,10 +9880,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 11, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 11, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -9897,10 +9891,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 10, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 10, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -9908,10 +9902,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 9, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 9, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -9919,10 +9913,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 8, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 8, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -9930,10 +9924,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 7, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 7, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -9941,10 +9935,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 6, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 6, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -9952,10 +9946,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 5, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 5, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -9963,10 +9957,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 4, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 4, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -9974,10 +9968,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 3, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 3, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -9985,10 +9979,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 2, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 2, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -9996,10 +9990,10 @@ pub(super) fn FCVTZU_64D_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 1, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 1, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -10014,6 +10008,7 @@ pub(super) fn FCVTZU_64D_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10021,10 +10016,10 @@ pub(super) fn FCVTZU_64D_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 0, false, FpRound::Zero, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 0, false, FpRound::Zero, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -10038,6 +10033,7 @@ pub(super) fn FCVTZU_64H_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZU_64H_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10052,12 +10048,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 64, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 64, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10071,12 +10067,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 63, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 63, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10090,12 +10086,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 62, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 62, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10109,12 +10105,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 61, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 61, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10128,12 +10124,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 60, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 60, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10147,12 +10143,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 59, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 59, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10166,12 +10162,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 58, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 58, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10185,12 +10181,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 57, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 57, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10204,12 +10200,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 56, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 56, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10223,12 +10219,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 55, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 55, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10242,12 +10238,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 54, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 54, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10261,12 +10257,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 53, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 53, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10280,12 +10276,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 52, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 52, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10299,12 +10295,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 51, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 51, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10318,12 +10314,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 50, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 50, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10337,12 +10333,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 49, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 49, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10356,12 +10352,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 48, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 48, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10375,12 +10371,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 47, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 47, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10394,12 +10390,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 46, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 46, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10413,12 +10409,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 45, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 45, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10432,12 +10428,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 44, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 44, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10451,12 +10447,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 43, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 43, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10470,12 +10466,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 42, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 42, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10489,12 +10485,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 41, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 41, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10508,12 +10504,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 40, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 40, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10527,12 +10523,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 39, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 39, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10546,12 +10542,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 38, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 38, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10565,12 +10561,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 37, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 37, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10584,12 +10580,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 36, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 36, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10603,12 +10599,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 35, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 35, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10622,12 +10618,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 34, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 34, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10641,12 +10637,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 33, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 33, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10660,12 +10656,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 32, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 32, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10679,12 +10675,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 31, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 31, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10698,12 +10694,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 30, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 30, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10717,12 +10713,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 29, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 29, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10736,12 +10732,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 28, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 28, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10755,12 +10751,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 27, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 27, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10774,12 +10770,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 26, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 26, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10793,12 +10789,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 25, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 25, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10812,12 +10808,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 24, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 24, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10831,12 +10827,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 23, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 23, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10850,12 +10846,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 22, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 22, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10869,12 +10865,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 21, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 21, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10888,12 +10884,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 20, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 20, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10907,12 +10903,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 19, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 19, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10926,12 +10922,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 18, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 18, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10945,12 +10941,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 17, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 17, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10964,12 +10960,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 16, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 16, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -10983,12 +10979,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 15, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 15, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11002,12 +10998,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 14, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 14, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11021,12 +11017,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 13, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 13, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11040,12 +11036,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 12, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 12, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11059,12 +11055,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 11, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 11, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11078,12 +11074,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 10, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 10, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11097,12 +11093,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 9, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 9, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11116,12 +11112,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 8, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 8, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11135,12 +11131,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 7, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 7, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11154,12 +11150,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 6, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 6, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11173,12 +11169,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 5, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 5, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11192,12 +11188,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 4, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 4, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11211,12 +11207,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 3, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 3, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11230,12 +11226,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 2, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 2, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11249,12 +11245,12 @@ pub(super) fn FCVTZU_64H_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.v_read(b, s4 as u32, 16);
+            v[7] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::to_fixed(b, v7, 1, false, FpRound::Zero, 64);
+            v[8] = half::to_fixed(b, v[7], 1, false, FpRound::Zero, 64);
             if s5 {
-                st.x_set(b, s3 as u32, v8, None);
+                st.x_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -11270,6 +11266,7 @@ pub(super) fn FCVTZU_64H_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVTZU_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -11282,12 +11279,12 @@ pub(super) fn FCVTZU_64H_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = half::to_fixed(b, v7, 0, false, FpRound::Zero, 64);
+    v[8] = half::to_fixed(b, v[7], 0, false, FpRound::Zero, 64);
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -11302,6 +11299,7 @@ pub(super) fn FCVTZU_64S_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_64S_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -11311,10 +11309,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 64, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 64, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -11322,10 +11320,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 63, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 63, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -11333,10 +11331,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 62, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 62, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -11344,10 +11342,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 61, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 61, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -11355,10 +11353,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 60, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 60, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -11366,10 +11364,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 59, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 59, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -11377,10 +11375,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 58, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 58, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -11388,10 +11386,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 57, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 57, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -11399,10 +11397,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 56, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 56, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -11410,10 +11408,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 55, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 55, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -11421,10 +11419,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 54, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 54, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -11432,10 +11430,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 53, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 53, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -11443,10 +11441,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 52, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 52, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -11454,10 +11452,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 51, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 51, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -11465,10 +11463,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 50, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 50, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -11476,10 +11474,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 49, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 49, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -11487,10 +11485,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 48, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 48, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -11498,10 +11496,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 47, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 47, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -11509,10 +11507,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 46, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 46, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -11520,10 +11518,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 45, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 45, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -11531,10 +11529,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 44, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 44, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -11542,10 +11540,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 43, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 43, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -11553,10 +11551,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 42, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 42, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -11564,10 +11562,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 41, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 41, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -11575,10 +11573,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 40, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 40, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -11586,10 +11584,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 39, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 39, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -11597,10 +11595,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 38, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 38, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -11608,10 +11606,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 37, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 37, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -11619,10 +11617,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 36, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 36, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -11630,10 +11628,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 35, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 35, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -11641,10 +11639,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 34, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 34, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -11652,10 +11650,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 33, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 33, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -11663,10 +11661,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 32, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 32, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -11674,10 +11672,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 31, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 31, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -11685,10 +11683,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 30, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 30, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -11696,10 +11694,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 29, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 29, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -11707,10 +11705,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 28, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 28, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -11718,10 +11716,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 27, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 27, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -11729,10 +11727,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 26, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 26, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -11740,10 +11738,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 25, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 25, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -11751,10 +11749,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 24, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 24, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -11762,10 +11760,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 23, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 23, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -11773,10 +11771,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 22, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 22, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -11784,10 +11782,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 21, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 21, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -11795,10 +11793,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 20, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 20, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -11806,10 +11804,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 19, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 19, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -11817,10 +11815,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 18, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 18, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -11828,10 +11826,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 17, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 17, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -11839,10 +11837,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 16, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 16, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -11850,10 +11848,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 15, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 15, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -11861,10 +11859,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 14, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 14, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -11872,10 +11870,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 13, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 13, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -11883,10 +11881,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 12, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 12, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -11894,10 +11892,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 11, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 11, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -11905,10 +11903,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 10, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 10, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -11916,10 +11914,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 9, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 9, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -11927,10 +11925,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 8, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 8, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -11938,10 +11936,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 7, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 7, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -11949,10 +11947,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 6, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 6, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -11960,10 +11958,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 5, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 5, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -11971,10 +11969,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 4, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 4, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -11982,10 +11980,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 3, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 3, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -11993,10 +11991,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 2, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 2, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -12004,10 +12002,10 @@ pub(super) fn FCVTZU_64S_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 1, false, FpRound::Zero, 64);
-            st.x_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 1, false, FpRound::Zero, 64);
+            st.x_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -12022,6 +12020,7 @@ pub(super) fn FCVTZU_64S_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FCVTZU_64S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12029,10 +12028,10 @@ pub(super) fn FCVTZU_64S_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 0, false, FpRound::Zero, 64);
-    st.x_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 0, false, FpRound::Zero, 64);
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -12040,6 +12039,7 @@ pub(super) fn FCVTZU_64S_float2int(
 ///
 /// Cut: ENV, FPConvert__1, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVT_DH_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVT_DH_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12047,13 +12047,12 @@ pub(super) fn FCVT_DH_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 16);
+    v[5] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v6 = rt::Fp::new(16).convert(b, v5, &rt::Fp::new(64));
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(16).convert(b, v[5], &rt::Fp::new(64));
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -12061,6 +12060,7 @@ pub(super) fn FCVT_DH_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPConvert__1, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVT_DS_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVT_DS_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12068,12 +12068,11 @@ pub(super) fn FCVT_DS_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).convert(b, v5, &rt::Fp::new(64));
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).convert(b, v[5], &rt::Fp::new(64));
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -12081,6 +12080,7 @@ pub(super) fn FCVT_DS_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPConvert__1, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVT_HD_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVT_HD_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12088,13 +12088,12 @@ pub(super) fn FCVT_HD_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v6 = rt::Fp::new(64).convert(b, v5, &rt::Fp::new(16));
-    let v7 = b.konst(Width::new(112), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).convert(b, v[5], &rt::Fp::new(16));
+    tab::run(b, &mut v, &T37);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -12102,6 +12101,7 @@ pub(super) fn FCVT_HD_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPConvert__1, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVT_HS_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVT_HS_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12109,13 +12109,12 @@ pub(super) fn FCVT_HS_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v6 = rt::Fp::new(32).convert(b, v5, &rt::Fp::new(16));
-    let v7 = b.konst(Width::new(112), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).convert(b, v[5], &rt::Fp::new(16));
+    tab::run(b, &mut v, &T37);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -12123,6 +12122,7 @@ pub(super) fn FCVT_HS_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPConvert__1, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVT_SD_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVT_SD_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12130,12 +12130,11 @@ pub(super) fn FCVT_SD_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).convert(b, v5, &rt::Fp::new(32));
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).convert(b, v[5], &rt::Fp::new(32));
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -12143,6 +12142,7 @@ pub(super) fn FCVT_SD_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPConvert__1, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVT_SH_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FCVT_SH_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12150,13 +12150,12 @@ pub(super) fn FCVT_SH_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 16);
+    v[5] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v6 = rt::Fp::new(16).convert(b, v5, &rt::Fp::new(32));
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(16).convert(b, v[5], &rt::Fp::new(32));
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -12164,6 +12163,7 @@ pub(super) fn FCVT_SH_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPDiv, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FDIV_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FDIV_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12173,13 +12173,12 @@ pub(super) fn FDIV_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).bin(b, FpOp::Div, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).bin(b, FpOp::Div, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12187,6 +12186,7 @@ pub(super) fn FDIV_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FPDiv, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FDIV_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FDIV_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12201,15 +12201,14 @@ pub(super) fn FDIV_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v11 = rt::Fp::new(16).bin(b, FpOp::Div, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).bin(b, FpOp::Div, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -12218,6 +12217,7 @@ pub(super) fn FDIV_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPDiv, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FDIV_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FDIV_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12227,13 +12227,12 @@ pub(super) fn FDIV_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).bin(b, FpOp::Div, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).bin(b, FpOp::Div, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12241,6 +12240,7 @@ pub(super) fn FDIV_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMADD_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 15];
     const ENC: Encoding = Encoding::FMADD_D_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12252,14 +12252,13 @@ pub(super) fn FMADD_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 64);
-    let v10 = st.v_read(b, s7 as u32, 64);
-    let v11 = st.v_read(b, s8 as u32, 64);
+    v[9] = st.v_read(b, s6 as u32, 64);
+    v[10] = st.v_read(b, s7 as u32, 64);
+    v[11] = st.v_read(b, s8 as u32, 64);
     st.assume_default_fpcr();
-    let v12 = rt::Fp::new(64).mul_add(b, v9, v10, v11);
-    let v13 = b.konst(Width::new(64), 0x0);
-    let v14 = b.concat(v13, v12);
-    st.v_set(b, s5 as u32, v14, None);
+    v[12] = rt::Fp::new(64).mul_add(b, v[9], v[10], v[11]);
+    tab::run(b, &mut v, &T39);
+    st.v_set(b, s5 as u32, v[14], None);
     Ok(())
 }
 
@@ -12267,6 +12266,7 @@ pub(super) fn FMADD_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FEAT, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMADD_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 17];
     const ENC: Encoding = Encoding::FMADD_H_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12283,16 +12283,15 @@ pub(super) fn FMADD_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
     if s10 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v11 = st.v_read(b, s6 as u32, 16);
-    let v12 = st.v_read(b, s7 as u32, 16);
-    let v13 = st.v_read(b, s8 as u32, 16);
+    v[11] = st.v_read(b, s6 as u32, 16);
+    v[12] = st.v_read(b, s7 as u32, 16);
+    v[13] = st.v_read(b, s8 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v14 = rt::Fp::new(16).mul_add(b, v11, v12, v13);
-    let v15 = b.konst(Width::new(112), 0x0);
-    let v16 = b.concat(v15, v14);
+    v[14] = rt::Fp::new(16).mul_add(b, v[11], v[12], v[13]);
+    tab::run(b, &mut v, &T40);
     if s9 {
-        st.v_set(b, s5 as u32, v16, None);
+        st.v_set(b, s5 as u32, v[16], None);
     }
     Ok(())
 }
@@ -12301,6 +12300,7 @@ pub(super) fn FMADD_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMADD_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 15];
     const ENC: Encoding = Encoding::FMADD_S_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12312,14 +12312,13 @@ pub(super) fn FMADD_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 32);
-    let v10 = st.v_read(b, s7 as u32, 32);
-    let v11 = st.v_read(b, s8 as u32, 32);
+    v[9] = st.v_read(b, s6 as u32, 32);
+    v[10] = st.v_read(b, s7 as u32, 32);
+    v[11] = st.v_read(b, s8 as u32, 32);
     st.assume_default_fpcr();
-    let v12 = rt::Fp::new(32).mul_add(b, v9, v10, v11);
-    let v13 = b.konst(Width::new(96), 0x0);
-    let v14 = b.concat(v13, v12);
-    st.v_set(b, s5 as u32, v14, None);
+    v[12] = rt::Fp::new(32).mul_add(b, v[9], v[10], v[11]);
+    tab::run(b, &mut v, &T41);
+    st.v_set(b, s5 as u32, v[14], None);
     Ok(())
 }
 
@@ -12327,6 +12326,7 @@ pub(super) fn FMADD_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPMaxNum, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMAXNM_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMAXNM_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12336,13 +12336,12 @@ pub(super) fn FMAXNM_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).max_num(b, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).max_num(b, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12350,6 +12349,7 @@ pub(super) fn FMAXNM_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPMaxNum, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMAXNM_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FMAXNM_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12364,14 +12364,13 @@ pub(super) fn FMAXNM_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
-    let v11 = rt::Fp::new(16).max_num(b, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).max_num(b, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -12380,6 +12379,7 @@ pub(super) fn FMAXNM_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMaxNum, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMAXNM_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMAXNM_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12389,13 +12389,12 @@ pub(super) fn FMAXNM_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).max_num(b, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).max_num(b, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12403,6 +12402,7 @@ pub(super) fn FMAXNM_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMax, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMAX_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMAX_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12412,13 +12412,12 @@ pub(super) fn FMAX_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).max(b, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).max(b, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12426,6 +12425,7 @@ pub(super) fn FMAX_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FPMax, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMAX_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FMAX_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12440,14 +12440,13 @@ pub(super) fn FMAX_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
-    let v11 = rt::Fp::new(16).max(b, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).max(b, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -12456,6 +12455,7 @@ pub(super) fn FMAX_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPMax, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMAX_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMAX_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12465,13 +12465,12 @@ pub(super) fn FMAX_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).max(b, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).max(b, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12479,6 +12478,7 @@ pub(super) fn FMAX_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPMinNum, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMINNM_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMINNM_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12488,13 +12488,12 @@ pub(super) fn FMINNM_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).min_num(b, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).min_num(b, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12502,6 +12501,7 @@ pub(super) fn FMINNM_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPMinNum, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMINNM_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FMINNM_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12516,14 +12516,13 @@ pub(super) fn FMINNM_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
-    let v11 = rt::Fp::new(16).min_num(b, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).min_num(b, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -12532,6 +12531,7 @@ pub(super) fn FMINNM_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMinNum, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMINNM_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMINNM_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12541,13 +12541,12 @@ pub(super) fn FMINNM_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).min_num(b, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).min_num(b, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12555,6 +12554,7 @@ pub(super) fn FMINNM_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMin, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMIN_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMIN_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12564,13 +12564,12 @@ pub(super) fn FMIN_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).min(b, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).min(b, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12578,6 +12577,7 @@ pub(super) fn FMIN_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FPMin, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMIN_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FMIN_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12592,14 +12592,13 @@ pub(super) fn FMIN_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
-    let v11 = rt::Fp::new(16).min(b, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).min(b, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -12608,6 +12607,7 @@ pub(super) fn FMIN_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPMin, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMIN_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMIN_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12617,13 +12617,12 @@ pub(super) fn FMIN_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).min(b, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).min(b, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -12631,6 +12630,7 @@ pub(super) fn FMIN_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, IsFeatureImplemented, V_read, X_set.
 pub(super) fn FMOV_32H_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FMOV_32H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12643,10 +12643,10 @@ pub(super) fn FMOV_32H_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
-    let v8 = b.zext(v7, Width::new(32));
+    v[7] = st.v_read(b, s4 as u32, 16);
+    v[8] = b.zext(v[7], Width::new(32));
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -12655,6 +12655,7 @@ pub(super) fn FMOV_32H_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, X_set.
 pub(super) fn FMOV_32S_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 6];
     const ENC: Encoding = Encoding::FMOV_32S_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12662,8 +12663,8 @@ pub(super) fn FMOV_32S_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
-    st.x_set(b, s3 as u32, v5, None);
+    v[5] = st.v_read(b, s4 as u32, 32);
+    st.x_set(b, s3 as u32, v[5], None);
     Ok(())
 }
 
@@ -12671,6 +12672,7 @@ pub(super) fn FMOV_32S_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, X_set.
 pub(super) fn FMOV_64D_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 6];
     const ENC: Encoding = Encoding::FMOV_64D_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12678,8 +12680,8 @@ pub(super) fn FMOV_64D_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
-    st.x_set(b, s3 as u32, v5, None);
+    v[5] = st.v_read(b, s4 as u32, 64);
+    st.x_set(b, s3 as u32, v[5], None);
     Ok(())
 }
 
@@ -12687,6 +12689,7 @@ pub(super) fn FMOV_64D_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, FEAT, IsFeatureImplemented, V_read, X_set.
 pub(super) fn FMOV_64H_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FMOV_64H_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12699,10 +12702,10 @@ pub(super) fn FMOV_64H_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
-    let v8 = b.zext(v7, Width::new(64));
+    v[7] = st.v_read(b, s4 as u32, 16);
+    v[8] = b.zext(v[7], Width::new(64));
     if s5 {
-        st.x_set(b, s3 as u32, v8, None);
+        st.x_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -12715,6 +12718,7 @@ pub(super) fn FMOV_64VX_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::FMOV_64VX_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12722,9 +12726,9 @@ pub(super) fn FMOV_64VX_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 128);
-    let v6 = b.extract(v5, 64, Width::new(64));
-    st.x_set(b, s3 as u32, v6, None);
+    v[5] = st.v_read(b, s4 as u32, 128);
+    v[6] = b.extract(v[5], 64, Width::new(64));
+    st.x_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -12732,6 +12736,7 @@ pub(super) fn FMOV_64VX_float2int(
 ///
 /// Cut: ENV, IsFeatureImplemented, V_set, X_read.
 pub(super) fn FMOV_D64_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 6];
     const ENC: Encoding = Encoding::FMOV_D64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12739,8 +12744,8 @@ pub(super) fn FMOV_D64_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 64);
-    st.v_set(b, s3 as u32, v5, None);
+    v[5] = st.x_read(b, s4 as u32, 64);
+    st.v_set(b, s3 as u32, v[5], None);
     Ok(())
 }
 
@@ -12748,6 +12753,7 @@ pub(super) fn FMOV_D64_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn FMOV_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 8];
     const ENC: Encoding = Encoding::FMOV_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12755,10 +12761,9 @@ pub(super) fn FMOV_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
-    let v6 = b.konst(Width::new(64), 0x0);
-    let v7 = b.concat(v6, v5);
-    st.v_set(b, s3 as u32, v7, None);
+    v[5] = st.v_read(b, s4 as u32, 64);
+    tab::run(b, &mut v, &T42);
+    st.v_set(b, s3 as u32, v[7], None);
     Ok(())
 }
 
@@ -12766,6 +12771,7 @@ pub(super) fn FMOV_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, V_set.
 pub(super) fn FMOV_D_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 17];
     const ENC: Encoding = Encoding::FMOV_D_floatimm;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12784,8 +12790,8 @@ pub(super) fn FMOV_D_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s13: u128 = (s12 << 48) | 0x0u128;
     let s14: u128 = (s4 << 11) | s11;
     let s15: u128 = (s14 << 52) | s13;
-    let v16 = b.konst(Width::new(64), s15);
-    st.v_set(b, s3 as u32, v16, None);
+    v[16] = b.konst(Width::new(64), s15);
+    st.v_set(b, s3 as u32, v[16], None);
     Ok(())
 }
 
@@ -12793,6 +12799,7 @@ pub(super) fn FMOV_D_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, IsFeatureImplemented, V_set, X_read.
 pub(super) fn FMOV_H32_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FMOV_H32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12805,10 +12812,10 @@ pub(super) fn FMOV_H32_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.x_read(b, s4 as u32, 32);
-    let v8 = b.extract(v7, 0, Width::new(16));
+    v[7] = st.x_read(b, s4 as u32, 32);
+    v[8] = b.extract(v[7], 0, Width::new(16));
     if s5 {
-        st.v_set(b, s3 as u32, v8, None);
+        st.v_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -12817,6 +12824,7 @@ pub(super) fn FMOV_H32_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, FEAT, IsFeatureImplemented, V_set, X_read.
 pub(super) fn FMOV_H64_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FMOV_H64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12829,10 +12837,10 @@ pub(super) fn FMOV_H64_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.x_read(b, s4 as u32, 64);
-    let v8 = b.extract(v7, 0, Width::new(16));
+    v[7] = st.x_read(b, s4 as u32, 64);
+    v[8] = b.extract(v[7], 0, Width::new(16));
     if s5 {
-        st.v_set(b, s3 as u32, v8, None);
+        st.v_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -12841,6 +12849,7 @@ pub(super) fn FMOV_H64_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, FEAT, V_read, V_set.
 pub(super) fn FMOV_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 10];
     const ENC: Encoding = Encoding::FMOV_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12853,11 +12862,10 @@ pub(super) fn FMOV_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
-    let v8 = b.konst(Width::new(112), 0x0);
-    let v9 = b.concat(v8, v7);
+    v[7] = st.v_read(b, s4 as u32, 16);
+    tab::run(b, &mut v, &T43);
     if s5 {
-        st.v_set(b, s3 as u32, v9, None);
+        st.v_set(b, s3 as u32, v[9], None);
     }
     Ok(())
 }
@@ -12866,6 +12874,7 @@ pub(super) fn FMOV_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, V_set.
 pub(super) fn FMOV_H_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FMOV_H_floatimm;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12889,9 +12898,9 @@ pub(super) fn FMOV_H_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s15: u128 = (s14 << 6) | 0x0u128;
     let s16: u128 = (s6 << 5) | s13;
     let s17: u128 = (s16 << 10) | s15;
-    let v18 = b.konst(Width::new(16), s17);
+    v[18] = b.konst(Width::new(16), s17);
     if s4 {
-        st.v_set(b, s3 as u32, v18, None);
+        st.v_set(b, s3 as u32, v[18], None);
     }
     Ok(())
 }
@@ -12900,6 +12909,7 @@ pub(super) fn FMOV_H_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, IsFeatureImplemented, V_set, X_read.
 pub(super) fn FMOV_S32_float2int(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 6];
     const ENC: Encoding = Encoding::FMOV_S32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12907,8 +12917,8 @@ pub(super) fn FMOV_S32_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 32);
-    st.v_set(b, s3 as u32, v5, None);
+    v[5] = st.x_read(b, s4 as u32, 32);
+    st.v_set(b, s3 as u32, v[5], None);
     Ok(())
 }
 
@@ -12916,6 +12926,7 @@ pub(super) fn FMOV_S32_float2int(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn FMOV_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 8];
     const ENC: Encoding = Encoding::FMOV_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12923,10 +12934,9 @@ pub(super) fn FMOV_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
-    let v6 = b.konst(Width::new(96), 0x0);
-    let v7 = b.concat(v6, v5);
-    st.v_set(b, s3 as u32, v7, None);
+    v[5] = st.v_read(b, s4 as u32, 32);
+    tab::run(b, &mut v, &T44);
+    st.v_set(b, s3 as u32, v[7], None);
     Ok(())
 }
 
@@ -12934,6 +12944,7 @@ pub(super) fn FMOV_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, V_set.
 pub(super) fn FMOV_S_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 17];
     const ENC: Encoding = Encoding::FMOV_S_floatimm;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12952,8 +12963,8 @@ pub(super) fn FMOV_S_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s13: u128 = (s12 << 19) | 0x0u128;
     let s14: u128 = (s4 << 8) | s11;
     let s15: u128 = (s14 << 23) | s13;
-    let v16 = b.konst(Width::new(32), s15);
-    st.v_set(b, s3 as u32, v16, None);
+    v[16] = b.konst(Width::new(32), s15);
+    st.v_set(b, s3 as u32, v[16], None);
     Ok(())
 }
 
@@ -12965,6 +12976,7 @@ pub(super) fn FMOV_V64I_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 8];
     const ENC: Encoding = Encoding::FMOV_V64I_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12972,10 +12984,10 @@ pub(super) fn FMOV_V64I_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 64);
-    let v6 = st.v_read(b, s3 as u32, 64);
-    let v7 = b.concat(v5, v6);
-    st.v_set(b, s3 as u32, v7, None);
+    v[5] = st.x_read(b, s4 as u32, 64);
+    v[6] = st.v_read(b, s3 as u32, 64);
+    v[7] = b.concat(v[5], v[6]);
+    st.v_set(b, s3 as u32, v[7], None);
     Ok(())
 }
 
@@ -12983,6 +12995,7 @@ pub(super) fn FMOV_V64I_float2int(
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMSUB_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FMSUB_D_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12994,18 +13007,14 @@ pub(super) fn FMSUB_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 64);
-    let v10 = st.v_read(b, s7 as u32, 64);
-    let v11 = st.v_read(b, s8 as u32, 64);
-    let v12 = b.extract(v10, 63, Width::new(1));
-    let v13 = b.not(v12);
-    let v14 = b.extract(v10, 0, Width::new(63));
-    let v15 = b.concat(v13, v14);
+    v[9] = st.v_read(b, s6 as u32, 64);
+    v[10] = st.v_read(b, s7 as u32, 64);
+    v[11] = st.v_read(b, s8 as u32, 64);
+    tab::run(b, &mut v, &T45);
     st.assume_default_fpcr();
-    let v16 = rt::Fp::new(64).mul_add(b, v9, v15, v11);
-    let v17 = b.konst(Width::new(64), 0x0);
-    let v18 = b.concat(v17, v16);
-    st.v_set(b, s5 as u32, v18, None);
+    v[16] = rt::Fp::new(64).mul_add(b, v[9], v[15], v[11]);
+    tab::run(b, &mut v, &T46);
+    st.v_set(b, s5 as u32, v[18], None);
     Ok(())
 }
 
@@ -13013,6 +13022,7 @@ pub(super) fn FMSUB_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FEAT, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMSUB_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 21];
     const ENC: Encoding = Encoding::FMSUB_H_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13029,20 +13039,16 @@ pub(super) fn FMSUB_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
     if s10 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v11 = st.v_read(b, s6 as u32, 16);
-    let v12 = st.v_read(b, s7 as u32, 16);
-    let v13 = st.v_read(b, s8 as u32, 16);
-    let v14 = b.extract(v12, 15, Width::new(1));
-    let v15 = b.not(v14);
-    let v16 = b.extract(v12, 0, Width::new(15));
-    let v17 = b.concat(v15, v16);
+    v[11] = st.v_read(b, s6 as u32, 16);
+    v[12] = st.v_read(b, s7 as u32, 16);
+    v[13] = st.v_read(b, s8 as u32, 16);
+    tab::run(b, &mut v, &T47);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v18 = rt::Fp::new(16).mul_add(b, v11, v17, v13);
-    let v19 = b.konst(Width::new(112), 0x0);
-    let v20 = b.concat(v19, v18);
+    v[18] = rt::Fp::new(16).mul_add(b, v[11], v[17], v[13]);
+    tab::run(b, &mut v, &T48);
     if s9 {
-        st.v_set(b, s5 as u32, v20, None);
+        st.v_set(b, s5 as u32, v[20], None);
     }
     Ok(())
 }
@@ -13051,6 +13057,7 @@ pub(super) fn FMSUB_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMSUB_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FMSUB_S_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13062,18 +13069,14 @@ pub(super) fn FMSUB_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 32);
-    let v10 = st.v_read(b, s7 as u32, 32);
-    let v11 = st.v_read(b, s8 as u32, 32);
-    let v12 = b.extract(v10, 31, Width::new(1));
-    let v13 = b.not(v12);
-    let v14 = b.extract(v10, 0, Width::new(31));
-    let v15 = b.concat(v13, v14);
+    v[9] = st.v_read(b, s6 as u32, 32);
+    v[10] = st.v_read(b, s7 as u32, 32);
+    v[11] = st.v_read(b, s8 as u32, 32);
+    tab::run(b, &mut v, &T49);
     st.assume_default_fpcr();
-    let v16 = rt::Fp::new(32).mul_add(b, v9, v15, v11);
-    let v17 = b.konst(Width::new(96), 0x0);
-    let v18 = b.concat(v17, v16);
-    st.v_set(b, s5 as u32, v18, None);
+    v[16] = rt::Fp::new(32).mul_add(b, v[9], v[15], v[11]);
+    tab::run(b, &mut v, &T50);
+    st.v_set(b, s5 as u32, v[18], None);
     Ok(())
 }
 
@@ -13081,6 +13084,7 @@ pub(super) fn FMSUB_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPMul, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMUL_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMUL_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13090,13 +13094,12 @@ pub(super) fn FMUL_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).bin(b, FpOp::Mul, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).bin(b, FpOp::Mul, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -13104,6 +13107,7 @@ pub(super) fn FMUL_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FPMul, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMUL_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FMUL_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13118,15 +13122,14 @@ pub(super) fn FMUL_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v11 = rt::Fp::new(16).bin(b, FpOp::Mul, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).bin(b, FpOp::Mul, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -13135,6 +13138,7 @@ pub(super) fn FMUL_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPMul, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FMUL_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FMUL_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13144,13 +13148,12 @@ pub(super) fn FMUL_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).bin(b, FpOp::Mul, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).bin(b, FpOp::Mul, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -13158,6 +13161,7 @@ pub(super) fn FMUL_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNEG_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FNEG_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13165,14 +13169,9 @@ pub(super) fn FNEG_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
-    let v6 = b.extract(v5, 63, Width::new(1));
-    let v7 = b.not(v6);
-    let v8 = b.extract(v5, 0, Width::new(63));
-    let v9 = b.concat(v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s3 as u32, v11, None);
+    v[5] = st.v_read(b, s4 as u32, 64);
+    tab::run(b, &mut v, &T51);
+    st.v_set(b, s3 as u32, v[11], None);
     Ok(())
 }
 
@@ -13180,6 +13179,7 @@ pub(super) fn FNEG_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNEG_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FNEG_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13192,15 +13192,10 @@ pub(super) fn FNEG_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
-    let v8 = b.extract(v7, 15, Width::new(1));
-    let v9 = b.not(v8);
-    let v10 = b.extract(v7, 0, Width::new(15));
-    let v11 = b.concat(v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[7] = st.v_read(b, s4 as u32, 16);
+    tab::run(b, &mut v, &T52);
     if s5 {
-        st.v_set(b, s3 as u32, v13, None);
+        st.v_set(b, s3 as u32, v[13], None);
     }
     Ok(())
 }
@@ -13209,6 +13204,7 @@ pub(super) fn FNEG_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNEG_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FNEG_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13216,14 +13212,9 @@ pub(super) fn FNEG_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
-    let v6 = b.extract(v5, 31, Width::new(1));
-    let v7 = b.not(v6);
-    let v8 = b.extract(v5, 0, Width::new(31));
-    let v9 = b.concat(v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s3 as u32, v11, None);
+    v[5] = st.v_read(b, s4 as u32, 32);
+    tab::run(b, &mut v, &T53);
+    st.v_set(b, s3 as u32, v[11], None);
     Ok(())
 }
 
@@ -13231,6 +13222,7 @@ pub(super) fn FNEG_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMADD_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 23];
     const ENC: Encoding = Encoding::FNMADD_D_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13242,22 +13234,14 @@ pub(super) fn FNMADD_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 64);
-    let v10 = st.v_read(b, s7 as u32, 64);
-    let v11 = st.v_read(b, s8 as u32, 64);
-    let v12 = b.extract(v9, 63, Width::new(1));
-    let v13 = b.not(v12);
-    let v14 = b.extract(v9, 0, Width::new(63));
-    let v15 = b.concat(v13, v14);
-    let v16 = b.extract(v10, 63, Width::new(1));
-    let v17 = b.not(v16);
-    let v18 = b.extract(v10, 0, Width::new(63));
-    let v19 = b.concat(v17, v18);
+    v[9] = st.v_read(b, s6 as u32, 64);
+    v[10] = st.v_read(b, s7 as u32, 64);
+    v[11] = st.v_read(b, s8 as u32, 64);
+    tab::run(b, &mut v, &T54);
     st.assume_default_fpcr();
-    let v20 = rt::Fp::new(64).mul_add(b, v15, v19, v11);
-    let v21 = b.konst(Width::new(64), 0x0);
-    let v22 = b.concat(v21, v20);
-    st.v_set(b, s5 as u32, v22, None);
+    v[20] = rt::Fp::new(64).mul_add(b, v[15], v[19], v[11]);
+    tab::run(b, &mut v, &T55);
+    st.v_set(b, s5 as u32, v[22], None);
     Ok(())
 }
 
@@ -13265,6 +13249,7 @@ pub(super) fn FNMADD_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMADD_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 25];
     const ENC: Encoding = Encoding::FNMADD_H_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13281,24 +13266,16 @@ pub(super) fn FNMADD_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s10 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v11 = st.v_read(b, s6 as u32, 16);
-    let v12 = st.v_read(b, s7 as u32, 16);
-    let v13 = st.v_read(b, s8 as u32, 16);
-    let v14 = b.extract(v11, 15, Width::new(1));
-    let v15 = b.not(v14);
-    let v16 = b.extract(v11, 0, Width::new(15));
-    let v17 = b.concat(v15, v16);
-    let v18 = b.extract(v12, 15, Width::new(1));
-    let v19 = b.not(v18);
-    let v20 = b.extract(v12, 0, Width::new(15));
-    let v21 = b.concat(v19, v20);
+    v[11] = st.v_read(b, s6 as u32, 16);
+    v[12] = st.v_read(b, s7 as u32, 16);
+    v[13] = st.v_read(b, s8 as u32, 16);
+    tab::run(b, &mut v, &T56);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v22 = rt::Fp::new(16).mul_add(b, v17, v21, v13);
-    let v23 = b.konst(Width::new(112), 0x0);
-    let v24 = b.concat(v23, v22);
+    v[22] = rt::Fp::new(16).mul_add(b, v[17], v[21], v[13]);
+    tab::run(b, &mut v, &T57);
     if s9 {
-        st.v_set(b, s5 as u32, v24, None);
+        st.v_set(b, s5 as u32, v[24], None);
     }
     Ok(())
 }
@@ -13307,6 +13284,7 @@ pub(super) fn FNMADD_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMADD_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 23];
     const ENC: Encoding = Encoding::FNMADD_S_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13318,22 +13296,14 @@ pub(super) fn FNMADD_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 32);
-    let v10 = st.v_read(b, s7 as u32, 32);
-    let v11 = st.v_read(b, s8 as u32, 32);
-    let v12 = b.extract(v9, 31, Width::new(1));
-    let v13 = b.not(v12);
-    let v14 = b.extract(v9, 0, Width::new(31));
-    let v15 = b.concat(v13, v14);
-    let v16 = b.extract(v10, 31, Width::new(1));
-    let v17 = b.not(v16);
-    let v18 = b.extract(v10, 0, Width::new(31));
-    let v19 = b.concat(v17, v18);
+    v[9] = st.v_read(b, s6 as u32, 32);
+    v[10] = st.v_read(b, s7 as u32, 32);
+    v[11] = st.v_read(b, s8 as u32, 32);
+    tab::run(b, &mut v, &T58);
     st.assume_default_fpcr();
-    let v20 = rt::Fp::new(32).mul_add(b, v15, v19, v11);
-    let v21 = b.konst(Width::new(96), 0x0);
-    let v22 = b.concat(v21, v20);
-    st.v_set(b, s5 as u32, v22, None);
+    v[20] = rt::Fp::new(32).mul_add(b, v[15], v[19], v[11]);
+    tab::run(b, &mut v, &T59);
+    st.v_set(b, s5 as u32, v[22], None);
     Ok(())
 }
 
@@ -13341,6 +13311,7 @@ pub(super) fn FNMADD_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMSUB_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FNMSUB_D_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13352,18 +13323,14 @@ pub(super) fn FNMSUB_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 64);
-    let v10 = st.v_read(b, s7 as u32, 64);
-    let v11 = st.v_read(b, s8 as u32, 64);
-    let v12 = b.extract(v9, 63, Width::new(1));
-    let v13 = b.not(v12);
-    let v14 = b.extract(v9, 0, Width::new(63));
-    let v15 = b.concat(v13, v14);
+    v[9] = st.v_read(b, s6 as u32, 64);
+    v[10] = st.v_read(b, s7 as u32, 64);
+    v[11] = st.v_read(b, s8 as u32, 64);
+    tab::run(b, &mut v, &T60);
     st.assume_default_fpcr();
-    let v16 = rt::Fp::new(64).mul_add(b, v15, v10, v11);
-    let v17 = b.konst(Width::new(64), 0x0);
-    let v18 = b.concat(v17, v16);
-    st.v_set(b, s5 as u32, v18, None);
+    v[16] = rt::Fp::new(64).mul_add(b, v[15], v[10], v[11]);
+    tab::run(b, &mut v, &T46);
+    st.v_set(b, s5 as u32, v[18], None);
     Ok(())
 }
 
@@ -13371,6 +13338,7 @@ pub(super) fn FNMSUB_D_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMSUB_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 21];
     const ENC: Encoding = Encoding::FNMSUB_H_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13387,20 +13355,16 @@ pub(super) fn FNMSUB_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s10 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v11 = st.v_read(b, s6 as u32, 16);
-    let v12 = st.v_read(b, s7 as u32, 16);
-    let v13 = st.v_read(b, s8 as u32, 16);
-    let v14 = b.extract(v11, 15, Width::new(1));
-    let v15 = b.not(v14);
-    let v16 = b.extract(v11, 0, Width::new(15));
-    let v17 = b.concat(v15, v16);
+    v[11] = st.v_read(b, s6 as u32, 16);
+    v[12] = st.v_read(b, s7 as u32, 16);
+    v[13] = st.v_read(b, s8 as u32, 16);
+    tab::run(b, &mut v, &T61);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v18 = rt::Fp::new(16).mul_add(b, v17, v12, v13);
-    let v19 = b.konst(Width::new(112), 0x0);
-    let v20 = b.concat(v19, v18);
+    v[18] = rt::Fp::new(16).mul_add(b, v[17], v[12], v[13]);
+    tab::run(b, &mut v, &T48);
     if s9 {
-        st.v_set(b, s5 as u32, v20, None);
+        st.v_set(b, s5 as u32, v[20], None);
     }
     Ok(())
 }
@@ -13409,6 +13373,7 @@ pub(super) fn FNMSUB_H_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMulAdd, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMSUB_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 19];
     const ENC: Encoding = Encoding::FNMSUB_S_floatdp3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13420,18 +13385,14 @@ pub(super) fn FNMSUB_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s6: i128 = s3 as i128;
     let s7: i128 = s2 as i128;
     let s8: i128 = s4 as i128;
-    let v9 = st.v_read(b, s6 as u32, 32);
-    let v10 = st.v_read(b, s7 as u32, 32);
-    let v11 = st.v_read(b, s8 as u32, 32);
-    let v12 = b.extract(v9, 31, Width::new(1));
-    let v13 = b.not(v12);
-    let v14 = b.extract(v9, 0, Width::new(31));
-    let v15 = b.concat(v13, v14);
+    v[9] = st.v_read(b, s6 as u32, 32);
+    v[10] = st.v_read(b, s7 as u32, 32);
+    v[11] = st.v_read(b, s8 as u32, 32);
+    tab::run(b, &mut v, &T62);
     st.assume_default_fpcr();
-    let v16 = rt::Fp::new(32).mul_add(b, v15, v10, v11);
-    let v17 = b.konst(Width::new(96), 0x0);
-    let v18 = b.concat(v17, v16);
-    st.v_set(b, s5 as u32, v18, None);
+    v[16] = rt::Fp::new(32).mul_add(b, v[15], v[10], v[11]);
+    tab::run(b, &mut v, &T50);
+    st.v_set(b, s5 as u32, v[18], None);
     Ok(())
 }
 
@@ -13439,6 +13400,7 @@ pub(super) fn FNMSUB_S_floatdp3(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPMul, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMUL_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 16];
     const ENC: Encoding = Encoding::FNMUL_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13448,17 +13410,12 @@ pub(super) fn FNMUL_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).bin(b, FpOp::Mul, v7, v8);
-    let v10 = b.extract(v9, 63, Width::new(1));
-    let v11 = b.not(v10);
-    let v12 = b.extract(v9, 0, Width::new(63));
-    let v13 = b.concat(v11, v12);
-    let v14 = b.konst(Width::new(64), 0x0);
-    let v15 = b.concat(v14, v13);
-    st.v_set(b, s4 as u32, v15, None);
+    v[9] = rt::Fp::new(64).bin(b, FpOp::Mul, v[7], v[8]);
+    tab::run(b, &mut v, &T63);
+    st.v_set(b, s4 as u32, v[15], None);
     Ok(())
 }
 
@@ -13466,6 +13423,7 @@ pub(super) fn FNMUL_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FEAT, FPMul, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMUL_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 18];
     const ENC: Encoding = Encoding::FNMUL_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13480,19 +13438,14 @@ pub(super) fn FNMUL_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resul
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v11 = rt::Fp::new(16).bin(b, FpOp::Mul, v9, v10);
-    let v12 = b.extract(v11, 15, Width::new(1));
-    let v13 = b.not(v12);
-    let v14 = b.extract(v11, 0, Width::new(15));
-    let v15 = b.concat(v13, v14);
-    let v16 = b.konst(Width::new(112), 0x0);
-    let v17 = b.concat(v16, v15);
+    v[11] = rt::Fp::new(16).bin(b, FpOp::Mul, v[9], v[10]);
+    tab::run(b, &mut v, &T64);
     if s7 {
-        st.v_set(b, s4 as u32, v17, None);
+        st.v_set(b, s4 as u32, v[17], None);
     }
     Ok(())
 }
@@ -13501,6 +13454,7 @@ pub(super) fn FNMUL_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPMul, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FNMUL_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 16];
     const ENC: Encoding = Encoding::FNMUL_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13510,17 +13464,12 @@ pub(super) fn FNMUL_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).bin(b, FpOp::Mul, v7, v8);
-    let v10 = b.extract(v9, 31, Width::new(1));
-    let v11 = b.not(v10);
-    let v12 = b.extract(v9, 0, Width::new(31));
-    let v13 = b.concat(v11, v12);
-    let v14 = b.konst(Width::new(96), 0x0);
-    let v15 = b.concat(v14, v13);
-    st.v_set(b, s4 as u32, v15, None);
+    v[9] = rt::Fp::new(32).bin(b, FpOp::Mul, v[7], v[8]);
+    tab::run(b, &mut v, &T65);
+    st.v_set(b, s4 as u32, v[15], None);
     Ok(())
 }
 
@@ -13532,6 +13481,7 @@ pub(super) fn FRINT32X_D_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT32X_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13545,14 +13495,13 @@ pub(super) fn FRINT32X_D_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 64);
+    v[8] = st.v_read(b, s7 as u32, 64);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).round_int_n(b, v8, FpRound::TiesEven, 32);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(64).round_int_n(b, v[8], FpRound::TiesEven, 32);
+    tab::run(b, &mut v, &T3);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13565,6 +13514,7 @@ pub(super) fn FRINT32X_S_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT32X_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13578,14 +13528,13 @@ pub(super) fn FRINT32X_S_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 32);
+    v[8] = st.v_read(b, s7 as u32, 32);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).round_int_n(b, v8, FpRound::TiesEven, 32);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(32).round_int_n(b, v[8], FpRound::TiesEven, 32);
+    tab::run(b, &mut v, &T5);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13598,6 +13547,7 @@ pub(super) fn FRINT32Z_D_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT32Z_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13611,14 +13561,13 @@ pub(super) fn FRINT32Z_D_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 64);
+    v[8] = st.v_read(b, s7 as u32, 64);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).round_int_n(b, v8, FpRound::Zero, 32);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(64).round_int_n(b, v[8], FpRound::Zero, 32);
+    tab::run(b, &mut v, &T3);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13631,6 +13580,7 @@ pub(super) fn FRINT32Z_S_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT32Z_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13644,14 +13594,13 @@ pub(super) fn FRINT32Z_S_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 32);
+    v[8] = st.v_read(b, s7 as u32, 32);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).round_int_n(b, v8, FpRound::Zero, 32);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(32).round_int_n(b, v[8], FpRound::Zero, 32);
+    tab::run(b, &mut v, &T5);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13664,6 +13613,7 @@ pub(super) fn FRINT64X_D_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT64X_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13677,14 +13627,13 @@ pub(super) fn FRINT64X_D_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 64);
+    v[8] = st.v_read(b, s7 as u32, 64);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).round_int_n(b, v8, FpRound::TiesEven, 64);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(64).round_int_n(b, v[8], FpRound::TiesEven, 64);
+    tab::run(b, &mut v, &T3);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13697,6 +13646,7 @@ pub(super) fn FRINT64X_S_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT64X_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13710,14 +13660,13 @@ pub(super) fn FRINT64X_S_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 32);
+    v[8] = st.v_read(b, s7 as u32, 32);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).round_int_n(b, v8, FpRound::TiesEven, 64);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(32).round_int_n(b, v[8], FpRound::TiesEven, 64);
+    tab::run(b, &mut v, &T5);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13730,6 +13679,7 @@ pub(super) fn FRINT64Z_D_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT64Z_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13743,14 +13693,13 @@ pub(super) fn FRINT64Z_D_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 64);
+    v[8] = st.v_read(b, s7 as u32, 64);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).round_int_n(b, v8, FpRound::Zero, 64);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(64).round_int_n(b, v[8], FpRound::Zero, 64);
+    tab::run(b, &mut v, &T3);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13763,6 +13712,7 @@ pub(super) fn FRINT64Z_S_floatdp1(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FRINT64Z_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13776,14 +13726,13 @@ pub(super) fn FRINT64Z_S_floatdp1(
     let s5: bool = !s4;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let v8 = st.v_read(b, s7 as u32, 32);
+    v[8] = st.v_read(b, s7 as u32, 32);
     st.assume_flags_slow();
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).round_int_n(b, v8, FpRound::Zero, 64);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
+    v[9] = rt::Fp::new(32).round_int_n(b, v[8], FpRound::Zero, 64);
+    tab::run(b, &mut v, &T5);
     if s5 {
-        st.v_set(b, s6 as u32, v11, None);
+        st.v_set(b, s6 as u32, v[11], None);
     }
     Ok(())
 }
@@ -13792,6 +13741,7 @@ pub(super) fn FRINT64Z_S_floatdp1(
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTA_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTA_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13799,12 +13749,11 @@ pub(super) fn FRINTA_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).round_int(b, v5, FpRound::TiesAway, false);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).round_int(b, v[5], FpRound::TiesAway, false);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -13812,6 +13761,7 @@ pub(super) fn FRINTA_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTA_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FRINTA_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13824,14 +13774,13 @@ pub(super) fn FRINTA_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).round_int(b, v7, FpRound::TiesAway, false);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).round_int(b, v[7], FpRound::TiesAway, false);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -13840,6 +13789,7 @@ pub(super) fn FRINTA_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTA_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTA_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13847,12 +13797,11 @@ pub(super) fn FRINTA_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).round_int(b, v5, FpRound::TiesAway, false);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).round_int(b, v[5], FpRound::TiesAway, false);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -13860,6 +13809,7 @@ pub(super) fn FRINTA_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTI_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTI_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13867,12 +13817,11 @@ pub(super) fn FRINTI_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).round_int(b, v5, FpRound::TiesEven, false);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).round_int(b, v[5], FpRound::TiesEven, false);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -13880,6 +13829,7 @@ pub(super) fn FRINTI_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTI_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FRINTI_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13892,14 +13842,13 @@ pub(super) fn FRINTI_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).round_int(b, v7, FpRound::TiesEven, false);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).round_int(b, v[7], FpRound::TiesEven, false);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -13908,6 +13857,7 @@ pub(super) fn FRINTI_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTI_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTI_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13915,12 +13865,11 @@ pub(super) fn FRINTI_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).round_int(b, v5, FpRound::TiesEven, false);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).round_int(b, v[5], FpRound::TiesEven, false);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -13928,6 +13877,7 @@ pub(super) fn FRINTI_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTM_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTM_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13935,12 +13885,11 @@ pub(super) fn FRINTM_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).round_int(b, v5, FpRound::Floor, false);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).round_int(b, v[5], FpRound::Floor, false);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -13948,6 +13897,7 @@ pub(super) fn FRINTM_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTM_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FRINTM_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13960,14 +13910,13 @@ pub(super) fn FRINTM_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).round_int(b, v7, FpRound::Floor, false);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).round_int(b, v[7], FpRound::Floor, false);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -13976,6 +13925,7 @@ pub(super) fn FRINTM_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTM_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTM_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13983,12 +13933,11 @@ pub(super) fn FRINTM_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).round_int(b, v5, FpRound::Floor, false);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).round_int(b, v[5], FpRound::Floor, false);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -13996,6 +13945,7 @@ pub(super) fn FRINTM_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTN_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTN_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14003,12 +13953,11 @@ pub(super) fn FRINTN_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).round_int(b, v5, FpRound::TiesEven, false);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).round_int(b, v[5], FpRound::TiesEven, false);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14016,6 +13965,7 @@ pub(super) fn FRINTN_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTN_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FRINTN_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14028,14 +13978,13 @@ pub(super) fn FRINTN_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).round_int(b, v7, FpRound::TiesEven, false);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).round_int(b, v[7], FpRound::TiesEven, false);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -14044,6 +13993,7 @@ pub(super) fn FRINTN_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTN_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTN_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14051,12 +14001,11 @@ pub(super) fn FRINTN_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).round_int(b, v5, FpRound::TiesEven, false);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).round_int(b, v[5], FpRound::TiesEven, false);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14064,6 +14013,7 @@ pub(super) fn FRINTN_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTP_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTP_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14071,12 +14021,11 @@ pub(super) fn FRINTP_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).round_int(b, v5, FpRound::Ceil, false);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).round_int(b, v[5], FpRound::Ceil, false);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14084,6 +14033,7 @@ pub(super) fn FRINTP_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTP_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FRINTP_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14096,14 +14046,13 @@ pub(super) fn FRINTP_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).round_int(b, v7, FpRound::Ceil, false);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).round_int(b, v[7], FpRound::Ceil, false);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -14112,6 +14061,7 @@ pub(super) fn FRINTP_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTP_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTP_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14119,12 +14069,11 @@ pub(super) fn FRINTP_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).round_int(b, v5, FpRound::Ceil, false);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).round_int(b, v[5], FpRound::Ceil, false);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14132,6 +14081,7 @@ pub(super) fn FRINTP_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTX_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTX_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14139,12 +14089,11 @@ pub(super) fn FRINTX_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).round_int(b, v5, FpRound::TiesEven, true);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).round_int(b, v[5], FpRound::TiesEven, true);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14152,6 +14101,7 @@ pub(super) fn FRINTX_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTX_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FRINTX_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14164,14 +14114,13 @@ pub(super) fn FRINTX_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).round_int(b, v7, FpRound::TiesEven, true);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).round_int(b, v[7], FpRound::TiesEven, true);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -14180,6 +14129,7 @@ pub(super) fn FRINTX_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTX_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTX_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14187,12 +14137,11 @@ pub(super) fn FRINTX_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).round_int(b, v5, FpRound::TiesEven, true);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).round_int(b, v[5], FpRound::TiesEven, true);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14200,6 +14149,7 @@ pub(super) fn FRINTX_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTZ_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTZ_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14207,12 +14157,11 @@ pub(super) fn FRINTZ_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).round_int(b, v5, FpRound::Zero, false);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).round_int(b, v[5], FpRound::Zero, false);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14220,6 +14169,7 @@ pub(super) fn FRINTZ_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTZ_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FRINTZ_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14232,14 +14182,13 @@ pub(super) fn FRINTZ_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).round_int(b, v7, FpRound::Zero, false);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).round_int(b, v[7], FpRound::Zero, false);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -14248,6 +14197,7 @@ pub(super) fn FRINTZ_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPRoundInt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FRINTZ_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FRINTZ_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14255,12 +14205,11 @@ pub(super) fn FRINTZ_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).round_int(b, v5, FpRound::Zero, false);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).round_int(b, v[5], FpRound::Zero, false);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14268,6 +14217,7 @@ pub(super) fn FRINTZ_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPSqrt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FSQRT_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FSQRT_D_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14275,12 +14225,11 @@ pub(super) fn FSQRT_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 64);
+    v[5] = st.v_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).sqrt(b, v5);
-    let v7 = b.konst(Width::new(64), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(64).sqrt(b, v[5]);
+    tab::run(b, &mut v, &T36);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14288,6 +14237,7 @@ pub(super) fn FSQRT_D_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FEAT, FPSqrt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FSQRT_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 11];
     const ENC: Encoding = Encoding::FSQRT_H_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14300,14 +14250,13 @@ pub(super) fn FSQRT_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.v_read(b, s4 as u32, 16);
+    v[7] = st.v_read(b, s4 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).sqrt(b, v7);
-    let v9 = b.konst(Width::new(112), 0x0);
-    let v10 = b.concat(v9, v8);
+    v[8] = rt::Fp::new(16).sqrt(b, v[7]);
+    tab::run(b, &mut v, &T66);
     if s5 {
-        st.v_set(b, s3 as u32, v10, None);
+        st.v_set(b, s3 as u32, v[10], None);
     }
     Ok(())
 }
@@ -14316,6 +14265,7 @@ pub(super) fn FSQRT_H_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPSqrt, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FSQRT_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::FSQRT_S_floatdp1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14323,12 +14273,11 @@ pub(super) fn FSQRT_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.v_read(b, s4 as u32, 32);
+    v[5] = st.v_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).sqrt(b, v5);
-    let v7 = b.konst(Width::new(96), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.v_set(b, s3 as u32, v8, None);
+    v[6] = rt::Fp::new(32).sqrt(b, v[5]);
+    tab::run(b, &mut v, &T38);
+    st.v_set(b, s3 as u32, v[8], None);
     Ok(())
 }
 
@@ -14336,6 +14285,7 @@ pub(super) fn FSQRT_S_floatdp1(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPSub, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FSUB_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FSUB_D_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14345,13 +14295,12 @@ pub(super) fn FSUB_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 64);
-    let v8 = st.v_read(b, s6 as u32, 64);
+    v[7] = st.v_read(b, s5 as u32, 64);
+    v[8] = st.v_read(b, s6 as u32, 64);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(64).bin(b, FpOp::Sub, v7, v8);
-    let v10 = b.konst(Width::new(64), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(64).bin(b, FpOp::Sub, v[7], v[8]);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -14359,6 +14308,7 @@ pub(super) fn FSUB_D_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FPSub, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FSUB_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::FSUB_H_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14373,15 +14323,14 @@ pub(super) fn FSUB_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     if s8 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v9 = st.v_read(b, s5 as u32, 16);
-    let v10 = st.v_read(b, s6 as u32, 16);
+    v[9] = st.v_read(b, s5 as u32, 16);
+    v[10] = st.v_read(b, s6 as u32, 16);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v11 = rt::Fp::new(16).bin(b, FpOp::Sub, v9, v10);
-    let v12 = b.konst(Width::new(112), 0x0);
-    let v13 = b.concat(v12, v11);
+    v[11] = rt::Fp::new(16).bin(b, FpOp::Sub, v[9], v[10]);
+    tab::run(b, &mut v, &T4);
     if s7 {
-        st.v_set(b, s4 as u32, v13, None);
+        st.v_set(b, s4 as u32, v[13], None);
     }
     Ok(())
 }
@@ -14390,6 +14339,7 @@ pub(super) fn FSUB_H_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FPSub, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FSUB_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FSUB_S_floatdp2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14399,13 +14349,12 @@ pub(super) fn FSUB_S_floatdp2(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: i128 = s1 as i128;
     let s5: i128 = s2 as i128;
     let s6: i128 = s3 as i128;
-    let v7 = st.v_read(b, s5 as u32, 32);
-    let v8 = st.v_read(b, s6 as u32, 32);
+    v[7] = st.v_read(b, s5 as u32, 32);
+    v[8] = st.v_read(b, s6 as u32, 32);
     st.assume_default_fpcr();
-    let v9 = rt::Fp::new(32).bin(b, FpOp::Sub, v7, v8);
-    let v10 = b.konst(Width::new(96), 0x0);
-    let v11 = b.concat(v10, v9);
-    st.v_set(b, s4 as u32, v11, None);
+    v[9] = rt::Fp::new(32).bin(b, FpOp::Sub, v[7], v[8]);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s4 as u32, v[11], None);
     Ok(())
 }
 
@@ -14419,6 +14368,7 @@ pub(super) fn SCVTF_D32_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_D32_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14556,10 +14506,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 32, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 32, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -14567,10 +14517,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 31, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 31, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -14578,10 +14528,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 30, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 30, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -14589,10 +14539,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 29, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 29, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -14600,10 +14550,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 28, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 28, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -14611,10 +14561,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 27, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 27, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -14622,10 +14572,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 26, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 26, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -14633,10 +14583,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 25, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 25, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -14644,10 +14594,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 24, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 24, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -14655,10 +14605,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 23, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 23, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -14666,10 +14616,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 22, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 22, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -14677,10 +14627,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 21, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 21, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -14688,10 +14638,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 20, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 20, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -14699,10 +14649,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 19, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 19, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -14710,10 +14660,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 18, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 18, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -14721,10 +14671,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 17, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 17, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -14732,10 +14682,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 16, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 16, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -14743,10 +14693,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 15, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 15, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -14754,10 +14704,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 14, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 14, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -14765,10 +14715,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 13, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 13, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -14776,10 +14726,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 12, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 12, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -14787,10 +14737,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 11, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 11, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -14798,10 +14748,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 10, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 10, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -14809,10 +14759,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 9, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 9, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -14820,10 +14770,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 8, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 8, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -14831,10 +14781,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 7, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 7, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -14842,10 +14792,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 6, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 6, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -14853,10 +14803,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 5, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 5, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -14864,10 +14814,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 4, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 4, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -14875,10 +14825,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 3, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 3, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -14886,10 +14836,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 2, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 2, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -14897,10 +14847,10 @@ pub(super) fn SCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 1, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 1, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -14915,6 +14865,7 @@ pub(super) fn SCVTF_D32_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_D32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14922,10 +14873,10 @@ pub(super) fn SCVTF_D32_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 32);
+    v[5] = st.x_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 0, true);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 0, true);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -14939,6 +14890,7 @@ pub(super) fn SCVTF_D64_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_D64_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14948,10 +14900,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 64, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 64, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -14959,10 +14911,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 63, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 63, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -14970,10 +14922,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 62, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 62, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -14981,10 +14933,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 61, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 61, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -14992,10 +14944,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 60, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 60, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -15003,10 +14955,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 59, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 59, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -15014,10 +14966,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 58, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 58, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -15025,10 +14977,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 57, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 57, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -15036,10 +14988,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 56, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 56, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -15047,10 +14999,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 55, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 55, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -15058,10 +15010,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 54, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 54, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -15069,10 +15021,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 53, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 53, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -15080,10 +15032,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 52, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 52, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -15091,10 +15043,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 51, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 51, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -15102,10 +15054,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 50, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 50, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -15113,10 +15065,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 49, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 49, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -15124,10 +15076,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 48, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 48, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -15135,10 +15087,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 47, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 47, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -15146,10 +15098,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 46, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 46, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -15157,10 +15109,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 45, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 45, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -15168,10 +15120,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 44, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 44, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -15179,10 +15131,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 43, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 43, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -15190,10 +15142,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 42, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 42, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -15201,10 +15153,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 41, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 41, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -15212,10 +15164,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 40, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 40, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -15223,10 +15175,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 39, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 39, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -15234,10 +15186,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 38, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 38, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -15245,10 +15197,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 37, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 37, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -15256,10 +15208,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 36, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 36, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -15267,10 +15219,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 35, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 35, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -15278,10 +15230,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 34, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 34, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -15289,10 +15241,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 33, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 33, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -15300,10 +15252,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 32, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 32, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -15311,10 +15263,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 31, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 31, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -15322,10 +15274,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 30, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 30, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -15333,10 +15285,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 29, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 29, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -15344,10 +15296,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 28, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 28, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -15355,10 +15307,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 27, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 27, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -15366,10 +15318,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 26, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 26, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -15377,10 +15329,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 25, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 25, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -15388,10 +15340,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 24, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 24, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -15399,10 +15351,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 23, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 23, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -15410,10 +15362,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 22, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 22, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -15421,10 +15373,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 21, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 21, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -15432,10 +15384,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 20, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 20, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -15443,10 +15395,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 19, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 19, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -15454,10 +15406,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 18, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 18, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -15465,10 +15417,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 17, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 17, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -15476,10 +15428,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 16, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 16, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -15487,10 +15439,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 15, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 15, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -15498,10 +15450,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 14, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 14, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -15509,10 +15461,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 13, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 13, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -15520,10 +15472,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 12, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 12, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -15531,10 +15483,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 11, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 11, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -15542,10 +15494,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 10, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 10, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -15553,10 +15505,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 9, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 9, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -15564,10 +15516,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 8, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 8, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -15575,10 +15527,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 7, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 7, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -15586,10 +15538,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 6, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 6, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -15597,10 +15549,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 5, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 5, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -15608,10 +15560,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 4, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 4, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -15619,10 +15571,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 3, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 3, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -15630,10 +15582,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 2, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 2, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -15641,10 +15593,10 @@ pub(super) fn SCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 1, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 1, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -15659,6 +15611,7 @@ pub(super) fn SCVTF_D64_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_D64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15666,10 +15619,10 @@ pub(super) fn SCVTF_D64_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 64);
+    v[5] = st.x_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 0, true);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 0, true);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -15683,6 +15636,7 @@ pub(super) fn SCVTF_H32_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::SCVTF_H32_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16049,12 +16003,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 32, true);
+            v[8] = half::fixed_to_half(b, v[7], 32, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16068,12 +16022,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 31, true);
+            v[8] = half::fixed_to_half(b, v[7], 31, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16087,12 +16041,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 30, true);
+            v[8] = half::fixed_to_half(b, v[7], 30, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16106,12 +16060,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 29, true);
+            v[8] = half::fixed_to_half(b, v[7], 29, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16125,12 +16079,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 28, true);
+            v[8] = half::fixed_to_half(b, v[7], 28, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16144,12 +16098,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 27, true);
+            v[8] = half::fixed_to_half(b, v[7], 27, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16163,12 +16117,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 26, true);
+            v[8] = half::fixed_to_half(b, v[7], 26, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16182,12 +16136,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 25, true);
+            v[8] = half::fixed_to_half(b, v[7], 25, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16201,12 +16155,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 24, true);
+            v[8] = half::fixed_to_half(b, v[7], 24, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16220,12 +16174,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 23, true);
+            v[8] = half::fixed_to_half(b, v[7], 23, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16239,12 +16193,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 22, true);
+            v[8] = half::fixed_to_half(b, v[7], 22, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16258,12 +16212,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 21, true);
+            v[8] = half::fixed_to_half(b, v[7], 21, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16277,12 +16231,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 20, true);
+            v[8] = half::fixed_to_half(b, v[7], 20, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16296,12 +16250,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 19, true);
+            v[8] = half::fixed_to_half(b, v[7], 19, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16315,12 +16269,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 18, true);
+            v[8] = half::fixed_to_half(b, v[7], 18, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16334,12 +16288,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 17, true);
+            v[8] = half::fixed_to_half(b, v[7], 17, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16353,12 +16307,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 16, true);
+            v[8] = half::fixed_to_half(b, v[7], 16, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16372,12 +16326,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 15, true);
+            v[8] = half::fixed_to_half(b, v[7], 15, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16391,12 +16345,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 14, true);
+            v[8] = half::fixed_to_half(b, v[7], 14, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16410,12 +16364,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 13, true);
+            v[8] = half::fixed_to_half(b, v[7], 13, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16429,12 +16383,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 12, true);
+            v[8] = half::fixed_to_half(b, v[7], 12, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16448,12 +16402,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 11, true);
+            v[8] = half::fixed_to_half(b, v[7], 11, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16467,12 +16421,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 10, true);
+            v[8] = half::fixed_to_half(b, v[7], 10, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16486,12 +16440,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 9, true);
+            v[8] = half::fixed_to_half(b, v[7], 9, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16505,12 +16459,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 8, true);
+            v[8] = half::fixed_to_half(b, v[7], 8, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16524,12 +16478,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 7, true);
+            v[8] = half::fixed_to_half(b, v[7], 7, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16543,12 +16497,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 6, true);
+            v[8] = half::fixed_to_half(b, v[7], 6, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16562,12 +16516,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 5, true);
+            v[8] = half::fixed_to_half(b, v[7], 5, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16581,12 +16535,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 4, true);
+            v[8] = half::fixed_to_half(b, v[7], 4, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16600,12 +16554,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 3, true);
+            v[8] = half::fixed_to_half(b, v[7], 3, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16619,12 +16573,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 2, true);
+            v[8] = half::fixed_to_half(b, v[7], 2, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16638,12 +16592,12 @@ pub(super) fn SCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 1, true);
+            v[8] = half::fixed_to_half(b, v[7], 1, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16659,6 +16613,7 @@ pub(super) fn SCVTF_H32_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::SCVTF_H32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16671,12 +16626,12 @@ pub(super) fn SCVTF_H32_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.x_read(b, s4 as u32, 32);
+    v[7] = st.x_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).fixed_to_fp(b, v7, 0, true);
+    v[8] = rt::Fp::new(16).fixed_to_fp(b, v[7], 0, true);
     if s5 {
-        st.v_set(b, s3 as u32, v8, None);
+        st.v_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -16691,6 +16646,7 @@ pub(super) fn SCVTF_H64_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::SCVTF_H64_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16705,12 +16661,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 64, true);
+            v[8] = half::fixed_to_half(b, v[7], 64, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16724,12 +16680,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 63, true);
+            v[8] = half::fixed_to_half(b, v[7], 63, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16743,12 +16699,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 62, true);
+            v[8] = half::fixed_to_half(b, v[7], 62, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16762,12 +16718,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 61, true);
+            v[8] = half::fixed_to_half(b, v[7], 61, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16781,12 +16737,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 60, true);
+            v[8] = half::fixed_to_half(b, v[7], 60, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16800,12 +16756,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 59, true);
+            v[8] = half::fixed_to_half(b, v[7], 59, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16819,12 +16775,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 58, true);
+            v[8] = half::fixed_to_half(b, v[7], 58, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16838,12 +16794,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 57, true);
+            v[8] = half::fixed_to_half(b, v[7], 57, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16857,12 +16813,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 56, true);
+            v[8] = half::fixed_to_half(b, v[7], 56, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16876,12 +16832,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 55, true);
+            v[8] = half::fixed_to_half(b, v[7], 55, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16895,12 +16851,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 54, true);
+            v[8] = half::fixed_to_half(b, v[7], 54, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16914,12 +16870,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 53, true);
+            v[8] = half::fixed_to_half(b, v[7], 53, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16933,12 +16889,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 52, true);
+            v[8] = half::fixed_to_half(b, v[7], 52, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16952,12 +16908,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 51, true);
+            v[8] = half::fixed_to_half(b, v[7], 51, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16971,12 +16927,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 50, true);
+            v[8] = half::fixed_to_half(b, v[7], 50, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -16990,12 +16946,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 49, true);
+            v[8] = half::fixed_to_half(b, v[7], 49, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17009,12 +16965,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 48, true);
+            v[8] = half::fixed_to_half(b, v[7], 48, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17028,12 +16984,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 47, true);
+            v[8] = half::fixed_to_half(b, v[7], 47, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17047,12 +17003,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 46, true);
+            v[8] = half::fixed_to_half(b, v[7], 46, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17066,12 +17022,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 45, true);
+            v[8] = half::fixed_to_half(b, v[7], 45, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17085,12 +17041,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 44, true);
+            v[8] = half::fixed_to_half(b, v[7], 44, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17104,12 +17060,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 43, true);
+            v[8] = half::fixed_to_half(b, v[7], 43, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17123,12 +17079,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 42, true);
+            v[8] = half::fixed_to_half(b, v[7], 42, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17142,12 +17098,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 41, true);
+            v[8] = half::fixed_to_half(b, v[7], 41, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17161,12 +17117,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 40, true);
+            v[8] = half::fixed_to_half(b, v[7], 40, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17180,12 +17136,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 39, true);
+            v[8] = half::fixed_to_half(b, v[7], 39, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17199,12 +17155,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 38, true);
+            v[8] = half::fixed_to_half(b, v[7], 38, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17218,12 +17174,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 37, true);
+            v[8] = half::fixed_to_half(b, v[7], 37, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17237,12 +17193,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 36, true);
+            v[8] = half::fixed_to_half(b, v[7], 36, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17256,12 +17212,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 35, true);
+            v[8] = half::fixed_to_half(b, v[7], 35, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17275,12 +17231,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 34, true);
+            v[8] = half::fixed_to_half(b, v[7], 34, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17294,12 +17250,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 33, true);
+            v[8] = half::fixed_to_half(b, v[7], 33, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17313,12 +17269,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 32, true);
+            v[8] = half::fixed_to_half(b, v[7], 32, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17332,12 +17288,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 31, true);
+            v[8] = half::fixed_to_half(b, v[7], 31, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17351,12 +17307,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 30, true);
+            v[8] = half::fixed_to_half(b, v[7], 30, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17370,12 +17326,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 29, true);
+            v[8] = half::fixed_to_half(b, v[7], 29, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17389,12 +17345,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 28, true);
+            v[8] = half::fixed_to_half(b, v[7], 28, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17408,12 +17364,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 27, true);
+            v[8] = half::fixed_to_half(b, v[7], 27, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17427,12 +17383,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 26, true);
+            v[8] = half::fixed_to_half(b, v[7], 26, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17446,12 +17402,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 25, true);
+            v[8] = half::fixed_to_half(b, v[7], 25, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17465,12 +17421,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 24, true);
+            v[8] = half::fixed_to_half(b, v[7], 24, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17484,12 +17440,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 23, true);
+            v[8] = half::fixed_to_half(b, v[7], 23, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17503,12 +17459,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 22, true);
+            v[8] = half::fixed_to_half(b, v[7], 22, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17522,12 +17478,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 21, true);
+            v[8] = half::fixed_to_half(b, v[7], 21, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17541,12 +17497,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 20, true);
+            v[8] = half::fixed_to_half(b, v[7], 20, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17560,12 +17516,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 19, true);
+            v[8] = half::fixed_to_half(b, v[7], 19, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17579,12 +17535,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 18, true);
+            v[8] = half::fixed_to_half(b, v[7], 18, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17598,12 +17554,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 17, true);
+            v[8] = half::fixed_to_half(b, v[7], 17, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17617,12 +17573,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 16, true);
+            v[8] = half::fixed_to_half(b, v[7], 16, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17636,12 +17592,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 15, true);
+            v[8] = half::fixed_to_half(b, v[7], 15, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17655,12 +17611,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 14, true);
+            v[8] = half::fixed_to_half(b, v[7], 14, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17674,12 +17630,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 13, true);
+            v[8] = half::fixed_to_half(b, v[7], 13, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17693,12 +17649,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 12, true);
+            v[8] = half::fixed_to_half(b, v[7], 12, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17712,12 +17668,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 11, true);
+            v[8] = half::fixed_to_half(b, v[7], 11, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17731,12 +17687,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 10, true);
+            v[8] = half::fixed_to_half(b, v[7], 10, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17750,12 +17706,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 9, true);
+            v[8] = half::fixed_to_half(b, v[7], 9, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17769,12 +17725,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 8, true);
+            v[8] = half::fixed_to_half(b, v[7], 8, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17788,12 +17744,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 7, true);
+            v[8] = half::fixed_to_half(b, v[7], 7, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17807,12 +17763,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 6, true);
+            v[8] = half::fixed_to_half(b, v[7], 6, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17826,12 +17782,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 5, true);
+            v[8] = half::fixed_to_half(b, v[7], 5, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17845,12 +17801,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 4, true);
+            v[8] = half::fixed_to_half(b, v[7], 4, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17864,12 +17820,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 3, true);
+            v[8] = half::fixed_to_half(b, v[7], 3, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17883,12 +17839,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 2, true);
+            v[8] = half::fixed_to_half(b, v[7], 2, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17902,12 +17858,12 @@ pub(super) fn SCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 1, true);
+            v[8] = half::fixed_to_half(b, v[7], 1, true);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -17923,6 +17879,7 @@ pub(super) fn SCVTF_H64_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::SCVTF_H64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -17935,12 +17892,12 @@ pub(super) fn SCVTF_H64_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.x_read(b, s4 as u32, 64);
+    v[7] = st.x_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).fixed_to_fp(b, v7, 0, true);
+    v[8] = rt::Fp::new(16).fixed_to_fp(b, v[7], 0, true);
     if s5 {
-        st.v_set(b, s3 as u32, v8, None);
+        st.v_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -17955,6 +17912,7 @@ pub(super) fn SCVTF_S32_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_S32_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -18092,10 +18050,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 32, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 32, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -18103,10 +18061,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 31, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 31, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -18114,10 +18072,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 30, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 30, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -18125,10 +18083,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 29, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 29, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -18136,10 +18094,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 28, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 28, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -18147,10 +18105,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 27, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 27, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -18158,10 +18116,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 26, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 26, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -18169,10 +18127,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 25, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 25, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -18180,10 +18138,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 24, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 24, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -18191,10 +18149,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 23, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 23, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -18202,10 +18160,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 22, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 22, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -18213,10 +18171,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 21, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 21, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -18224,10 +18182,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 20, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 20, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -18235,10 +18193,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 19, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 19, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -18246,10 +18204,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 18, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 18, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -18257,10 +18215,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 17, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 17, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -18268,10 +18226,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 16, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 16, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -18279,10 +18237,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 15, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 15, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -18290,10 +18248,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 14, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 14, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -18301,10 +18259,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 13, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 13, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -18312,10 +18270,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 12, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 12, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -18323,10 +18281,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 11, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 11, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -18334,10 +18292,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 10, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 10, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -18345,10 +18303,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 9, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 9, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -18356,10 +18314,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 8, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 8, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -18367,10 +18325,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 7, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 7, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -18378,10 +18336,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 6, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 6, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -18389,10 +18347,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 5, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 5, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -18400,10 +18358,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 4, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 4, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -18411,10 +18369,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 3, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 3, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -18422,10 +18380,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 2, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 2, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -18433,10 +18391,10 @@ pub(super) fn SCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 1, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 1, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -18451,6 +18409,7 @@ pub(super) fn SCVTF_S32_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_S32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -18458,10 +18417,10 @@ pub(super) fn SCVTF_S32_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 32);
+    v[5] = st.x_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 0, true);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 0, true);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -18475,6 +18434,7 @@ pub(super) fn SCVTF_S64_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_S64_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -18484,10 +18444,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 64, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 64, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -18495,10 +18455,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 63, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 63, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -18506,10 +18466,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 62, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 62, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -18517,10 +18477,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 61, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 61, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -18528,10 +18488,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 60, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 60, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -18539,10 +18499,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 59, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 59, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -18550,10 +18510,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 58, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 58, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -18561,10 +18521,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 57, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 57, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -18572,10 +18532,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 56, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 56, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -18583,10 +18543,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 55, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 55, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -18594,10 +18554,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 54, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 54, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -18605,10 +18565,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 53, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 53, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -18616,10 +18576,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 52, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 52, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -18627,10 +18587,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 51, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 51, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -18638,10 +18598,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 50, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 50, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -18649,10 +18609,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 49, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 49, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -18660,10 +18620,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 48, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 48, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -18671,10 +18631,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 47, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 47, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -18682,10 +18642,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 46, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 46, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -18693,10 +18653,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 45, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 45, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -18704,10 +18664,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 44, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 44, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -18715,10 +18675,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 43, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 43, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -18726,10 +18686,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 42, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 42, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -18737,10 +18697,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 41, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 41, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -18748,10 +18708,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 40, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 40, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -18759,10 +18719,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 39, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 39, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -18770,10 +18730,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 38, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 38, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -18781,10 +18741,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 37, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 37, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -18792,10 +18752,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 36, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 36, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -18803,10 +18763,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 35, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 35, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -18814,10 +18774,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 34, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 34, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -18825,10 +18785,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 33, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 33, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -18836,10 +18796,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 32, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 32, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -18847,10 +18807,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 31, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 31, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -18858,10 +18818,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 30, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 30, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -18869,10 +18829,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 29, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 29, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -18880,10 +18840,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 28, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 28, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -18891,10 +18851,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 27, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 27, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -18902,10 +18862,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 26, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 26, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -18913,10 +18873,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 25, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 25, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -18924,10 +18884,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 24, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 24, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -18935,10 +18895,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 23, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 23, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -18946,10 +18906,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 22, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 22, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -18957,10 +18917,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 21, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 21, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -18968,10 +18928,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 20, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 20, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -18979,10 +18939,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 19, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 19, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -18990,10 +18950,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 18, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 18, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -19001,10 +18961,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 17, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 17, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -19012,10 +18972,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 16, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 16, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -19023,10 +18983,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 15, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 15, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -19034,10 +18994,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 14, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 14, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -19045,10 +19005,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 13, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 13, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -19056,10 +19016,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 12, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 12, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -19067,10 +19027,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 11, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 11, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -19078,10 +19038,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 10, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 10, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -19089,10 +19049,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 9, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 9, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -19100,10 +19060,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 8, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 8, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -19111,10 +19071,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 7, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 7, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -19122,10 +19082,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 6, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 6, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -19133,10 +19093,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 5, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 5, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -19144,10 +19104,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 4, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 4, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -19155,10 +19115,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 3, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 3, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -19166,10 +19126,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 2, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 2, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -19177,10 +19137,10 @@ pub(super) fn SCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 1, true);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 1, true);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -19195,6 +19155,7 @@ pub(super) fn SCVTF_S64_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::SCVTF_S64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -19202,10 +19163,10 @@ pub(super) fn SCVTF_S64_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 64);
+    v[5] = st.x_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 0, true);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 0, true);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -19219,6 +19180,7 @@ pub(super) fn UCVTF_D32_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_D32_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -19356,10 +19318,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 32, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 32, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -19367,10 +19329,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 31, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 31, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -19378,10 +19340,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 30, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 30, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -19389,10 +19351,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 29, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 29, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -19400,10 +19362,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 28, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 28, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -19411,10 +19373,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 27, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 27, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -19422,10 +19384,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 26, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 26, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -19433,10 +19395,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 25, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 25, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -19444,10 +19406,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 24, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 24, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -19455,10 +19417,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 23, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 23, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -19466,10 +19428,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 22, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 22, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -19477,10 +19439,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 21, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 21, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -19488,10 +19450,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 20, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 20, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -19499,10 +19461,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 19, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 19, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -19510,10 +19472,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 18, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 18, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -19521,10 +19483,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 17, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 17, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -19532,10 +19494,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 16, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 16, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -19543,10 +19505,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 15, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 15, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -19554,10 +19516,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 14, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 14, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -19565,10 +19527,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 13, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 13, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -19576,10 +19538,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 12, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 12, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -19587,10 +19549,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 11, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 11, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -19598,10 +19560,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 10, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 10, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -19609,10 +19571,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 9, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 9, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -19620,10 +19582,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 8, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 8, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -19631,10 +19593,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 7, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 7, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -19642,10 +19604,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 6, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 6, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -19653,10 +19615,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 5, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 5, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -19664,10 +19626,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 4, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 4, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -19675,10 +19637,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 3, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 3, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -19686,10 +19648,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 2, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 2, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -19697,10 +19659,10 @@ pub(super) fn UCVTF_D32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 1, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 1, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -19715,6 +19677,7 @@ pub(super) fn UCVTF_D32_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_D32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -19722,10 +19685,10 @@ pub(super) fn UCVTF_D32_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 32);
+    v[5] = st.x_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 0, false);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 0, false);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -19739,6 +19702,7 @@ pub(super) fn UCVTF_D64_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_D64_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -19748,10 +19712,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 64, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 64, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -19759,10 +19723,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 63, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 63, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -19770,10 +19734,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 62, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 62, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -19781,10 +19745,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 61, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 61, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -19792,10 +19756,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 60, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 60, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -19803,10 +19767,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 59, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 59, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -19814,10 +19778,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 58, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 58, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -19825,10 +19789,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 57, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 57, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -19836,10 +19800,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 56, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 56, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -19847,10 +19811,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 55, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 55, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -19858,10 +19822,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 54, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 54, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -19869,10 +19833,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 53, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 53, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -19880,10 +19844,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 52, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 52, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -19891,10 +19855,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 51, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 51, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -19902,10 +19866,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 50, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 50, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -19913,10 +19877,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 49, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 49, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -19924,10 +19888,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 48, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 48, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -19935,10 +19899,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 47, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 47, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -19946,10 +19910,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 46, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 46, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -19957,10 +19921,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 45, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 45, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -19968,10 +19932,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 44, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 44, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -19979,10 +19943,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 43, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 43, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -19990,10 +19954,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 42, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 42, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -20001,10 +19965,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 41, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 41, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -20012,10 +19976,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 40, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 40, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -20023,10 +19987,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 39, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 39, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -20034,10 +19998,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 38, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 38, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -20045,10 +20009,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 37, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 37, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -20056,10 +20020,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 36, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 36, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -20067,10 +20031,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 35, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 35, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -20078,10 +20042,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 34, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 34, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -20089,10 +20053,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 33, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 33, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -20100,10 +20064,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 32, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 32, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -20111,10 +20075,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 31, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 31, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -20122,10 +20086,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 30, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 30, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -20133,10 +20097,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 29, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 29, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -20144,10 +20108,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 28, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 28, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -20155,10 +20119,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 27, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 27, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -20166,10 +20130,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 26, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 26, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -20177,10 +20141,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 25, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 25, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -20188,10 +20152,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 24, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 24, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -20199,10 +20163,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 23, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 23, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -20210,10 +20174,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 22, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 22, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -20221,10 +20185,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 21, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 21, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -20232,10 +20196,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 20, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 20, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -20243,10 +20207,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 19, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 19, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -20254,10 +20218,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 18, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 18, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -20265,10 +20229,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 17, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 17, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -20276,10 +20240,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 16, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 16, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -20287,10 +20251,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 15, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 15, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -20298,10 +20262,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 14, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 14, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -20309,10 +20273,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 13, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 13, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -20320,10 +20284,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 12, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 12, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -20331,10 +20295,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 11, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 11, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -20342,10 +20306,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 10, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 10, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -20353,10 +20317,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 9, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 9, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -20364,10 +20328,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 8, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 8, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -20375,10 +20339,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 7, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 7, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -20386,10 +20350,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 6, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 6, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -20397,10 +20361,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 5, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 5, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -20408,10 +20372,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 4, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 4, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -20419,10 +20383,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 3, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 3, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -20430,10 +20394,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 2, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 2, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -20441,10 +20405,10 @@ pub(super) fn UCVTF_D64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 1, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 1, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -20459,6 +20423,7 @@ pub(super) fn UCVTF_D64_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_D64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -20466,10 +20431,10 @@ pub(super) fn UCVTF_D64_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 64);
+    v[5] = st.x_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 0, false);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 0, false);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -20483,6 +20448,7 @@ pub(super) fn UCVTF_H32_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::UCVTF_H32_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -20849,12 +20815,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 32, false);
+            v[8] = half::fixed_to_half(b, v[7], 32, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -20868,12 +20834,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 31, false);
+            v[8] = half::fixed_to_half(b, v[7], 31, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -20887,12 +20853,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 30, false);
+            v[8] = half::fixed_to_half(b, v[7], 30, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -20906,12 +20872,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 29, false);
+            v[8] = half::fixed_to_half(b, v[7], 29, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -20925,12 +20891,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 28, false);
+            v[8] = half::fixed_to_half(b, v[7], 28, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -20944,12 +20910,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 27, false);
+            v[8] = half::fixed_to_half(b, v[7], 27, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -20963,12 +20929,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 26, false);
+            v[8] = half::fixed_to_half(b, v[7], 26, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -20982,12 +20948,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 25, false);
+            v[8] = half::fixed_to_half(b, v[7], 25, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21001,12 +20967,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 24, false);
+            v[8] = half::fixed_to_half(b, v[7], 24, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21020,12 +20986,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 23, false);
+            v[8] = half::fixed_to_half(b, v[7], 23, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21039,12 +21005,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 22, false);
+            v[8] = half::fixed_to_half(b, v[7], 22, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21058,12 +21024,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 21, false);
+            v[8] = half::fixed_to_half(b, v[7], 21, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21077,12 +21043,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 20, false);
+            v[8] = half::fixed_to_half(b, v[7], 20, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21096,12 +21062,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 19, false);
+            v[8] = half::fixed_to_half(b, v[7], 19, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21115,12 +21081,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 18, false);
+            v[8] = half::fixed_to_half(b, v[7], 18, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21134,12 +21100,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 17, false);
+            v[8] = half::fixed_to_half(b, v[7], 17, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21153,12 +21119,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 16, false);
+            v[8] = half::fixed_to_half(b, v[7], 16, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21172,12 +21138,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 15, false);
+            v[8] = half::fixed_to_half(b, v[7], 15, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21191,12 +21157,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 14, false);
+            v[8] = half::fixed_to_half(b, v[7], 14, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21210,12 +21176,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 13, false);
+            v[8] = half::fixed_to_half(b, v[7], 13, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21229,12 +21195,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 12, false);
+            v[8] = half::fixed_to_half(b, v[7], 12, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21248,12 +21214,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 11, false);
+            v[8] = half::fixed_to_half(b, v[7], 11, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21267,12 +21233,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 10, false);
+            v[8] = half::fixed_to_half(b, v[7], 10, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21286,12 +21252,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 9, false);
+            v[8] = half::fixed_to_half(b, v[7], 9, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21305,12 +21271,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 8, false);
+            v[8] = half::fixed_to_half(b, v[7], 8, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21324,12 +21290,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 7, false);
+            v[8] = half::fixed_to_half(b, v[7], 7, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21343,12 +21309,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 6, false);
+            v[8] = half::fixed_to_half(b, v[7], 6, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21362,12 +21328,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 5, false);
+            v[8] = half::fixed_to_half(b, v[7], 5, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21381,12 +21347,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 4, false);
+            v[8] = half::fixed_to_half(b, v[7], 4, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21400,12 +21366,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 3, false);
+            v[8] = half::fixed_to_half(b, v[7], 3, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21419,12 +21385,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 2, false);
+            v[8] = half::fixed_to_half(b, v[7], 2, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21438,12 +21404,12 @@ pub(super) fn UCVTF_H32_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 32);
+            v[7] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 1, false);
+            v[8] = half::fixed_to_half(b, v[7], 1, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21459,6 +21425,7 @@ pub(super) fn UCVTF_H32_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::UCVTF_H32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -21471,12 +21438,12 @@ pub(super) fn UCVTF_H32_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.x_read(b, s4 as u32, 32);
+    v[7] = st.x_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).fixed_to_fp(b, v7, 0, false);
+    v[8] = rt::Fp::new(16).fixed_to_fp(b, v[7], 0, false);
     if s5 {
-        st.v_set(b, s3 as u32, v8, None);
+        st.v_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -21491,6 +21458,7 @@ pub(super) fn UCVTF_H64_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::UCVTF_H64_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -21505,12 +21473,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 64, false);
+            v[8] = half::fixed_to_half(b, v[7], 64, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21524,12 +21492,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 63, false);
+            v[8] = half::fixed_to_half(b, v[7], 63, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21543,12 +21511,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 62, false);
+            v[8] = half::fixed_to_half(b, v[7], 62, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21562,12 +21530,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 61, false);
+            v[8] = half::fixed_to_half(b, v[7], 61, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21581,12 +21549,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 60, false);
+            v[8] = half::fixed_to_half(b, v[7], 60, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21600,12 +21568,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 59, false);
+            v[8] = half::fixed_to_half(b, v[7], 59, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21619,12 +21587,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 58, false);
+            v[8] = half::fixed_to_half(b, v[7], 58, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21638,12 +21606,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 57, false);
+            v[8] = half::fixed_to_half(b, v[7], 57, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21657,12 +21625,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 56, false);
+            v[8] = half::fixed_to_half(b, v[7], 56, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21676,12 +21644,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 55, false);
+            v[8] = half::fixed_to_half(b, v[7], 55, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21695,12 +21663,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 54, false);
+            v[8] = half::fixed_to_half(b, v[7], 54, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21714,12 +21682,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 53, false);
+            v[8] = half::fixed_to_half(b, v[7], 53, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21733,12 +21701,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 52, false);
+            v[8] = half::fixed_to_half(b, v[7], 52, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21752,12 +21720,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 51, false);
+            v[8] = half::fixed_to_half(b, v[7], 51, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21771,12 +21739,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 50, false);
+            v[8] = half::fixed_to_half(b, v[7], 50, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21790,12 +21758,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 49, false);
+            v[8] = half::fixed_to_half(b, v[7], 49, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21809,12 +21777,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 48, false);
+            v[8] = half::fixed_to_half(b, v[7], 48, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21828,12 +21796,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 47, false);
+            v[8] = half::fixed_to_half(b, v[7], 47, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21847,12 +21815,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 46, false);
+            v[8] = half::fixed_to_half(b, v[7], 46, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21866,12 +21834,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 45, false);
+            v[8] = half::fixed_to_half(b, v[7], 45, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21885,12 +21853,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 44, false);
+            v[8] = half::fixed_to_half(b, v[7], 44, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21904,12 +21872,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 43, false);
+            v[8] = half::fixed_to_half(b, v[7], 43, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21923,12 +21891,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 42, false);
+            v[8] = half::fixed_to_half(b, v[7], 42, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21942,12 +21910,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 41, false);
+            v[8] = half::fixed_to_half(b, v[7], 41, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21961,12 +21929,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 40, false);
+            v[8] = half::fixed_to_half(b, v[7], 40, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21980,12 +21948,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 39, false);
+            v[8] = half::fixed_to_half(b, v[7], 39, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -21999,12 +21967,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 38, false);
+            v[8] = half::fixed_to_half(b, v[7], 38, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22018,12 +21986,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 37, false);
+            v[8] = half::fixed_to_half(b, v[7], 37, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22037,12 +22005,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 36, false);
+            v[8] = half::fixed_to_half(b, v[7], 36, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22056,12 +22024,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 35, false);
+            v[8] = half::fixed_to_half(b, v[7], 35, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22075,12 +22043,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 34, false);
+            v[8] = half::fixed_to_half(b, v[7], 34, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22094,12 +22062,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 33, false);
+            v[8] = half::fixed_to_half(b, v[7], 33, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22113,12 +22081,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 32, false);
+            v[8] = half::fixed_to_half(b, v[7], 32, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22132,12 +22100,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 31, false);
+            v[8] = half::fixed_to_half(b, v[7], 31, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22151,12 +22119,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 30, false);
+            v[8] = half::fixed_to_half(b, v[7], 30, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22170,12 +22138,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 29, false);
+            v[8] = half::fixed_to_half(b, v[7], 29, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22189,12 +22157,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 28, false);
+            v[8] = half::fixed_to_half(b, v[7], 28, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22208,12 +22176,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 27, false);
+            v[8] = half::fixed_to_half(b, v[7], 27, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22227,12 +22195,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 26, false);
+            v[8] = half::fixed_to_half(b, v[7], 26, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22246,12 +22214,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 25, false);
+            v[8] = half::fixed_to_half(b, v[7], 25, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22265,12 +22233,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 24, false);
+            v[8] = half::fixed_to_half(b, v[7], 24, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22284,12 +22252,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 23, false);
+            v[8] = half::fixed_to_half(b, v[7], 23, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22303,12 +22271,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 22, false);
+            v[8] = half::fixed_to_half(b, v[7], 22, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22322,12 +22290,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 21, false);
+            v[8] = half::fixed_to_half(b, v[7], 21, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22341,12 +22309,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 20, false);
+            v[8] = half::fixed_to_half(b, v[7], 20, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22360,12 +22328,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 19, false);
+            v[8] = half::fixed_to_half(b, v[7], 19, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22379,12 +22347,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 18, false);
+            v[8] = half::fixed_to_half(b, v[7], 18, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22398,12 +22366,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 17, false);
+            v[8] = half::fixed_to_half(b, v[7], 17, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22417,12 +22385,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 16, false);
+            v[8] = half::fixed_to_half(b, v[7], 16, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22436,12 +22404,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 15, false);
+            v[8] = half::fixed_to_half(b, v[7], 15, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22455,12 +22423,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 14, false);
+            v[8] = half::fixed_to_half(b, v[7], 14, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22474,12 +22442,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 13, false);
+            v[8] = half::fixed_to_half(b, v[7], 13, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22493,12 +22461,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 12, false);
+            v[8] = half::fixed_to_half(b, v[7], 12, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22512,12 +22480,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 11, false);
+            v[8] = half::fixed_to_half(b, v[7], 11, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22531,12 +22499,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 10, false);
+            v[8] = half::fixed_to_half(b, v[7], 10, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22550,12 +22518,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 9, false);
+            v[8] = half::fixed_to_half(b, v[7], 9, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22569,12 +22537,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 8, false);
+            v[8] = half::fixed_to_half(b, v[7], 8, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22588,12 +22556,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 7, false);
+            v[8] = half::fixed_to_half(b, v[7], 7, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22607,12 +22575,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 6, false);
+            v[8] = half::fixed_to_half(b, v[7], 6, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22626,12 +22594,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 5, false);
+            v[8] = half::fixed_to_half(b, v[7], 5, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22645,12 +22613,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 4, false);
+            v[8] = half::fixed_to_half(b, v[7], 4, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22664,12 +22632,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 3, false);
+            v[8] = half::fixed_to_half(b, v[7], 3, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22683,12 +22651,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 2, false);
+            v[8] = half::fixed_to_half(b, v[7], 2, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22702,12 +22670,12 @@ pub(super) fn UCVTF_H64_float2fix(
             if s6 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let v7 = st.x_read(b, s4 as u32, 64);
+            v[7] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v8 = half::fixed_to_half(b, v7, 1, false);
+            v[8] = half::fixed_to_half(b, v[7], 1, false);
             if s5 {
-                st.v_set(b, s3 as u32, v8, None);
+                st.v_set(b, s3 as u32, v[8], None);
             }
             Ok(())
         }
@@ -22723,6 +22691,7 @@ pub(super) fn UCVTF_H64_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
     const ENC: Encoding = Encoding::UCVTF_H64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -22735,12 +22704,12 @@ pub(super) fn UCVTF_H64_float2int(
     if s6 {
         return Err(LiftError::Undefined(ENC));
     }
-    let v7 = st.x_read(b, s4 as u32, 64);
+    v[7] = st.x_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
     st.assume_flags_slow();
-    let v8 = rt::Fp::new(16).fixed_to_fp(b, v7, 0, false);
+    v[8] = rt::Fp::new(16).fixed_to_fp(b, v[7], 0, false);
     if s5 {
-        st.v_set(b, s3 as u32, v8, None);
+        st.v_set(b, s3 as u32, v[8], None);
     }
     Ok(())
 }
@@ -22755,6 +22724,7 @@ pub(super) fn UCVTF_S32_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_S32_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -22892,10 +22862,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 32, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 32, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -22903,10 +22873,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 31, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 31, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -22914,10 +22884,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 30, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 30, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -22925,10 +22895,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 29, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 29, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -22936,10 +22906,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 28, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 28, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -22947,10 +22917,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 27, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 27, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -22958,10 +22928,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 26, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 26, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -22969,10 +22939,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 25, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 25, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -22980,10 +22950,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 24, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 24, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -22991,10 +22961,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 23, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 23, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -23002,10 +22972,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 22, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 22, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -23013,10 +22983,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 21, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 21, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -23024,10 +22994,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 20, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 20, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -23035,10 +23005,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 19, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 19, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -23046,10 +23016,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 18, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 18, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -23057,10 +23027,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 17, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 17, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -23068,10 +23038,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 16, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 16, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -23079,10 +23049,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 15, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 15, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -23090,10 +23060,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 14, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 14, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -23101,10 +23071,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 13, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 13, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -23112,10 +23082,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 12, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 12, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -23123,10 +23093,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 11, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 11, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -23134,10 +23104,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 10, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 10, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -23145,10 +23115,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 9, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 9, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -23156,10 +23126,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 8, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 8, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -23167,10 +23137,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 7, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 7, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -23178,10 +23148,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 6, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 6, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -23189,10 +23159,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 5, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 5, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -23200,10 +23170,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 4, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 4, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -23211,10 +23181,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 3, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 3, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -23222,10 +23192,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 2, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 2, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -23233,10 +23203,10 @@ pub(super) fn UCVTF_S32_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 32);
+            v[5] = st.x_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 1, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 1, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -23251,6 +23221,7 @@ pub(super) fn UCVTF_S32_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_S32_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -23258,10 +23229,10 @@ pub(super) fn UCVTF_S32_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 32);
+    v[5] = st.x_read(b, s4 as u32, 32);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 0, false);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 0, false);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -23275,6 +23246,7 @@ pub(super) fn UCVTF_S64_float2fix(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_S64_float2fix;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -23284,10 +23256,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 64, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 64, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000400 => {
@@ -23295,10 +23267,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 63, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 63, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000800 => {
@@ -23306,10 +23278,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 62, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 62, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00000c00 => {
@@ -23317,10 +23289,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 61, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 61, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001000 => {
@@ -23328,10 +23300,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 60, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 60, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001400 => {
@@ -23339,10 +23311,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 59, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 59, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001800 => {
@@ -23350,10 +23322,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 58, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 58, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00001c00 => {
@@ -23361,10 +23333,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 57, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 57, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002000 => {
@@ -23372,10 +23344,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 56, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 56, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002400 => {
@@ -23383,10 +23355,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 55, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 55, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002800 => {
@@ -23394,10 +23366,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 54, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 54, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00002c00 => {
@@ -23405,10 +23377,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 53, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 53, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003000 => {
@@ -23416,10 +23388,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 52, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 52, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003400 => {
@@ -23427,10 +23399,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 51, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 51, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003800 => {
@@ -23438,10 +23410,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 50, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 50, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00003c00 => {
@@ -23449,10 +23421,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 49, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 49, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004000 => {
@@ -23460,10 +23432,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 48, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 48, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004400 => {
@@ -23471,10 +23443,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 47, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 47, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004800 => {
@@ -23482,10 +23454,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 46, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 46, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00004c00 => {
@@ -23493,10 +23465,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 45, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 45, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005000 => {
@@ -23504,10 +23476,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 44, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 44, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005400 => {
@@ -23515,10 +23487,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 43, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 43, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005800 => {
@@ -23526,10 +23498,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 42, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 42, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00005c00 => {
@@ -23537,10 +23509,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 41, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 41, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006000 => {
@@ -23548,10 +23520,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 40, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 40, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006400 => {
@@ -23559,10 +23531,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 39, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 39, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006800 => {
@@ -23570,10 +23542,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 38, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 38, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00006c00 => {
@@ -23581,10 +23553,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 37, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 37, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007000 => {
@@ -23592,10 +23564,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 36, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 36, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007400 => {
@@ -23603,10 +23575,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 35, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 35, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007800 => {
@@ -23614,10 +23586,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 34, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 34, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00007c00 => {
@@ -23625,10 +23597,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 33, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 33, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008000 => {
@@ -23636,10 +23608,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 32, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 32, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008400 => {
@@ -23647,10 +23619,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 31, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 31, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008800 => {
@@ -23658,10 +23630,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 30, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 30, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00008c00 => {
@@ -23669,10 +23641,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 29, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 29, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009000 => {
@@ -23680,10 +23652,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 28, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 28, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009400 => {
@@ -23691,10 +23663,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 27, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 27, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009800 => {
@@ -23702,10 +23674,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 26, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 26, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x00009c00 => {
@@ -23713,10 +23685,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 25, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 25, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a000 => {
@@ -23724,10 +23696,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 24, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 24, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a400 => {
@@ -23735,10 +23707,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 23, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 23, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000a800 => {
@@ -23746,10 +23718,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 22, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 22, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ac00 => {
@@ -23757,10 +23729,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 21, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 21, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b000 => {
@@ -23768,10 +23740,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 20, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 20, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b400 => {
@@ -23779,10 +23751,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 19, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 19, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000b800 => {
@@ -23790,10 +23762,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 18, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 18, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000bc00 => {
@@ -23801,10 +23773,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 17, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 17, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c000 => {
@@ -23812,10 +23784,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 16, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 16, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c400 => {
@@ -23823,10 +23795,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 15, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 15, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000c800 => {
@@ -23834,10 +23806,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 14, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 14, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000cc00 => {
@@ -23845,10 +23817,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 13, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 13, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d000 => {
@@ -23856,10 +23828,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 12, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 12, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d400 => {
@@ -23867,10 +23839,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 11, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 11, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000d800 => {
@@ -23878,10 +23850,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 10, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 10, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000dc00 => {
@@ -23889,10 +23861,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 9, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 9, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e000 => {
@@ -23900,10 +23872,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 8, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 8, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e400 => {
@@ -23911,10 +23883,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 7, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 7, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000e800 => {
@@ -23922,10 +23894,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 6, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 6, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000ec00 => {
@@ -23933,10 +23905,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 5, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 5, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f000 => {
@@ -23944,10 +23916,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 4, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 4, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f400 => {
@@ -23955,10 +23927,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 3, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 3, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000f800 => {
@@ -23966,10 +23938,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 2, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 2, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         0x0000fc00 => {
@@ -23977,10 +23949,10 @@ pub(super) fn UCVTF_S64_float2fix(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.x_read(b, s4 as u32, 64);
+            v[5] = st.x_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 1, false);
-            st.v_set(b, s3 as u32, v6, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 1, false);
+            st.v_set(b, s3 as u32, v[6], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -23995,6 +23967,7 @@ pub(super) fn UCVTF_S64_float2int(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 7];
     const ENC: Encoding = Encoding::UCVTF_S64_float2int;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -24002,10 +23975,10 @@ pub(super) fn UCVTF_S64_float2int(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s1 as i128;
     let s4: i128 = s2 as i128;
-    let v5 = st.x_read(b, s4 as u32, 64);
+    v[5] = st.x_read(b, s4 as u32, 64);
     st.assume_default_fpcr();
-    let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 0, false);
-    st.v_set(b, s3 as u32, v6, None);
+    v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 0, false);
+    st.v_set(b, s3 as u32, v[6], None);
     Ok(())
 }
 
@@ -24231,3 +24204,459 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         _ => return None,
     })
 }
+
+/// Table 0.
+static T0: [Op; 5] = [
+    Op::Extract(6, 5, 0, Width::new(63)),
+    Op::Konst(7, Width::new(1), 0x0u128),
+    Op::Concat(8, 7, 6),
+    Op::Konst(9, Width::new(64), 0x0u128),
+    Op::Concat(10, 9, 8),
+];
+
+/// Table 1.
+static T1: [Op; 5] = [
+    Op::Extract(8, 7, 0, Width::new(15)),
+    Op::Konst(9, Width::new(1), 0x0u128),
+    Op::Concat(10, 9, 8),
+    Op::Konst(11, Width::new(112), 0x0u128),
+    Op::Concat(12, 11, 10),
+];
+
+/// Table 2.
+static T2: [Op; 5] = [
+    Op::Extract(6, 5, 0, Width::new(31)),
+    Op::Konst(7, Width::new(1), 0x0u128),
+    Op::Concat(8, 7, 6),
+    Op::Konst(9, Width::new(96), 0x0u128),
+    Op::Concat(10, 9, 8),
+];
+
+/// Table 3.
+static T3: [Op; 2] = [
+    Op::Konst(10, Width::new(64), 0x0u128),
+    Op::Concat(11, 10, 9),
+];
+
+/// Table 4.
+static T4: [Op; 2] = [
+    Op::Konst(12, Width::new(112), 0x0u128),
+    Op::Concat(13, 12, 11),
+];
+
+/// Table 5.
+static T5: [Op; 2] = [
+    Op::Konst(10, Width::new(96), 0x0u128),
+    Op::Concat(11, 10, 9),
+];
+
+/// Table 6.
+static T6: [Op; 2] = [
+    Op::Konst(12, Width::new(1), 0x1u128),
+    Op::Cmp(13, CmpOp::Eq, 11, 12),
+];
+
+/// Table 7.
+static T7: [Op; 2] = [
+    Op::Konst(18, Width::new(1), 0x1u128),
+    Op::Cmp(19, CmpOp::Eq, 17, 18),
+];
+
+/// Table 8.
+static T8: [Op; 2] = [
+    Op::Konst(25, Width::new(1), 0x1u128),
+    Op::Cmp(26, CmpOp::Eq, 24, 25),
+];
+
+/// Table 9.
+static T9: [Op; 2] = [
+    Op::Konst(32, Width::new(1), 0x1u128),
+    Op::Cmp(33, CmpOp::Eq, 31, 32),
+];
+
+/// Table 10.
+static T10: [Op; 2] = [
+    Op::Konst(39, Width::new(1), 0x1u128),
+    Op::Cmp(40, CmpOp::Eq, 38, 39),
+];
+
+/// Table 11.
+static T11: [Op; 3] = [
+    Op::Konst(42, Width::new(1), 0x0u128),
+    Op::Cmp(43, CmpOp::Eq, 41, 42),
+    Op::And(44, 40, 43),
+];
+
+/// Table 12.
+static T12: [Op; 4] = [
+    Op::Konst(60, Width::new(1), 0x0u128),
+    Op::Cmp(61, CmpOp::Eq, 59, 60),
+    Op::And(62, 58, 61),
+    Op::Konst(69, Width::new(1), 1u128),
+];
+
+/// Table 13.
+static T13: [Op; 2] = [
+    Op::Select(96, 92, 93, 95),
+    Op::Extract(100, 96, 3, Width::new(1)),
+];
+
+/// Table 14.
+static T14: [Op; 2] = [
+    Op::Konst(15, Width::new(1), 0x1u128),
+    Op::Cmp(16, CmpOp::Eq, 14, 15),
+];
+
+/// Table 15.
+static T15: [Op; 2] = [
+    Op::Konst(22, Width::new(1), 0x1u128),
+    Op::Cmp(23, CmpOp::Eq, 21, 22),
+];
+
+/// Table 16.
+static T16: [Op; 2] = [
+    Op::Konst(29, Width::new(1), 0x1u128),
+    Op::Cmp(30, CmpOp::Eq, 28, 29),
+];
+
+/// Table 17.
+static T17: [Op; 2] = [
+    Op::Konst(36, Width::new(1), 0x1u128),
+    Op::Cmp(37, CmpOp::Eq, 35, 36),
+];
+
+/// Table 18.
+static T18: [Op; 2] = [
+    Op::Konst(43, Width::new(1), 0x1u128),
+    Op::Cmp(44, CmpOp::Eq, 42, 43),
+];
+
+/// Table 19.
+static T19: [Op; 3] = [
+    Op::Konst(46, Width::new(1), 0x0u128),
+    Op::Cmp(47, CmpOp::Eq, 45, 46),
+    Op::And(48, 44, 47),
+];
+
+/// Table 20.
+static T20: [Op; 4] = [
+    Op::Konst(64, Width::new(1), 0x0u128),
+    Op::Cmp(65, CmpOp::Eq, 63, 64),
+    Op::And(66, 62, 65),
+    Op::Konst(73, Width::new(1), 1u128),
+];
+
+/// Table 21.
+static T21: [Op; 2] = [
+    Op::Select(100, 96, 97, 99),
+    Op::Extract(104, 100, 3, Width::new(1)),
+];
+
+/// Table 22.
+static T22: [Op; 2] = [
+    Op::Konst(11, Width::new(1), 0x1u128),
+    Op::Cmp(12, CmpOp::Eq, 10, 11),
+];
+
+/// Table 23.
+static T23: [Op; 2] = [
+    Op::Konst(17, Width::new(1), 0x1u128),
+    Op::Cmp(18, CmpOp::Eq, 16, 17),
+];
+
+/// Table 24.
+static T24: [Op; 2] = [
+    Op::Konst(24, Width::new(1), 0x1u128),
+    Op::Cmp(25, CmpOp::Eq, 23, 24),
+];
+
+/// Table 25.
+static T25: [Op; 2] = [
+    Op::Konst(31, Width::new(1), 0x1u128),
+    Op::Cmp(32, CmpOp::Eq, 30, 31),
+];
+
+/// Table 26.
+static T26: [Op; 2] = [
+    Op::Konst(38, Width::new(1), 0x1u128),
+    Op::Cmp(39, CmpOp::Eq, 37, 38),
+];
+
+/// Table 27.
+static T27: [Op; 3] = [
+    Op::Konst(41, Width::new(1), 0x0u128),
+    Op::Cmp(42, CmpOp::Eq, 40, 41),
+    Op::And(43, 39, 42),
+];
+
+/// Table 28.
+static T28: [Op; 4] = [
+    Op::Konst(59, Width::new(1), 0x0u128),
+    Op::Cmp(60, CmpOp::Eq, 58, 59),
+    Op::And(61, 57, 60),
+    Op::Konst(68, Width::new(1), 1u128),
+];
+
+/// Table 29.
+static T29: [Op; 2] = [
+    Op::Konst(14, Width::new(1), 0x1u128),
+    Op::Cmp(15, CmpOp::Eq, 13, 14),
+];
+
+/// Table 30.
+static T30: [Op; 2] = [
+    Op::Konst(21, Width::new(1), 0x1u128),
+    Op::Cmp(22, CmpOp::Eq, 20, 21),
+];
+
+/// Table 31.
+static T31: [Op; 2] = [
+    Op::Konst(28, Width::new(1), 0x1u128),
+    Op::Cmp(29, CmpOp::Eq, 27, 28),
+];
+
+/// Table 32.
+static T32: [Op; 2] = [
+    Op::Konst(35, Width::new(1), 0x1u128),
+    Op::Cmp(36, CmpOp::Eq, 34, 35),
+];
+
+/// Table 33.
+static T33: [Op; 2] = [
+    Op::Konst(42, Width::new(1), 0x1u128),
+    Op::Cmp(43, CmpOp::Eq, 41, 42),
+];
+
+/// Table 34.
+static T34: [Op; 3] = [
+    Op::Konst(45, Width::new(1), 0x0u128),
+    Op::Cmp(46, CmpOp::Eq, 44, 45),
+    Op::And(47, 43, 46),
+];
+
+/// Table 35.
+static T35: [Op; 4] = [
+    Op::Konst(63, Width::new(1), 0x0u128),
+    Op::Cmp(64, CmpOp::Eq, 62, 63),
+    Op::And(65, 61, 64),
+    Op::Konst(72, Width::new(1), 1u128),
+];
+
+/// Table 36.
+static T36: [Op; 2] = [Op::Konst(7, Width::new(64), 0x0u128), Op::Concat(8, 7, 6)];
+
+/// Table 37.
+static T37: [Op; 2] = [Op::Konst(7, Width::new(112), 0x0u128), Op::Concat(8, 7, 6)];
+
+/// Table 38.
+static T38: [Op; 2] = [Op::Konst(7, Width::new(96), 0x0u128), Op::Concat(8, 7, 6)];
+
+/// Table 39.
+static T39: [Op; 2] = [
+    Op::Konst(13, Width::new(64), 0x0u128),
+    Op::Concat(14, 13, 12),
+];
+
+/// Table 40.
+static T40: [Op; 2] = [
+    Op::Konst(15, Width::new(112), 0x0u128),
+    Op::Concat(16, 15, 14),
+];
+
+/// Table 41.
+static T41: [Op; 2] = [
+    Op::Konst(13, Width::new(96), 0x0u128),
+    Op::Concat(14, 13, 12),
+];
+
+/// Table 42.
+static T42: [Op; 2] = [Op::Konst(6, Width::new(64), 0x0u128), Op::Concat(7, 6, 5)];
+
+/// Table 43.
+static T43: [Op; 2] = [Op::Konst(8, Width::new(112), 0x0u128), Op::Concat(9, 8, 7)];
+
+/// Table 44.
+static T44: [Op; 2] = [Op::Konst(6, Width::new(96), 0x0u128), Op::Concat(7, 6, 5)];
+
+/// Table 45.
+static T45: [Op; 4] = [
+    Op::Extract(12, 10, 63, Width::new(1)),
+    Op::Not(13, 12),
+    Op::Extract(14, 10, 0, Width::new(63)),
+    Op::Concat(15, 13, 14),
+];
+
+/// Table 46.
+static T46: [Op; 2] = [
+    Op::Konst(17, Width::new(64), 0x0u128),
+    Op::Concat(18, 17, 16),
+];
+
+/// Table 47.
+static T47: [Op; 4] = [
+    Op::Extract(14, 12, 15, Width::new(1)),
+    Op::Not(15, 14),
+    Op::Extract(16, 12, 0, Width::new(15)),
+    Op::Concat(17, 15, 16),
+];
+
+/// Table 48.
+static T48: [Op; 2] = [
+    Op::Konst(19, Width::new(112), 0x0u128),
+    Op::Concat(20, 19, 18),
+];
+
+/// Table 49.
+static T49: [Op; 4] = [
+    Op::Extract(12, 10, 31, Width::new(1)),
+    Op::Not(13, 12),
+    Op::Extract(14, 10, 0, Width::new(31)),
+    Op::Concat(15, 13, 14),
+];
+
+/// Table 50.
+static T50: [Op; 2] = [
+    Op::Konst(17, Width::new(96), 0x0u128),
+    Op::Concat(18, 17, 16),
+];
+
+/// Table 51.
+static T51: [Op; 6] = [
+    Op::Extract(6, 5, 63, Width::new(1)),
+    Op::Not(7, 6),
+    Op::Extract(8, 5, 0, Width::new(63)),
+    Op::Concat(9, 7, 8),
+    Op::Konst(10, Width::new(64), 0x0u128),
+    Op::Concat(11, 10, 9),
+];
+
+/// Table 52.
+static T52: [Op; 6] = [
+    Op::Extract(8, 7, 15, Width::new(1)),
+    Op::Not(9, 8),
+    Op::Extract(10, 7, 0, Width::new(15)),
+    Op::Concat(11, 9, 10),
+    Op::Konst(12, Width::new(112), 0x0u128),
+    Op::Concat(13, 12, 11),
+];
+
+/// Table 53.
+static T53: [Op; 6] = [
+    Op::Extract(6, 5, 31, Width::new(1)),
+    Op::Not(7, 6),
+    Op::Extract(8, 5, 0, Width::new(31)),
+    Op::Concat(9, 7, 8),
+    Op::Konst(10, Width::new(96), 0x0u128),
+    Op::Concat(11, 10, 9),
+];
+
+/// Table 54.
+static T54: [Op; 8] = [
+    Op::Extract(12, 9, 63, Width::new(1)),
+    Op::Not(13, 12),
+    Op::Extract(14, 9, 0, Width::new(63)),
+    Op::Concat(15, 13, 14),
+    Op::Extract(16, 10, 63, Width::new(1)),
+    Op::Not(17, 16),
+    Op::Extract(18, 10, 0, Width::new(63)),
+    Op::Concat(19, 17, 18),
+];
+
+/// Table 55.
+static T55: [Op; 2] = [
+    Op::Konst(21, Width::new(64), 0x0u128),
+    Op::Concat(22, 21, 20),
+];
+
+/// Table 56.
+static T56: [Op; 8] = [
+    Op::Extract(14, 11, 15, Width::new(1)),
+    Op::Not(15, 14),
+    Op::Extract(16, 11, 0, Width::new(15)),
+    Op::Concat(17, 15, 16),
+    Op::Extract(18, 12, 15, Width::new(1)),
+    Op::Not(19, 18),
+    Op::Extract(20, 12, 0, Width::new(15)),
+    Op::Concat(21, 19, 20),
+];
+
+/// Table 57.
+static T57: [Op; 2] = [
+    Op::Konst(23, Width::new(112), 0x0u128),
+    Op::Concat(24, 23, 22),
+];
+
+/// Table 58.
+static T58: [Op; 8] = [
+    Op::Extract(12, 9, 31, Width::new(1)),
+    Op::Not(13, 12),
+    Op::Extract(14, 9, 0, Width::new(31)),
+    Op::Concat(15, 13, 14),
+    Op::Extract(16, 10, 31, Width::new(1)),
+    Op::Not(17, 16),
+    Op::Extract(18, 10, 0, Width::new(31)),
+    Op::Concat(19, 17, 18),
+];
+
+/// Table 59.
+static T59: [Op; 2] = [
+    Op::Konst(21, Width::new(96), 0x0u128),
+    Op::Concat(22, 21, 20),
+];
+
+/// Table 60.
+static T60: [Op; 4] = [
+    Op::Extract(12, 9, 63, Width::new(1)),
+    Op::Not(13, 12),
+    Op::Extract(14, 9, 0, Width::new(63)),
+    Op::Concat(15, 13, 14),
+];
+
+/// Table 61.
+static T61: [Op; 4] = [
+    Op::Extract(14, 11, 15, Width::new(1)),
+    Op::Not(15, 14),
+    Op::Extract(16, 11, 0, Width::new(15)),
+    Op::Concat(17, 15, 16),
+];
+
+/// Table 62.
+static T62: [Op; 4] = [
+    Op::Extract(12, 9, 31, Width::new(1)),
+    Op::Not(13, 12),
+    Op::Extract(14, 9, 0, Width::new(31)),
+    Op::Concat(15, 13, 14),
+];
+
+/// Table 63.
+static T63: [Op; 6] = [
+    Op::Extract(10, 9, 63, Width::new(1)),
+    Op::Not(11, 10),
+    Op::Extract(12, 9, 0, Width::new(63)),
+    Op::Concat(13, 11, 12),
+    Op::Konst(14, Width::new(64), 0x0u128),
+    Op::Concat(15, 14, 13),
+];
+
+/// Table 64.
+static T64: [Op; 6] = [
+    Op::Extract(12, 11, 15, Width::new(1)),
+    Op::Not(13, 12),
+    Op::Extract(14, 11, 0, Width::new(15)),
+    Op::Concat(15, 13, 14),
+    Op::Konst(16, Width::new(112), 0x0u128),
+    Op::Concat(17, 16, 15),
+];
+
+/// Table 65.
+static T65: [Op; 6] = [
+    Op::Extract(10, 9, 31, Width::new(1)),
+    Op::Not(11, 10),
+    Op::Extract(12, 9, 0, Width::new(31)),
+    Op::Concat(13, 11, 12),
+    Op::Konst(14, Width::new(96), 0x0u128),
+    Op::Concat(15, 14, 13),
+];
+
+/// Table 66.
+static T66: [Op; 2] = [Op::Konst(9, Width::new(112), 0x0u128), Op::Concat(10, 9, 8)];

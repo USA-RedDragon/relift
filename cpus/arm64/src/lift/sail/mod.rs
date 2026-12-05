@@ -10,6 +10,7 @@ mod generated;
 mod half;
 #[allow(dead_code)]
 mod rt;
+mod tab;
 
 use relift_ir::{Block, Builder, CmpOp, Width};
 

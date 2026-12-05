@@ -1220,6 +1220,7 @@ dependencies = [
 name = "relift-cpu-arm64-gen"
 version = "0.1.0"
 dependencies = [
+ "relift-cache",
  "relift-cpu-arm64",
  "relift-ir",
  "relift-sail",

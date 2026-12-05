@@ -20,3 +20,8 @@ for class in $classes; do
     mv "$out/$class.rs.new" "$out/$class.rs"
 done
 cargo fmt -p relift-cpu-arm64
+# Runs of builder calls become tables the lifter runs (gen/src/tables.rs).
+for class in $classes; do
+    "$target/debug/relift-cpu-arm64-gen" tables "$out/$class.rs"
+done
+cargo fmt -p relift-cpu-arm64

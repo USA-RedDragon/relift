@@ -13,6 +13,7 @@ use relift_ir::{
 use crate::decode::{Encoding, Feature};
 use crate::lift::LiftError;
 use crate::lift::sail::rt::{self, Kind, St, Target};
+use crate::lift::sail::tab::{self, Op};
 use crate::lift::sail::{GenFn, align, half};
 use crate::regs;
 
@@ -22,6 +23,7 @@ use crate::regs;
 ///
 /// Cut: ENV, FEAT, FPToFixed, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCVTZS_asisdshf_C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -101,14 +103,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 16, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 16, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -123,14 +124,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 15, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 15, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -145,14 +145,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 14, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 14, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -167,14 +166,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 13, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 13, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -189,14 +187,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 12, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 12, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -211,14 +208,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 11, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 11, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -233,14 +229,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 10, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 10, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -255,14 +250,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 9, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 9, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -277,14 +271,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 8, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 8, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -299,14 +292,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 7, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 7, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -321,14 +313,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 6, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 6, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -343,14 +334,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 5, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 5, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -365,14 +355,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 4, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 4, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -387,14 +376,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 3, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 3, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -409,14 +397,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 2, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 2, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -431,14 +418,13 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 1, true, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 1, true, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -447,12 +433,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 32, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 32, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00210000 => {
@@ -460,12 +445,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 31, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 31, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00220000 => {
@@ -473,12 +457,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 30, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 30, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00230000 => {
@@ -486,12 +469,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 29, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 29, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00240000 => {
@@ -499,12 +481,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 28, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 28, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00250000 => {
@@ -512,12 +493,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 27, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 27, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00260000 => {
@@ -525,12 +505,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 26, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 26, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00270000 => {
@@ -538,12 +517,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 25, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 25, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00280000 => {
@@ -551,12 +529,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 24, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 24, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00290000 => {
@@ -564,12 +541,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 23, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 23, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002a0000 => {
@@ -577,12 +553,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 22, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 22, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002b0000 => {
@@ -590,12 +565,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 21, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 21, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002c0000 => {
@@ -603,12 +577,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 20, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 20, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002d0000 => {
@@ -616,12 +589,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 19, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 19, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002e0000 => {
@@ -629,12 +601,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 18, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 18, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002f0000 => {
@@ -642,12 +613,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 17, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 17, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00300000 => {
@@ -655,12 +625,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 16, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 16, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00310000 => {
@@ -668,12 +637,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 15, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 15, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00320000 => {
@@ -681,12 +649,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 14, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 14, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00330000 => {
@@ -694,12 +661,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 13, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 13, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00340000 => {
@@ -707,12 +673,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 12, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 12, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00350000 => {
@@ -720,12 +685,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 11, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 11, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00360000 => {
@@ -733,12 +697,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 10, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 10, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00370000 => {
@@ -746,12 +709,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 9, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 9, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00380000 => {
@@ -759,12 +721,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 8, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 8, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00390000 => {
@@ -772,12 +733,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 7, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 7, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003a0000 => {
@@ -785,12 +745,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 6, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 6, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003b0000 => {
@@ -798,12 +757,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 5, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 5, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003c0000 => {
@@ -811,12 +769,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 4, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 4, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003d0000 => {
@@ -824,12 +781,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 3, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 3, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003e0000 => {
@@ -837,12 +793,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 2, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 2, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003f0000 => {
@@ -850,12 +805,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 1, true, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 1, true, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00400000 => {
@@ -863,12 +817,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 64, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 64, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00410000 => {
@@ -876,12 +829,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 63, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 63, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00420000 => {
@@ -889,12 +841,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 62, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 62, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00430000 => {
@@ -902,12 +853,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 61, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 61, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00440000 => {
@@ -915,12 +865,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 60, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 60, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00450000 => {
@@ -928,12 +877,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 59, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 59, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00460000 => {
@@ -941,12 +889,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 58, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 58, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00470000 => {
@@ -954,12 +901,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 57, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 57, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00480000 => {
@@ -967,12 +913,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 56, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 56, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00490000 => {
@@ -980,12 +925,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 55, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 55, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004a0000 => {
@@ -993,12 +937,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 54, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 54, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004b0000 => {
@@ -1006,12 +949,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 53, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 53, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004c0000 => {
@@ -1019,12 +961,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 52, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 52, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004d0000 => {
@@ -1032,12 +973,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 51, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 51, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004e0000 => {
@@ -1045,12 +985,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 50, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 50, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004f0000 => {
@@ -1058,12 +997,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 49, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 49, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00500000 => {
@@ -1071,12 +1009,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 48, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 48, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00510000 => {
@@ -1084,12 +1021,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 47, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 47, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00520000 => {
@@ -1097,12 +1033,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 46, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 46, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00530000 => {
@@ -1110,12 +1045,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 45, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 45, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00540000 => {
@@ -1123,12 +1057,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 44, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 44, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00550000 => {
@@ -1136,12 +1069,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 43, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 43, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00560000 => {
@@ -1149,12 +1081,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 42, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 42, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00570000 => {
@@ -1162,12 +1093,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 41, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 41, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00580000 => {
@@ -1175,12 +1105,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 40, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 40, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00590000 => {
@@ -1188,12 +1117,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 39, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 39, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005a0000 => {
@@ -1201,12 +1129,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 38, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 38, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005b0000 => {
@@ -1214,12 +1141,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 37, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 37, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005c0000 => {
@@ -1227,12 +1153,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 36, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 36, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005d0000 => {
@@ -1240,12 +1165,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 35, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 35, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005e0000 => {
@@ -1253,12 +1177,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 34, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 34, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005f0000 => {
@@ -1266,12 +1189,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 33, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 33, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00600000 => {
@@ -1279,12 +1201,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 32, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 32, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00610000 => {
@@ -1292,12 +1213,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 31, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 31, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00620000 => {
@@ -1305,12 +1225,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 30, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 30, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00630000 => {
@@ -1318,12 +1237,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 29, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 29, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00640000 => {
@@ -1331,12 +1249,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 28, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 28, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00650000 => {
@@ -1344,12 +1261,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 27, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 27, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00660000 => {
@@ -1357,12 +1273,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 26, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 26, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00670000 => {
@@ -1370,12 +1285,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 25, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 25, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00680000 => {
@@ -1383,12 +1297,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 24, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 24, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00690000 => {
@@ -1396,12 +1309,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 23, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 23, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006a0000 => {
@@ -1409,12 +1321,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 22, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 22, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006b0000 => {
@@ -1422,12 +1333,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 21, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 21, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006c0000 => {
@@ -1435,12 +1345,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 20, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 20, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006d0000 => {
@@ -1448,12 +1357,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 19, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 19, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006e0000 => {
@@ -1461,12 +1369,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 18, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 18, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006f0000 => {
@@ -1474,12 +1381,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 17, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 17, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00700000 => {
@@ -1487,12 +1393,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 16, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 16, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00710000 => {
@@ -1500,12 +1405,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 15, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 15, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00720000 => {
@@ -1513,12 +1417,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 14, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 14, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00730000 => {
@@ -1526,12 +1429,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 13, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 13, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00740000 => {
@@ -1539,12 +1441,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 12, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 12, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00750000 => {
@@ -1552,12 +1453,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 11, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 11, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00760000 => {
@@ -1565,12 +1465,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 10, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 10, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00770000 => {
@@ -1578,12 +1477,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 9, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 9, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00780000 => {
@@ -1591,12 +1489,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 8, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 8, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00790000 => {
@@ -1604,12 +1501,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 7, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 7, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007a0000 => {
@@ -1617,12 +1513,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 6, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 6, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007b0000 => {
@@ -1630,12 +1525,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 5, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 5, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007c0000 => {
@@ -1643,12 +1537,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 4, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 4, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007d0000 => {
@@ -1656,12 +1549,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 3, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 3, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007e0000 => {
@@ -1669,12 +1561,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 2, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 2, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007f0000 => {
@@ -1682,12 +1573,11 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 1, true, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 1, true, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -1700,6 +1590,7 @@ pub(super) fn FCVTZS_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FPToFixed, IsFeatureImplemented, V_read, V_set.
 pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::FCVTZU_asisdshf_C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1779,14 +1670,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 16, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 16, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1801,14 +1691,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 15, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 15, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1823,14 +1712,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 14, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 14, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1845,14 +1733,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 13, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 13, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1867,14 +1754,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 12, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 12, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1889,14 +1775,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 11, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 11, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1911,14 +1796,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 10, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 10, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1933,14 +1817,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 9, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 9, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1955,14 +1838,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 8, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 8, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1977,14 +1859,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 7, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 7, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -1999,14 +1880,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 6, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 6, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -2021,14 +1901,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 5, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 5, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -2043,14 +1922,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 4, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 4, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -2065,14 +1943,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 3, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 3, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -2087,14 +1964,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 2, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 2, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -2109,14 +1985,13 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::to_fixed(b, v8, 1, false, FpRound::Zero, 16);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::to_fixed(b, v[8], 1, false, FpRound::Zero, 16);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -2125,12 +2000,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 32, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 32, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00210000 => {
@@ -2138,12 +2012,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 31, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 31, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00220000 => {
@@ -2151,12 +2024,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 30, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 30, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00230000 => {
@@ -2164,12 +2036,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 29, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 29, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00240000 => {
@@ -2177,12 +2048,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 28, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 28, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00250000 => {
@@ -2190,12 +2060,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 27, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 27, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00260000 => {
@@ -2203,12 +2072,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 26, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 26, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00270000 => {
@@ -2216,12 +2084,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 25, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 25, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00280000 => {
@@ -2229,12 +2096,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 24, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 24, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00290000 => {
@@ -2242,12 +2108,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 23, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 23, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002a0000 => {
@@ -2255,12 +2120,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 22, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 22, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002b0000 => {
@@ -2268,12 +2132,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 21, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 21, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002c0000 => {
@@ -2281,12 +2144,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 20, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 20, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002d0000 => {
@@ -2294,12 +2156,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 19, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 19, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002e0000 => {
@@ -2307,12 +2168,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 18, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 18, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002f0000 => {
@@ -2320,12 +2180,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 17, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 17, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00300000 => {
@@ -2333,12 +2192,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 16, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 16, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00310000 => {
@@ -2346,12 +2204,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 15, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 15, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00320000 => {
@@ -2359,12 +2216,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 14, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 14, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00330000 => {
@@ -2372,12 +2228,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 13, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 13, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00340000 => {
@@ -2385,12 +2240,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 12, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 12, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00350000 => {
@@ -2398,12 +2252,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 11, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 11, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00360000 => {
@@ -2411,12 +2264,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 10, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 10, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00370000 => {
@@ -2424,12 +2276,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 9, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 9, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00380000 => {
@@ -2437,12 +2288,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 8, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 8, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00390000 => {
@@ -2450,12 +2300,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 7, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 7, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003a0000 => {
@@ -2463,12 +2312,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 6, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 6, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003b0000 => {
@@ -2476,12 +2324,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 5, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 5, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003c0000 => {
@@ -2489,12 +2336,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 4, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 4, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003d0000 => {
@@ -2502,12 +2348,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 3, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 3, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003e0000 => {
@@ -2515,12 +2360,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 2, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 2, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003f0000 => {
@@ -2528,12 +2372,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fp_to_fixed(b, v5, 1, false, FpRound::Zero, 32);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fp_to_fixed(b, v[5], 1, false, FpRound::Zero, 32);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00400000 => {
@@ -2541,12 +2384,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 64, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 64, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00410000 => {
@@ -2554,12 +2396,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 63, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 63, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00420000 => {
@@ -2567,12 +2408,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 62, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 62, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00430000 => {
@@ -2580,12 +2420,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 61, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 61, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00440000 => {
@@ -2593,12 +2432,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 60, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 60, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00450000 => {
@@ -2606,12 +2444,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 59, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 59, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00460000 => {
@@ -2619,12 +2456,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 58, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 58, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00470000 => {
@@ -2632,12 +2468,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 57, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 57, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00480000 => {
@@ -2645,12 +2480,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 56, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 56, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00490000 => {
@@ -2658,12 +2492,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 55, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 55, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004a0000 => {
@@ -2671,12 +2504,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 54, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 54, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004b0000 => {
@@ -2684,12 +2516,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 53, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 53, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004c0000 => {
@@ -2697,12 +2528,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 52, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 52, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004d0000 => {
@@ -2710,12 +2540,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 51, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 51, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004e0000 => {
@@ -2723,12 +2552,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 50, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 50, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004f0000 => {
@@ -2736,12 +2564,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 49, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 49, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00500000 => {
@@ -2749,12 +2576,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 48, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 48, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00510000 => {
@@ -2762,12 +2588,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 47, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 47, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00520000 => {
@@ -2775,12 +2600,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 46, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 46, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00530000 => {
@@ -2788,12 +2612,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 45, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 45, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00540000 => {
@@ -2801,12 +2624,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 44, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 44, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00550000 => {
@@ -2814,12 +2636,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 43, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 43, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00560000 => {
@@ -2827,12 +2648,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 42, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 42, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00570000 => {
@@ -2840,12 +2660,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 41, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 41, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00580000 => {
@@ -2853,12 +2672,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 40, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 40, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00590000 => {
@@ -2866,12 +2684,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 39, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 39, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005a0000 => {
@@ -2879,12 +2696,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 38, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 38, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005b0000 => {
@@ -2892,12 +2708,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 37, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 37, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005c0000 => {
@@ -2905,12 +2720,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 36, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 36, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005d0000 => {
@@ -2918,12 +2732,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 35, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 35, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005e0000 => {
@@ -2931,12 +2744,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 34, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 34, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005f0000 => {
@@ -2944,12 +2756,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 33, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 33, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00600000 => {
@@ -2957,12 +2768,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 32, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 32, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00610000 => {
@@ -2970,12 +2780,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 31, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 31, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00620000 => {
@@ -2983,12 +2792,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 30, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 30, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00630000 => {
@@ -2996,12 +2804,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 29, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 29, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00640000 => {
@@ -3009,12 +2816,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 28, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 28, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00650000 => {
@@ -3022,12 +2828,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 27, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 27, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00660000 => {
@@ -3035,12 +2840,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 26, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 26, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00670000 => {
@@ -3048,12 +2852,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 25, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 25, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00680000 => {
@@ -3061,12 +2864,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 24, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 24, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00690000 => {
@@ -3074,12 +2876,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 23, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 23, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006a0000 => {
@@ -3087,12 +2888,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 22, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 22, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006b0000 => {
@@ -3100,12 +2900,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 21, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 21, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006c0000 => {
@@ -3113,12 +2912,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 20, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 20, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006d0000 => {
@@ -3126,12 +2924,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 19, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 19, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006e0000 => {
@@ -3139,12 +2936,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 18, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 18, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006f0000 => {
@@ -3152,12 +2948,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 17, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 17, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00700000 => {
@@ -3165,12 +2960,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 16, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 16, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00710000 => {
@@ -3178,12 +2972,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 15, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 15, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00720000 => {
@@ -3191,12 +2984,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 14, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 14, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00730000 => {
@@ -3204,12 +2996,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 13, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 13, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00740000 => {
@@ -3217,12 +3008,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 12, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 12, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00750000 => {
@@ -3230,12 +3020,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 11, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 11, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00760000 => {
@@ -3243,12 +3032,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 10, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 10, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00770000 => {
@@ -3256,12 +3044,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 9, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 9, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00780000 => {
@@ -3269,12 +3056,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 8, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 8, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00790000 => {
@@ -3282,12 +3068,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 7, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 7, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007a0000 => {
@@ -3295,12 +3080,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 6, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 6, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007b0000 => {
@@ -3308,12 +3092,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 5, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 5, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007c0000 => {
@@ -3321,12 +3104,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 4, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 4, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007d0000 => {
@@ -3334,12 +3116,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 3, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 3, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007e0000 => {
@@ -3347,12 +3128,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 2, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 2, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007f0000 => {
@@ -3360,12 +3140,11 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fp_to_fixed(b, v5, 1, false, FpRound::Zero, 64);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fp_to_fixed(b, v[5], 1, false, FpRound::Zero, 64);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -3378,6 +3157,7 @@ pub(super) fn FCVTZU_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FEAT, FixedToFP, IsFeatureImplemented, V_read, V_set.
 pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::SCVTF_asisdshf_C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3457,14 +3237,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 16, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 16, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3479,14 +3258,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 15, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 15, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3501,14 +3279,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 14, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 14, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3523,14 +3300,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 13, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 13, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3545,14 +3321,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 12, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 12, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3567,14 +3342,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 11, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 11, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3589,14 +3363,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 10, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 10, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3611,14 +3384,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 9, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 9, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3633,14 +3405,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 8, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 8, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3655,14 +3426,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 7, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 7, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3677,14 +3447,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 6, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 6, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3699,14 +3468,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 5, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 5, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3721,14 +3489,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 4, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 4, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3743,14 +3510,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 3, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 3, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3765,14 +3531,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 2, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 2, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3787,14 +3552,13 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 1, true);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 1, true);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -3803,12 +3567,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 32, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 32, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00210000 => {
@@ -3816,12 +3579,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 31, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 31, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00220000 => {
@@ -3829,12 +3591,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 30, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 30, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00230000 => {
@@ -3842,12 +3603,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 29, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 29, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00240000 => {
@@ -3855,12 +3615,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 28, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 28, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00250000 => {
@@ -3868,12 +3627,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 27, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 27, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00260000 => {
@@ -3881,12 +3639,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 26, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 26, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00270000 => {
@@ -3894,12 +3651,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 25, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 25, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00280000 => {
@@ -3907,12 +3663,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 24, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 24, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00290000 => {
@@ -3920,12 +3675,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 23, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 23, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002a0000 => {
@@ -3933,12 +3687,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 22, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 22, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002b0000 => {
@@ -3946,12 +3699,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 21, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 21, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002c0000 => {
@@ -3959,12 +3711,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 20, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 20, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002d0000 => {
@@ -3972,12 +3723,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 19, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 19, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002e0000 => {
@@ -3985,12 +3735,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 18, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 18, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002f0000 => {
@@ -3998,12 +3747,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 17, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 17, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00300000 => {
@@ -4011,12 +3759,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 16, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 16, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00310000 => {
@@ -4024,12 +3771,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 15, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 15, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00320000 => {
@@ -4037,12 +3783,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 14, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 14, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00330000 => {
@@ -4050,12 +3795,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 13, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 13, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00340000 => {
@@ -4063,12 +3807,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 12, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 12, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00350000 => {
@@ -4076,12 +3819,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 11, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 11, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00360000 => {
@@ -4089,12 +3831,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 10, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 10, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00370000 => {
@@ -4102,12 +3843,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 9, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 9, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00380000 => {
@@ -4115,12 +3855,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 8, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 8, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00390000 => {
@@ -4128,12 +3867,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 7, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 7, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003a0000 => {
@@ -4141,12 +3879,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 6, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 6, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003b0000 => {
@@ -4154,12 +3891,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 5, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 5, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003c0000 => {
@@ -4167,12 +3903,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 4, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 4, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003d0000 => {
@@ -4180,12 +3915,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 3, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 3, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003e0000 => {
@@ -4193,12 +3927,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 2, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 2, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003f0000 => {
@@ -4206,12 +3939,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 1, true);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 1, true);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00400000 => {
@@ -4219,12 +3951,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 64, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 64, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00410000 => {
@@ -4232,12 +3963,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 63, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 63, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00420000 => {
@@ -4245,12 +3975,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 62, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 62, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00430000 => {
@@ -4258,12 +3987,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 61, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 61, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00440000 => {
@@ -4271,12 +3999,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 60, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 60, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00450000 => {
@@ -4284,12 +4011,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 59, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 59, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00460000 => {
@@ -4297,12 +4023,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 58, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 58, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00470000 => {
@@ -4310,12 +4035,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 57, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 57, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00480000 => {
@@ -4323,12 +4047,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 56, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 56, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00490000 => {
@@ -4336,12 +4059,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 55, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 55, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004a0000 => {
@@ -4349,12 +4071,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 54, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 54, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004b0000 => {
@@ -4362,12 +4083,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 53, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 53, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004c0000 => {
@@ -4375,12 +4095,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 52, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 52, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004d0000 => {
@@ -4388,12 +4107,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 51, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 51, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004e0000 => {
@@ -4401,12 +4119,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 50, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 50, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004f0000 => {
@@ -4414,12 +4131,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 49, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 49, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00500000 => {
@@ -4427,12 +4143,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 48, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 48, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00510000 => {
@@ -4440,12 +4155,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 47, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 47, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00520000 => {
@@ -4453,12 +4167,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 46, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 46, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00530000 => {
@@ -4466,12 +4179,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 45, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 45, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00540000 => {
@@ -4479,12 +4191,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 44, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 44, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00550000 => {
@@ -4492,12 +4203,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 43, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 43, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00560000 => {
@@ -4505,12 +4215,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 42, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 42, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00570000 => {
@@ -4518,12 +4227,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 41, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 41, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00580000 => {
@@ -4531,12 +4239,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 40, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 40, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00590000 => {
@@ -4544,12 +4251,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 39, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 39, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005a0000 => {
@@ -4557,12 +4263,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 38, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 38, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005b0000 => {
@@ -4570,12 +4275,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 37, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 37, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005c0000 => {
@@ -4583,12 +4287,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 36, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 36, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005d0000 => {
@@ -4596,12 +4299,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 35, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 35, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005e0000 => {
@@ -4609,12 +4311,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 34, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 34, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005f0000 => {
@@ -4622,12 +4323,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 33, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 33, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00600000 => {
@@ -4635,12 +4335,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 32, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 32, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00610000 => {
@@ -4648,12 +4347,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 31, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 31, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00620000 => {
@@ -4661,12 +4359,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 30, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 30, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00630000 => {
@@ -4674,12 +4371,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 29, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 29, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00640000 => {
@@ -4687,12 +4383,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 28, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 28, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00650000 => {
@@ -4700,12 +4395,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 27, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 27, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00660000 => {
@@ -4713,12 +4407,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 26, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 26, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00670000 => {
@@ -4726,12 +4419,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 25, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 25, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00680000 => {
@@ -4739,12 +4431,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 24, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 24, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00690000 => {
@@ -4752,12 +4443,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 23, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 23, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006a0000 => {
@@ -4765,12 +4455,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 22, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 22, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006b0000 => {
@@ -4778,12 +4467,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 21, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 21, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006c0000 => {
@@ -4791,12 +4479,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 20, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 20, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006d0000 => {
@@ -4804,12 +4491,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 19, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 19, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006e0000 => {
@@ -4817,12 +4503,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 18, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 18, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006f0000 => {
@@ -4830,12 +4515,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 17, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 17, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00700000 => {
@@ -4843,12 +4527,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 16, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 16, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00710000 => {
@@ -4856,12 +4539,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 15, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 15, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00720000 => {
@@ -4869,12 +4551,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 14, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 14, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00730000 => {
@@ -4882,12 +4563,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 13, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 13, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00740000 => {
@@ -4895,12 +4575,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 12, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 12, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00750000 => {
@@ -4908,12 +4587,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 11, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 11, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00760000 => {
@@ -4921,12 +4599,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 10, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 10, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00770000 => {
@@ -4934,12 +4611,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 9, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 9, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00780000 => {
@@ -4947,12 +4623,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 8, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 8, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00790000 => {
@@ -4960,12 +4635,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 7, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 7, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007a0000 => {
@@ -4973,12 +4647,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 6, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 6, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007b0000 => {
@@ -4986,12 +4659,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 5, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 5, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007c0000 => {
@@ -4999,12 +4671,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 4, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 4, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007d0000 => {
@@ -5012,12 +4683,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 3, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 3, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007e0000 => {
@@ -5025,12 +4695,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 2, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 2, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007f0000 => {
@@ -5038,12 +4707,11 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 1, true);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 1, true);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -5054,6 +4722,7 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 16];
     const ENC: Encoding = Encoding::SHL_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5072,11 +4741,11 @@ pub(super) fn SHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = s11.wrapping_sub((64i128));
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = b.konst(Width::new(128), (s12) as u128);
-    let v15 = b.bin(BinOp::Shl, v13, v14);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = b.konst(Width::new(128), (s12) as u128);
+    v[15] = b.bin(BinOp::Shl, v[13], v[14]);
     if s9 {
-        st.v_set(b, s5 as u32, v15, None);
+        st.v_set(b, s5 as u32, v[15], None);
     }
     Ok(())
 }
@@ -5085,6 +4754,7 @@ pub(super) fn SHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SLI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 22];
     const ENC: Encoding = Encoding::SLI_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5103,17 +4773,16 @@ pub(super) fn SLI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = s11.wrapping_sub((64i128));
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = st.v_read(b, s5 as u32, 64);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = st.v_read(b, s5 as u32, 64);
     let s15: u128 = rt::shl(0xffffffffffffffffu128, s12, 64);
-    let v16 = b.konst(Width::new(128), (s12) as u128);
-    let v17 = b.bin(BinOp::Shl, v13, v16);
+    v[16] = b.konst(Width::new(128), (s12) as u128);
+    v[17] = b.bin(BinOp::Shl, v[13], v[16]);
     let s18: u128 = !s15 & 0xffffffffffffffff;
-    let v19 = b.konst(Width::new(64), s18);
-    let v20 = b.bin(BinOp::And, v14, v19);
-    let v21 = b.bin(BinOp::Or, v20, v17);
+    v[19] = b.konst(Width::new(64), s18);
+    tab::run(b, &mut v, &T3);
     if s9 {
-        st.v_set(b, s5 as u32, v21, None);
+        st.v_set(b, s5 as u32, v[21], None);
     }
     Ok(())
 }
@@ -5124,6 +4793,7 @@ pub(super) fn SLI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 35];
     const ENC: Encoding = Encoding::SQRSHRN_asisdshf_N;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5141,30 +4811,16 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 127u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 340282366920938463463374607431768211328u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 340282366920938463463374607431768211328u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 127u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(8));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T4);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00100000 => {
@@ -5176,30 +4832,16 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 32767u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 32767u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(16));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T5);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00180000 => {
@@ -5211,30 +4853,16 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 32767u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 32767u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(16));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T5);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00200000 => {
@@ -5246,30 +4874,16 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 2147483647u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 2147483647u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T6);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00280000 => {
@@ -5281,30 +4895,16 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 2147483647u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 2147483647u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T6);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00300000 => {
@@ -5316,30 +4916,16 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 2147483647u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 2147483647u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T6);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00380000 => {
@@ -5351,30 +4937,16 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 2147483647u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 2147483647u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T6);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00400000 => {
@@ -5423,6 +4995,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 35];
     const ENC: Encoding = Encoding::SQRSHRUN_asisdshf_N;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5440,30 +5013,16 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 255u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 255u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(8));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T7);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00100000 => {
@@ -5475,30 +5034,16 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 65535u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 65535u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(16));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T8);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00180000 => {
@@ -5510,30 +5055,16 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 65535u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 65535u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(16));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T8);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00200000 => {
@@ -5545,30 +5076,16 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00280000 => {
@@ -5580,30 +5097,16 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00300000 => {
@@ -5615,30 +5118,16 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00380000 => {
@@ -5650,30 +5139,16 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00400000 => {
@@ -5718,6 +5193,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 31];
     const ENC: Encoding = Encoding::SQSHLU_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5735,26 +5211,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
-            let v9 = st.v_read(b, s5 as u32, 8);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 255u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 255u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(8));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 8);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T10);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00100000 => {
@@ -5766,26 +5229,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T11);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00180000 => {
@@ -5797,26 +5247,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T11);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00200000 => {
@@ -5828,26 +5265,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00280000 => {
@@ -5859,26 +5283,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00300000 => {
@@ -5890,26 +5301,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00380000 => {
@@ -5921,26 +5319,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00400000 => {
@@ -5952,26 +5337,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x8u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00480000 => {
@@ -5983,26 +5355,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x9u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00500000 => {
@@ -6014,26 +5373,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0xau128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00580000 => {
@@ -6045,26 +5391,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0xbu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00600000 => {
@@ -6076,26 +5409,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0xcu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00680000 => {
@@ -6107,26 +5427,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0xdu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00700000 => {
@@ -6138,26 +5445,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0xeu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00780000 => {
@@ -6169,26 +5463,13 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0xfu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -6201,6 +5482,7 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 31];
     const ENC: Encoding = Encoding::SQSHL_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6218,26 +5500,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
-            let v9 = st.v_read(b, s5 as u32, 8);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 127u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607431768211328u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607431768211328u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 127u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(8));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 8);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T14);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00100000 => {
@@ -6249,26 +5518,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 32767u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 32767u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T15);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00180000 => {
@@ -6280,26 +5536,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 32767u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 32767u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T15);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00200000 => {
@@ -6311,26 +5554,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T16);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00280000 => {
@@ -6342,26 +5572,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T16);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00300000 => {
@@ -6373,26 +5590,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T16);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00380000 => {
@@ -6404,26 +5608,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T16);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00400000 => {
@@ -6435,26 +5626,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x8u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00480000 => {
@@ -6466,26 +5644,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x9u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00500000 => {
@@ -6497,26 +5662,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xau128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00580000 => {
@@ -6528,26 +5680,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xbu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00600000 => {
@@ -6559,26 +5698,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xcu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00680000 => {
@@ -6590,26 +5716,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xdu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00700000 => {
@@ -6621,26 +5734,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xeu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00780000 => {
@@ -6652,26 +5752,13 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xfu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463454151235394913435648u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 9223372036854775807u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T17);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -6684,6 +5771,7 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 31];
     const ENC: Encoding = Encoding::SQSHRN_asisdshf_N;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6701,26 +5789,12 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 127u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607431768211328u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607431768211328u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 127u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(8));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T18);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00100000 => {
@@ -6732,26 +5806,12 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 32767u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 32767u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T19);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00180000 => {
@@ -6763,26 +5823,12 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 32767u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607431768178688u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 32767u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T19);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00200000 => {
@@ -6794,26 +5840,12 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T20);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00280000 => {
@@ -6825,26 +5857,12 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T20);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00300000 => {
@@ -6856,26 +5874,12 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T20);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00380000 => {
@@ -6887,26 +5891,12 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 2147483647u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 340282366920938463463374607429620727808u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 2147483647u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T20);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00400000 => {
@@ -6951,6 +5941,7 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 31];
     const ENC: Encoding = Encoding::SQSHRUN_asisdshf_N;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6968,26 +5959,12 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 255u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 255u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(8));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T21);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00100000 => {
@@ -6999,26 +5976,12 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T22);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00180000 => {
@@ -7030,26 +5993,12 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T22);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00200000 => {
@@ -7061,26 +6010,12 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00280000 => {
@@ -7092,26 +6027,12 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00300000 => {
@@ -7123,26 +6044,12 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00380000 => {
@@ -7154,26 +6061,12 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.sext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.sext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00400000 => {
@@ -7216,6 +6109,7 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SRI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 22];
     const ENC: Encoding = Encoding::SRI_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7234,17 +6128,16 @@ pub(super) fn SRI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = st.v_read(b, s5 as u32, 64);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = st.v_read(b, s5 as u32, 64);
     let s15: u128 = rt::lshr(0xffffffffffffffffu128, s12);
-    let v16 = b.konst(Width::new(128), (s12) as u128);
-    let v17 = b.bin(BinOp::LShr, v13, v16);
+    v[16] = b.konst(Width::new(128), (s12) as u128);
+    v[17] = b.bin(BinOp::LShr, v[13], v[16]);
     let s18: u128 = !s15 & 0xffffffffffffffff;
-    let v19 = b.konst(Width::new(64), s18);
-    let v20 = b.bin(BinOp::And, v14, v19);
-    let v21 = b.bin(BinOp::Or, v20, v17);
+    v[19] = b.konst(Width::new(64), s18);
+    tab::run(b, &mut v, &T3);
     if s9 {
-        st.v_set(b, s5 as u32, v21, None);
+        st.v_set(b, s5 as u32, v[21], None);
     }
     Ok(())
 }
@@ -7253,6 +6146,7 @@ pub(super) fn SRI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SRSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 24];
     const ENC: Encoding = Encoding::SRSHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7271,19 +6165,16 @@ pub(super) fn SRSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = b.sext(v13, Width::W128);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = b.sext(v[13], Width::W128);
     let s15: i128 = s12.wrapping_sub((1i128));
     let s16: i128 = rt::shl_int((1i128), s15);
-    let v17 = b.konst(Width::new(128), (s16) as u128);
-    let v18 = b.bin(BinOp::Add, v14, v17);
-    let v19 = b.konst(Width::new(128), (s12) as u128);
-    let v20 = b.bin(BinOp::AShr, v18, v19);
-    let v21 = b.extract(v20, 0, Width::new(64));
-    let v22 = b.konst(Width::new(64), 0x0);
-    let v23 = b.bin(BinOp::Add, v22, v21);
+    v[17] = b.konst(Width::new(128), (s16) as u128);
+    v[18] = b.bin(BinOp::Add, v[14], v[17]);
+    v[19] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T24);
     if s9 {
-        st.v_set(b, s5 as u32, v23, None);
+        st.v_set(b, s5 as u32, v[23], None);
     }
     Ok(())
 }
@@ -7292,6 +6183,7 @@ pub(super) fn SRSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SRSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 24];
     const ENC: Encoding = Encoding::SRSRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7310,19 +6202,17 @@ pub(super) fn SRSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = st.v_read(b, s5 as u32, 64);
-    let v15 = b.sext(v13, Width::W128);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = st.v_read(b, s5 as u32, 64);
+    v[15] = b.sext(v[13], Width::W128);
     let s16: i128 = s12.wrapping_sub((1i128));
     let s17: i128 = rt::shl_int((1i128), s16);
-    let v18 = b.konst(Width::new(128), (s17) as u128);
-    let v19 = b.bin(BinOp::Add, v15, v18);
-    let v20 = b.konst(Width::new(128), (s12) as u128);
-    let v21 = b.bin(BinOp::AShr, v19, v20);
-    let v22 = b.extract(v21, 0, Width::new(64));
-    let v23 = b.bin(BinOp::Add, v14, v22);
+    v[18] = b.konst(Width::new(128), (s17) as u128);
+    v[19] = b.bin(BinOp::Add, v[15], v[18]);
+    v[20] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T25);
     if s9 {
-        st.v_set(b, s5 as u32, v23, None);
+        st.v_set(b, s5 as u32, v[23], None);
     }
     Ok(())
 }
@@ -7331,6 +6221,7 @@ pub(super) fn SRSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 20];
     const ENC: Encoding = Encoding::SSHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7349,15 +6240,12 @@ pub(super) fn SSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = b.sext(v13, Width::W128);
-    let v15 = b.konst(Width::new(128), (s12) as u128);
-    let v16 = b.bin(BinOp::AShr, v14, v15);
-    let v17 = b.extract(v16, 0, Width::new(64));
-    let v18 = b.konst(Width::new(64), 0x0);
-    let v19 = b.bin(BinOp::Add, v18, v17);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = b.sext(v[13], Width::W128);
+    v[15] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T26);
     if s9 {
-        st.v_set(b, s5 as u32, v19, None);
+        st.v_set(b, s5 as u32, v[19], None);
     }
     Ok(())
 }
@@ -7366,6 +6254,7 @@ pub(super) fn SSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 20];
     const ENC: Encoding = Encoding::SSRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7384,15 +6273,13 @@ pub(super) fn SSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = st.v_read(b, s5 as u32, 64);
-    let v15 = b.sext(v13, Width::W128);
-    let v16 = b.konst(Width::new(128), (s12) as u128);
-    let v17 = b.bin(BinOp::AShr, v15, v16);
-    let v18 = b.extract(v17, 0, Width::new(64));
-    let v19 = b.bin(BinOp::Add, v14, v18);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = st.v_read(b, s5 as u32, 64);
+    v[15] = b.sext(v[13], Width::W128);
+    v[16] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T27);
     if s9 {
-        st.v_set(b, s5 as u32, v19, None);
+        st.v_set(b, s5 as u32, v[19], None);
     }
     Ok(())
 }
@@ -7403,6 +6290,7 @@ pub(super) fn SSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, FEAT, FixedToFP, IsFeatureImplemented, V_read, V_set.
 pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
     const ENC: Encoding = Encoding::UCVTF_asisdshf_C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7482,14 +6370,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 16, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 16, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7504,14 +6391,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 15, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 15, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7526,14 +6412,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 14, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 14, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7548,14 +6433,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 13, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 13, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7570,14 +6454,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 12, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 12, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7592,14 +6475,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 11, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 11, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7614,14 +6496,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 10, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 10, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7636,14 +6517,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 9, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 9, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7658,14 +6538,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 8, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 8, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7680,14 +6559,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 7, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 7, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7702,14 +6580,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 6, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 6, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7724,14 +6601,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 5, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 5, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7746,14 +6622,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 4, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 4, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7768,14 +6643,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 3, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 3, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7790,14 +6664,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 2, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 2, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7812,14 +6685,13 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
                 return Err(LiftError::Undefined(ENC));
             }
             let s7: bool = !s6;
-            let v8 = st.v_read(b, s4 as u32, 16);
+            v[8] = st.v_read(b, s4 as u32, 16);
             st.assume_default_fpcr();
             st.assume_flags_slow();
-            let v9 = half::fixed_to_half(b, v8, 1, false);
-            let v10 = b.konst(Width::new(112), 0x0);
-            let v11 = b.concat(v10, v9);
+            v[9] = half::fixed_to_half(b, v[8], 1, false);
+            tab::run(b, &mut v, &T0);
             if s7 {
-                st.v_set(b, s3 as u32, v11, None);
+                st.v_set(b, s3 as u32, v[11], None);
             }
             Ok(())
         }
@@ -7828,12 +6700,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 32, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 32, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00210000 => {
@@ -7841,12 +6712,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 31, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 31, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00220000 => {
@@ -7854,12 +6724,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 30, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 30, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00230000 => {
@@ -7867,12 +6736,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 29, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 29, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00240000 => {
@@ -7880,12 +6748,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 28, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 28, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00250000 => {
@@ -7893,12 +6760,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 27, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 27, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00260000 => {
@@ -7906,12 +6772,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 26, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 26, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00270000 => {
@@ -7919,12 +6784,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 25, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 25, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00280000 => {
@@ -7932,12 +6796,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 24, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 24, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00290000 => {
@@ -7945,12 +6808,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 23, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 23, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002a0000 => {
@@ -7958,12 +6820,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 22, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 22, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002b0000 => {
@@ -7971,12 +6832,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 21, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 21, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002c0000 => {
@@ -7984,12 +6844,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 20, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 20, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002d0000 => {
@@ -7997,12 +6856,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 19, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 19, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002e0000 => {
@@ -8010,12 +6868,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 18, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 18, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x002f0000 => {
@@ -8023,12 +6880,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 17, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 17, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00300000 => {
@@ -8036,12 +6892,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 16, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 16, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00310000 => {
@@ -8049,12 +6904,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 15, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 15, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00320000 => {
@@ -8062,12 +6916,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 14, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 14, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00330000 => {
@@ -8075,12 +6928,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 13, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 13, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00340000 => {
@@ -8088,12 +6940,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 12, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 12, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00350000 => {
@@ -8101,12 +6952,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 11, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 11, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00360000 => {
@@ -8114,12 +6964,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 10, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 10, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00370000 => {
@@ -8127,12 +6976,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 9, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 9, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00380000 => {
@@ -8140,12 +6988,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 8, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 8, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00390000 => {
@@ -8153,12 +7000,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 7, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 7, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003a0000 => {
@@ -8166,12 +7012,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 6, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 6, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003b0000 => {
@@ -8179,12 +7024,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 5, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 5, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003c0000 => {
@@ -8192,12 +7036,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 4, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 4, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003d0000 => {
@@ -8205,12 +7048,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 3, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 3, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003e0000 => {
@@ -8218,12 +7060,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 2, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 2, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x003f0000 => {
@@ -8231,12 +7072,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 32);
+            v[5] = st.v_read(b, s4 as u32, 32);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(32).fixed_to_fp(b, v5, 1, false);
-            let v7 = b.konst(Width::new(96), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(32).fixed_to_fp(b, v[5], 1, false);
+            tab::run(b, &mut v, &T1);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00400000 => {
@@ -8244,12 +7084,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 64, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 64, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00410000 => {
@@ -8257,12 +7096,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 63, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 63, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00420000 => {
@@ -8270,12 +7108,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 62, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 62, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00430000 => {
@@ -8283,12 +7120,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 61, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 61, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00440000 => {
@@ -8296,12 +7132,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 60, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 60, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00450000 => {
@@ -8309,12 +7144,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 59, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 59, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00460000 => {
@@ -8322,12 +7156,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 58, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 58, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00470000 => {
@@ -8335,12 +7168,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 57, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 57, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00480000 => {
@@ -8348,12 +7180,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 56, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 56, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00490000 => {
@@ -8361,12 +7192,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 55, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 55, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004a0000 => {
@@ -8374,12 +7204,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 54, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 54, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004b0000 => {
@@ -8387,12 +7216,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 53, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 53, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004c0000 => {
@@ -8400,12 +7228,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 52, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 52, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004d0000 => {
@@ -8413,12 +7240,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 51, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 51, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004e0000 => {
@@ -8426,12 +7252,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 50, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 50, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x004f0000 => {
@@ -8439,12 +7264,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 49, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 49, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00500000 => {
@@ -8452,12 +7276,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 48, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 48, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00510000 => {
@@ -8465,12 +7288,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 47, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 47, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00520000 => {
@@ -8478,12 +7300,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 46, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 46, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00530000 => {
@@ -8491,12 +7312,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 45, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 45, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00540000 => {
@@ -8504,12 +7324,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 44, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 44, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00550000 => {
@@ -8517,12 +7336,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 43, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 43, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00560000 => {
@@ -8530,12 +7348,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 42, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 42, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00570000 => {
@@ -8543,12 +7360,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 41, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 41, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00580000 => {
@@ -8556,12 +7372,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 40, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 40, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00590000 => {
@@ -8569,12 +7384,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 39, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 39, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005a0000 => {
@@ -8582,12 +7396,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 38, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 38, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005b0000 => {
@@ -8595,12 +7408,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 37, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 37, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005c0000 => {
@@ -8608,12 +7420,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 36, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 36, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005d0000 => {
@@ -8621,12 +7432,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 35, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 35, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005e0000 => {
@@ -8634,12 +7444,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 34, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 34, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x005f0000 => {
@@ -8647,12 +7456,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 33, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 33, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00600000 => {
@@ -8660,12 +7468,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 32, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 32, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00610000 => {
@@ -8673,12 +7480,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 31, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 31, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00620000 => {
@@ -8686,12 +7492,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 30, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 30, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00630000 => {
@@ -8699,12 +7504,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 29, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 29, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00640000 => {
@@ -8712,12 +7516,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 28, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 28, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00650000 => {
@@ -8725,12 +7528,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 27, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 27, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00660000 => {
@@ -8738,12 +7540,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 26, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 26, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00670000 => {
@@ -8751,12 +7552,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 25, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 25, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00680000 => {
@@ -8764,12 +7564,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 24, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 24, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00690000 => {
@@ -8777,12 +7576,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 23, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 23, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006a0000 => {
@@ -8790,12 +7588,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 22, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 22, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006b0000 => {
@@ -8803,12 +7600,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 21, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 21, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006c0000 => {
@@ -8816,12 +7612,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 20, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 20, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006d0000 => {
@@ -8829,12 +7624,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 19, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 19, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006e0000 => {
@@ -8842,12 +7636,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 18, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 18, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x006f0000 => {
@@ -8855,12 +7648,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 17, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 17, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00700000 => {
@@ -8868,12 +7660,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 16, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 16, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00710000 => {
@@ -8881,12 +7672,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 15, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 15, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00720000 => {
@@ -8894,12 +7684,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 14, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 14, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00730000 => {
@@ -8907,12 +7696,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 13, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 13, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00740000 => {
@@ -8920,12 +7708,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 12, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 12, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00750000 => {
@@ -8933,12 +7720,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 11, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 11, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00760000 => {
@@ -8946,12 +7732,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 10, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 10, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00770000 => {
@@ -8959,12 +7744,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 9, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 9, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00780000 => {
@@ -8972,12 +7756,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 8, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 8, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x00790000 => {
@@ -8985,12 +7768,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 7, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 7, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007a0000 => {
@@ -8998,12 +7780,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 6, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 6, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007b0000 => {
@@ -9011,12 +7792,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 5, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 5, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007c0000 => {
@@ -9024,12 +7804,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 4, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 4, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007d0000 => {
@@ -9037,12 +7816,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 3, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 3, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007e0000 => {
@@ -9050,12 +7828,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 2, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 2, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         0x007f0000 => {
@@ -9063,12 +7840,11 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: i128 = s1 as i128;
             let s4: i128 = s2 as i128;
-            let v5 = st.v_read(b, s4 as u32, 64);
+            v[5] = st.v_read(b, s4 as u32, 64);
             st.assume_default_fpcr();
-            let v6 = rt::Fp::new(64).fixed_to_fp(b, v5, 1, false);
-            let v7 = b.konst(Width::new(64), 0x0);
-            let v8 = b.concat(v7, v6);
-            st.v_set(b, s3 as u32, v8, None);
+            v[6] = rt::Fp::new(64).fixed_to_fp(b, v[5], 1, false);
+            tab::run(b, &mut v, &T2);
+            st.v_set(b, s3 as u32, v[8], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -9081,6 +7857,7 @@ pub(super) fn UCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 35];
     const ENC: Encoding = Encoding::UQRSHRN_asisdshf_N;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9098,30 +7875,16 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.zext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.zext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 255u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 255u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(8));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T7);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00100000 => {
@@ -9133,30 +7896,16 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 65535u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 65535u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(16));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T8);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00180000 => {
@@ -9168,30 +7917,16 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 65535u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 65535u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(16));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T8);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00200000 => {
@@ -9203,30 +7938,16 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00280000 => {
@@ -9238,30 +7959,16 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00300000 => {
@@ -9273,30 +7980,16 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00380000 => {
@@ -9308,30 +8001,16 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
             let s11: i128 = s8.wrapping_sub((1i128));
             let s12: i128 = rt::shl_int((1i128), s11);
-            let v13 = b.konst(Width::new(128), (s12) as u128);
-            let v14 = b.bin(BinOp::Add, v10, v13);
-            let v15 = b.konst(Width::new(128), (s8) as u128);
-            let v16 = b.bin(BinOp::AShr, v14, v15);
-            let v17 = b.konst(Width::new(128), 4294967295u128);
-            let v18 = b.cmp(CmpOp::Slt, v17, v16);
-            let v20 = b.konst(Width::new(128), 0u128);
-            let v21 = b.cmp(CmpOp::Slt, v16, v20);
-            let v25 = b.konst(Width::new(128), 0u128);
-            let v26 = b.select(v21, v25, v16);
-            let v27 = b.konst(Width::new(1), 1);
-            let v28 = b.konst(Width::new(1), 0);
-            let v29 = b.select(v21, v27, v28);
-            let v30 = b.konst(Width::new(128), 4294967295u128);
-            let v31 = b.select(v18, v30, v26);
-            let v32 = b.konst(Width::new(1), 1);
-            let v33 = b.select(v18, v32, v29);
-            let v34 = b.extract(v31, 0, Width::new(32));
-            st.set_qc(b, Some(v33));
-            st.v_set(b, s4 as u32, v34, None);
+            v[13] = b.konst(Width::new(128), (s12) as u128);
+            v[14] = b.bin(BinOp::Add, v[10], v[13]);
+            v[15] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T9);
+            st.set_qc(b, Some(v[33]));
+            st.v_set(b, s4 as u32, v[34], None);
             Ok(())
         }
         0x00400000 => {
@@ -9376,6 +8055,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 31];
     const ENC: Encoding = Encoding::UQSHL_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9393,26 +8073,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
-            let v9 = st.v_read(b, s5 as u32, 8);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 255u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 255u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(8));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 8);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T10);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00100000 => {
@@ -9424,26 +8091,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T11);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00180000 => {
@@ -9455,26 +8109,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T11);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00200000 => {
@@ -9486,26 +8127,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00280000 => {
@@ -9517,26 +8145,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00300000 => {
@@ -9548,26 +8163,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00380000 => {
@@ -9579,26 +8181,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T12);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00400000 => {
@@ -9610,26 +8199,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x8u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00480000 => {
@@ -9641,26 +8217,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0x9u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00500000 => {
@@ -9672,26 +8235,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xau128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00580000 => {
@@ -9703,26 +8253,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xbu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00600000 => {
@@ -9734,26 +8271,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xcu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00680000 => {
@@ -9765,26 +8289,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xdu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00700000 => {
@@ -9796,26 +8307,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xeu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00780000 => {
@@ -9827,26 +8325,13 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s6: u128 = (0xfu128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = rt::shl_int_ir(b, v10, v11);
-            let v13 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 18446744073709551615u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(64));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            v[12] = rt::shl_int_ir(b, v[10], v[11]);
+            tab::run(b, &mut v, &T13);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -9859,6 +8344,7 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, FPSR.QC, V_read, V_set.
 pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 31];
     const ENC: Encoding = Encoding::UQSHRN_asisdshf_N;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9876,26 +8362,12 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x1u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 16);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 255u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 255u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(8));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 16);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T21);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00100000 => {
@@ -9907,26 +8379,12 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x2u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T22);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00180000 => {
@@ -9938,26 +8396,12 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x3u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 32);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 65535u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 65535u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(16));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 32);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T22);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00200000 => {
@@ -9969,26 +8413,12 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x4u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00280000 => {
@@ -10000,26 +8430,12 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x5u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00300000 => {
@@ -10031,26 +8447,12 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x6u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00380000 => {
@@ -10062,26 +8464,12 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: u128 = (0x7u128 << 3) | s3;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
-            let v9 = st.v_read(b, s5 as u32, 64);
-            let v10 = b.zext(v9, Width::W128);
-            let v11 = b.konst(Width::new(128), (s8) as u128);
-            let v12 = b.bin(BinOp::AShr, v10, v11);
-            let v13 = b.konst(Width::new(128), 4294967295u128);
-            let v14 = b.cmp(CmpOp::Slt, v13, v12);
-            let v16 = b.konst(Width::new(128), 0u128);
-            let v17 = b.cmp(CmpOp::Slt, v12, v16);
-            let v21 = b.konst(Width::new(128), 0u128);
-            let v22 = b.select(v17, v21, v12);
-            let v23 = b.konst(Width::new(1), 1);
-            let v24 = b.konst(Width::new(1), 0);
-            let v25 = b.select(v17, v23, v24);
-            let v26 = b.konst(Width::new(128), 4294967295u128);
-            let v27 = b.select(v14, v26, v22);
-            let v28 = b.konst(Width::new(1), 1);
-            let v29 = b.select(v14, v28, v25);
-            let v30 = b.extract(v27, 0, Width::new(32));
-            st.set_qc(b, Some(v29));
-            st.v_set(b, s4 as u32, v30, None);
+            v[9] = st.v_read(b, s5 as u32, 64);
+            v[10] = b.zext(v[9], Width::W128);
+            v[11] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T23);
+            st.set_qc(b, Some(v[29]));
+            st.v_set(b, s4 as u32, v[30], None);
             Ok(())
         }
         0x00400000 => {
@@ -10124,6 +8512,7 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn URSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 24];
     const ENC: Encoding = Encoding::URSHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10142,19 +8531,16 @@ pub(super) fn URSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = b.zext(v13, Width::W128);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = b.zext(v[13], Width::W128);
     let s15: i128 = s12.wrapping_sub((1i128));
     let s16: i128 = rt::shl_int((1i128), s15);
-    let v17 = b.konst(Width::new(128), (s16) as u128);
-    let v18 = b.bin(BinOp::Add, v14, v17);
-    let v19 = b.konst(Width::new(128), (s12) as u128);
-    let v20 = b.bin(BinOp::AShr, v18, v19);
-    let v21 = b.extract(v20, 0, Width::new(64));
-    let v22 = b.konst(Width::new(64), 0x0);
-    let v23 = b.bin(BinOp::Add, v22, v21);
+    v[17] = b.konst(Width::new(128), (s16) as u128);
+    v[18] = b.bin(BinOp::Add, v[14], v[17]);
+    v[19] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T24);
     if s9 {
-        st.v_set(b, s5 as u32, v23, None);
+        st.v_set(b, s5 as u32, v[23], None);
     }
     Ok(())
 }
@@ -10163,6 +8549,7 @@ pub(super) fn URSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn URSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 24];
     const ENC: Encoding = Encoding::URSRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10181,19 +8568,17 @@ pub(super) fn URSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = st.v_read(b, s5 as u32, 64);
-    let v15 = b.zext(v13, Width::W128);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = st.v_read(b, s5 as u32, 64);
+    v[15] = b.zext(v[13], Width::W128);
     let s16: i128 = s12.wrapping_sub((1i128));
     let s17: i128 = rt::shl_int((1i128), s16);
-    let v18 = b.konst(Width::new(128), (s17) as u128);
-    let v19 = b.bin(BinOp::Add, v15, v18);
-    let v20 = b.konst(Width::new(128), (s12) as u128);
-    let v21 = b.bin(BinOp::AShr, v19, v20);
-    let v22 = b.extract(v21, 0, Width::new(64));
-    let v23 = b.bin(BinOp::Add, v14, v22);
+    v[18] = b.konst(Width::new(128), (s17) as u128);
+    v[19] = b.bin(BinOp::Add, v[15], v[18]);
+    v[20] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T25);
     if s9 {
-        st.v_set(b, s5 as u32, v23, None);
+        st.v_set(b, s5 as u32, v[23], None);
     }
     Ok(())
 }
@@ -10202,6 +8587,7 @@ pub(super) fn URSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn USHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 20];
     const ENC: Encoding = Encoding::USHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10220,15 +8606,12 @@ pub(super) fn USHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = b.zext(v13, Width::W128);
-    let v15 = b.konst(Width::new(128), (s12) as u128);
-    let v16 = b.bin(BinOp::AShr, v14, v15);
-    let v17 = b.extract(v16, 0, Width::new(64));
-    let v18 = b.konst(Width::new(64), 0x0);
-    let v19 = b.bin(BinOp::Add, v18, v17);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = b.zext(v[13], Width::W128);
+    v[15] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T26);
     if s9 {
-        st.v_set(b, s5 as u32, v19, None);
+        st.v_set(b, s5 as u32, v[19], None);
     }
     Ok(())
 }
@@ -10237,6 +8620,7 @@ pub(super) fn USHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn USRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 20];
     const ENC: Encoding = Encoding::USRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10255,15 +8639,13 @@ pub(super) fn USRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s10: u128 = (s4 << 3) | s3;
     let s11: i128 = s10 as i128;
     let s12: i128 = (128i128).wrapping_sub(s11);
-    let v13 = st.v_read(b, s6 as u32, 64);
-    let v14 = st.v_read(b, s5 as u32, 64);
-    let v15 = b.zext(v13, Width::W128);
-    let v16 = b.konst(Width::new(128), (s12) as u128);
-    let v17 = b.bin(BinOp::AShr, v15, v16);
-    let v18 = b.extract(v17, 0, Width::new(64));
-    let v19 = b.bin(BinOp::Add, v14, v18);
+    v[13] = st.v_read(b, s6 as u32, 64);
+    v[14] = st.v_read(b, s5 as u32, 64);
+    v[15] = b.zext(v[13], Width::W128);
+    v[16] = b.konst(Width::new(128), (s12) as u128);
+    tab::run(b, &mut v, &T27);
     if s9 {
-        st.v_set(b, s5 as u32, v19, None);
+        st.v_set(b, s5 as u32, v[19], None);
     }
     Ok(())
 }
@@ -10298,3 +8680,503 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         _ => return None,
     })
 }
+
+/// Table 0.
+static T0: [Op; 2] = [
+    Op::Konst(10, Width::new(112), 0x0u128),
+    Op::Concat(11, 10, 9),
+];
+
+/// Table 1.
+static T1: [Op; 2] = [Op::Konst(7, Width::new(96), 0x0u128), Op::Concat(8, 7, 6)];
+
+/// Table 2.
+static T2: [Op; 2] = [Op::Konst(7, Width::new(64), 0x0u128), Op::Concat(8, 7, 6)];
+
+/// Table 3.
+static T3: [Op; 2] = [
+    Op::Bin(20, BinOp::And, 14, 19),
+    Op::Bin(21, BinOp::Or, 20, 17),
+];
+
+/// Table 4.
+static T4: [Op; 15] = [
+    Op::Bin(16, BinOp::AShr, 14, 15),
+    Op::Konst(17, Width::new(128), 127u128),
+    Op::Cmp(18, CmpOp::Slt, 17, 16),
+    Op::Konst(
+        20,
+        Width::new(128),
+        340282366920938463463374607431768211328u128,
+    ),
+    Op::Cmp(21, CmpOp::Slt, 16, 20),
+    Op::Konst(
+        25,
+        Width::new(128),
+        340282366920938463463374607431768211328u128,
+    ),
+    Op::Select(26, 21, 25, 16),
+    Op::Konst(27, Width::new(1), 1u128),
+    Op::Konst(28, Width::new(1), 0u128),
+    Op::Select(29, 21, 27, 28),
+    Op::Konst(30, Width::new(128), 127u128),
+    Op::Select(31, 18, 30, 26),
+    Op::Konst(32, Width::new(1), 1u128),
+    Op::Select(33, 18, 32, 29),
+    Op::Extract(34, 31, 0, Width::new(8)),
+];
+
+/// Table 5.
+static T5: [Op; 15] = [
+    Op::Bin(16, BinOp::AShr, 14, 15),
+    Op::Konst(17, Width::new(128), 32767u128),
+    Op::Cmp(18, CmpOp::Slt, 17, 16),
+    Op::Konst(
+        20,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(21, CmpOp::Slt, 16, 20),
+    Op::Konst(
+        25,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(26, 21, 25, 16),
+    Op::Konst(27, Width::new(1), 1u128),
+    Op::Konst(28, Width::new(1), 0u128),
+    Op::Select(29, 21, 27, 28),
+    Op::Konst(30, Width::new(128), 32767u128),
+    Op::Select(31, 18, 30, 26),
+    Op::Konst(32, Width::new(1), 1u128),
+    Op::Select(33, 18, 32, 29),
+    Op::Extract(34, 31, 0, Width::new(16)),
+];
+
+/// Table 6.
+static T6: [Op; 15] = [
+    Op::Bin(16, BinOp::AShr, 14, 15),
+    Op::Konst(17, Width::new(128), 2147483647u128),
+    Op::Cmp(18, CmpOp::Slt, 17, 16),
+    Op::Konst(
+        20,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(21, CmpOp::Slt, 16, 20),
+    Op::Konst(
+        25,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(26, 21, 25, 16),
+    Op::Konst(27, Width::new(1), 1u128),
+    Op::Konst(28, Width::new(1), 0u128),
+    Op::Select(29, 21, 27, 28),
+    Op::Konst(30, Width::new(128), 2147483647u128),
+    Op::Select(31, 18, 30, 26),
+    Op::Konst(32, Width::new(1), 1u128),
+    Op::Select(33, 18, 32, 29),
+    Op::Extract(34, 31, 0, Width::new(32)),
+];
+
+/// Table 7.
+static T7: [Op; 15] = [
+    Op::Bin(16, BinOp::AShr, 14, 15),
+    Op::Konst(17, Width::new(128), 255u128),
+    Op::Cmp(18, CmpOp::Slt, 17, 16),
+    Op::Konst(20, Width::new(128), 0u128),
+    Op::Cmp(21, CmpOp::Slt, 16, 20),
+    Op::Konst(25, Width::new(128), 0u128),
+    Op::Select(26, 21, 25, 16),
+    Op::Konst(27, Width::new(1), 1u128),
+    Op::Konst(28, Width::new(1), 0u128),
+    Op::Select(29, 21, 27, 28),
+    Op::Konst(30, Width::new(128), 255u128),
+    Op::Select(31, 18, 30, 26),
+    Op::Konst(32, Width::new(1), 1u128),
+    Op::Select(33, 18, 32, 29),
+    Op::Extract(34, 31, 0, Width::new(8)),
+];
+
+/// Table 8.
+static T8: [Op; 15] = [
+    Op::Bin(16, BinOp::AShr, 14, 15),
+    Op::Konst(17, Width::new(128), 65535u128),
+    Op::Cmp(18, CmpOp::Slt, 17, 16),
+    Op::Konst(20, Width::new(128), 0u128),
+    Op::Cmp(21, CmpOp::Slt, 16, 20),
+    Op::Konst(25, Width::new(128), 0u128),
+    Op::Select(26, 21, 25, 16),
+    Op::Konst(27, Width::new(1), 1u128),
+    Op::Konst(28, Width::new(1), 0u128),
+    Op::Select(29, 21, 27, 28),
+    Op::Konst(30, Width::new(128), 65535u128),
+    Op::Select(31, 18, 30, 26),
+    Op::Konst(32, Width::new(1), 1u128),
+    Op::Select(33, 18, 32, 29),
+    Op::Extract(34, 31, 0, Width::new(16)),
+];
+
+/// Table 9.
+static T9: [Op; 15] = [
+    Op::Bin(16, BinOp::AShr, 14, 15),
+    Op::Konst(17, Width::new(128), 4294967295u128),
+    Op::Cmp(18, CmpOp::Slt, 17, 16),
+    Op::Konst(20, Width::new(128), 0u128),
+    Op::Cmp(21, CmpOp::Slt, 16, 20),
+    Op::Konst(25, Width::new(128), 0u128),
+    Op::Select(26, 21, 25, 16),
+    Op::Konst(27, Width::new(1), 1u128),
+    Op::Konst(28, Width::new(1), 0u128),
+    Op::Select(29, 21, 27, 28),
+    Op::Konst(30, Width::new(128), 4294967295u128),
+    Op::Select(31, 18, 30, 26),
+    Op::Konst(32, Width::new(1), 1u128),
+    Op::Select(33, 18, 32, 29),
+    Op::Extract(34, 31, 0, Width::new(32)),
+];
+
+/// Table 10.
+static T10: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 255u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(16, Width::new(128), 0u128),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(21, Width::new(128), 0u128),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 255u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(8)),
+];
+
+/// Table 11.
+static T11: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 65535u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(16, Width::new(128), 0u128),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(21, Width::new(128), 0u128),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 65535u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(16)),
+];
+
+/// Table 12.
+static T12: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 4294967295u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(16, Width::new(128), 0u128),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(21, Width::new(128), 0u128),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 4294967295u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(32)),
+];
+
+/// Table 13.
+static T13: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 18446744073709551615u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(16, Width::new(128), 0u128),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(21, Width::new(128), 0u128),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 18446744073709551615u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(64)),
+];
+
+/// Table 14.
+static T14: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 127u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(
+        16,
+        Width::new(128),
+        340282366920938463463374607431768211328u128,
+    ),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(
+        21,
+        Width::new(128),
+        340282366920938463463374607431768211328u128,
+    ),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 127u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(8)),
+];
+
+/// Table 15.
+static T15: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 32767u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(
+        16,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(
+        21,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 32767u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(16)),
+];
+
+/// Table 16.
+static T16: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 2147483647u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(
+        16,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(
+        21,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 2147483647u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(32)),
+];
+
+/// Table 17.
+static T17: [Op; 14] = [
+    Op::Konst(13, Width::new(128), 9223372036854775807u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(
+        16,
+        Width::new(128),
+        340282366920938463454151235394913435648u128,
+    ),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(
+        21,
+        Width::new(128),
+        340282366920938463454151235394913435648u128,
+    ),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 9223372036854775807u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(64)),
+];
+
+/// Table 18.
+static T18: [Op; 15] = [
+    Op::Bin(12, BinOp::AShr, 10, 11),
+    Op::Konst(13, Width::new(128), 127u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(
+        16,
+        Width::new(128),
+        340282366920938463463374607431768211328u128,
+    ),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(
+        21,
+        Width::new(128),
+        340282366920938463463374607431768211328u128,
+    ),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 127u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(8)),
+];
+
+/// Table 19.
+static T19: [Op; 15] = [
+    Op::Bin(12, BinOp::AShr, 10, 11),
+    Op::Konst(13, Width::new(128), 32767u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(
+        16,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(
+        21,
+        Width::new(128),
+        340282366920938463463374607431768178688u128,
+    ),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 32767u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(16)),
+];
+
+/// Table 20.
+static T20: [Op; 15] = [
+    Op::Bin(12, BinOp::AShr, 10, 11),
+    Op::Konst(13, Width::new(128), 2147483647u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(
+        16,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(
+        21,
+        Width::new(128),
+        340282366920938463463374607429620727808u128,
+    ),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 2147483647u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(32)),
+];
+
+/// Table 21.
+static T21: [Op; 15] = [
+    Op::Bin(12, BinOp::AShr, 10, 11),
+    Op::Konst(13, Width::new(128), 255u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(16, Width::new(128), 0u128),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(21, Width::new(128), 0u128),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 255u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(8)),
+];
+
+/// Table 22.
+static T22: [Op; 15] = [
+    Op::Bin(12, BinOp::AShr, 10, 11),
+    Op::Konst(13, Width::new(128), 65535u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(16, Width::new(128), 0u128),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(21, Width::new(128), 0u128),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 65535u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(16)),
+];
+
+/// Table 23.
+static T23: [Op; 15] = [
+    Op::Bin(12, BinOp::AShr, 10, 11),
+    Op::Konst(13, Width::new(128), 4294967295u128),
+    Op::Cmp(14, CmpOp::Slt, 13, 12),
+    Op::Konst(16, Width::new(128), 0u128),
+    Op::Cmp(17, CmpOp::Slt, 12, 16),
+    Op::Konst(21, Width::new(128), 0u128),
+    Op::Select(22, 17, 21, 12),
+    Op::Konst(23, Width::new(1), 1u128),
+    Op::Konst(24, Width::new(1), 0u128),
+    Op::Select(25, 17, 23, 24),
+    Op::Konst(26, Width::new(128), 4294967295u128),
+    Op::Select(27, 14, 26, 22),
+    Op::Konst(28, Width::new(1), 1u128),
+    Op::Select(29, 14, 28, 25),
+    Op::Extract(30, 27, 0, Width::new(32)),
+];
+
+/// Table 24.
+static T24: [Op; 4] = [
+    Op::Bin(20, BinOp::AShr, 18, 19),
+    Op::Extract(21, 20, 0, Width::new(64)),
+    Op::Konst(22, Width::new(64), 0x0u128),
+    Op::Bin(23, BinOp::Add, 22, 21),
+];
+
+/// Table 25.
+static T25: [Op; 3] = [
+    Op::Bin(21, BinOp::AShr, 19, 20),
+    Op::Extract(22, 21, 0, Width::new(64)),
+    Op::Bin(23, BinOp::Add, 14, 22),
+];
+
+/// Table 26.
+static T26: [Op; 4] = [
+    Op::Bin(16, BinOp::AShr, 14, 15),
+    Op::Extract(17, 16, 0, Width::new(64)),
+    Op::Konst(18, Width::new(64), 0x0u128),
+    Op::Bin(19, BinOp::Add, 18, 17),
+];
+
+/// Table 27.
+static T27: [Op; 3] = [
+    Op::Bin(17, BinOp::AShr, 15, 16),
+    Op::Extract(18, 17, 0, Width::new(64)),
+    Op::Bin(19, BinOp::Add, 14, 18),
+];
