@@ -739,6 +739,82 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  windows-corpus:
+    name: Windows guest corpus under Wine (every program, D3D11 and Vulkan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the cached packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install the pinned WineHQ wine, Xvfb with Mesa's software OpenGL, and what the pinned lavapipe build needs
+        timeout-minutes: 8
+        run: scripts/ci/windows-corpus-deps.sh
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: windows-corpus
+          workspaces: |
+            .
+
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
+          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig
+        run: scripts/ci/install-zig.sh
+
+      - name: Restore the pinned lavapipe build
+        id: lavapipe
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/lavapipe-*
+            ${{ runner.temp }}/vulkan-headers-*
+          key: windows-corpus-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
+
+      - name: Build the pinned lavapipe
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        run: |
+          . scripts/ci/lib.sh
+          lavapipe_icd
+          vulkan_include_dir
+
+      - name: Save the pinned lavapipe build
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/lavapipe-*
+            ${{ runner.temp }}/vulkan-headers-*
+          key: windows-corpus-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
+
+      - name: Build, lift and run every corpus program under Wine, compare with expected/
+        run: scripts/ci/windows-corpus.sh
+
   gb-corpus:
     name: Game Boy corpus subset through relift (${{ matrix.part }})
     runs-on: ubuntu-latest
