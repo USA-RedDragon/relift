@@ -80,3 +80,35 @@ const PARTS: [fn(Encoding, u32) -> Option<Part>; 18] = [
 pub(super) fn part(enc: Encoding, word: u32) -> Option<Part> {
     PARTS.iter().find_map(|t| t(enc, word))
 }
+
+/// A class file's lookup of the template for another address layout.
+type LayoutFn = fn(Encoding, u32, u8, bool) -> Option<GenFn>;
+
+/// The class files' layout templates, in lookup order.
+const LAYOUTS: [LayoutFn; 18] = [
+    int::layout,
+    ldst::layout,
+    excl::layout,
+    branch::layout,
+    system::layout,
+    simd_ldst_multi::layout,
+    simd_ldst_multi_post::layout,
+    simd_ldst_single::layout,
+    simd_same::layout,
+    simd_same_ext::layout,
+    simd_shift::layout,
+    simd_shift_narrow::layout,
+    simd_shift_scalar::layout,
+    simd_misc::layout,
+    simd_elem::layout,
+    simd_elem_sat::layout,
+    simd_other::layout,
+    fp::layout,
+];
+
+/// The template of `enc` (the word `word`) generated for the address layout
+/// of `bits` address bits and top-byte setting `tbi`, where it differs from
+/// the 39-bit one without top-byte ignore.
+pub(super) fn layout(enc: Encoding, word: u32, bits: u8, tbi: bool) -> Option<GenFn> {
+    LAYOUTS.iter().find_map(|t| t(enc, word, bits, tbi))
+}
