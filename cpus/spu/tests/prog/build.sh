@@ -11,6 +11,9 @@ out=${OUT:-$here}
 "$spu" -O2 -g0 -ffreestanding -nostdlib -fno-builtin -Wall -Wextra \
     -Wl,-Ttext=0 -Wl,--section-start=.out=0x30000 -Wl,-e,_start \
     -o "$out/kat.elf" "$here/start.s" "$here/kat.c" -lgcc
+# The linker records the output path in .note.spu_name; drop it so the
+# ELF does not depend on where it was built.
+"$PS3DEV/spu/bin/spu-objcopy" -R .note.spu_name "$out/kat.elf"
 "$PS3DEV/spu/bin/spu-objdump" -d "$out/kat.elf" > "$out/kat.dis"
 tmp=$(mktemp -d "${TMPDIR:-$HOME/.cache}/spu-kat.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
