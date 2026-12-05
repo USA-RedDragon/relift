@@ -166,9 +166,7 @@ pub(crate) fn compile_layers(
     let rt = if mirrored {
         let base = croot.join(layers.cache);
         std::fs::create_dir_all(&base)?;
-        let lock_path = base.join("lock");
-        relift_cache::write_if_changed(&lock_path, b"")?;
-        let lock = std::fs::File::open(&lock_path)?;
+        let lock = relift_cache::lock_file(&base.join("lock"))?;
         lock.lock()?;
         crate::build::mirror_runtime(&rt_real, &base.join("src"), layers.mirror)?
     } else {
@@ -379,9 +377,7 @@ pub(crate) fn compile_layers(
     });
     if shared {
         std::fs::create_dir_all(&rt_dir)?;
-        let lock_path = rt_dir.join("lock");
-        relift_cache::write_if_changed(&lock_path, b"")?;
-        let lock = std::fs::File::open(&lock_path)?;
+        let lock = relift_cache::lock_file(&rt_dir.join("lock"))?;
         lock.lock()?;
         let rt_o = rt_dir.join("runtime.o");
         let pools = crate::build::memory_pools(&mut rt_plan_compiles, jobs);
@@ -540,9 +536,7 @@ fn shared_lifted(
         .collect();
     let entry = store.join(key);
     std::fs::create_dir_all(&entry)?;
-    let lock_path = entry.join("lock");
-    relift_cache::write_if_changed(&lock_path, b"")?;
-    let lock = std::fs::File::open(&lock_path)?;
+    let lock = relift_cache::lock_file(&entry.join("lock"))?;
     lock.lock()?;
     std::fs::create_dir_all(entry.join("src"))?;
     relift_cache::write_if_changed(&entry.join("src").join(relift_emit::PRELUDE_NAME), &prelude)?;
