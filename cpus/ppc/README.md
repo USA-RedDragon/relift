@@ -79,8 +79,22 @@ interpreter, not checked on hardware. Quantized loads and stores convert
 through the GQR type and scale (`ppc.load_if` and `ppc.store_if`, since
 the access size is known only at run time); a quantized store of a NaN
 to an integer type leaves through `FP_UNKNOWN`. Xenon decodes these
-opcodes as nothing (VMX takes them). Not yet: dcbz_l, VMX and VMX128,
-supervisor instructions. The plan is in
+opcodes as nothing (VMX takes them). Not yet: dcbz_l and supervisor
+instructions.
+
+VMX (Xenon only; `sail/vmx.sail`): the integer, logical, compare, shift,
+rotate, merge, splat, permute, select, pack, unpack, multiply and
+multiply-sum instructions, VSCR moves, and the vector loads and stores,
+including the Cell PPE's `lvlx`, `lvrx`, `stvlx` and `stvrx` (and their
+`l` forms), with vector registers `v0` to `v127` (VMX128's 96 more) and
+VSCR. Element loads (`lvebx`, `lvehx`, `lvewx`) load the whole aligned
+quadword, as Xenia does; `vsl` and `vsr` shift by element 15 of vB, as
+QEMU does. Checked by Xenia's vector corpus (`tests/xenia_vec_kat.rs`:
+every test whose instructions the model has gives its answers; the rest
+is the `VEC_OUTSIDE` ratchet) and by `tests/prog/vmx.c`, which runs each
+instruction over edge vectors and matches `qemu-ppc64 -cpu 970` and
+QEMU's default POWER CPU. Not yet: the VMX floating-point instructions
+and the VMX128 encodings. The plan is in
 `.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
 runtime CPU layer.
 

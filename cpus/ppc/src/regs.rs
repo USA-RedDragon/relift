@@ -5,7 +5,9 @@
 //! fields SO, OV, CA and the byte count, the 32 floating-point registers
 //! `f0` to `f31` and FPSCR, and the 750's paired-single second halves `p0`
 //! to `p31` (ps1 of `f0` to `f31`), its graphics quantization registers
-//! GQR0 to GQR7 and HID2. The PC is not a slot: a block's exit gives it.
+//! GQR0 to GQR7 and HID2, and Xenon's vector registers `v0` to `v127`
+//! (VMX's 32 and VMX128's 96 more) and VSCR. The PC is not a slot: a
+//! block's exit gives it.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -14,7 +16,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 144] = [
+pub static DECLS: [RegDecl; 273] = [
     decl("r0", Width::W64),
     decl("r1", Width::W64),
     decl("r2", Width::W64),
@@ -159,6 +161,135 @@ pub static DECLS: [RegDecl; 144] = [
     decl("gqr6", Width::W32),
     decl("gqr7", Width::W32),
     decl("hid2", Width::W32),
+    decl("v0", Width::W128),
+    decl("v1", Width::W128),
+    decl("v2", Width::W128),
+    decl("v3", Width::W128),
+    decl("v4", Width::W128),
+    decl("v5", Width::W128),
+    decl("v6", Width::W128),
+    decl("v7", Width::W128),
+    decl("v8", Width::W128),
+    decl("v9", Width::W128),
+    decl("v10", Width::W128),
+    decl("v11", Width::W128),
+    decl("v12", Width::W128),
+    decl("v13", Width::W128),
+    decl("v14", Width::W128),
+    decl("v15", Width::W128),
+    decl("v16", Width::W128),
+    decl("v17", Width::W128),
+    decl("v18", Width::W128),
+    decl("v19", Width::W128),
+    decl("v20", Width::W128),
+    decl("v21", Width::W128),
+    decl("v22", Width::W128),
+    decl("v23", Width::W128),
+    decl("v24", Width::W128),
+    decl("v25", Width::W128),
+    decl("v26", Width::W128),
+    decl("v27", Width::W128),
+    decl("v28", Width::W128),
+    decl("v29", Width::W128),
+    decl("v30", Width::W128),
+    decl("v31", Width::W128),
+    decl("v32", Width::W128),
+    decl("v33", Width::W128),
+    decl("v34", Width::W128),
+    decl("v35", Width::W128),
+    decl("v36", Width::W128),
+    decl("v37", Width::W128),
+    decl("v38", Width::W128),
+    decl("v39", Width::W128),
+    decl("v40", Width::W128),
+    decl("v41", Width::W128),
+    decl("v42", Width::W128),
+    decl("v43", Width::W128),
+    decl("v44", Width::W128),
+    decl("v45", Width::W128),
+    decl("v46", Width::W128),
+    decl("v47", Width::W128),
+    decl("v48", Width::W128),
+    decl("v49", Width::W128),
+    decl("v50", Width::W128),
+    decl("v51", Width::W128),
+    decl("v52", Width::W128),
+    decl("v53", Width::W128),
+    decl("v54", Width::W128),
+    decl("v55", Width::W128),
+    decl("v56", Width::W128),
+    decl("v57", Width::W128),
+    decl("v58", Width::W128),
+    decl("v59", Width::W128),
+    decl("v60", Width::W128),
+    decl("v61", Width::W128),
+    decl("v62", Width::W128),
+    decl("v63", Width::W128),
+    decl("v64", Width::W128),
+    decl("v65", Width::W128),
+    decl("v66", Width::W128),
+    decl("v67", Width::W128),
+    decl("v68", Width::W128),
+    decl("v69", Width::W128),
+    decl("v70", Width::W128),
+    decl("v71", Width::W128),
+    decl("v72", Width::W128),
+    decl("v73", Width::W128),
+    decl("v74", Width::W128),
+    decl("v75", Width::W128),
+    decl("v76", Width::W128),
+    decl("v77", Width::W128),
+    decl("v78", Width::W128),
+    decl("v79", Width::W128),
+    decl("v80", Width::W128),
+    decl("v81", Width::W128),
+    decl("v82", Width::W128),
+    decl("v83", Width::W128),
+    decl("v84", Width::W128),
+    decl("v85", Width::W128),
+    decl("v86", Width::W128),
+    decl("v87", Width::W128),
+    decl("v88", Width::W128),
+    decl("v89", Width::W128),
+    decl("v90", Width::W128),
+    decl("v91", Width::W128),
+    decl("v92", Width::W128),
+    decl("v93", Width::W128),
+    decl("v94", Width::W128),
+    decl("v95", Width::W128),
+    decl("v96", Width::W128),
+    decl("v97", Width::W128),
+    decl("v98", Width::W128),
+    decl("v99", Width::W128),
+    decl("v100", Width::W128),
+    decl("v101", Width::W128),
+    decl("v102", Width::W128),
+    decl("v103", Width::W128),
+    decl("v104", Width::W128),
+    decl("v105", Width::W128),
+    decl("v106", Width::W128),
+    decl("v107", Width::W128),
+    decl("v108", Width::W128),
+    decl("v109", Width::W128),
+    decl("v110", Width::W128),
+    decl("v111", Width::W128),
+    decl("v112", Width::W128),
+    decl("v113", Width::W128),
+    decl("v114", Width::W128),
+    decl("v115", Width::W128),
+    decl("v116", Width::W128),
+    decl("v117", Width::W128),
+    decl("v118", Width::W128),
+    decl("v119", Width::W128),
+    decl("v120", Width::W128),
+    decl("v121", Width::W128),
+    decl("v122", Width::W128),
+    decl("v123", Width::W128),
+    decl("v124", Width::W128),
+    decl("v125", Width::W128),
+    decl("v126", Width::W128),
+    decl("v127", Width::W128),
+    decl("vscr", Width::W32),
 ];
 
 /// The register file.
@@ -214,3 +345,12 @@ pub fn gqr(n: u8) -> Reg {
 
 /// The 750's hardware implementation register 2.
 pub const HID2: Reg = Reg(143);
+
+/// Vector register `n` (0 to 127) of Xenon.
+pub fn vr(n: u8) -> Reg {
+    assert!(n < 128, "v{n} is not a vector register");
+    Reg(144 + u16::from(n))
+}
+
+/// Xenon's vector status and control register.
+pub const VSCR: Reg = Reg(272);

@@ -109,6 +109,16 @@ impl St {
         self.set(b, regs::fpr(n), v, g);
     }
 
+    /// Vector register `n` of Xenon.
+    pub fn vr(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.get(b, regs::vr(n))
+    }
+
+    /// Writes vector register `n`.
+    pub fn set_vr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        self.set(b, regs::vr(n), v, g);
+    }
+
     /// The second half (ps1) of floating-point register `n` on the 750.
     pub fn ps1(&mut self, b: &mut Builder, n: u8) -> Value {
         self.get(b, regs::ps1(n))
@@ -161,8 +171,8 @@ impl St {
         if let Some(g) = g {
             let g = b.zext(g, Width::W64);
             let k = b.konst(Width::W64, n as u128);
-            let v = b.intrinsic(super::LOAD_IF, &[g, addr, k], Some(Width::W64));
-            return if n == 8 { v } else { b.trunc(v, w) };
+            let v = b.intrinsic(super::LOAD_IF, &[g, addr, k], Some(Width::W128));
+            return if n == 16 { v } else { b.trunc(v, w) };
         }
         b.load(addr, w, Endian::Big, Order::Plain)
     }
@@ -172,7 +182,7 @@ impl St {
         debug_assert_eq!(b.width(v).bits(), 8 * n as u32);
         if let Some(g) = g {
             let g = b.zext(g, Width::W64);
-            let v = if n == 8 { v } else { b.zext(v, Width::W64) };
+            let v = if n == 16 { v } else { b.zext(v, Width::W128) };
             let k = b.konst(Width::W64, n as u128);
             b.intrinsic(super::STORE_IF, &[g, addr, v, k], None);
             return;

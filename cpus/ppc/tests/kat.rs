@@ -5,6 +5,7 @@
 mod paired;
 mod xenia_fp_kat;
 mod xenia_kat;
+mod xenia_vec_kat;
 
 use relift_cpu_ppc::lift::{LiftError, Options, lift_word};
 use relift_cpu_ppc::{DecodeError, Encoding, Profile, decode, regs};
@@ -18,8 +19,9 @@ const PC: u64 = 0x8201_0000;
 /// and stores (applied after the block).
 struct Rt {
     time: u64,
+    base: u64,
     mem: Vec<u8>,
-    stores: Vec<(usize, u64, usize)>,
+    stores: Vec<(usize, u128, usize)>,
 }
 
 impl Intrinsics for Rt {
@@ -29,15 +31,15 @@ impl Intrinsics for Rt {
                 if a[0] & 1 == 0 {
                     return Ok(0);
                 }
-                let (at, n) = (a[1] as usize, a[2] as usize);
+                let (at, n) = ((a[1] as u64 - self.base) as usize, a[2] as usize);
                 Ok(self.mem[at..at + n]
                     .iter()
                     .fold(0, |v, b| (v << 8) | u128::from(*b)))
             }
             relift_cpu_ppc::lift::STORE_IF => {
                 if a[0] & 1 == 1 {
-                    self.stores
-                        .push((a[1] as usize, a[2] as u64, a[3] as usize));
+                    let at = (a[1] as u64 - self.base) as usize;
+                    self.stores.push((at, a[2], a[3] as usize));
                 }
                 Ok(0)
             }
@@ -107,12 +109,13 @@ impl Cpu {
             l.block.verify().expect("verifies");
             let mut rt = Rt {
                 time: 0,
+                base: self.mem.base,
                 mem: self.mem.bytes.clone(),
                 stores: Vec::new(),
             };
             let out = interp::run(&l.block, &mut self.st, &mut self.mem, &mut rt).expect("runs");
             for (at, v, n) in rt.stores {
-                self.mem.bytes[at..at + n].copy_from_slice(&v.to_be_bytes()[8 - n..]);
+                self.mem.bytes[at..at + n].copy_from_slice(&v.to_be_bytes()[16 - n..]);
             }
             last = (out.next, out.flow);
             pc += 4;
@@ -165,6 +168,96 @@ fn xenia_corpus_integer_tests_pass_on_xenon() {
         outside.join("\n")
     );
     assert!(passed > 0);
+}
+
+/// The vector tests whose instructions Xenon's model does not decode yet
+/// (the VMX floating-point instructions and VMX128); a ratchet that only
+/// falls.
+const VEC_OUTSIDE: usize = 84;
+
+/// The vector tests the corpus encodes only as VMX128 (left out until the
+/// generator encodes VMX128); a ratchet that only falls.
+const VEC_LEFT_OUT: usize = 45;
+
+/// Every Xenia vector test the model decodes gives its answers on Xenon.
+#[test]
+fn xenia_corpus_vector_tests_pass_on_xenon() {
+    let mut outside = Vec::new();
+    let mut wrong = Vec::new();
+    let mut passed = 0;
+    for k in xenia_vec_kat::VEC_KATS {
+        let mut c = Cpu::new(Profile::Xenon);
+        c.mem.base = 0x1000_0000;
+        for (r, v) in k.gins {
+            c.set_gpr(*r, *v);
+        }
+        for (r, v) in k.vins {
+            c.st.regs[regs::vr(*r).index()] = *v;
+        }
+        for (at, d) in k.mins {
+            let o = (*at - c.mem.base) as usize;
+            c.mem.bytes[o..o + d.len()].copy_from_slice(d);
+        }
+        match c.run(k.code) {
+            Err(LiftError::Decode(
+                DecodeError::Unallocated(w) | DecodeError::NotOnProfile(w, _),
+            )) => {
+                outside.push(format!("{} ({w:#010x})", k.name));
+                continue;
+            }
+            Err(e) => {
+                wrong.push(format!("{}: {e}", k.name));
+                continue;
+            }
+            Ok(_) => {}
+        }
+        let mut bad = Vec::new();
+        for (r, v) in k.gouts {
+            if c.gpr(*r) != *v {
+                bad.push(format!("r{r} {:#x} want {v:#x}", c.gpr(*r)));
+            }
+        }
+        for (r, v) in k.vouts {
+            let got = c.st.regs[regs::vr(*r).index()];
+            if got != *v {
+                bad.push(format!("v{r} {got:#034x} want {v:#034x}"));
+            }
+        }
+        for (at, d) in k.mouts {
+            let o = (*at - c.mem.base) as usize;
+            if c.mem.bytes[o..o + d.len()] != **d {
+                bad.push(format!(
+                    "memory {at:#x} {:02x?} want {d:02x?}",
+                    &c.mem.bytes[o..o + d.len()]
+                ));
+            }
+        }
+        if bad.is_empty() {
+            passed += 1;
+        } else {
+            wrong.push(format!("{}: {}", k.name, bad.join(", ")));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert!(
+        outside.len() <= VEC_OUTSIDE,
+        "{} tests use instructions outside the lifted set (ceiling {VEC_OUTSIDE}):\n{}",
+        outside.len(),
+        outside.join("\n")
+    );
+    assert_eq!(
+        outside.len(),
+        VEC_OUTSIDE,
+        "lower VEC_OUTSIDE to {}",
+        outside.len()
+    );
+    assert_eq!(xenia_vec_kat::VEC_LEFT_OUT.len(), VEC_LEFT_OUT);
+    assert_eq!(passed, xenia_vec_kat::VEC_KATS.len() - VEC_OUTSIDE);
 }
 
 /// Every Xenia floating-point test gives its answers on Xenon.

@@ -5,7 +5,8 @@
 //! and rounding modes that reach the FPSCR rules), built for
 //! 32-bit and 64-bit big-endian PowerPC Linux by `tests/prog/build.sh`,
 //! whose output under QEMU (`qemu-ppc`, `qemu-ppc -cpu 750cl` and
-//! `qemu-ppc64`) is in `tests/prog/expected.txt`.
+//! `qemu-ppc64`; `qemu-ppc64 -cpu 970` and the default POWER CPU for the
+//! VMX program, which agree) is in `tests/prog/expected.txt`.
 
 use std::collections::HashMap;
 
@@ -173,4 +174,10 @@ fn the_32_bit_floating_point_program_matches_qemu_on_gekko() {
 fn the_64_bit_floating_point_program_matches_qemu_on_xenon() {
     let (out, _, _) = run(include_bytes!("prog/fp-ppc64"), Profile::Xenon);
     assert_eq!(out, expected("fp-ppc64"));
+}
+
+#[test]
+fn the_vmx_program_matches_qemu_on_xenon() {
+    let (out, _, _) = run(include_bytes!("prog/vmx-ppc64"), Profile::Xenon);
+    assert_eq!(out, expected("vmx-ppc64"));
 }

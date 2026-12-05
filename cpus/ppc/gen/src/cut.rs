@@ -14,7 +14,8 @@
 //! - TRAP: `Trap`, the program interrupt of a trap instruction.
 //! - TB: `TimeBase`, the time base the runtime keeps.
 //! - FPR: `rFPR` and `wFPR`, the floating-point registers, and `rPS1` and
-//!   `wPS1`, their second halves on the 750.
+//!   `wPS1`, their second halves on the 750; `rVR` and `wVR`, Xenon's
+//!   vector registers.
 //! - FPCORE: `FpCore`, IEEE arithmetic on finite operands
 //!   (`cpus/ppc/src/fpcore.rs`), and `FpUnknown`, an exit for an operand
 //!   whose result on the CPU no source gives.
@@ -49,6 +50,7 @@ const SYS: &[(&str, u32, &str)] = &[
     ("GQR6", 32, "gqr(6)"),
     ("GQR7", 32, "gqr(7)"),
     ("HID2", 32, "HID2"),
+    ("VSCR", 32, "VSCR"),
 ];
 
 /// Fails when a register of [`SYS`] has no slot of its name in the
@@ -95,6 +97,8 @@ const CUT: &[&str] = &[
     "wFPR",
     "rPS1",
     "wPS1",
+    "rVR",
+    "wVR",
     "FpCore",
     "FpUnknown",
 ];
@@ -133,8 +137,14 @@ impl Cpu for Ppc {
 }
 
 impl Stage for Ppc {
-    const PURE_READS: &'static [&'static str] =
-        &["st.gpr(", "st.cr(", "st.fpr(", "st.ps1(", "st.fp_core("];
+    const PURE_READS: &'static [&'static str] = &[
+        "st.gpr(",
+        "st.cr(",
+        "st.fpr(",
+        "st.ps1(",
+        "st.vr(",
+        "st.fp_core(",
+    ];
 }
 
 /// A value argument as an IR value.
@@ -269,6 +279,17 @@ fn cut(g: &mut Gen<'_, Ppc>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = value(g, &a[1])?;
             let gd = g.gd();
             g.effect(format!("st.set_fpr(b, {r}, {x}, {gd});"));
+            V::Unit
+        }
+        "rVR" => {
+            let r = number(g, &a[0])?;
+            g.dy(K::Bits(128), format!("st.vr(b, {r})"))
+        }
+        "wVR" => {
+            let r = number(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set_vr(b, {r}, {x}, {gd});"));
             V::Unit
         }
         "rPS1" => {
