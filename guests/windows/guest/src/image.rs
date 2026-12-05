@@ -77,6 +77,47 @@ struct Out {
     characteristics: u32,
 }
 
+/// The largest section the writer makes: bigger ones are split into
+/// pieces of this size. Wine fills a section that is not page-aligned in
+/// the file with one read of its raw bytes, and Linux returns at most
+/// 0x7ffff000 bytes per read, so a section of 2 GiB or more loaded with its
+/// tail left zero (the lifted code of Unity's Mono, 2.27 GB, faulted on the
+/// first call past it). The pieces cover the same contiguous range, so
+/// every address and the lifted-code bounds stay as they were.
+const MAX_SECTION: u32 = 1 << 30;
+
+// A piece fits one Linux read and is a whole number of the largest PE
+// alignment, so the pieces' raw data and addresses stay aligned.
+const _: () = assert!(MAX_SECTION < 0x7fff_f000 && MAX_SECTION.is_multiple_of(0x1_0000));
+
+/// `secs` with every section larger than `piece` (a multiple of the file
+/// and section alignment) split into consecutive sections of the same name
+/// and flags, at most `piece` bytes each.
+fn split_large(secs: Vec<Out>, piece: u32) -> Vec<Out> {
+    let mut out = Vec::with_capacity(secs.len());
+    for s in secs {
+        if s.vsize <= piece {
+            out.push(s);
+            continue;
+        }
+        let mut at = 0u32;
+        while at < s.vsize {
+            let size = piece.min(s.vsize - at);
+            let lo = (at as usize).min(s.raw.len());
+            let hi = (at as usize + size as usize).min(s.raw.len());
+            out.push(Out {
+                name: s.name.clone(),
+                rva: s.rva + at,
+                vsize: size,
+                raw: s.raw[lo..hi].to_vec(),
+                characteristics: s.characteristics,
+            });
+            at += size;
+        }
+    }
+    out
+}
+
 /// The sections of `pe` as memory images (raw bytes padded to the virtual
 /// size), for in-place edits by RVA.
 fn loaded(pe: &Pe) -> Vec<Out> {
@@ -432,6 +473,7 @@ pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
         )
     };
     let size_of_image = u32::try_from(next).map_err(|_| "image too large")?;
+    let secs = split_large(secs, MAX_SECTION);
     let entry = if g.entry != 0 {
         let Some(s) = stub_rva(g.image_base + u64::from(g.entry)) else {
             return Err("the entry point has no reverse stub".into());
@@ -497,11 +539,12 @@ pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
             align(s.raw.len() as u64, falign)
         };
         put32(&mut file, st + 16, raw_size as u32);
-        put32(
-            &mut file,
-            st + 20,
-            if raw_size == 0 { 0 } else { offset as u32 },
-        );
+        let at = if raw_size == 0 {
+            0
+        } else {
+            u32::try_from(offset).map_err(|_| "image file over 4 GiB")?
+        };
+        put32(&mut file, st + 20, at);
         for o in [24usize, 28, 32] {
             file[st + o..st + o + 4].copy_from_slice(&[0; 4]);
         }
@@ -517,4 +560,52 @@ pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
         file.extend_from_slice(&raw);
     }
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sec(name: &str, rva: u32, vsize: u32, raw: usize) -> Out {
+        Out {
+            name: name.into(),
+            rva,
+            vsize,
+            raw: (0..raw).map(|i| (i % 251) as u8).collect(),
+            characteristics: pe::SCN_EXEC | pe::SCN_READ,
+        }
+    }
+
+    /// A section past the piece size becomes consecutive pieces of the same
+    /// name and flags covering the same range with the same bytes; a
+    /// smaller one is kept whole. Wine loaded a 2.27 GB section with its
+    /// last 124 MiB zero, since a Linux read returns at most 0x7ffff000.
+    #[test]
+    fn a_section_larger_than_a_piece_is_split_in_place() {
+        let piece = 0x4000;
+        let big = sec("relift", 0x1000, 0xa800, 0xa400);
+        let bytes = big.raw.clone();
+        let out = split_large(vec![sec(".text", 0x0, 0x800, 0x800), big], piece);
+        let spans: Vec<(u32, u32, usize)> =
+            out.iter().map(|s| (s.rva, s.vsize, s.raw.len())).collect();
+        assert_eq!(
+            spans,
+            [
+                (0x0, 0x800, 0x800),
+                (0x1000, 0x4000, 0x4000),
+                (0x5000, 0x4000, 0x4000),
+                (0x9000, 0x2800, 0x2400)
+            ]
+        );
+        assert!(
+            out[1..]
+                .iter()
+                .all(|s| s.name == "relift" && s.characteristics == pe::SCN_EXEC | pe::SCN_READ)
+        );
+        let joined: Vec<u8> = out[1..]
+            .iter()
+            .flat_map(|s| s.raw.iter().copied())
+            .collect();
+        assert_eq!(joined, bytes);
+    }
 }
