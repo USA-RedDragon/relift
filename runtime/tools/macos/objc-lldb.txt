@@ -1,13 +1,13 @@
 (lldb) target create "./hello"
-Current executable set to '/Users/reddragon/.cache/relift-mac-m1/hello/hello' (arm64).
-(lldb) command source -s 0 '/Users/reddragon/.cache/relift-mac-m1/probe/objc.lldb'
-Executing commands in '/Users/reddragon/.cache/relift-mac-m1/probe/objc.lldb'.
+Current executable set to '/Users/user/hello/hello' (arm64).
+(lldb) command source -s 0 '/Users/user/probe/objc.lldb'
+Executing commands in '/Users/user/probe/objc.lldb'.
 (lldb) breakpoint set -n addClassTableEntry -s libobjc.A.dylib
 Breakpoint 1: no locations (pending).
 WARNING:  Unable to resolve breakpoint to any actual locations.
 (lldb) process launch -- a b
 1 location added to breakpoint 1
-Process 59519 launched: '/Users/reddragon/.cache/relift-mac-m1/hello/hello' (arm64)
+Process 59519 launched: '/Users/user/hello/hello' (arm64)
 Process 59519 stopped
 * thread #1, queue = 'com.apple.main-thread', stop reason = breakpoint 1.1
     frame #0: 0x000000018589d4d8 libobjc.A.dylib`addClassTableEntry(objc_class*, bool)
