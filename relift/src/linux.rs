@@ -562,6 +562,7 @@ fn thunk_sources(
             core.join(arch_c),
             core.join("gl_hand.c"),
             core.join("egl_hand.c"),
+            core.join("present.c"),
         ];
         out.extend(
             wrapped
@@ -1051,6 +1052,33 @@ mod thunk_tests {
         assert!(sdl.iter().all(|p| p.is_file()));
         for f in z.iter().chain(&both) {
             assert!(f.is_file(), "{}", f.display());
+        }
+    }
+
+    #[test]
+    fn a_64_bit_guest_links_every_support_file_of_the_lp64_thunks() {
+        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let core = rt.join("gpuapi/lp64");
+        for (arch, own, other) in [
+            (relift_linux::cpu::Arch::X64, "arch_x64.c", "arch_a64.c"),
+            (relift_linux::cpu::Arch::Aarch64, "arch_a64.c", "arch_x64.c"),
+        ] {
+            let got = thunk_sources(&rt, &[lib("gl"), lib("egl")], arch);
+            let mut want: Vec<_> = std::fs::read_dir(&core)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|x| x == "c"))
+                .filter(|p| !p.ends_with(other))
+                .collect();
+            want.sort();
+            for f in &want {
+                assert!(got.contains(f), "{arch:?}: {} is not linked", f.display());
+            }
+            assert!(got.iter().any(|p| p.ends_with(own)));
+            assert!(!got.iter().any(|p| p.ends_with(other)));
+            for f in &got {
+                assert!(f.is_file(), "{}", f.display());
+            }
         }
     }
 }
