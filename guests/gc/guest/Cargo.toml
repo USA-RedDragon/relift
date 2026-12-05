@@ -1,6 +1,6 @@
 [package]
 name = "relift-gc"
-description = "The GameCube guest (spike): HLE boot of a DOL into MEM1 as the IPL leaves it, and a bus for the IR interpreter with MEM1 at its cached and uncached addresses and the IPL chip's debug UART on EXI channel 0"
+description = "The GameCube guest: the Gekko frontend for the runtime's GameCube layer (plain memory in MEM1's cached window, every other access through the machine), HLE boot of a DOL into MEM1 as the IPL leaves it, and a bus for the IR interpreter with MEM1 and the IPL chip's debug UART on EXI channel 0"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,11 +11,10 @@ publish.workspace = true
 band = "2"
 
 [dependencies]
-relift-gc-formats = { workspace = true }
-relift-ir = { workspace = true }
-
-[dev-dependencies]
 relift-cpu-ppc = { workspace = true }
+relift-gc-formats = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
 
 [lints]
 workspace = true

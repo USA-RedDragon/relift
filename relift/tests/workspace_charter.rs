@@ -525,9 +525,14 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gc",
-        why: "the GameCube guest (spike): HLE boot of a DOL into MEM1 and a bus with the EXI debug UART for the IR interpreter; not wired into relift yet",
-        normal: &["relift-gc-formats", "relift-ir"],
-        dev: &["relift-cpu-ppc"],
+        why: "the GameCube guest: the Gekko frontend for the runtime's GameCube layer, HLE boot of a DOL into MEM1 and a bus with the EXI debug UART for the IR interpreter; not wired into relift yet",
+        normal: &[
+            "relift-cpu-ppc",
+            "relift-gc-formats",
+            "relift-guest",
+            "relift-ir",
+        ],
+        dev: NONE,
         build: NONE,
     },
     Charter {
