@@ -166,6 +166,30 @@ impl St {
         b.intrinsic(super::SET_INTERRUPTS, &[c, e], None);
     }
 
+    /// One slot of extended-range arithmetic: the pure intrinsic
+    /// [`crate::fpcore::FEXT`].
+    pub fn fp_ext(
+        &mut self,
+        b: &mut Builder,
+        op: u8,
+        x: Value,
+        y: Value,
+        z: Value,
+        k: Value,
+    ) -> Value {
+        let o = b.konst(Width::W8, u128::from(op));
+        b.intrinsic(crate::fpcore::FEXT, &[o, x, y, z, k], Some(Width::new(35)))
+    }
+
+    /// Leaves through [`super::FP_UNKNOWN`] when `g` holds (or always).
+    pub fn fp_unknown(&mut self, b: &mut Builder, g: Option<Value>) {
+        let c = match g {
+            Some(g) => g,
+            None => b.konst(Width::W1, 1),
+        };
+        b.guard(c, super::FP_UNKNOWN);
+    }
+
     /// `sync` and `dsync`.
     pub fn sync(&mut self, b: &mut Builder, g: Option<Value>) {
         if g.is_some() {

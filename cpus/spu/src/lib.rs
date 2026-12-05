@@ -6,6 +6,7 @@
 //! (`.work/design/ps3-guest.md`).
 
 pub mod decode;
+pub mod fpcore;
 pub mod lift;
 pub mod regs;
 

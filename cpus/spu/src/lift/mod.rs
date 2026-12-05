@@ -35,6 +35,11 @@ pub const STOPD: u32 = 0x4000;
 /// stops at the instruction.
 pub const HALT: u32 = 0x300;
 
+/// The guard code of a floating-point instruction or operand whose result
+/// on the PS3's Cell no source gives (the estimates, a conversion with an
+/// undefined scale): the runtime stops with a report at the instruction.
+pub const FP_UNKNOWN: u32 = 0x400;
+
 /// `spu.rdch(ca: u8) -> u128`: reads channel `ca` (may wait).
 pub const RDCH: &str = "spu.rdch";
 /// `spu.wrch(ca: u8, v: u128)`: writes channel `ca` (may wait).
