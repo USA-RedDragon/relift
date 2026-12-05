@@ -1,0 +1,320 @@
+/**
+ * @file fs.c
+ * @brief getfsstat64 and getattrlist from relift's own view of the guest's files, in the Mac's record layouts (struct
+ * statfs with 64-bit inodes, 2168 bytes; getattrlist's packed attribute buffer). The guest reaches the host's files at
+ * their own paths and the shared cache at its Preboot path (mac_host_path), so the volumes it can see are the host's
+ * mounts and that one: those are the records, never the Mac's own mount table. The Mac's answers for hello are the
+ * format reference (runtime/tools/macos/sccap-hello.txt, tests/test_macos.c).
+ */
+#include "mac_priv.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
+
+enum {
+    STATFS_SIZE = 2168,
+    MNT_RDONLY = 0x1,
+    MNT_NOEXEC = 0x4,
+    MNT_NOSUID = 0x8,
+    MNT_NODEV = 0x10,
+    MNT_LOCAL = 0x1000,
+    MNT_ROOTFS = 0x4000,
+    MNT_DONTBROWSE = 0x100000,
+    MNT_NOATIME = 0x10000000,
+    APFS_TYPENUM = 0x1a,
+    ATTR_BIT_MAP_COUNT = 5,
+    ATTR_CMN_NAME = 0x1,
+    ATTR_CMN_DEVID = 0x2,
+    ATTR_CMN_FSID = 0x4,
+    ATTR_CMN_OBJTYPE = 0x8,
+    ATTR_CMN_FULLPATH = 0x08000000,
+    ATTR_VOL_INFO = 0x80000000u,
+    ATTR_VOL_CAPABILITIES = 0x20000,
+    ATTR_VOL_UUID = 0x40000,
+    FSOPT_NOFOLLOW = 0x1,
+    FSOPT_REPORT_FULLSIZE = 0x4,
+    VREG = 1,
+    VDIR = 2,
+    VLNK = 5,
+    VOL_CAP_FMT = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x40 | 0x100 | 0x200 | 0x400 | 0x800 | 0x20000,
+    VOL_CAP_INT = 0x2,
+    VOL_CAP_FMT_VALID = 0x07ffffff,
+    VOL_CAP_INT_VALID = 0x01ffffff,
+    MAC_EINVAL = 22,
+    MAC_EFAULT = 14,
+    MAC_ERANGE = 34,
+};
+
+/** @brief One volume the guest can see. */
+typedef struct volume {
+    char on[1024];
+    char from[1024];
+    char type[16];
+    uint32_t flags;
+    int32_t fsid0;
+    uint32_t fsid1;
+    uint32_t subtype;
+    struct statfs st;
+} volume;
+
+static void unescape(char *s)
+{
+    char *w = s;
+    for (char *r = s; *r; r++) {
+        if (r[0] == '\\' && r[1] >= '0' && r[1] <= '7' && r[2] >= '0' && r[2] <= '7' && r[3] >= '0' && r[3] <= '7') {
+            *w++ = (char)((r[1] - '0') << 6 | (r[2] - '0') << 3 | (r[3] - '0'));
+            r += 3;
+        } else {
+            *w++ = *r;
+        }
+    }
+    *w = 0;
+}
+
+static uint32_t mount_flags(const char *opts, const char *on, const char *from)
+{
+    uint32_t f = 0;
+    char o[512];
+    snprintf(o, sizeof o, "%s", opts);
+    for (char *t = strtok(o, ","); t; t = strtok(NULL, ",")) {
+        if (!strcmp(t, "ro"))
+            f |= MNT_RDONLY;
+        else if (!strcmp(t, "nosuid"))
+            f |= MNT_NOSUID;
+        else if (!strcmp(t, "nodev"))
+            f |= MNT_NODEV;
+        else if (!strcmp(t, "noexec"))
+            f |= MNT_NOEXEC;
+        else if (!strcmp(t, "noatime"))
+            f |= MNT_NOATIME;
+    }
+    if (from[0] == '/')
+        f |= MNT_LOCAL;
+    if (!strcmp(on, "/"))
+        f |= MNT_ROOTFS;
+    return f;
+}
+
+/** @brief The volumes the guest can see: the host's mounts (/proc/self/mountinfo), then the cache's Preboot volume
+ * with the fsid the layer's stat answers for the cache (MAC_CACHE_FSID). Returns how many, at most max. */
+static size_t volumes(volume *v, size_t max)
+{
+    size_t n = 0;
+    FILE *f = fopen("/proc/self/mountinfo", "r");
+    char line[4096];
+    while (f && n + 1 < max && fgets(line, sizeof line, f)) {
+        char on[1024], opts[512], type[64], from[1024];
+        char *dash = strstr(line, " - ");
+        if (!dash || sscanf(line, "%*s %*s %*s %*s %1023s %511s", on, opts) != 2 ||
+            sscanf(dash + 3, "%63s %1023s", type, from) != 2)
+            continue;
+        unescape(on);
+        unescape(from);
+        volume *x = &v[n];
+        memset(x, 0, sizeof *x);
+        struct stat st;
+        if (statfs(on, &x->st) != 0 || stat(on, &st) != 0)
+            continue;
+        snprintf(x->on, sizeof x->on, "%s", on);
+        snprintf(x->from, sizeof x->from, "%s", from);
+        snprintf(x->type, sizeof x->type, "%s", type);
+        x->flags = mount_flags(opts, on, from);
+        x->fsid0 = (int32_t)st.st_dev;
+        x->fsid1 = (uint32_t)x->st.f_type;
+        n++;
+    }
+    if (f)
+        fclose(f);
+    volume *c = &v[n];
+    memset(c, 0, sizeof *c);
+    if (mac.prog && mac.prog->cache_path && statfs(mac.prog->cache_path, &c->st) == 0) {
+        snprintf(c->on, sizeof c->on, "%s", "/System/Volumes/Preboot");
+        snprintf(c->from, sizeof c->from, "%s", "relift");
+        snprintf(c->type, sizeof c->type, "%s", "apfs");
+        c->subtype = 1;
+        c->flags = MNT_RDONLY | MNT_LOCAL | MNT_DONTBROWSE;
+        c->fsid0 = (int32_t)MAC_CACHE_FSID;
+        c->fsid1 = APFS_TYPENUM;
+        n++;
+    }
+    return n;
+}
+
+static void statfs_record(const volume *x, uint8_t out[STATFS_SIZE])
+{
+    memset(out, 0, STATFS_SIZE);
+    uint32_t bsize = (uint32_t)x->st.f_bsize;
+    int32_t iosize = (int32_t)x->st.f_bsize;
+    uint64_t q[5] = { x->st.f_blocks, x->st.f_bfree, x->st.f_bavail, x->st.f_files, x->st.f_ffree };
+    uint32_t w[6] = { (uint32_t)x->fsid0, x->fsid1, 0, x->fsid1, x->flags, x->subtype };
+    memcpy(out, &bsize, 4);
+    memcpy(out + 4, &iosize, 4);
+    memcpy(out + 8, q, sizeof q);
+    memcpy(out + 48, w, sizeof w);
+    memcpy(out + 72, x->type, strnlen(x->type, 15));
+    memcpy(out + 88, x->on, strnlen(x->on, 1023));
+    memcpy(out + 1112, x->from, strnlen(x->from, 1023));
+}
+
+int mac_getfsstat(uint64_t buf, uint64_t size, uint64_t r[2])
+{
+    enum { MAX_VOLUMES = 256 };
+    volume *v = calloc(MAX_VOLUMES, sizeof *v);
+    if (!v)
+        return 12;
+    size_t n = volumes(v, MAX_VOLUMES);
+    if (!buf) {
+        free(v);
+        r[0] = n;
+        return 0;
+    }
+    size_t k = size / STATFS_SIZE < n ? size / STATFS_SIZE : n;
+    uint8_t rec[STATFS_SIZE];
+    for (size_t i = 0; i < k; i++) {
+        if (!rl_vm_contains(&mac.vm, buf + i * STATFS_SIZE, STATFS_SIZE)) {
+            free(v);
+            return MAC_EFAULT;
+        }
+        statfs_record(&v[i], rec);
+        rl_vm_kernel_write(&mac.vm, buf + i * STATFS_SIZE, rec, STATFS_SIZE);
+    }
+    free(v);
+    r[0] = k;
+    return 0;
+}
+
+/** @brief The UUID of the block device behind st_dev, from /dev/disk/by-uuid; all zero when it has none. */
+static void volume_uuid(dev_t dev, uint8_t out[16])
+{
+    memset(out, 0, 16);
+    DIR *d = opendir("/dev/disk/by-uuid");
+    if (!d)
+        return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        char p[512];
+        struct stat st;
+        snprintf(p, sizeof p, "/dev/disk/by-uuid/%s", e->d_name);
+        if (e->d_name[0] == '.' || stat(p, &st) != 0 || st.st_rdev != dev)
+            continue;
+        unsigned k = 0;
+        for (const char *s = e->d_name; *s && k < 32; s++) {
+            int h = (*s >= '0' && *s <= '9') ? *s - '0' : (*s >= 'a' && *s <= 'f') ? *s - 'a' + 10 : -1;
+            if (h < 0)
+                continue;
+            out[k / 2] |= (uint8_t)(h << (k & 1 ? 0 : 4));
+            k++;
+        }
+        break;
+    }
+    closedir(d);
+}
+
+/** @brief Appends n bytes to the attribute buffer b at *at, 4-byte aligned, as getattrlist packs them. */
+static void pack(uint8_t *b, size_t cap, size_t *at, const void *p, size_t n)
+{
+    if (*at + n <= cap)
+        memcpy(b + *at, p, n);
+    *at += (n + 3) & ~(size_t)3;
+}
+
+int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
+{
+    char path[1024], hp[1024];
+    if (!mac_get_str(path, a[0], sizeof path))
+        return MAC_EFAULT;
+    uint8_t al[24];
+    rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
+    uint16_t count;
+    uint32_t cmn, vol, dir, file, fork;
+    memcpy(&count, al, 2);
+    memcpy(&cmn, al + 4, 4);
+    memcpy(&vol, al + 8, 4);
+    memcpy(&dir, al + 12, 4);
+    memcpy(&file, al + 16, 4);
+    memcpy(&fork, al + 20, 4);
+    uint64_t buf = a[2], size = a[3], opts = a[4];
+    const uint32_t cmn_ok = ATTR_CMN_DEVID | ATTR_CMN_FSID | ATTR_CMN_OBJTYPE | ATTR_CMN_FULLPATH;
+    const uint32_t vol_ok = ATTR_VOL_INFO | ATTR_VOL_CAPABILITIES | ATTR_VOL_UUID;
+    if (count != ATTR_BIT_MAP_COUNT)
+        return MAC_EINVAL;
+    if ((cmn & ~cmn_ok) || (vol & ~vol_ok) || dir || file || fork || (opts & ~(uint64_t)(FSOPT_NOFOLLOW | FSOPT_REPORT_FULLSIZE)) ||
+        (vol && !(vol & ATTR_VOL_INFO))) {
+        rl_report_unknown(0x4154545200000000ull ^ cmn ^ ((uint64_t)vol << 16) ^ file, "macos",
+                          "getattrlist common 0x%x volume 0x%x dir 0x%x file 0x%x options 0x%llx is not answered (EINVAL)",
+                          cmn, vol, dir, file, (unsigned long long)opts);
+        return MAC_EINVAL;
+    }
+    const char *host = mac_host_path(path, hp, sizeof hp);
+    struct stat st;
+    int rc = (opts & FSOPT_NOFOLLOW) ? lstat(host, &st) : stat(host, &st);
+    if (rc != 0)
+        return mac_errno(errno);
+    bool cache = host != path;
+    int32_t dev = cache ? (int32_t)MAC_CACHE_FSID : (int32_t)st.st_dev;
+    struct statfs sf;
+    if (statfs(host, &sf) != 0)
+        return mac_errno(errno);
+    uint32_t fsid[2] = { (uint32_t)dev, cache ? APFS_TYPENUM : (uint32_t)sf.f_type };
+    uint8_t b[4096];
+    size_t at = 4;
+    size_t ref_at = 0;
+    char full[PATH_MAX];
+    if (cmn & ATTR_CMN_DEVID)
+        pack(b, sizeof b, &at, &dev, 4);
+    if (cmn & ATTR_CMN_FSID)
+        pack(b, sizeof b, &at, fsid, 8);
+    if (cmn & ATTR_CMN_OBJTYPE) {
+        uint32_t t = S_ISDIR(st.st_mode) ? VDIR : S_ISLNK(st.st_mode) ? VLNK : VREG;
+        pack(b, sizeof b, &at, &t, 4);
+    }
+    if (cmn & ATTR_CMN_FULLPATH) {
+        if (cache)
+            snprintf(full, sizeof full, "%s", path);
+        else if (!realpath(host, full))
+            return mac_errno(errno);
+        ref_at = at;
+        at += 8;
+    }
+    if (vol & ATTR_VOL_CAPABILITIES) {
+        uint32_t c[8] = { VOL_CAP_FMT, VOL_CAP_INT, 0, 0, VOL_CAP_FMT_VALID, VOL_CAP_INT_VALID, 0, 0 };
+        pack(b, sizeof b, &at, c, sizeof c);
+    }
+    if (vol & ATTR_VOL_UUID) {
+        uint8_t u[16];
+        volume_uuid(st.st_dev, u);
+        pack(b, sizeof b, &at, u, 16);
+    }
+    if (cmn & ATTR_CMN_FULLPATH) {
+        size_t n = strlen(full) + 1;
+        int32_t off = (int32_t)(at - ref_at);
+        uint32_t len = (uint32_t)n;
+        memcpy(b + ref_at, &off, 4);
+        memcpy(b + ref_at + 4, &len, 4);
+        pack(b, sizeof b, &at, full, n);
+    }
+    if (at > sizeof b)
+        return MAC_ERANGE;
+    uint32_t total = (uint32_t)at;
+    memcpy(b, &total, 4);
+    uint64_t k = at < size ? at : size;
+    if (k < 4)
+        return MAC_ERANGE;
+    if (!(opts & FSOPT_REPORT_FULLSIZE) && k < at) {
+        uint32_t t = (uint32_t)k;
+        memcpy(b, &t, 4);
+    }
+    if (!rl_vm_contains(&mac.vm, buf, k))
+        return MAC_EFAULT;
+    rl_vm_kernel_write(&mac.vm, buf, b, k);
+    r[0] = 0;
+    return 0;
+}

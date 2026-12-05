@@ -10,6 +10,7 @@
 
 #include <pthread.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <string.h>
@@ -385,4 +386,91 @@ TEST(chained_fixups_arm64e_auth_rebase_is_signed_at_its_address)
     CHECK_EQ(v, mac_pac_sign(0x185bb63c4ull, 0x77, 2));
     CHECK(v != 0x185bb63c4ull);
     rl_pac_setup(mode, saved);
+}
+
+static uint64_t fs_mem(void)
+{
+    static const rl_guest_desc guest = { .name = "macos", .page_size = MAC_PAGE, .address_bits = 47, .tick_hz = 24000000 };
+    if (!mac.vm.base && (rl_core_init(&guest, rl_arm64_cpu()) != 0 || rl_vm_init(&mac.vm, MAC_RESERVE_BITS, 0) != 0))
+        return 0;
+    if (rl_vm_set(&mac.vm, 0x230000000ull, 0x40000, RL_VM_RW, 1, RL_VM_FRESH) != 0)
+        return 0;
+    return 0x230000000ull;
+}
+
+TEST(getfsstat_counts_then_fills_mac_records_for_the_root)
+{
+    uint64_t m = fs_mem();
+    CHECK(m != 0);
+    uint64_t r[2] = { 0, 0 };
+    CHECK_EQ(mac_getfsstat(0, 0, r), 0);
+    uint64_t n = r[0];
+    CHECK(n >= 1);
+    CHECK(n * 2168 <= 0x40000);
+    CHECK_EQ(mac_getfsstat(m, n * 2168, r), 0);
+    CHECK_EQ(r[0], n);
+    bool root = false;
+    for (uint64_t i = 0; i < n; i++) {
+        char on[1024];
+        uint32_t flags;
+        rl_vm_kernel_read(&mac.vm, on, m + i * 2168 + 88, sizeof on);
+        rl_vm_kernel_read(&mac.vm, &flags, m + i * 2168 + 64, 4);
+        if (!strcmp(on, "/")) {
+            root = true;
+            CHECK_EQ(flags & 0x4000u, 0x4000u);
+        }
+    }
+    CHECK(root);
+    CHECK_EQ(mac_getfsstat(m, 2168, r), 0);
+    CHECK_EQ(r[0], 1u);
+}
+
+TEST(getattrlist_volume_info_packs_as_the_mac_does)
+{
+    uint64_t m = fs_mem();
+    CHECK(m != 0);
+    rl_vm_kernel_write(&mac.vm, m, "/", 2);
+    const uint8_t al[24] = { 5, 0, 0, 0, 6, 0, 0, 0, 0, 0, 6, 0x80 };
+    rl_vm_kernel_write(&mac.vm, m + 0x100, al, sizeof al);
+    uint64_t a[8] = { m, m + 0x100, m + 0x200, 0x40, 0, 0, 0, 0 }, r[2];
+    CHECK_EQ(mac_getattrlist(a, r), 0);
+    uint32_t w[12];
+    rl_vm_kernel_read(&mac.vm, w, m + 0x200, sizeof w);
+    struct stat st;
+    CHECK(stat("/", &st) == 0);
+    CHECK_EQ(w[0], 64u);
+    CHECK_EQ(w[1], (uint32_t)st.st_dev);
+    CHECK_EQ(w[2], (uint32_t)st.st_dev);
+    CHECK_EQ(w[8], 0x07ffffffu);
+    CHECK_EQ(w[9], 0x01ffffffu);
+    uint8_t al2[24] = { 5, 0, 0, 0, 0, 0, 0, 8 };
+    rl_vm_kernel_write(&mac.vm, m + 0x100, al2, sizeof al2);
+    a[3] = 0x40c;
+    CHECK_EQ(mac_getattrlist(a, r), 0);
+    rl_vm_kernel_read(&mac.vm, w, m + 0x200, 12);
+    CHECK_EQ(w[0], 16u);
+    CHECK_EQ(w[1], 8u);
+    CHECK_EQ(w[2], 2u);
+    char path[4];
+    rl_vm_kernel_read(&mac.vm, path, m + 0x20c, 2);
+    CHECK_EQ(path[0], '/');
+    CHECK_EQ(path[1], 0);
+    al2[16] = 1;
+    rl_vm_kernel_write(&mac.vm, m + 0x100, al2, sizeof al2);
+    CHECK_EQ(mac_getattrlist(a, r), 22);
+}
+
+/** The M2's reply to dyld's getattrlist("/", DEVID|FSID, VOL_INFO|CAPABILITIES|UUID) (runtime/tools/macos/sccap-hello.txt),
+ * the format the layer's reply follows: length, devid, fsid, capabilities and valid masks, uuid. */
+TEST(the_m2_volume_reply_has_the_layout_the_layer_writes)
+{
+    static const uint8_t m2[64] = { 0x40, 0, 0, 0, 0x13, 0, 0, 1, 0x13, 0, 0, 1, 0x1a, 0, 0, 0, 0xdf, 0x6e, 0x9b, 0x03, 0xc7, 0x6f,
+                                    0xad, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0x07, 0xff, 0xff, 0xff, 0x01 };
+    uint32_t w[10];
+    memcpy(w, m2, sizeof w);
+    CHECK_EQ(w[0], 64u);
+    CHECK_EQ(w[1], w[2]);
+    CHECK_EQ(w[3], 0x1au);
+    CHECK_EQ(w[8], 0x07ffffffu);
+    CHECK_EQ(w[9], 0x01ffffffu);
 }
