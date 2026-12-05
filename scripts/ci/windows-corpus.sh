@@ -52,7 +52,10 @@ if [ -z "${XVFB_INNER:-}" ]; then
   [ -n "${RELIFT:-}" ] || { echo "windows-corpus: RELIFT names no relift binary" >&2; exit 1; }
   chmod +x "$RELIFT"
   [ -x "$RELIFT" ] || { echo "windows-corpus: no relift at $RELIFT" >&2; exit 1; }
-  export RELIFT
+  # Built in the cross image, it looks for the C runtime where its source
+  # was there (/project/runtime); this checkout's is the same tree.
+  RELIFT_RUNTIME_DIR="$ROOT/runtime"
+  export RELIFT RELIFT_RUNTIME_DIR
   export VULKAN_HEADERS
   VULKAN_HEADERS=$(vulkan_include_dir)
   icd=$(lavapipe_icd)
