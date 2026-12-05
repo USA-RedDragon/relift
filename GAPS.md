@@ -386,6 +386,11 @@ The Linux guests for IA-32 and x86-64 programs (`guests/linux`, `runtime/guests/
 - Missing: a wrapped library (`runtime/guests/linux/thunks`: zlib, SDL2, GL) runs host code that sets the host's `errno`, and no thunk copies it into the guest libc's `errno`, so a guest that reads `errno` after a wrapped call (zlib's `gzerror`, SDL errors that report `strerror(errno)`) sees its own stale value. Syscalls are not affected: the runtime returns `-errno` in the guest's register and the guest's own lifted wrapper sets its `errno`, and the runtime's host calls (`mmap`, `futex`) only touch the host's `errno`. Found by reading the code (no thunk mentions `errno`); no failing program yet.
 - Where: `runtime/guests/linux/thunks/tg.c`, `tg.h` and the generated thunks; the guest's `__errno_location` through the thunks' guest calls (lane linux-game-2's d5f0a252c).
 - Verify: a corpus program that makes a wrapped call fail (gzopen of a missing file, then `errno`), output equal to the native run.
+#### ALSA and netlink for big-endian guests (small to medium)
+- Missing: the byte-order layer (`runtime/guests/linux/gorder.c`) converts every structure the system calls copy, except two that carry host-order data with no field layout: ALSA ioctls (`runtime/guests/linux/alsa.c`, whose request tables are i386's and whose fields are copied in host order) and netlink sockets (`net.c`; messages and their attributes are host-order words). A big-endian guest (PowerPC, later other big-endian guests) gets ENOTTY for an ALSA request (`ioctl` type `A` or `U`) and EAFNOSUPPORT for `socket(AF_NETLINK)`, each with a warning in the log naming the call.
+- Why: a PowerPC program that plays sound through ALSA or lists interfaces through netlink fails at that call.
+- Where: `runtime/guests/linux/alsa.c` (field tables need widths), `net.c` and `hostnet_posix.c` (netlink headers and route attributes).
+- Verify: the ALSA tests in `tests/i386/test_i386.c` and the netlink test in `tests/test_linux.c`, run with `lx_guest_big` set, matching the little-endian results byte for byte after the swap.
 
 #### Running a real game (large, open ended)
 
