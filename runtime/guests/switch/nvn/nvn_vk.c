@@ -3193,9 +3193,33 @@ static int64_t chunk_ns(void)
     return v;
 }
 
-bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns)
+bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns, bool device_busy)
 {
-    return limit_ns > 0 && !pass_open && !compute_open && age_ns >= limit_ns;
+    return limit_ns > 0 && !pass_open && !compute_open && age_ns >= limit_ns && !device_busy;
+}
+
+/**
+ * @brief RELIFT_NVN_CHUNK_IDLE (on, 0 off): an early hand-off is made only while the device has nothing left to run
+ * (the newest submitted batch wrote its done word). While batches are still queued the device has work, and a
+ * hand-off only adds a batch, a slot wait and, inside a pass, a pass end and begin. Measured on the Thor's FE scene:
+ * 77 chunk batches a present, each waiting for a slot. Only when batches are handed over changes, not their work.
+ */
+static bool chunk_idle_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_CHUNK_IDLE", &on, &is_ab) == 1;
+}
+
+/** @brief The slot of the newest submitted batch, or -1 before the first. */
+static int g_newest_slot = -1;
+
+static bool slot_done(uint32_t s);
+
+/** @brief Whether the device still has submitted work to run, known without waiting; false when unsure. */
+static bool device_busy_now(void)
+{
+    return chunk_idle_on() && g_newest_slot >= 0 && !slot_done((uint32_t)g_newest_slot);
 }
 
 /** @brief nvn_vk_midpass_force's value: -1 reads RELIFT_NVN_MIDPASS. */
@@ -3864,6 +3888,7 @@ static bool submit_recorded(replay *r)
     g_writes = (write_set){ .cap = spare.cap, .lo = spare.lo, .hi = spare.hi };
     g.uniform_pending = false;
     pending[s].seq = __atomic_add_fetch(&g_submitted, 1, __ATOMIC_ACQ_REL);
+    g_newest_slot = (int)s;
     __atomic_store_n(&seq_signal[pending[s].seq % SEQ_RING], pending[s].signal, __ATOMIC_RELEASE);
     if (tline_on())
         tline_put("S %llu %lld %lld\n", (unsigned long long)pending[s].seq, (long long)g_batch_t0,
@@ -5576,6 +5601,50 @@ int nvn_vk_chunk_check(void)
         rc = 6;
     nvn_vk_staging_free(&a);
     nvn_vk_staging_free(&out);
+    nvn_unlock();
+    return rc;
+}
+
+int nvn_vk_chunk_idle_check(void)
+{
+    pthread_once(&g.once, bring_up);
+    if (!g.ok || !g.timeline_ok)
+        return -1;
+    nvn_lock();
+    int rc = nvn_vk_settle() ? 0 : 1;
+    if (!rc && device_busy_now())
+        rc = 2;
+    VkSemaphoreTypeCreateInfo ti = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                                     .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
+    VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti };
+    VkSemaphore gate = 0;
+    if (!rc && VK(vkCreateSemaphore)(g.dev, &sci, NULL, &gate) != VK_SUCCESS)
+        rc = 3;
+    replay r = { 0 };
+    if (!rc && !nvn_vk_begin(&r))
+        rc = 4;
+    if (!rc) {
+        nvn_vk_barrier(g.cb);
+        nvn_vk_hold_next_submit(gate, 1);
+        if (!nvn_vk_submit(&r))
+            rc = 5;
+    }
+    /* The held batch cannot run: the device has queued work, and a chunk that came due is not handed over. */
+    if (!rc && !device_busy_now())
+        rc = 6;
+    if (!rc && nvn_vk_chunk_due(9000000, false, false, 300000, device_busy_now()))
+        rc = 7;
+    if (gate) {
+        VkSemaphoreSignalInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = gate, .value = 1 };
+        VK(vkSignalSemaphore)(g.dev, &si);
+    }
+    if (!nvn_vk_settle() && !rc)
+        rc = 8;
+    /* Once it ran, the device is idle and the chunk is due again. */
+    if (!rc && (device_busy_now() || !nvn_vk_chunk_due(9000000, false, false, 300000, device_busy_now())))
+        rc = 9;
+    if (gate)
+        VK(vkDestroySemaphore)(g.dev, gate, NULL);
     nvn_unlock();
     return rc;
 }
@@ -11529,7 +11598,8 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (g_want_retire)
         nvn_vk_retire_poll();
     if (rc == RL_OK && g_recording && chunk_ns() > 0 &&
-        nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(), open_cs.open, chunk_ns()) &&
+        nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(), open_cs.open, chunk_ns(),
+                         device_busy_now()) &&
         !nvn_vk_chunk_split(r))
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     if (rc == RL_OK && nvn_pool_migrations_due())

@@ -147,10 +147,12 @@ uint64_t nvn_vk_finished(void);
  * what the batch wrote. 0 when both hold, the failing step's number otherwise, -1 with no device.
  */
 int nvn_vk_async_check(void);
-/** @brief Whether a chunked submit (RELIFT_NVN_CHUNK_MS) is due: the batch recorded for at least limit_ns (above 0) with no render pass and no compute set open. */
-bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns);
+/** @brief Whether a chunked submit (RELIFT_NVN_CHUNK_MS) is due: the batch recorded for at least limit_ns (above 0) with no render pass and no compute set open, and the device has no submitted work left to run (device_busy false). */
+bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns, bool device_busy);
 /** @brief Checks that two chunks of one command set, each submitted as its own batch, run in order: the second reads what the first wrote, and each takes one timeline value. 0 when they do, -1 with no device. */
 int nvn_vk_chunk_check(void);
+/** @brief Checks that a chunk is not handed over while a submitted batch is held unrun, and is once it ran; 0 when so, -1 with no device. */
+int nvn_vk_chunk_idle_check(void);
 /** @brief RELIFT_NVN_LOCK_POLL: a fence wait inside a pump lets go of the lock, another thread takes it meanwhile, and the bytes match the locked path; 0 when it holds. */
 int nvn_vk_lock_poll_check(void);
 int nvn_vk_lock_poll_try(void);
