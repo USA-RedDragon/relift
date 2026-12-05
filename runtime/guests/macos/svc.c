@@ -157,44 +157,29 @@ uint32_t mac_new_port(void)
     return n;
 }
 
-uint32_t mac_sem_new(int32_t value)
+/** @brief The semaphore traps: 33 signal, 34 signal_all, 36 wait, 37 wait_signal, 38 timedwait, 39 timedwait_signal
+ * (sec and nsec as the trap passes them). */
+static uint64_t sem_trap(uint32_t nr, const uint64_t a[8])
 {
-    for (int i = 0; i < MAC_SEMS; i++)
-        if (!mac.sems[i].port) {
-            mac.sems[i].port = mac_new_port();
-            mac.sems[i].count = value;
-            return mac.sems[i].port;
-        }
-    return 0;
-}
-
-mac_sem *mac_sem_of(uint32_t port)
-{
-    for (int i = 0; i < MAC_SEMS; i++)
-        if (port && mac.sems[i].port == port)
-            return &mac.sems[i];
-    return NULL;
-}
-
-/**
- * @brief semaphore_signal_trap (33) and semaphore_wait_trap (36). One guest thread runs, so a signal only counts up
- * and a wait on a positive count counts down; a wait that would block is reported, as no other thread can signal it.
- */
-static uint64_t sem_trap(uint32_t nr, uint32_t port)
-{
-    mac_sem *s = mac_sem_of(port);
-    if (!s)
-        return 15;
-    if (nr == 33) {
-        s->count++;
-        return 0;
+    uint32_t p = (uint32_t)a[0];
+    switch (nr) {
+    case 33:
+        return mac_sem_signal(p, false);
+    case 34:
+        return mac_sem_signal(p, true);
+    case 36:
+        return mac_sem_wait(p, -1);
+    case 37: {
+        uint32_t kr = mac_sem_signal((uint32_t)a[1], false);
+        return kr ? kr : mac_sem_wait(p, -1);
     }
-    if (s->count > 0) {
-        s->count--;
-        return 0;
+    case 38:
+        return mac_sem_wait(p, (int64_t)(uint32_t)a[1] * 1000000000 + (int64_t)(uint32_t)a[2]);
+    default: {
+        uint32_t kr = mac_sem_signal((uint32_t)a[1], false);
+        return kr ? kr : mac_sem_wait(p, (int64_t)(uint32_t)a[2] * 1000000000 + (int64_t)(uint32_t)a[3]);
     }
-    rl_report_unknown(0x53454d5741495400ull ^ port, "macos", "semaphore_wait on 0x%x would block with one guest thread", port);
-    return 14;
+    }
 }
 
 uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
@@ -254,9 +239,12 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
     case 21:
     case 25:
     case 33:
-    case 36:
-        return sem_trap(nr, (uint32_t)a[0]);
     case 34:
+    case 36:
+    case 37:
+    case 38:
+    case 39:
+        return sem_trap(nr, a);
     case 35:
     case 41:
     case 42:

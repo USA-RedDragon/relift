@@ -40,13 +40,6 @@ typedef struct mac_fd {
     char path[512];
 } mac_fd;
 
-/** @brief Semaphores made by semaphore_create: port name and count (one guest thread so far, so a wait on a zero count
- * would block forever and is reported). */
-#define MAC_SEMS 256
-typedef struct mac_sem {
-    uint32_t port;
-    int32_t count;
-} mac_sem;
 
 /** @brief The layer's state. */
 typedef struct mac_state {
@@ -57,7 +50,6 @@ typedef struct mac_state {
     uint64_t heap_next;
     mac_fd fds[MAC_FDS];
     uint32_t next_port;
-    mac_sem sems[MAC_SEMS];
 } mac_state;
 
 extern mac_state mac;
@@ -99,11 +91,23 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
 uint32_t mac_new_port(void);
 
 
-/** @brief A new semaphore with value; its port, or 0 when the table is full. */
-uint32_t mac_sem_new(int32_t value);
+/** @brief A new semaphore with value (sem.c): its fresh port name, or 0 (table full or value negative). */
+uint32_t mac_sem_create(int32_t value);
 
-/** @brief The semaphore of port, or NULL. */
-mac_sem *mac_sem_of(uint32_t port);
+/** @brief Destroys the semaphore of port, waking its waiters with KERN_INVALID_NAME; the kern_return_t. */
+uint32_t mac_sem_destroy(uint32_t port);
+
+/** @brief semaphore_signal (all: semaphore_signal_all): the kern_return_t. */
+uint32_t mac_sem_signal(uint32_t port, bool all);
+
+/** @brief semaphore_wait, blocking the calling thread at most timeout_ns (negative: for ever): the kern_return_t. */
+uint32_t mac_sem_wait(uint32_t port, int64_t timeout_ns);
+
+/** @brief The count of the semaphore of port, -1 when there is none (for tests). */
+int32_t mac_sem_count(uint32_t port);
+
+/** @brief The threads blocked on the semaphore of port, -1 when there is none (for tests). */
+int32_t mac_sem_waiters(uint32_t port);
 
 /** @brief mach_msg2_trap with the arguments a (mig.c): the mach_msg_return_t. */
 uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8]);
