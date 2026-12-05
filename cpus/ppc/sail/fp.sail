@@ -24,6 +24,11 @@ instruction leaves through `FpUnknown`. Results the ISA leaves undefined
 come from the profile through `Impl64` (the high word of `fctiw` and
 `mffs`).
 
+On the 750 every FPR is a pair (ps0, ps1, `paired.sail`): a
+single-precision result and `lfs` write both halves, everything else ps0
+only (Dolphin's interpreter), and a single-precision multiply rounds its C
+operand first (`FpRoundC`).
+
 Bit 11 of FPSCR is reserved and reads 0: the FPSCR moves never set it
 (Dolphin's FPSCR mask, from its hardware tests; QEMU does the same).
 
@@ -138,6 +143,7 @@ function FpCommit(FRT, res, exc, fr, fi, single, Rc) = {
   let frfi : bits(2) = if keep then 0b00 else fr @ fi;
   FPSCR = g[31 .. 19] @ frfi @ fprf @ g[11 .. 0];
   if not_bool(keep) then wFPR(FRT, r);
+  if not_bool(keep) & single & Impl64 == 0b0 then wPS1(FRT, r);
   if Rc == 0b1 then FpCR1()
 }
 
@@ -158,43 +164,67 @@ val FpNegIf : (bits(64), bool) -> bits(64)
 function FpNegIf(x, n) = if n then FpNeg(x) else x
 
 /* Add or subtract: a + b, or a - b when `sub`. */
-val FpAddSub : (bits(5), bits(5), bits(5), bool, bool, bits(1)) -> unit
-function FpAddSub(FRT, FRA, FRB, sub, single, Rc) = {
-  let a : bits(64) = rFPR(FRA);
-  let b : bits(64) = rFPR(FRB);
+val FpAddSubV : (bits(64), bits(64), bool, bool) -> (bits(64), bits(32), bits(1), bits(1))
+function FpAddSubV(a, b, sub, single) = {
   let bs : bits(64) = if sub then FpNeg(b) else b;
   let core : bits(69) = FpCore(if sub then 0x1 else 0x0, a, b, zeros(64), FpCtl(single));
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(b);
   let isi : bool = FpIsInf(a) & FpIsInf(b) & a[63] != bs[63];
   let exc : bits(32) =
     or_vec(if snan then FPSCR_VXSNAN else zeros(32), if isi then FPSCR_VXISI else zeros(32));
-  if FpIsNaN(a) | FpIsNaN(b) then FpCommit(FRT, FpNaN3(a, b, zeros(64)), exc, 0b0, 0b0, single, Rc)
-  else if isi then FpCommit(FRT, FP_QNAN, exc, 0b0, 0b0, single, Rc)
-  else if FpIsInf(a) then FpCommit(FRT, a, exc, 0b0, 0b0, single, Rc)
-  else if FpIsInf(b) then FpCommit(FRT, bs, exc, 0b0, 0b0, single, Rc)
-  else FpCommit(FRT, core[63 .. 0], or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64], single, Rc)
+  if FpIsNaN(a) | FpIsNaN(b) then (FpNaN3(a, b, zeros(64)), exc, 0b0, 0b0)
+  else if isi then (FP_QNAN, exc, 0b0, 0b0)
+  else if FpIsInf(a) then (a, exc, 0b0, 0b0)
+  else if FpIsInf(b) then (bs, exc, 0b0, 0b0)
+  else (core[63 .. 0], or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64])
 }
 
-val FpMul : (bits(5), bits(5), bits(5), bool, bits(1)) -> unit
-function FpMul(FRT, FRA, FRC, single, Rc) = {
-  let a : bits(64) = rFPR(FRA);
-  let c : bits(64) = rFPR(FRC);
+val FpAddSub : (bits(5), bits(5), bits(5), bool, bool, bits(1)) -> unit
+function FpAddSub(FRT, FRA, FRB, sub, single, Rc) = {
+  let (r, exc, fr, fi) = FpAddSubV(rFPR(FRA), rFPR(FRB), sub, single);
+  FpCommit(FRT, r, exc, fr, fi, single, Rc)
+}
+
+val FpMulV : (bits(64), bits(64), bool) -> (bits(64), bits(32), bits(1), bits(1))
+function FpMulV(a, c, single) = {
   let core : bits(69) = FpCore(0x2, a, zeros(64), c, FpCtl(single));
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(c);
   let imz : bool = (FpIsInf(a) & FpIsZero(c)) | (FpIsZero(a) & FpIsInf(c));
   let exc : bits(32) =
     or_vec(if snan then FPSCR_VXSNAN else zeros(32), if imz then FPSCR_VXIMZ else zeros(32));
   let sign : bits(1) = xor_vec(a[63 .. 63], c[63 .. 63]);
-  if FpIsNaN(a) | FpIsNaN(c) then FpCommit(FRT, FpNaN3(a, zeros(64), c), exc, 0b0, 0b0, single, Rc)
-  else if imz then FpCommit(FRT, FP_QNAN, exc, 0b0, 0b0, single, Rc)
-  else if FpIsInf(a) | FpIsInf(c) then FpCommit(FRT, sign @ 0x7FF0000000000000[62 .. 0], exc, 0b0, 0b0, single, Rc)
-  else FpCommit(FRT, core[63 .. 0], or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64], single, Rc)
+  if FpIsNaN(a) | FpIsNaN(c) then (FpNaN3(a, zeros(64), c), exc, 0b0, 0b0)
+  else if imz then (FP_QNAN, exc, 0b0, 0b0)
+  else if FpIsInf(a) | FpIsInf(c) then (sign @ 0x7FF0000000000000[62 .. 0], exc, 0b0, 0b0)
+  else (core[63 .. 0], or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64])
 }
 
-val FpDiv : (bits(5), bits(5), bits(5), bool, bits(1)) -> unit
-function FpDiv(FRT, FRA, FRB, single, Rc) = {
-  let a : bits(64) = rFPR(FRA);
-  let b : bits(64) = rFPR(FRB);
+/* The C operand of a single-precision multiply on the 750: its fraction is
+   rounded to 24 bits, half away from zero in magnitude, whatever the
+   rounding mode, keeping the double exponent; a subnormal is normalized
+   first (Dolphin's interpreter, whose comment says the hardware does this;
+   no Dolphin hardware test checks it). Xenon multiplies the operand as is. */
+val FpRoundC : bits(64) -> bits(64)
+function FpRoundC(x) = {
+  if Impl64 == 0b1 then x
+  else if x[62 .. 52] == zeros(11) & x[51 .. 0] != zeros(52) then {
+    let sh : bits(64) = get_slice_int(64, count_leading_zeros(x[51 .. 0]), 0);
+    let keep : bits(64) = shift_bits_right_arith(0xFFFFFFFFF8000000, sh);
+    let half : bits(64) = shift_bits_right(0x0000000008000000, sh);
+    add_bits(and_vec(x, keep), and_vec(x, half))
+  } else
+    add_bits(and_vec(x, 0xFFFFFFFFF8000000), and_vec(x, 0x0000000008000000))
+}
+
+val FpMul : (bits(5), bits(5), bits(5), bool, bits(1)) -> unit
+function FpMul(FRT, FRA, FRC, single, Rc) = {
+  let c : bits(64) = if single then FpRoundC(rFPR(FRC)) else rFPR(FRC);
+  let (r, exc, fr, fi) = FpMulV(rFPR(FRA), c, single);
+  FpCommit(FRT, r, exc, fr, fi, single, Rc)
+}
+
+val FpDivV : (bits(64), bits(64), bool) -> (bits(64), bits(32), bits(1), bits(1))
+function FpDivV(a, b, single) = {
   let core : bits(69) = FpCore(0x3, a, b, zeros(64), FpCtl(single));
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(b);
   let idi : bool = FpIsInf(a) & FpIsInf(b);
@@ -204,11 +234,17 @@ function FpDiv(FRT, FRA, FRB, single, Rc) = {
     or_vec(or_vec(if snan then FPSCR_VXSNAN else zeros(32), if idi then FPSCR_VXIDI else zeros(32)),
            or_vec(if zdz then FPSCR_VXZDZ else zeros(32), if zx then FPSCR_ZX else zeros(32)));
   let sign : bits(1) = xor_vec(a[63 .. 63], b[63 .. 63]);
-  if FpIsNaN(a) | FpIsNaN(b) then FpCommit(FRT, FpNaN3(a, b, zeros(64)), exc, 0b0, 0b0, single, Rc)
-  else if idi | zdz then FpCommit(FRT, FP_QNAN, exc, 0b0, 0b0, single, Rc)
-  else if FpIsInf(a) | zx then FpCommit(FRT, sign @ 0x7FF0000000000000[62 .. 0], exc, 0b0, 0b0, single, Rc)
-  else if FpIsInf(b) then FpCommit(FRT, sign @ zeros(63), exc, 0b0, 0b0, single, Rc)
-  else FpCommit(FRT, core[63 .. 0], or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64], single, Rc)
+  if FpIsNaN(a) | FpIsNaN(b) then (FpNaN3(a, b, zeros(64)), exc, 0b0, 0b0)
+  else if idi | zdz then (FP_QNAN, exc, 0b0, 0b0)
+  else if FpIsInf(a) | zx then (sign @ 0x7FF0000000000000[62 .. 0], exc, 0b0, 0b0)
+  else if FpIsInf(b) then (sign @ zeros(63), exc, 0b0, 0b0)
+  else (core[63 .. 0], or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64])
+}
+
+val FpDiv : (bits(5), bits(5), bits(5), bool, bits(1)) -> unit
+function FpDiv(FRT, FRA, FRB, single, Rc) = {
+  let (r, exc, fr, fi) = FpDivV(rFPR(FRA), rFPR(FRB), single);
+  FpCommit(FRT, r, exc, fr, fi, single, Rc)
 }
 
 val FpSqrt : (bits(5), bits(5), bool, bits(1)) -> unit
@@ -225,13 +261,8 @@ function FpSqrt(FRT, FRB, single, Rc) = {
   else FpCommit(FRT, core[63 .. 0], or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64], single, Rc)
 }
 
-/* a × c ± b, rounded once, negated after rounding when `neg` (a NaN keeps
-   its sign). */
-val FpMulAdd : (bits(5), bits(5), bits(5), bits(5), bool, bool, bool, bits(1)) -> unit
-function FpMulAdd(FRT, FRA, FRB, FRC, sub, neg, single, Rc) = {
-  let a : bits(64) = rFPR(FRA);
-  let b : bits(64) = rFPR(FRB);
-  let c : bits(64) = rFPR(FRC);
+val FpMulAddV : (bits(64), bits(64), bits(64), bool, bool, bool) -> (bits(64), bits(32), bits(1), bits(1))
+function FpMulAddV(a, b, c, sub, n, single) = {
   let core : bits(69) = FpCore(if sub then 0x6 else 0x5, a, b, c, FpCtl(single));
   let bs : bits(64) = if sub then FpNeg(b) else b;
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(b) | FpIsSNaN(c);
@@ -242,12 +273,20 @@ function FpMulAdd(FRT, FRA, FRB, FRC, sub, neg, single, Rc) = {
   let exc : bits(32) =
     or_vec(or_vec(if snan then FPSCR_VXSNAN else zeros(32), if imz then FPSCR_VXIMZ else zeros(32)),
            if isi then FPSCR_VXISI else zeros(32));
-  let n : bool = neg;
-  if FpIsNaN(a) | FpIsNaN(b) | FpIsNaN(c) then FpCommit(FRT, FpNaN3(a, b, c), exc, 0b0, 0b0, single, Rc)
-  else if imz | isi then FpCommit(FRT, FP_QNAN, exc, 0b0, 0b0, single, Rc)
-  else if pinf then FpCommit(FRT, FpNegIf(psign @ 0x7FF0000000000000[62 .. 0], n), exc, 0b0, 0b0, single, Rc)
-  else if FpIsInf(b) then FpCommit(FRT, FpNegIf(bs, n), exc, 0b0, 0b0, single, Rc)
-  else FpCommit(FRT, FpNegIf(core[63 .. 0], n), or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64], single, Rc)
+  if FpIsNaN(a) | FpIsNaN(b) | FpIsNaN(c) then (FpNaN3(a, b, c), exc, 0b0, 0b0)
+  else if imz | isi then (FP_QNAN, exc, 0b0, 0b0)
+  else if pinf then (FpNegIf(psign @ 0x7FF0000000000000[62 .. 0], n), exc, 0b0, 0b0)
+  else if FpIsInf(b) then (FpNegIf(bs, n), exc, 0b0, 0b0)
+  else (FpNegIf(core[63 .. 0], n), or_vec(exc, FpCoreExc(core)), core[65 .. 65], core[64 .. 64])
+}
+
+/* a × c ± b, rounded once, negated after rounding when `neg` (a NaN keeps
+   its sign). */
+val FpMulAdd : (bits(5), bits(5), bits(5), bits(5), bool, bool, bool, bits(1)) -> unit
+function FpMulAdd(FRT, FRA, FRB, FRC, sub, neg, single, Rc) = {
+  let c : bits(64) = if single then FpRoundC(rFPR(FRC)) else rFPR(FRC);
+  let (r, exc, fr, fi) = FpMulAddV(rFPR(FRA), rFPR(FRB), c, sub, neg, single);
+  FpCommit(FRT, r, exc, fr, fi, single, Rc)
 }
 
 /* frsp: FRB rounded to single precision. */
@@ -313,10 +352,8 @@ function FpCmp(a, b) = {
   else 0b0100
 }
 
-val FpCompare : (bits(3), bits(5), bits(5), bool) -> unit
-function FpCompare(BF, FRA, FRB, ordered) = {
-  let a : bits(64) = rFPR(FRA);
-  let b : bits(64) = rFPR(FRB);
+val FpCompare : (bits(3), bits(64), bits(64), bool) -> unit
+function FpCompare(BF, a, b, ordered) = {
   let f : bits(32) = FPSCR;
   let c : bits(4) = FpCmp(a, b);
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(b);
@@ -386,6 +423,7 @@ function FpEstCommit(FRT, res, exc, clear, single, Rc) = {
   let fprf : bits(5) = if keep then g[16 .. 12] else FpClass(res, single);
   FPSCR = g[31 .. 19] @ frfi @ fprf @ g[11 .. 0];
   if not_bool(keep) then wFPR(FRT, res);
+  if not_bool(keep) & single & Impl64 == 0b0 then wPS1(FRT, res);
   if Rc == 0b1 then FpCR1()
 }
 
@@ -448,7 +486,9 @@ function clause decode (0b110001 @ FRT : bits(5) @ RA : bits(5) @ D : bits(16)) 
 function clause execute (Lfs(FRT, RA, D, update)) = {
   let b : bits(64) = if RA == 0b00000 & not_bool(update) then zeros(64) else rGPR(RA);
   let ea = EA(add_bits(b, EXTS(D)));
-  wFPR(FRT, FpDouble(MEMr(ea, 4)));
+  let v : bits(64) = FpDouble(MEMr(ea, 4));
+  wFPR(FRT, v);
+  if Impl64 == 0b0 then wPS1(FRT, v);
   if update then wGPR(RA, ea)
 }
 
@@ -490,7 +530,11 @@ function clause decode (0b011111 @ FRT : bits(5) @ RA : bits(5) @ RB : bits(5) @
 function clause execute (FpLoadX(FRT, RA, RB, double, update)) = {
   let b : bits(64) = if RA == 0b00000 & not_bool(update) then zeros(64) else rGPR(RA);
   let ea = EA(add_bits(b, rGPR(RB)));
-  if double then wFPR(FRT, MEMr(ea, 8)) else wFPR(FRT, FpDouble(MEMr(ea, 4)));
+  if double then wFPR(FRT, MEMr(ea, 8)) else {
+    let v : bits(64) = FpDouble(MEMr(ea, 4));
+    wFPR(FRT, v);
+    if Impl64 == 0b0 then wPS1(FRT, v)
+  };
   if update then wGPR(RA, ea)
 }
 
@@ -587,7 +631,7 @@ function clause execute (Fcfid(FRT, FRB, Rc)) = FpFromInt(FRT, FRB, Rc)
 union clause ast = Fcmp : (bits(3), bits(5), bits(5), bool)
 function clause decode (0b111111 @ BF : bits(3) @ _ : bits(2) @ FRA : bits(5) @ FRB : bits(5) @ 0b0000000000 @ _ : bits(1)) = Some(Fcmp(BF, FRA, FRB, false))
 function clause decode (0b111111 @ BF : bits(3) @ _ : bits(2) @ FRA : bits(5) @ FRB : bits(5) @ 0b0000100000 @ _ : bits(1)) = Some(Fcmp(BF, FRA, FRB, true))
-function clause execute (Fcmp(BF, FRA, FRB, ordered)) = FpCompare(BF, FRA, FRB, ordered)
+function clause execute (Fcmp(BF, FRA, FRB, ordered)) = FpCompare(BF, rFPR(FRA), rFPR(FRB), ordered)
 
 union clause ast = Fmove : (bits(5), bits(5), bits(2), bits(1))
 function clause decode (0b111111 @ FRT : bits(5) @ _ : bits(5) @ FRB : bits(5) @ 0b0001001000 @ Rc : bits(1)) = Some(Fmove(FRT, FRB, 0b00, Rc))

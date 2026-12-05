@@ -109,6 +109,16 @@ impl St {
         self.set(b, regs::fpr(n), v, g);
     }
 
+    /// The second half (ps1) of floating-point register `n` on the 750.
+    pub fn ps1(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.get(b, regs::ps1(n))
+    }
+
+    /// Writes the second half (ps1) of floating-point register `n`.
+    pub fn set_ps1(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        self.set(b, regs::ps1(n), v, g);
+    }
+
     /// The IEEE arithmetic of `op` on finite operands, rounded under `ctl`:
     /// the pure intrinsic [`crate::fpcore::FCORE`].
     pub fn fp_core(
@@ -148,9 +158,11 @@ impl St {
     /// A big-endian load of `n` bytes at `addr`.
     pub fn load(&mut self, b: &mut Builder, addr: Value, n: i128, g: Option<Value>) -> Value {
         let w = Width::new(8 * n as u32);
-        if g.is_some() {
-            self.bad = Some("a load under a run-time condition");
-            return b.konst(w, 0);
+        if let Some(g) = g {
+            let g = b.zext(g, Width::W64);
+            let k = b.konst(Width::W64, n as u128);
+            let v = b.intrinsic(super::LOAD_IF, &[g, addr, k], Some(Width::W64));
+            return if n == 8 { v } else { b.trunc(v, w) };
         }
         b.load(addr, w, Endian::Big, Order::Plain)
     }
@@ -158,8 +170,11 @@ impl St {
     /// A big-endian store of the `n` bytes of `v` at `addr`.
     pub fn store(&mut self, b: &mut Builder, addr: Value, n: i128, v: Value, g: Option<Value>) {
         debug_assert_eq!(b.width(v).bits(), 8 * n as u32);
-        if g.is_some() {
-            self.bad = Some("a store under a run-time condition");
+        if let Some(g) = g {
+            let g = b.zext(g, Width::W64);
+            let v = if n == 8 { v } else { b.zext(v, Width::W64) };
+            let k = b.konst(Width::W64, n as u128);
+            b.intrinsic(super::STORE_IF, &[g, addr, v, k], None);
             return;
         }
         b.store(addr, v, Endian::Big, Order::Plain);

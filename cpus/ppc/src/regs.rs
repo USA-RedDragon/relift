@@ -3,7 +3,9 @@
 //! register bits `cr0` to `cr31` (ISA bit `32 + i` of CR is `cr<i>`, so
 //! field n is `cr<4n>` to `cr<4n+3>`: LT, GT, EQ, SO), LR, CTR, and the XER
 //! fields SO, OV, CA and the byte count, the 32 floating-point registers
-//! `f0` to `f31` and FPSCR. The PC is not a slot: a block's exit gives it.
+//! `f0` to `f31` and FPSCR, and the 750's paired-single second halves `p0`
+//! to `p31` (ps1 of `f0` to `f31`), its graphics quantization registers
+//! GQR0 to GQR7 and HID2. The PC is not a slot: a block's exit gives it.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -12,7 +14,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 103] = [
+pub static DECLS: [RegDecl; 144] = [
     decl("r0", Width::W64),
     decl("r1", Width::W64),
     decl("r2", Width::W64),
@@ -116,6 +118,47 @@ pub static DECLS: [RegDecl; 103] = [
     decl("f30", Width::W64),
     decl("f31", Width::W64),
     decl("fpscr", Width::W32),
+    decl("p0", Width::W64),
+    decl("p1", Width::W64),
+    decl("p2", Width::W64),
+    decl("p3", Width::W64),
+    decl("p4", Width::W64),
+    decl("p5", Width::W64),
+    decl("p6", Width::W64),
+    decl("p7", Width::W64),
+    decl("p8", Width::W64),
+    decl("p9", Width::W64),
+    decl("p10", Width::W64),
+    decl("p11", Width::W64),
+    decl("p12", Width::W64),
+    decl("p13", Width::W64),
+    decl("p14", Width::W64),
+    decl("p15", Width::W64),
+    decl("p16", Width::W64),
+    decl("p17", Width::W64),
+    decl("p18", Width::W64),
+    decl("p19", Width::W64),
+    decl("p20", Width::W64),
+    decl("p21", Width::W64),
+    decl("p22", Width::W64),
+    decl("p23", Width::W64),
+    decl("p24", Width::W64),
+    decl("p25", Width::W64),
+    decl("p26", Width::W64),
+    decl("p27", Width::W64),
+    decl("p28", Width::W64),
+    decl("p29", Width::W64),
+    decl("p30", Width::W64),
+    decl("p31", Width::W64),
+    decl("gqr0", Width::W32),
+    decl("gqr1", Width::W32),
+    decl("gqr2", Width::W32),
+    decl("gqr3", Width::W32),
+    decl("gqr4", Width::W32),
+    decl("gqr5", Width::W32),
+    decl("gqr6", Width::W32),
+    decl("gqr7", Width::W32),
+    decl("hid2", Width::W32),
 ];
 
 /// The register file.
@@ -156,3 +199,18 @@ pub fn fpr(n: u8) -> Reg {
 
 /// The floating-point status and control register.
 pub const FPSCR: Reg = Reg(102);
+
+/// The second half (ps1) of floating-point register `n` on the 750.
+pub fn ps1(n: u8) -> Reg {
+    assert!(n < 32, "p{n} is not a paired-single register");
+    Reg(103 + u16::from(n))
+}
+
+/// Graphics quantization register `n` (0 to 7) of the 750.
+pub fn gqr(n: u8) -> Reg {
+    assert!(n < 8, "gqr{n} is not a quantization register");
+    Reg(135 + u16::from(n))
+}
+
+/// The 750's hardware implementation register 2.
+pub const HID2: Reg = Reg(143);

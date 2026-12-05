@@ -2,6 +2,7 @@
 //! Xenia's PowerPC test corpus on the Xenon profile, and checks of the
 //! 32-bit profile's mode rules.
 
+mod paired;
 mod xenia_fp_kat;
 mod xenia_kat;
 
@@ -12,13 +13,34 @@ use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
 
 const PC: u64 = 0x8201_0000;
 
-/// The runtime's intrinsics as the tests give them: the FP core and a
-/// time base that counts up.
-struct Rt(u64);
+/// The runtime's intrinsics as the tests give them: the FP core, a time
+/// base that counts up, and guarded loads (from the block's entry memory)
+/// and stores (applied after the block).
+struct Rt {
+    time: u64,
+    mem: Vec<u8>,
+    stores: Vec<(usize, u64, usize)>,
+}
 
 impl Intrinsics for Rt {
     fn call(&mut self, name: &'static str, a: &[u128]) -> Result<u128, Error> {
         match name {
+            relift_cpu_ppc::lift::LOAD_IF => {
+                if a[0] & 1 == 0 {
+                    return Ok(0);
+                }
+                let (at, n) = (a[1] as usize, a[2] as usize);
+                Ok(self.mem[at..at + n]
+                    .iter()
+                    .fold(0, |v, b| (v << 8) | u128::from(*b)))
+            }
+            relift_cpu_ppc::lift::STORE_IF => {
+                if a[0] & 1 == 1 {
+                    self.stores
+                        .push((a[1] as usize, a[2] as u64, a[3] as usize));
+                }
+                Ok(0)
+            }
             relift_cpu_ppc::fpcore::FCORE => Ok(relift_cpu_ppc::fpcore::eval(
                 a[0] as u8,
                 a[1] as u64,
@@ -27,8 +49,8 @@ impl Intrinsics for Rt {
                 a[4] as u8,
             )),
             relift_cpu_ppc::lift::TIME_BASE => {
-                self.0 += 1;
-                Ok(u128::from(self.0))
+                self.time += 1;
+                Ok(u128::from(self.time))
             }
             _ => Err(Error::UnknownIntrinsic(name)),
         }
@@ -83,7 +105,15 @@ impl Cpu {
         for w in words {
             let l = lift_word(*w, pc, &opts)?;
             l.block.verify().expect("verifies");
-            let out = interp::run(&l.block, &mut self.st, &mut self.mem, &mut Rt(0)).expect("runs");
+            let mut rt = Rt {
+                time: 0,
+                mem: self.mem.bytes.clone(),
+                stores: Vec::new(),
+            };
+            let out = interp::run(&l.block, &mut self.st, &mut self.mem, &mut rt).expect("runs");
+            for (at, v, n) in rt.stores {
+                self.mem.bytes[at..at + n].copy_from_slice(&v.to_be_bytes()[8 - n..]);
+            }
             last = (out.next, out.flow);
             pc += 4;
         }

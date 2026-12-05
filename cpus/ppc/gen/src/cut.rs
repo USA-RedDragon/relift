@@ -13,7 +13,8 @@
 //! - FENCE: `H_Sync`, `LW_Sync`, `EIEIO_Sync` and `I_Sync`.
 //! - TRAP: `Trap`, the program interrupt of a trap instruction.
 //! - TB: `TimeBase`, the time base the runtime keeps.
-//! - FPR: `rFPR` and `wFPR`, the floating-point registers.
+//! - FPR: `rFPR` and `wFPR`, the floating-point registers, and `rPS1` and
+//!   `wPS1`, their second halves on the 750.
 //! - FPCORE: `FpCore`, IEEE arithmetic on finite operands
 //!   (`cpus/ppc/src/fpcore.rs`), and `FpUnknown`, an exit for an operand
 //!   whose result on the CPU no source gives.
@@ -39,6 +40,15 @@ const SYS: &[(&str, u32, &str)] = &[
     ("CA", 1, "CA"),
     ("XERBC", 7, "XERBC"),
     ("FPSCR", 32, "FPSCR"),
+    ("GQR0", 32, "gqr(0)"),
+    ("GQR1", 32, "gqr(1)"),
+    ("GQR2", 32, "gqr(2)"),
+    ("GQR3", 32, "gqr(3)"),
+    ("GQR4", 32, "gqr(4)"),
+    ("GQR5", 32, "gqr(5)"),
+    ("GQR6", 32, "gqr(6)"),
+    ("GQR7", 32, "gqr(7)"),
+    ("HID2", 32, "HID2"),
 ];
 
 /// Fails when a register of [`SYS`] has no slot of its name in the
@@ -83,6 +93,8 @@ const CUT: &[&str] = &[
     "TimeBase",
     "rFPR",
     "wFPR",
+    "rPS1",
+    "wPS1",
     "FpCore",
     "FpUnknown",
 ];
@@ -121,7 +133,8 @@ impl Cpu for Ppc {
 }
 
 impl Stage for Ppc {
-    const PURE_READS: &'static [&'static str] = &["st.gpr(", "st.cr(", "st.fpr(", "st.fp_core("];
+    const PURE_READS: &'static [&'static str] =
+        &["st.gpr(", "st.cr(", "st.fpr(", "st.ps1(", "st.fp_core("];
 }
 
 /// A value argument as an IR value.
@@ -256,6 +269,17 @@ fn cut(g: &mut Gen<'_, Ppc>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = value(g, &a[1])?;
             let gd = g.gd();
             g.effect(format!("st.set_fpr(b, {r}, {x}, {gd});"));
+            V::Unit
+        }
+        "rPS1" => {
+            let r = number(g, &a[0])?;
+            g.dy(K::Bits(64), format!("st.ps1(b, {r})"))
+        }
+        "wPS1" => {
+            let r = number(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set_ps1(b, {r}, {x}, {gd});"));
             V::Unit
         }
         "FpCore" => {

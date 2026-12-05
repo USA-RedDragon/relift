@@ -151,8 +151,20 @@ typedef u64 (*op2)(double, double);
 typedef u64 (*op1)(double);
 typedef u64 (*op3)(double, double, double);
 
+#ifdef WIDE
 static const op2 two[] = { fadd_, fadds_, fsub_, fsubs_, fmul_, fmuls_, fdiv_, fdivs_ };
+static const int two_single[] = { 0, 1, 0, 1, 0, 1, 0, 1 };
 static const op3 three[] = { fmadd_, fmadds_, fmsub_, fnmadd_, fnmsubs_, fsel_ };
+static const int three_single[] = { 0, 1, 0, 0, 1, 0 };
+#else
+/* The 750 rounds the C operand of a single-precision multiply first, which
+ * QEMU does not model: those instructions are left out here and checked in
+ * the known-answer tests. */
+static const op2 two[] = { fadd_, fadds_, fsub_, fsubs_, fmul_, fdiv_, fdivs_ };
+static const int two_single[] = { 0, 1, 0, 1, 0, 0, 1 };
+static const op3 three[] = { fmadd_, fmsub_, fnmadd_, fsel_ };
+static const int three_single[] = { 0, 0, 0, 0 };
+#endif
 static const op1 one[] = {
     frsp_, fctiw_, fctiwz_, fabs_, fnabs_, fneg_,
 #ifdef WIDE
@@ -168,7 +180,7 @@ static u64 run_two(int rn)
             for (unsigned k = 0; k < sizeof(two) / sizeof(two[0]); k++) {
                 set_rn(rn);
                 mix(two[k](d(ops[i]), d(ops[j])));
-                mix(fpscr() & ~(FR | (k & 1 ? C : 0)));
+                mix(fpscr() & ~(FR | (two_single[k] ? C : 0)));
             }
     return sum;
 }
@@ -182,7 +194,7 @@ static u64 run_three(int rn)
                 for (unsigned k = 0; k < sizeof(three) / sizeof(three[0]); k++) {
                     set_rn(rn);
                     mix(three[k](d(ops[i]), d(ops[j]), d(ops[l])));
-                    mix(fpscr() & ~(FR | (k == 1 || k == 4 ? C : 0)));
+                    mix(fpscr() & ~(FR | (three_single[k] ? C : 0)));
                 }
     return sum;
 }

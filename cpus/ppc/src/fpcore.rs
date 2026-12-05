@@ -693,6 +693,7 @@ pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
         TO_I32 => return to_int(b, m.rn, 32),
         TO_I64 => return to_int(b, m.rn, 64),
         FROM_I64 => return from_i64(b, m),
+        RES | RSQRTE if b << 1 == 0 || (b >> 52) & 0x7FF == 0x7FF => return 0,
         RES if xenon => return res_xenon(b),
         RES => return res_750(b, m.ni),
         RSQRTE if xenon => return rsqrte_xenon(b),

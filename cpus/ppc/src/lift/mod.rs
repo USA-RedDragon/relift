@@ -33,6 +33,17 @@ pub const FP_UNKNOWN: u32 = 0x300;
 /// The intrinsic that gives the time base: `() -> u64`.
 pub const TIME_BASE: &str = "ppc_timebase";
 
+/// The intrinsic of a load under a run-time condition (the quantized loads,
+/// whose size the GQR type gives at run time): `ppc.load_if(cond, addr,
+/// bytes)` gives the `bytes` bytes at `addr`, big-endian, when `cond` is 1,
+/// and 0 without touching memory otherwise.
+pub const LOAD_IF: &str = "ppc.load_if";
+
+/// The intrinsic of a store under a run-time condition: `ppc.store_if(cond,
+/// addr, value, bytes)` writes the low `bytes` bytes of `value` at `addr`,
+/// big-endian, when `cond` is 1 and does not touch memory otherwise.
+pub const STORE_IF: &str = "ppc.store_if";
+
 /// What lifting needs to know besides the word.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
