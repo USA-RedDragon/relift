@@ -133,6 +133,9 @@ uint32_t tg_guest_symbol(const char *soname, const char *name)
     return 0;
 }
 
+/** @brief Host and guest are both Linux: the same errno numbers. */
+int tg_guest_errno(int e) { return e; }
+
 uint32_t tg_i386_call_guest(rl_ctx *c, uint8_t *m, uint32_t fn, const uint32_t *slots, unsigned n, uint32_t *edx)
 {
     if (fn >= THUNK_SLOTS && fn < THUNK_SLOTS + 16 * slot_n && (fn - THUNK_SLOTS) % 16 == 0) {

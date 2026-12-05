@@ -23,6 +23,20 @@ pub const SLOT_BYTES: u64 = 16;
 /// included, is the guest's own, lifted.
 pub const FORWARDED: [&str; 4] = ["gl", "egl", "vk", "vulkan"];
 
+/// The guest C library functions every i386 library thunk may call:
+/// `__errno_location` to give the guest the errno the host library set,
+/// and the stdio calls a host `FILE` over a guest stream makes (tg.c).
+pub const LIBC_CALLS: [&str; 8] = [
+    "__errno_location",
+    "fclose",
+    "ferror",
+    "fflush",
+    "fread",
+    "fseek",
+    "ftell",
+    "fwrite",
+];
+
 /// A library the thunk generator wrapped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wrapped {
@@ -139,7 +153,10 @@ pub fn parse_manifest(name: &str, text: &str) -> Result<Wrapped, String> {
         soname: soname.into(),
         functions,
         lifted,
-        guest_calls: Vec::new(),
+        guest_calls: LIBC_CALLS
+            .iter()
+            .map(|n| ("libc.so.6".to_string(), (*n).to_string()))
+            .collect(),
     })
 }
 
@@ -295,11 +312,12 @@ pub fn manifests64(runtime: &Path, arch: Lp64) -> Result<Vec<Wrapped>, String> {
             .and_then(|l| l.split_once('"'))
             .map(|(s, _)| s.to_string())
             .ok_or_else(|| format!("{}: no tg64_lib line", file.display()))?;
-        let guest_calls = if name == "egl" {
-            vec![("libX11.so.6".into(), "XGetWindowAttributes".into())]
-        } else {
-            Vec::new()
-        };
+        // __errno_location: every thunk gives the guest the errno the host
+        // library set; libX11's window size for an EGL window surface.
+        let mut guest_calls = vec![("libc.so.6".to_string(), "__errno_location".to_string())];
+        if name == "egl" {
+            guest_calls.push(("libX11.so.6".into(), "XGetWindowAttributes".into()));
+        }
         out.push(Wrapped {
             name: name.into(),
             soname,
@@ -835,5 +853,26 @@ mod tests {
             }
         }
         assert_eq!(bytes, vdso_so_x64());
+    }
+
+    #[test]
+    fn every_wrapped_library_can_reach_the_guests_errno() {
+        let text = "libz.so.1: 1 wrapped\n  adler32\n";
+        let w = parse_manifest("z", text).expect("parses");
+        assert!(
+            w.guest_calls
+                .contains(&("libc.so.6".to_string(), "__errno_location".to_string()))
+        );
+        let rt = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
+        for arch in [Lp64::X86_64, Lp64::Aarch64] {
+            for lib in manifests64(&rt, arch).expect("reads the tables") {
+                assert!(
+                    lib.guest_calls
+                        .contains(&("libc.so.6".to_string(), "__errno_location".to_string())),
+                    "{}",
+                    lib.soname
+                );
+            }
+        }
     }
 }

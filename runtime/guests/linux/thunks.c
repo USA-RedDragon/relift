@@ -104,6 +104,8 @@ uint64_t lx_thunk_symbol(const char *soname, const char *name)
 
 uint32_t tg_guest_symbol(const char *soname, const char *name) { return (uint32_t)lx_thunk_symbol(soname, name); }
 
+int tg_guest_errno(int e) { return lx_errno(e); }
+
 static int by_name(const void *key, const void *elem) { return strcmp(key, ((const tg_fn *)elem)->name); }
 
 uint64_t lx_thunk_lookup(const char *soname, const char *name)

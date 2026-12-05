@@ -16,6 +16,8 @@ uint64_t tg64_guest_slot(rl_fn fn) { return lx_thunk_slot(fn); }
 
 uint64_t tg64_guest_symbol(const char *soname, const char *name) { return lx_thunk_symbol(soname, name); }
 
+int tg64_guest_errno(int e) { return lx_errno(e); }
+
 int tg64_host_fd(int fd) { return lx_host_fd(fd); }
 
 int tg64_guest_fd(int host)

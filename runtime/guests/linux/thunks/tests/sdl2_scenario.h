@@ -220,6 +220,14 @@ static void scenario(void)
     gaddr buf = galloc(8);
     printf("read %u: %.4s\n", SDL("SDL_RWread", rw, buf, 1, 4), (const char *)gp(buf));
     printf("close %d\n", (int)SDL("SDL_RWclose", rw));
+    /* The errno the library sets reaches the guest's errno: a failed open of a missing file sets ENOENT, and a call
+     * that stores none leaves the guest's value. */
+    *guest_errno() = 77;
+    SDL("SDL_GetPlatform");
+    printf("errno after a call that stores none %d\n", *guest_errno());
+    gaddr missing = gdata("/relift-no-such-dir/missing.bin", 32);
+    gaddr none = SDL("SDL_RWFromFile", missing, gdata("rb", 3));
+    printf("RWFromFile of a missing file %u errno %d\n", none, *guest_errno());
 
     gaddr fmt1 = gstr("int %d %5d|%-5d|%+d %x %#o %lu %lld %hhd %hd %c %s %.3s %10.4f %e %g %.0f %% %p %zu end");
     const uint32_t fargs[] = {

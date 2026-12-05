@@ -9,6 +9,7 @@
 #include "hostlib.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <link.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -22,6 +23,8 @@ static uint64_t tg_epochs;
 
 void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem)
 {
+    k->host_errno = errno;
+    errno = 0;
     k->prev = tg_cur;
     tg_cur = k;
     k->epoch = __atomic_add_fetch(&tg_epochs, 1, __ATOMIC_RELAXED);
@@ -53,8 +56,29 @@ size_t tg_symbol_size(const void *p)
     return sym->st_size;
 }
 
+/**
+ * @brief Gives the guest the errno the host library set during call k: a library function reports a failure in errno
+ * (gzopen, SDL_RWFromFile through fopen), which the guest reads from its own C library's errno, not the host's. A
+ * call that set none leaves the guest's errno as it was, as natively.
+ */
+static void tg_errno_out(tg_call *k, int e)
+{
+    if (!e)
+        return;
+    uint32_t f = tg_guest_symbol("libc.so.6", "__errno_location");
+    if (!f)
+        return;
+    uint32_t at = tg_i386_call_guest(k->c, k->mem, f, NULL, 0, NULL);
+    if (at) {
+        int32_t v = tg_guest_errno(e);
+        memcpy(k->mem + at, &v, 4);
+    }
+}
+
 uint64_t tg_end(tg_call *k, uint32_t pop)
 {
+    tg_errno_out(k, errno);
+    errno = k->host_errno;
     for (unsigned i = 0; i < tg_nsync; i++)
         tg_syncs[i]();
     for (unsigned i = 0; i < k->nspill; i++)

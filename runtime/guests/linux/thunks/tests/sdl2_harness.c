@@ -129,6 +129,18 @@ static const char *gfp_text(void)
     return t;
 }
 
+/** @brief The guest's errno: a word in guest memory that the stand-in __errno_location gives. */
+static gaddr errno_cell;
+
+static uint32_t stand_in_errno_location(rl_ctx *c, uint8_t *m)
+{
+    (void)c;
+    (void)m;
+    return errno_cell;
+}
+
+static int *guest_errno(void) { return (int *)gp(errno_cell); }
+
 #include "sdl2_scenario.h"
 
 int main(void)
@@ -141,6 +153,8 @@ int main(void)
     libc_stand_in("fwrite", stand_in_fwrite);
     libc_stand_in("ferror", stand_in_ferror);
     libc_stand_in("fclose", stand_in_fclose);
+    errno_cell = galloc(4);
+    libc_stand_in("__errno_location", stand_in_errno_location);
     scenario();
     return 0;
 }

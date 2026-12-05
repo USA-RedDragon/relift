@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <pthread.h>
 #include <sys/mman.h>
 
@@ -33,6 +34,9 @@ extern const tg64_lib tg_lib_egl;
 #define RET_SENTINEL 0x7000000badc0deull
 
 typedef uint64_t gaddr;
+
+/** @brief The guest's errno: a word the guest C library's __errno_location (ERRNO_FN) gives. */
+static uint64_t errno_cell;
 
 /** @brief The guest address of the harness's debug callback. */
 #define DEBUG_FN 0x7100000000ull
@@ -73,8 +77,13 @@ uint64_t tg64_guest_slot(rl_fn fn)
 /** @brief The guest address of the harness's XGetWindowAttributes (the guest's lifted libX11 stands in). */
 #define XGWA_FN 0x7200000000ull
 
+/** @brief The guest address of the harness's __errno_location. */
+#define ERRNO_FN 0x7400000000ull
+
 uint64_t tg64_guest_symbol(const char *soname, const char *name)
 {
+    if (strcmp(soname, "libc.so.6") == 0 && strcmp(name, "__errno_location") == 0)
+        return ERRNO_FN;
     if (strcmp(soname, "libX11.so.6") == 0 && strcmp(name, "XGetWindowAttributes") == 0)
         return XGWA_FN;
     const tg64_lib *libs[] = {&tg_lib_gl, &tg_lib_egl};
@@ -88,6 +97,9 @@ uint64_t tg64_guest_symbol(const char *soname, const char *name)
 
 /** @brief The harness's descriptor table: guest descriptor g is host descriptor g + 1000 (a real program's are not
  * equal either), so a thunk that passes a guest descriptor through unconverted gets EBADF. */
+/** @brief Host and guest are both Linux: the same errno numbers. */
+int tg64_guest_errno(int e) { return e; }
+
 int tg64_host_fd(int fd) { return fd >= 1000 ? fd - 1000 : -1; }
 
 int tg64_guest_fd(int host) { return host < 0 ? -1 : host + 1000; }
@@ -246,6 +258,14 @@ static uint64_t debug_guest_fn(rl_ctx *c, uint8_t *m);
  */
 int rl_call_guest(rl_ctx *c, uint8_t *m, uint64_t entry)
 {
+    if (entry == ERRNO_FN) {
+#ifdef TG64_X64
+        c->r[0] = errno_cell;
+#else
+        c->x[0] = errno_cell;
+#endif
+        return RL_OK;
+    }
     if (entry == EGL_DEBUG_FN) {
         /* EGLDEBUGPROCKHR(error, command, messageType, threadLabel, objectLabel, message). */
 #ifdef TG64_X64
@@ -420,6 +440,61 @@ static int egl_names(const char *offered)
     return bad ? 5 : 0;
 }
 
+/** @brief A thunk around a library call that stores errno e (0 for none). */
+#define ERRNO_STAND_IN(fn, e)                                                                      \
+    static uint64_t fn(rl_ctx *c, uint8_t *m)                                                      \
+    {                                                                                              \
+        tg64_call kk, *k = &kk;                                                                    \
+        tg64_begin(k, c, m);                                                                       \
+        if (e)                                                                                     \
+            errno = e;                                                                             \
+        tg64_set_ret(c, 1);                                                                        \
+        return tg64_end(k);                                                                        \
+    }
+
+ERRNO_STAND_IN(sets_and_succeeds, EAGAIN)
+ERRNO_STAND_IN(sets_and_fails, ENOENT)
+ERRNO_STAND_IN(stores_none, 0)
+
+/** @brief Runs stand-in thunk fn as the guest would: a call whose return address is the sentinel. */
+static void errno_call(rl_fn fn)
+{
+#ifdef TG64_X64
+    ctx.r[4] = STACK_TOP - 8;
+    uint64_t ra = RET_SENTINEL;
+    memcpy(mem + ctx.r[4], &ra, 8);
+#else
+    ctx.sp = STACK_TOP;
+    ctx.x[30] = RET_SENTINEL;
+#endif
+    fn(&ctx, mem);
+}
+
+static int32_t guest_errno(void)
+{
+    int32_t v;
+    memcpy(&v, gp(errno_cell), 4);
+    return v;
+}
+
+/** @brief The errno a host library stores in a thunk call reaches the guest's, on success as on failure. */
+static int errno_out(void)
+{
+    errno_cell = galloc(4);
+    memcpy(gp(errno_cell), &(int32_t){77}, 4);
+    errno = 5;
+    errno_call(stores_none);
+    int bad = guest_errno() != 77 || errno != 5;
+    printf("errno: stores none %d", guest_errno());
+    errno_call(sets_and_succeeds);
+    bad |= guest_errno() != EAGAIN || errno != 5;
+    printf(", sets EAGAIN and succeeds %d", guest_errno());
+    errno_call(sets_and_fails);
+    bad |= guest_errno() != ENOENT;
+    printf(", sets ENOENT and fails %d\n", guest_errno());
+    return bad ? 11 : 0;
+}
+
 int main(int argc, char **argv)
 {
     mem = mmap(NULL, WINDOW, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -433,6 +508,8 @@ int main(int argc, char **argv)
     gl_context();
     if (argc > 2 && strcmp(argv[1], "--names") == 0)
         return resolve_names(argv[2]);
+    if (argc > 1 && strcmp(argv[1], "--errno") == 0)
+        return errno_out();
     if (argc > 1 && strcmp(argv[1], "--egl-extensions") == 0)
         return egl_extensions();
     if (argc > 2 && strcmp(argv[1], "--egl-names") == 0)

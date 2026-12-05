@@ -69,6 +69,8 @@ typedef struct tg_call {
     uint64_t epoch;
     /** @brief The call this one runs inside of on the same thread (a thunk called from a callback). */
     struct tg_call *prev;
+    /** @brief The host errno when the call began, given back when it ends. */
+    int host_errno;
     /** @brief Converted values for this call. */
     _Alignas(16) uint8_t arena[TG_ARENA];
 } tg_call;
@@ -160,6 +162,8 @@ uint32_t tg_cb_guest_host(const void *h, void **fns, uint32_t *at, const rl_fn *
 uint32_t tg_guest_slot(rl_fn fn);
 /** @brief The guest address of symbol name of the guest's library soname: the thunk slot for a wrapped library, the lifted code otherwise; 0 when there is none (the guest layer gives it). */
 uint32_t tg_guest_symbol(const char *soname, const char *name);
+/** @brief The Linux errno of host errno e (the guest layer translates; the identity on a Linux host). */
+int tg_guest_errno(int e);
 /** @brief The guest function behind trampoline h of a pool, or 0 when h is not one of them. */
 uint32_t tg_cb_guest(const uint32_t *fns, void *const *tramps, unsigned n, const void *h);
 /** @brief n zeroed bytes, 16-aligned, that live until the call ends. */
