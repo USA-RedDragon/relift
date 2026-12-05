@@ -70,6 +70,17 @@ register CA : bits(1)
 register XERBC : bits(7)
 register FPSCR : bits(32)
 
+/* The 750's graphics quantization registers and HID2. */
+register GQR0 : bits(32)
+register GQR1 : bits(32)
+register GQR2 : bits(32)
+register GQR3 : bits(32)
+register GQR4 : bits(32)
+register GQR5 : bits(32)
+register GQR6 : bits(32)
+register GQR7 : bits(32)
+register HID2 : bits(32)
+
 /* Lift-time values: the instruction's address and the profile's mode. */
 register CIA : bits(64)
 register Mode64 : bits(1)
@@ -92,6 +103,8 @@ val Trap : unit -> unit
 val TimeBase : unit -> bits(64)
 val rFPR : bits(5) -> bits(64)
 val wFPR : (bits(5), bits(64)) -> unit
+val rPS1 : bits(5) -> bits(64)
+val wPS1 : (bits(5), bits(64)) -> unit
 val FpCore : (bits(4), bits(64), bits(64), bits(64), bits(7)) -> bits(69)
 val FpUnknown : unit -> unit
 val SystemCall : unit -> unit
@@ -232,3 +245,16 @@ function wXER(v) = {
   CA = v[29 .. 29];
   XERBC = v[6 .. 0]
 }
+
+/* The 750's GQR `i` (a constant at lift time). */
+val rGQR : bits(3) -> bits(32)
+function rGQR(i) =
+  if i == 0b000 then GQR0 else if i == 0b001 then GQR1 else if i == 0b010 then GQR2
+  else if i == 0b011 then GQR3 else if i == 0b100 then GQR4 else if i == 0b101 then GQR5
+  else if i == 0b110 then GQR6 else GQR7
+
+val wGQR : (bits(3), bits(32)) -> unit
+function wGQR(i, v) =
+  if i == 0b000 then GQR0 = v else if i == 0b001 then GQR1 = v else if i == 0b010 then GQR2 = v
+  else if i == 0b011 then GQR3 = v else if i == 0b100 then GQR4 = v else if i == 0b101 then GQR5 = v
+  else if i == 0b110 then GQR6 = v else GQR7 = v

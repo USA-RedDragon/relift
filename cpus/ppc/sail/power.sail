@@ -1045,6 +1045,8 @@ function clause execute (Mfspr(RT, spr)) = {
   if n == 0b0000000001 then wGPR(RT, rXER())
   else if n == 0b0000001000 then wGPR(RT, LR)
   else if n == 0b0000001001 then wGPR(RT, CTR)
+  else if Impl64 == 0b0 & n[9 .. 3] == 0b1110010 then wGPR(RT, EXTZ(rGQR(n[2 .. 0])))
+  else if Impl64 == 0b0 & n == 0b1110011000 then wGPR(RT, EXTZ(HID2))
   else throw(Error_Undefined())
 }
 
@@ -1055,6 +1057,8 @@ function clause execute (Mtspr(RS, spr)) = {
   if n == 0b0000000001 then wXER(rGPR(RS))
   else if n == 0b0000001000 then LR = rGPR(RS)
   else if n == 0b0000001001 then CTR = rGPR(RS)
+  else if Impl64 == 0b0 & n[9 .. 3] == 0b1110010 then wGQR(n[2 .. 0], rGPR(RS)[31 .. 0])
+  else if Impl64 == 0b0 & n == 0b1110011000 then HID2 = rGPR(RS)[31 .. 0]
   else throw(Error_Undefined())
 }
 

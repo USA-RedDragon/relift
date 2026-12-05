@@ -48,8 +48,23 @@ Cell PPE tables (the same IBM core; they give the values Xenia records,
 but are not checked on a Xenon). For an operand where no source gives
 Xenon's value (subnormals, `fres` results outside the normal single
 range), the instruction leaves through the guard `FP_UNKNOWN`, so the
-runtime stops with a report instead of guessing. Not yet: paired
-singles, VMX and VMX128, supervisor instructions. The plan is in
+runtime stops with a report instead of guessing.
+
+Paired singles (Gekko and Broadway only; `sail/paired.sail`): every FPR
+is a pair (ps0 is `f<n>`, ps1 the slot `p<n>`), with GQR0 to GQR7 and
+HID2 through mtspr and mfspr. The moves follow what Dolphin's hardware
+test `cputest/pairedmove.cpp` records on the consoles (ps0 rounded to
+single in the FPSCR mode with the double exponent kept, ps1 passed
+through, the estimates truncated), and `tests/paired` checks every case
+of that test (53 operands, four rounding modes, NI on and off). Single
+results and `lfs` fill both halves, and a single-precision multiply
+rounds its C operand to 24 fraction bits first; both are from Dolphin's
+interpreter, not checked on hardware. Quantized loads and stores convert
+through the GQR type and scale (`ppc.load_if` and `ppc.store_if`, since
+the access size is known only at run time); a quantized store of a NaN
+to an integer type leaves through `FP_UNKNOWN`. Xenon decodes these
+opcodes as nothing (VMX takes them). Not yet: dcbz_l, VMX and VMX128,
+supervisor instructions. The plan is in
 `.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
 runtime CPU layer.
 

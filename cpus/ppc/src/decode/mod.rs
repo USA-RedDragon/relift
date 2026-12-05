@@ -23,7 +23,7 @@ impl core::fmt::Display for DecodeError {
                 write!(f, "{w:#010x} is not an instruction of the model")
             }
             DecodeError::NotOnProfile(w, e) => {
-                write!(f, "{w:#010x} ({e:?}) is not on a 32-bit implementation")
+                write!(f, "{w:#010x} ({e:?}) is not on this profile's CPU")
             }
         }
     }
@@ -37,17 +37,28 @@ impl core::error::Error for DecodeError {}
 ///
 /// The word is no instruction of the model, or one the profile lacks.
 pub fn decode(word: u32, profile: Profile) -> Result<Encoding, DecodeError> {
-    let (enc, _, _, _, ppc64) = generated::FORMS
-        .iter()
-        .find(|(_, mask, value, _, _)| word & mask == *value)
-        .ok_or(DecodeError::Unallocated(word))?;
-    if *ppc64 && !profile.is_64() {
-        return Err(DecodeError::NotOnProfile(word, *enc));
+    let on = |cpus: &str| match cpus {
+        "xenon" => profile.is_64(),
+        "750" => !profile.is_64(),
+        _ => true,
+    };
+    let mut seen = None;
+    for (enc, mask, value, _, cpus) in generated::FORMS {
+        if word & mask == *value {
+            if on(cpus) {
+                return Ok(*enc);
+            }
+            seen.get_or_insert(*enc);
+        }
     }
-    Ok(*enc)
+    Err(match seen {
+        Some(enc) => DecodeError::NotOnProfile(word, enc),
+        None => DecodeError::Unallocated(word),
+    })
 }
 
-/// The template class of `enc` (`int`, `branch`, `cr`, `ldst`, `system`).
+/// The template class of `enc` (`int`, `branch`, `cr`, `ldst`, `system`,
+/// `fp`, `fpldst`, `ps`, `psldst`).
 pub fn class(enc: Encoding) -> &'static str {
     generated::FORMS
         .iter()
