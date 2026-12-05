@@ -21,6 +21,30 @@ fn create(path: &Path) -> io::Result<File> {
     File::create(path)
 }
 
+/// Opens the lock file `path` for a `File::lock`, creating it empty when it
+/// is missing. Every process that opens it gets the same file: it is
+/// created in place, never renamed in as [`write_if_changed`] does, where
+/// two processes that both found it missing each renamed in a file of their
+/// own and each locked a different one (two builds then ran in one shared
+/// runtime directory at once, and one's ninja removed the other's response
+/// file).
+///
+/// # Errors
+///
+/// Any error creating or opening the file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a lock file is created in place, never written"
+)]
+pub fn lock_file(path: &Path) -> io::Result<File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+}
+
 /// Write `bytes` to `path` unless the file already holds exactly them.
 /// Returns whether the file was written.
 ///
