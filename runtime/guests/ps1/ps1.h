@@ -212,11 +212,18 @@ RL_RUNTIME_API bool rl_ps1_irq_line(const rl_ps1 *m);
 /** @brief I_STAT. */
 RL_RUNTIME_API uint32_t rl_ps1_irq_stat(const rl_ps1 *m);
 
-/** @brief The device side of a DMA channel: a word to the device (from RAM) and a word from it (to RAM). */
+/**
+ * @brief The device side of a DMA channel: a word to the device (from RAM)
+ * and a word from it (to RAM). ready, when set, is the device's DMA
+ * request: a SyncMode 1 transfer moves a block only while it is true and
+ * otherwise waits for the device to raise it again; without it every
+ * block moves at once.
+ */
 typedef struct rl_ps1_dma_port {
     void (*write)(void *user, uint32_t word);
     uint32_t (*read)(void *user);
     void *user;
+    bool (*ready)(void *user);
 } rl_ps1_dma_port;
 /** @brief Installs the device side of DMA channel ch (0 MDEC in, 1 MDEC out, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO); NULL removes it. Channel 6 (OTC) needs none. */
 RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma_port *port);

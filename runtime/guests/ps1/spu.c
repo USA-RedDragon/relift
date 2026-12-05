@@ -6,10 +6,14 @@
  * and STATX (SPUSTAT), and IRQ9 on a transfer at the IRQ address.
  *
  * The SPU runs at 44100 Hz, one step every 768 system clock cycles
- * (33868800 / 44100). Steps are taken lazily: every access and every DMA
- * transfer first brings the SPU up to the current cycle (spu_sync). A
- * write to ATTR shows in STATX bits 0 to 5 at the next step, and a manual
- * write moves the FIFO into RAM at the first step in manual-write mode.
+ * (33868800 / 44100). A write to ATTR shows in STATX bits 0 to 5 at the
+ * next step. Transfers go through a 32-halfword FIFO: in manual-write and
+ * DMA-write mode it drains into sound RAM, in DMA-read mode it fills from
+ * it, one halfword per XFER_CYCLES; the DMA request (channel 4's ready)
+ * is up while the FIFO is empty for a write or full for a read, so a
+ * SyncMode 1 transfer moves one block per request and the CPU runs in
+ * between. Work is done lazily on access and by a scheduler event at the
+ * next cycle something happens (spu_sync, post).
  *
  * Facts: psx-spx "SPU I/O Port Summary", "SPU Bus-Width", "SPU Control and
  * Status Register", "SPU Memory Access" and "SPU Interrupt"; the hardware
@@ -33,6 +37,18 @@ enum {
     STAT_IRQ = 1u << 6,
     STAT_BUSY = 1u << 10,
     FIFO_SIZE = 32,
+    /**
+     * @brief Cycles per halfword the transfer engine moves between its
+     * FIFO and sound RAM.
+     *
+     * inferred: not a console measurement. The ps1-tests spu/memory-transfer
+     * test passes on a console with a 1 KiB SyncMode 1 DMA write taking
+     * between 1638 and 18022 cycles (its pass window; the log prints only
+     * "pass"); psx-spx's 4 cycles per word would take 1056 and fail it.
+     * 16 per halfword gives 7680, inside the window. A console run that
+     * prints the cycle count would settle it (GAPS.md).
+     */
+    XFER_CYCLES = 16,
 };
 
 static uint16_t reg(const ps1_spu *s, uint32_t off) { return s->regs[off >> 1]; }
@@ -57,53 +73,126 @@ static void touch(rl_ps1 *m, uint32_t a)
     }
 }
 
-static void ram_put(rl_ps1 *m, uint16_t v)
+static uint32_t mode_of(const ps1_spu *s) { return (s->statx >> 4) & 3u; }
+
+/** @brief Whether the transfer engine has a halfword to move: the FIFO to RAM in a write mode, RAM to the FIFO in DMA-read mode. */
+static bool moving(const ps1_spu *s)
+{
+    uint32_t mode = mode_of(s);
+    return ((mode == 1 || mode == 2) && s->nfifo) || (mode == 3 && s->nfifo < FIFO_SIZE);
+}
+
+/** @brief Moves one halfword between the FIFO and sound RAM at the current transfer address. */
+static void move_one(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
     uint32_t a = s->addr & (RL_PS1_SPU_RAM - 2u);
-    s->ram[a] = (uint8_t)v;
-    s->ram[a + 1] = (uint8_t)(v >> 8);
+    if (mode_of(s) == 3) {
+        s->fifo[(s->fhead + s->nfifo) % FIFO_SIZE] = (uint16_t)(s->ram[a] | s->ram[a + 1] << 8);
+        s->nfifo++;
+    } else {
+        uint16_t v = s->fifo[s->fhead];
+        s->fhead = (s->fhead + 1u) % FIFO_SIZE;
+        s->nfifo--;
+        s->ram[a] = (uint8_t)v;
+        s->ram[a + 1] = (uint8_t)(v >> 8);
+    }
     touch(m, a);
     s->addr = (a + 2u) & (RL_PS1_SPU_RAM - 1u);
 }
 
-static uint16_t ram_get(rl_ps1 *m)
+/** @brief The DMA request: in DMA-write mode the FIFO is empty, in DMA-read mode it is full. */
+static bool dreq(const ps1_spu *s)
 {
-    ps1_spu *s = &m->spu;
-    uint32_t a = s->addr & (RL_PS1_SPU_RAM - 2u);
-    uint16_t v = (uint16_t)(s->ram[a] | s->ram[a + 1] << 8);
-    touch(m, a);
-    s->addr = (a + 2u) & (RL_PS1_SPU_RAM - 1u);
-    return v;
+    uint32_t mode = mode_of(s);
+    return (mode == 2 && s->nfifo == 0) || (mode == 3 && s->nfifo == FIFO_SIZE);
 }
 
-/** @brief One 44100 Hz step: ATTR's low bits reach STATX, a manual write empties the FIFO. */
+/**
+ * @brief Runs the transfer engine up to cycle until: one halfword per
+ * XFER_CYCLES while it has one to move; idle time is not saved up. Raises
+ * the DMA request when it goes up. When the request is up and a DMA
+ * transfer is waiting on it but did not move its block yet (it is in the
+ * middle of one), the engine stops at the request's cycle, so the block
+ * moves then and not at the CPU's later cycle.
+ */
+static void xfer_run(rl_ps1 *m, uint64_t until)
+{
+    ps1_spu *s = &m->spu;
+    for (;;) {
+        while (moving(s) && s->xfer_at + XFER_CYCLES <= until) {
+            s->xfer_at += XFER_CYCLES;
+            move_one(m);
+        }
+        bool r = dreq(s);
+        if (r && !s->dreq) {
+            s->dreq = true;
+            ps1_dma_request(m, 4);
+            s->dreq = dreq(s);
+            if (moving(s) && s->xfer_at + XFER_CYCLES <= until)
+                continue;
+        }
+        s->dreq = dreq(s);
+        if (s->dreq && ps1_dma_waiting(m, 4))
+            break;
+        if (!moving(s) && s->xfer_at < until)
+            s->xfer_at = until;
+        break;
+    }
+}
+
 static void post(rl_ps1 *m);
 
+/** @brief One 44100 Hz step: ATTR's low bits reach STATX. */
 static void step(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
     uint16_t attr = reg(s, REG_ATTR);
+    uint32_t before = mode_of(s);
     s->statx = (uint16_t)((s->statx & ~0x3Fu) | (attr & 0x3Fu));
-    uint32_t mode = (s->statx >> 4) & 3u;
-    s->statx = (uint16_t)((s->statx & ~(0x7u << 7)) | ((attr & 0x20u) ? 1u << 7 : 0) | (mode == 2 ? 1u << 8 : 0) | (mode == 3 ? 1u << 9 : 0));
-    if (mode == 1 && s->nfifo) {
-        for (uint32_t i = 0; i < s->nfifo; i++)
-            ram_put(m, s->fifo[i]);
+    if (mode_of(s) != before && (before == 3 || mode_of(s) == 3)) {
         s->nfifo = 0;
+        s->fhead = 0;
     }
-    s->statx = (uint16_t)((s->statx & ~STAT_BUSY) | (s->nfifo && mode == 1 ? STAT_BUSY : 0));
 }
 
-/** @brief Takes the steps due up to the current cycle. */
+/** @brief STATX's request and busy bits from the engine's state. */
+static uint16_t statx(const ps1_spu *s)
+{
+    uint32_t mode = mode_of(s);
+    uint16_t v = (uint16_t)(s->statx & ~(0xFu << 7));
+    if (s->regs[REG_ATTR >> 1] & 0x20u)
+        v |= 1u << 7;
+    if (mode == 2 && dreq(s))
+        v |= 1u << 8;
+    if (mode == 3 && dreq(s))
+        v |= 1u << 9;
+    if (moving(s) && mode != 3)
+        v |= STAT_BUSY;
+    return v;
+}
+
+/**
+ * @brief Brings the SPU up to the current cycle: each step at its cycle,
+ * the transfer engine between them. A DMA block the engine requests on the
+ * way moves at the engine's cycle; its port calls come back here and must
+ * not move the engine to the CPU's cycle, so a sync inside a sync does
+ * nothing.
+ */
 static void spu_sync(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
-    uint64_t due = ps1_now(m) / STEP_CYCLES;
-    while (s->steps < due) {
+    if (s->syncing)
+        return;
+    s->syncing = true;
+    uint64_t now = ps1_now(m);
+    while ((s->steps + 1u) * STEP_CYCLES <= now) {
         s->steps++;
+        xfer_run(m, s->steps * STEP_CYCLES);
         step(m);
     }
+    xfer_run(m, now);
+    s->syncing = false;
     post(m);
 }
 
@@ -115,23 +204,42 @@ static void fire(rl_sched *sched, rl_event *e, uint64_t when)
 }
 
 /**
- * @brief Posts a scheduler event at the next step when a step has work to
- * do (ATTR's low bits not yet in STATX, or FIFO data in manual-write
- * mode), so its effects (IRQ9 above all) come at their cycle even when the
- * program does not touch the SPU. Without a scheduler, steps run only on
- * access.
+ * @brief Posts a scheduler event at the next cycle something happens
+ * without a CPU access: a step with ATTR bits to apply, the transfer
+ * engine's halfword at the IRQ address, or the DMA request going up. So
+ * IRQ9 and the request come at their cycle. Without a scheduler they come
+ * at the next access.
  */
 static void post(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
-    if (!m->s)
+    if (!m->s || s->syncing)
         return;
-    bool pending = (s->statx & 0x3Fu) != (reg(s, REG_ATTR) & 0x3Fu) || (s->nfifo && ((reg(s, REG_ATTR) >> 4) & 3u) == 1);
-    if (!pending || rl_event_queued(&s->event))
+    uint64_t when = UINT64_MAX;
+    if ((s->statx & 0x3Fu) != (reg(s, REG_ATTR) & 0x3Fu))
+        when = (s->steps + 1u) * STEP_CYCLES;
+    if (moving(s)) {
+        uint32_t mode = mode_of(s);
+        uint32_t left = mode == 3 ? FIFO_SIZE - s->nfifo : s->nfifo;
+        uint64_t end = s->xfer_at + (uint64_t)left * XFER_CYCLES;
+        uint16_t attr = reg(s, REG_ATTR);
+        if ((attr & ATTR_ENABLE) && (attr & ATTR_IRQ) && !(s->statx & STAT_IRQ))
+            for (uint32_t i = 0; i < left; i++)
+                if ((((s->addr + 2u * i) & (RL_PS1_SPU_RAM - 2u)) & ~7u) == (uint32_t)reg(s, REG_IRQA) * 8u) {
+                    end = s->xfer_at + (uint64_t)(i + 1u) * XFER_CYCLES;
+                    break;
+                }
+        if (end < when)
+            when = end;
+    }
+    if (when == UINT64_MAX) {
+        if (rl_event_queued(&s->event))
+            rl_sched_cancel(m->s, &s->event);
         return;
+    }
     s->event.fire = fire;
     s->event.opaque = m;
-    rl_sched_post(m->s, &s->event, (s->steps + 1u) * STEP_CYCLES);
+    rl_sched_post(m->s, &s->event, when);
 }
 
 void ps1_spu_reset(rl_ps1 *m)
@@ -141,6 +249,7 @@ void ps1_spu_reset(rl_ps1 *m)
         rl_sched_cancel(m->s, &s->event);
     memset(s, 0, sizeof *s);
     s->steps = ps1_now(m) / STEP_CYCLES;
+    s->xfer_at = ps1_now(m);
 }
 
 uint16_t ps1_spu_read16(rl_ps1 *m, uint32_t paddr)
@@ -150,7 +259,7 @@ uint16_t ps1_spu_read16(rl_ps1 *m, uint32_t paddr)
     uint32_t off = (paddr - RL_PS1_SPU_BASE) & 0x3FEu;
     switch (off) {
     case REG_STATX:
-        return s->statx;
+        return statx(s);
     default:
         return reg(s, off);
     }
@@ -169,10 +278,10 @@ static void spu_write(rl_ps1 *m, uint32_t paddr, uint16_t v)
         s->addr = ((uint32_t)v * 8u) & (RL_PS1_SPU_RAM - 1u);
         return;
     case REG_FIFO:
-        if (s->nfifo < FIFO_SIZE)
-            s->fifo[s->nfifo++] = v;
-        if (((s->statx >> 4) & 3u) == 1)
-            s->statx |= STAT_BUSY;
+        if (s->nfifo < FIFO_SIZE) {
+            s->fifo[(s->fhead + s->nfifo) % FIFO_SIZE] = v;
+            s->nfifo++;
+        }
         return;
     case REG_ATTR:
         s->regs[off >> 1] = v;
@@ -195,22 +304,44 @@ void ps1_spu_write16(rl_ps1 *m, uint32_t paddr, uint16_t v)
 static void port_write(void *user, uint32_t w)
 {
     rl_ps1 *m = user;
+    ps1_spu *s = &m->spu;
     spu_sync(m);
-    ram_put(m, (uint16_t)w);
-    ram_put(m, (uint16_t)(w >> 16));
+    for (uint32_t i = 0; i < 2; i++)
+        if (s->nfifo < FIFO_SIZE) {
+            s->fifo[(s->fhead + s->nfifo) % FIFO_SIZE] = (uint16_t)(w >> (16u * i));
+            s->nfifo++;
+        }
+    s->dreq = dreq(s);
+    post(m);
 }
 
 static uint32_t port_read(void *user)
 {
     rl_ps1 *m = user;
+    ps1_spu *s = &m->spu;
     spu_sync(m);
-    uint32_t lo = ram_get(m);
-    return lo | (uint32_t)ram_get(m) << 16;
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < 2; i++)
+        if (s->nfifo) {
+            w |= (uint32_t)s->fifo[s->fhead] << (16u * i);
+            s->fhead = (s->fhead + 1u) % FIFO_SIZE;
+            s->nfifo--;
+        }
+    s->dreq = dreq(s);
+    post(m);
+    return w;
+}
+
+static bool port_ready(void *user)
+{
+    rl_ps1 *m = user;
+    spu_sync(m);
+    return dreq(&m->spu);
 }
 
 void ps1_spu_attach(rl_ps1 *m)
 {
-    rl_ps1_dma_port p = {port_write, port_read, m};
+    rl_ps1_dma_port p = {port_write, port_read, m, port_ready};
     rl_ps1_set_dma_port(m, 4, &p);
 }
 
