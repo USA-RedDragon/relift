@@ -1,0 +1,12 @@
+breakpoint set -n addClassTableEntry -s libobjc.A.dylib
+process launch -- a b
+register read x0
+image lookup -a $pc
+memory read -s8 -fx -c2 $x0
+breakpoint delete -f
+breakpoint set -a $pc+0x4c
+continue
+register read x19 x8 x25
+memory read -s8 -fx -c1 $x19
+continue
+quit
