@@ -115,8 +115,13 @@ static win_thread *new_thread(void)
     return w;
 }
 
+uint32_t rl_win_err_take(void) { return (uint32_t)GetLastError(); }
+
+void rl_win_err_give(uint32_t e) { SetLastError((DWORD)e); }
+
 win_thread *rl_win_attach(rl_win_desc *desc)
 {
+    uint32_t err = rl_win_err_take();
     AcquireSRWLockExclusive(&g_lock);
     if (!g_started) {
         start_runtime(desc);
@@ -125,7 +130,10 @@ win_thread *rl_win_attach(rl_win_desc *desc)
     add_module(desc);
     ReleaseSRWLockExclusive(&g_lock);
     win_thread *w = rl_win_self();
-    return w ? w : new_thread();
+    if (!w)
+        w = new_thread();
+    rl_win_err_give(err);
+    return w;
 }
 
 win_thread *rl_win_self(void)
@@ -223,7 +231,9 @@ void rl_win_run(win_thread *w, uint64_t fn)
 
 rl_ctx *rl_win_rev_run(win_thread *w, uint64_t fn)
 {
+    uint32_t err = rl_win_err_take();
     __atomic_add_fetch(&rl_win_stat_callbacks, 1, __ATOMIC_RELAXED);
+    rl_win_err_give(err);
     rl_win_run(w, fn);
     return w->c;
 }

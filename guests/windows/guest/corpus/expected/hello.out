@@ -5,4 +5,6 @@ argv[2] two words
 argv[3] 3
 RELIFT_CORPUS yes
 42-x-beef 9
+missing variable: 0, last error 203
+last error kept across calls: 1234
 exit 3

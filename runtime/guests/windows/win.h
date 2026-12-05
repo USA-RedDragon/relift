@@ -196,6 +196,8 @@ extern uint64_t rl_win_slab_targets[];
 #define RL_WIN_SLAB 1024u
 /** @brief The bytes of one spare stub. */
 #define RL_WIN_SLAB_BYTES 32u
+/** @brief The bytes between an image's reverse stubs (guests/windows/guest/src/table.rs STUB_BYTES). */
+#define RL_WIN_STUB_BYTES 32u
 
 /** @brief Called by rl_win_rev when the thread has no thread object or the image desc is not registered. */
 win_thread *rl_win_attach(rl_win_desc *desc);
@@ -205,7 +207,20 @@ rl_ctx *rl_win_rev_run(win_thread *w, uint64_t fn);
 _Noreturn void rl_win_land_c(win_thread *w);
 
 /** @brief The miss hook: calls into system code, and images not registered yet. */
+/**
+ * @brief The guest's last error (the TEB's LastErrorValue) is the guest's: runtime work between guest instructions
+ * must leave it as guest or system code set it. Every entry from guest or system code into the runtime takes it with
+ * rl_win_err_take() first and gives it back with rl_win_err_give() just before control goes on to guest code or to a
+ * forwarded system function; in between, the runtime's own Win32 calls (TlsGetValue, VirtualQuery, locks, the log)
+ * may change it freely. The entries: rl_win_miss, call_host and getproc_host (calls.c), the safety net, and
+ * rl_win_attach (a callback's first entry on a thread), rl_win_rev_run (every callback).
+ */
+uint32_t rl_win_err_take(void);
+/** @brief Gives back the last error rl_win_err_take took. */
+void rl_win_err_give(uint32_t e);
 rl_fn rl_win_miss(rl_ctx *c, uint64_t target);
+/** @brief The guest function of reverse stub a (an image's own or a spare one), or 0 when a is no stub. */
+uint64_t rl_win_stub_guest(uint64_t a);
 /** @brief The calls layer's start: the vectored handler. */
 int rl_win_calls_init(void);
 /** @brief Reads an image's import slots into the host address map. */
