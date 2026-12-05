@@ -575,6 +575,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     case X64_poll: id = NR_poll_ms; break;
     case X64_ppoll: id = NR_ppoll; break;
+    case X64_pselect6: id = NR_pselect6; break;
+    case X64_getitimer: id = NR_getitimer; break;
+    case X64_setitimer: id = NR_setitimer; break;
     case X64_brk: id = NR_brk; break;
     case X64_mmap: id = NR_mmap; break;
     case X64_munmap: id = NR_munmap; break;

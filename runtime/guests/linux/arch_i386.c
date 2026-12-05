@@ -753,6 +753,13 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_ppoll;
         break;
     case I386_ppoll_time64: id = NR_ppoll; break;
+    case I386_pselect6:
+        lx_ts32 = true;
+        id = NR_pselect6;
+        break;
+    case I386_pselect6_time64: id = NR_pselect6; break;
+    case I386_getitimer: id = NR_getitimer; break;
+    case I386_setitimer: id = NR_setitimer; break;
     case I386_brk: id = NR_brk; break;
     case I386_munmap: id = NR_munmap; break;
     case I386_mprotect: id = NR_mprotect; break;

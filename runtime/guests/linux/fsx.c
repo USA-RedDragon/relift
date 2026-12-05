@@ -4,6 +4,8 @@
  * fchownat), extended attributes, sendfile and pselect6. Paths resolve
  * under the guest root as in fs.c.
  */
+#include "arch.h"
+#include "compat.h"
 #include "hostio.h"
 #include "linux_priv.h"
 
@@ -218,17 +220,20 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int n = (int)a[0];
     if (n < 0 || n > LX_MAX_FDS)
         return -L_EINVAL;
-    size_t words = ((size_t)n + 63) / 64;
+    /* fd_set is an array of the guest's `long`: the kernel reads and writes
+     * whole longs, 4 bytes each on i386, so a 64-bit word count would touch
+     * 4 bytes past the guest's set. */
+    size_t lw = lx_arch_word, bytes = ((size_t)n + 8 * lw - 1) / (8 * lw) * lw;
     uint64_t in[3][LX_MAX_FDS / 64], out[3][LX_MAX_FDS / 64];
     memset(in, 0, sizeof in);
     memset(out, 0, sizeof out);
     for (int s = 0; s < 3; s++)
-        if (a[1 + s] && words && !lx_get(in[s], a[1 + s], words * 8))
+        if (a[1 + s] && bytes && !lx_get(in[s], a[1 + s], bytes))
             return -L_EFAULT;
     int64_t timeout = -1;
     if (a[4]) {
         l_timespec ts;
-        if (!lx_get(&ts, a[4], sizeof ts))
+        if (!lx_get_timespec(a[4], &ts))
             return -L_EFAULT;
         if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
             return -L_EINVAL;
@@ -274,7 +279,7 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_ERESTARTNOHAND;
     }
     for (int s = 0; s < 3; s++)
-        if (a[1 + s] && words && !lx_put(a[1 + s], out[s], words * 8))
+        if (a[1 + s] && bytes && !lx_put(a[1 + s], out[s], bytes))
             return -L_EFAULT;
     return ready;
 }

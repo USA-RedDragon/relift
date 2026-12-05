@@ -453,3 +453,47 @@ TEST(the_vdso_is_an_elf_image_whose_clock_calls_enter_the_layer_with_syscall)
     }
     CHECK_EQ(vdso_symbol(VDSO, "__vdso_nothing"), 0);
 }
+
+TEST(the_interval_timer_calls_take_four_8_byte_longs)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    /* struct itimerval: interval (sec, usec), then value (sec, usec). */
+    wr64(0x401000, 0);
+    wr64(0x401008, 250000);
+    wr64(0x401010, 30);
+    wr64(0x401018, 0);
+    memset(at(0x401100), 0xee, 40);
+    CHECK_EQ(sys(c, X64_setitimer, 0, 0x401000, 0x401100, 0, 0, 0), 0);
+    CHECK_EQ(rd64(0x401100), 0);
+    CHECK_EQ(rd64(0x401118), 0);
+    CHECK_EQ(rd64(0x401120), 0xeeeeeeeeeeeeeeeeull);
+    CHECK_EQ(sys(c, X64_getitimer, 0, 0x401200, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd64(0x401200), 0);
+    CHECK_EQ(rd64(0x401208), 250000);
+    CHECK(rd64(0x401210) == 29 || rd64(0x401210) == 30);
+    CHECK(rd64(0x401218) < 1000000);
+    memset(at(0x401000), 0, 32);
+    CHECK_EQ(sys(c, X64_setitimer, 0, 0x401000, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_getitimer, 3, 0x401200, 0, 0, 0, 0), -L_EINVAL);
+}
+
+TEST(pselect6_takes_8_byte_fd_set_words_and_a_16_byte_timespec)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, X64_pipe, 0x401000, 0, 0, 0, 0, 0), 0);
+    uint64_t fd = rd32(0x401000), wfd = rd32(0x401004);
+    CHECK(fd < 64);
+    wr64(0x401100, 1ull << fd);
+    wr64(0x401200, 0);
+    wr64(0x401208, 1000000);
+    CHECK_EQ(sys(c, X64_pselect6, fd + 1, 0x401100, 0, 0, 0x401200, 0), 0);
+    CHECK_EQ(rd64(0x401100), 0);
+    put_str(0x401300, "x");
+    CHECK_EQ(sys(c, X64_write, wfd, 0x401300, 1, 0, 0, 0), 1);
+    wr64(0x401100, 1ull << fd);
+    wr64(0x401208, 0);
+    CHECK_EQ(sys(c, X64_pselect6, fd + 1, 0x401100, 0, 0, 0x401200, 0), 1);
+    CHECK_EQ(rd64(0x401100), 1ull << fd);
+}

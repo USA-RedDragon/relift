@@ -12,6 +12,7 @@
  * thread it lands on returns EINTR, or restarts after a handler with
  * SA_RESTART, as the call's own rules say.
  */
+#include "compat.h"
 #include "hostio.h"
 #include "linux_priv.h"
 
@@ -140,7 +141,7 @@ static int64_t sys_getitimer(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     lx_mutex_lock(&g_lock);
     get_locked((int)a[0], v);
     lx_mutex_unlock(&g_lock);
-    return lx_put(a[1], v, sizeof v) ? 0 : -L_EFAULT;
+    return lx_put_longs(a[1], v, 4) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_setitimer(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -151,7 +152,7 @@ static int64_t sys_setitimer(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     int which = (int)a[0];
     int64_t nv[4] = { 0, 0, 0, 0 };
-    if (a[1] && !lx_get(nv, a[1], sizeof nv))
+    if (a[1] && !lx_get_longs(a[1], nv, 4))
         return -L_EFAULT;
     if (nv[0] < 0 || nv[1] < 0 || nv[1] >= 1000000 || nv[2] < 0 || nv[3] < 0 || nv[3] >= 1000000)
         return -L_EINVAL;
@@ -164,7 +165,7 @@ static int64_t sys_setitimer(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     t->due = value ? clock_of(which) + value : 0;
     lx_mutex_unlock(&g_lock);
     lx_helper_kick();
-    if (a[2] && !lx_put(a[2], old, sizeof old))
+    if (a[2] && !lx_put_longs(a[2], old, 4))
         return -L_EFAULT;
     return 0;
 }
