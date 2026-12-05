@@ -397,9 +397,13 @@ jobs:
           echo "RELIFT_VK_REQUIRE=1" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
-      - name: Install clang, lld, LLVM's tools and gdb for e2e_diff and the NDS timing test
+      - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
+        if: matrix.part == 'tools' || matrix.part == 'rest' || matrix.part == 'slow'
+        run: scripts/ci/apt-install.sh clang lld llvm python3
+
+      - name: Install gdb for e2e_diff
         if: matrix.part == 'tools'
-        run: scripts/ci/apt-install.sh clang lld llvm gdb python3
+        run: scripts/ci/apt-install.sh gdb
 
       - name: Fail every test that cannot run instead of skipping it
         if: matrix.part == 'tools' || matrix.part == 'rest'
