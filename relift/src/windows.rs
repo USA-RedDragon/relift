@@ -196,6 +196,49 @@ fn zig() -> Result<PathBuf, BoxError> {
 
 /// Writes a ninja file compiling `compile` (C and assembly, each with its
 /// flags) and linking the objects with `link` into `exe`, then runs it.
+/// The build of one image: a compile per source into `dir/obj`, then one
+/// link, through the build every guest shares (`relift-build`), so the link
+/// reads its objects from a response file and a failure reports the end of
+/// the tool's output.
+fn plan(
+    dir: &Path,
+    zig: &Path,
+    compile: &[(PathBuf, Vec<String>)],
+    link: &[String],
+    exe: &Path,
+) -> relift_build::Plan {
+    let compiles = compile
+        .iter()
+        .enumerate()
+        .map(|(i, (src, flags))| {
+            let stem = src
+                .file_name()
+                .map_or("x".into(), |s| s.to_string_lossy().into_owned());
+            relift_build::Compile {
+                src: src.clone(),
+                obj: dir.join("obj").join(format!("{i:05}-{stem}.o")),
+                flags: flags.clone(),
+                pool: None,
+                stage: 0,
+            }
+        })
+        .collect();
+    relift_build::Plan {
+        cc: vec![
+            zig.display().to_string(),
+            "cc".into(),
+            "-target".into(),
+            TARGET.into(),
+        ],
+        asm: None,
+        compiles,
+        output: exe.to_path_buf(),
+        link_flags: link.to_vec(),
+        pools: Vec::new(),
+        root: None,
+    }
+}
+
 fn ninja(
     dir: &Path,
     zig: &Path,
@@ -203,73 +246,11 @@ fn ninja(
     link: &[String],
     exe: &Path,
 ) -> Result<(), BoxError> {
-    let q = |p: &Path| {
-        p.display()
-            .to_string()
-            .replace(' ', "$ ")
-            .replace(':', "$:")
-    };
-    let mut n = String::new();
-    let _ = writeln!(
-        n,
-        "rule cc\n  command = {} cc -target {TARGET} $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n",
-        zig.display()
-    );
-    let _ = writeln!(
-        n,
-        "rule link\n  command = {} cc -target {TARGET} $in $flags -o $out\n",
-        zig.display()
-    );
-    let mut objs = Vec::new();
-    for (i, (src, flags)) in compile.iter().enumerate() {
-        let stem = src
-            .file_name()
-            .map_or("x".into(), |s| s.to_string_lossy().into_owned());
-        let obj = dir.join("obj").join(format!("{i:05}-{stem}.o"));
-        let _ = writeln!(
-            n,
-            "build {}: cc {}\n  flags = {}",
-            q(&obj),
-            q(src),
-            flags.join(" ")
-        );
-        objs.push(q(&obj));
-    }
-    let _ = writeln!(
-        n,
-        "build {}: link {}\n  flags = {}",
-        q(exe),
-        objs.join(" "),
-        link.join(" ")
-    );
-    std::fs::create_dir_all(dir.join("obj"))?;
-    relift_cache::write_if_changed(&dir.join("build.ninja"), n.as_bytes())?;
-    let out = relift_proc::command("ninja")
-        .arg("-C")
-        .arg(dir)
-        .arg("-j")
-        .arg(relift_proc::workers::jobs().to_string())
-        .arg("--quiet")
-        .output()
-        .map_err(|e| format!("ninja: {e}"))?;
-    if !out.status.success() {
-        let log = dir.join("build.log");
-        let text = String::from_utf8_lossy(&out.stdout).into_owned()
-            + &String::from_utf8_lossy(&out.stderr);
-        relift_cache::write_if_changed(&log, text.as_bytes())?;
-        let errors: Vec<&str> = text
-            .lines()
-            .filter(|l| l.contains("error"))
-            .take(20)
-            .collect();
-        return Err(format!(
-            "the Windows build failed; the whole log is {}:\n{}",
-            log.display(),
-            errors.join("\n")
-        )
-        .into());
-    }
-    Ok(())
+    let p = plan(dir, zig, compile, link, exe);
+    let tool = relift_build::find_tool("ninja");
+    let jobs = u32::try_from(relift_proc::workers::jobs()).unwrap_or(u32::MAX);
+    relift_build::build(&p, dir, tool.as_deref(), jobs)
+        .map_err(|e| format!("the Windows build of {} failed: {e}", exe.display()).into())
 }
 
 /// Compiler flags of the runtime and of lifted code.
@@ -637,6 +618,36 @@ mod tests {
     /// Every `rl_x86_*` function the x86-64 header declares, and every
     /// function the core runtime's start-up path calls, is defined in a
     /// file of the Windows runtime DLL.
+    /// The link takes its objects from a response file, never the command
+    /// line: Unity's Mono is 3524 objects, a 419 KB link line that the
+    /// kernel refuses to spawn. The compile lines keep their earlier text, so
+    /// objects built before stay built.
+    #[test]
+    fn the_link_reads_its_objects_from_a_response_file() {
+        let dir = Path::new("/b");
+        let flags = vec!["-std=c11".to_string(), "-O2".into(), "-I/r/include".into()];
+        let srcs: Vec<(PathBuf, Vec<String>)> = (0..4000)
+            .map(|i| (PathBuf::from(format!("/c/shard{i:05}.c")), flags.clone()))
+            .collect();
+        let p = plan(dir, Path::new("/zig"), &srcs, &[], Path::new("/b/x.dll"));
+        let t = relift_build::ninja_file(&p, dir);
+        assert!(
+            t.contains("rule link\n  command = $cc @$out.rsp -o $out $libs\n  rspfile = $out.rsp\n  rspfile_content = $in\n"),
+            "{}",
+            &t[..t.len().min(800)]
+        );
+        assert!(
+            t.contains("cc = /zig cc -target x86_64-windows-gnu\n"),
+            "{}",
+            &t[..t.len().min(400)]
+        );
+        assert!(t.contains("command = $cc $flags -MD -MF $out.d -c $in -o $out\n"));
+        assert!(t.contains(
+            "build /b/obj/00000-shard00000.c.o: cc /c/shard00000.c\n  flags = -std=c11 -O2 -I/r/include\n"
+        ));
+        assert!(t.contains("build /b/x.dll: link /b/obj/00000-shard00000.c.o"));
+    }
+
     #[test]
     fn windows_runtime_defines_what_lifted_code_and_the_core_call() {
         let root = runtime_root();
