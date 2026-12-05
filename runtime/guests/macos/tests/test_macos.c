@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <string.h>
 #include <time.h>
 
 enum {
@@ -149,4 +150,34 @@ TEST(brk_outside_the_range_is_left_to_the_stop_report)
             CHECK_EQ(mac_brk(NULL, NULL, imm), -1);
     CHECK_EQ(mac_brk(NULL, NULL, 0xAFFF), -1);
     CHECK_EQ(mac_brk(NULL, NULL, 0xC000), -1);
+}
+
+TEST(boottime_is_the_hosts_and_usrstack_is_this_process)
+{
+    uint8_t v[16];
+    uint32_t n = 0;
+    CHECK(mac_live_sysctl("kern.boottime", v, &n));
+    CHECK_EQ(n, 16u);
+    int64_t sec;
+    int32_t usec;
+    memcpy(&sec, v, 8);
+    memcpy(&usec, v + 8, 4);
+    struct timespec now, up;
+    clock_gettime(CLOCK_REALTIME, &now);
+    clock_gettime(CLOCK_BOOTTIME, &up);
+    int64_t want = now.tv_sec - up.tv_sec;
+    CHECK(sec >= want - 1 && sec <= want + 1);
+    CHECK(usec >= 0 && usec < 1000000);
+    CHECK(sec < now.tv_sec);
+    uint8_t w[16];
+    CHECK(mac_live_sysctl("kern.boottime", w, &n));
+    int64_t sec2;
+    memcpy(&sec2, w, 8);
+    CHECK(sec2 >= sec - 1 && sec2 <= sec + 1);
+    CHECK(mac_live_sysctl("kern.usrstack64", v, &n));
+    CHECK_EQ(n, 8u);
+    uint64_t top;
+    memcpy(&top, v, 8);
+    CHECK_EQ(top, MAC_STACK_TOP);
+    CHECK(!mac_live_sysctl("hw.memsize", v, &n));
 }

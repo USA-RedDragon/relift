@@ -342,13 +342,64 @@ bool mac_cpu_sysctl(const char *name, const void **v, uint32_t *size)
     return false;
 }
 
-/** @brief Copies out the value of the table row s, or the CPU profile's when s describes the CPU. */
-static int sysctl_row_out(const mac_sysctl *s, uint64_t old, uint64_t oldlenp)
+/**
+ * @brief The sysctls that are live state rather than a fact of the Mac, computed now in the Mac's layout: kern.boottime
+ * (struct timeval: 64-bit seconds, 32-bit microseconds, 4 bytes of padding) from the host's wall clock less the time
+ * since it booted, and kern.usrstack64, this process's stack top. Writes the value to out (16 bytes) and its size.
+ */
+bool mac_live_sysctl(const char *name, uint8_t out[16], uint32_t *size)
+{
+    memset(out, 0, 16);
+    if (strcmp(name, "kern.boottime") == 0) {
+        struct timespec boot;
+#if defined(CLOCK_BOOTTIME)
+        clock_gettime(CLOCK_BOOTTIME, &boot);
+#else
+        clock_gettime(CLOCK_MONOTONIC, &boot);
+#endif
+        uint64_t up = (uint64_t)boot.tv_sec * 1000000000u + (uint64_t)boot.tv_nsec;
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        int64_t ns = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec - (int64_t)up;
+        int64_t sec = ns / 1000000000;
+        int32_t usec = (int32_t)(ns % 1000000000 / 1000);
+        memcpy(out, &sec, 8);
+        memcpy(out + 8, &usec, 4);
+        *size = 16;
+        return true;
+    }
+    if (strcmp(name, "kern.usrstack64") == 0) {
+        uint64_t top = MAC_STACK_TOP;
+        memcpy(out, &top, 8);
+        *size = 8;
+        return true;
+    }
+    return false;
+}
+
+/** @brief Copies out sysctl name's computed value (the CPU profile's or live state's); false when the table answers. */
+static bool computed_out(const char *name, uint64_t old, uint64_t oldlenp, int *err)
 {
     const void *v;
     uint32_t size;
-    if (mac_cpu_sysctl(s->name, &v, &size))
-        return sysctl_out(v, size, old, oldlenp);
+    uint8_t buf[16];
+    if (mac_cpu_sysctl(name, &v, &size)) {
+        *err = sysctl_out(v, size, old, oldlenp);
+        return true;
+    }
+    if (mac_live_sysctl(name, buf, &size)) {
+        *err = sysctl_out(buf, size, old, oldlenp);
+        return true;
+    }
+    return false;
+}
+
+/** @brief Copies out the value of the table row s, or the computed one when s is the CPU profile's or live state. */
+static int sysctl_row_out(const mac_sysctl *s, uint64_t old, uint64_t oldlenp)
+{
+    int err;
+    if (computed_out(s->name, old, oldlenp, &err))
+        return err;
     return sysctl_out(s->value, s->size, old, oldlenp);
 }
 
@@ -394,10 +445,9 @@ static int do_sysctlbyname(uint64_t name_at, uint64_t name_len, uint64_t old, ui
         return D_ENOENT;
     rl_vm_kernel_read(&mac.vm, name, name_at, name_len);
     name[name_len] = 0;
-    const void *v;
-    uint32_t size;
-    if (mac_cpu_sysctl(name, &v, &size))
-        return sysctl_out(v, size, old, oldlenp);
+    int err;
+    if (computed_out(name, old, oldlenp, &err))
+        return err;
     const mac_sysctl *s = sysctl_by_name(name);
     if (!s)
         return sysctl_unknown(name, NULL, 0);

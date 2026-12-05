@@ -168,6 +168,12 @@ int mac_brk(rl_ctx *c, uint8_t *mem, uint32_t imm);
  */
 uint64_t mac_map_anon(uint64_t at, uint64_t size, uint64_t mask, int anywhere, uint32_t prot);
 
+/**
+ * @brief A sysctl that is live state, computed now in the Mac's layout (kern.boottime, kern.usrstack64): its bytes in
+ * out and its size; false for any other name (bsd.c).
+ */
+bool mac_live_sysctl(const char *name, uint8_t out[16], uint32_t *size);
+
 /** @brief Fills the commpage. */
 void mac_commpage(void);
 
