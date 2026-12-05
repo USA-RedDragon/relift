@@ -1,6 +1,6 @@
 /*
  * The end-to-end harness of the PS1 tests: loads the PS-EXE named by argv[1]
- * into the machine, registers the lifted unit, runs it until it stores the
+ * into the machine, inserts the disc whose cue sheet argv[2] names if given, registers the lifted unit, runs it until it stores the
  * marker 0xC0FFEE to 0x1F801008, then prints the three words it stored at
  * 0x1F801000, 0x1F801004 and 0x1F801008 (the memory control registers hold
  * what the program writes there).
@@ -45,6 +45,16 @@ int main(int argc, char **argv)
     rl_ps1_exe x;
     if (!m || !rl_ps1_load_exe(m, bytes, len, &x))
         return 5;
+    rl_ps1_disc *disc = NULL;
+    if (argc > 2) {
+        char err[256];
+        disc = rl_ps1_disc_open_cue(argv[2], err, sizeof err);
+        if (!disc) {
+            fprintf(stderr, "%s\n", err);
+            return 7;
+        }
+    }
+    rl_ps1_set_disc(m, disc);
     g_m = m;
     rl_at_process_exit(report);
     rl_ps1_run r;
@@ -57,5 +67,6 @@ int main(int argc, char **argv)
     report();
     rl_ps1_run_free(&r);
     rl_ps1_destroy(m);
+    rl_ps1_disc_close(disc);
     return 0;
 }

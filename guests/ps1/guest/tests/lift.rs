@@ -90,9 +90,67 @@ fn the_emitted_c_passes_clang_syntax_only() {
 /// interpreter.
 #[test]
 fn the_test_exe_runs_on_the_runtime_with_the_expected_results() {
-    let e = exe();
+    let text = run_on_runtime("t", None);
+    assert!(text.contains("run: 23 900 0xC0FFEE"), "{text}");
+}
+
+/// Writes a one-track Mode 2 disc of 30 sectors whose sector at position
+/// p holds data bytes `(p + i) & 0xFF`, and its cue sheet; returns the
+/// sheet's path.
+fn test_disc(dir: &std::path::Path) -> PathBuf {
+    let bcd = |v: u32| ((v / 10) << 4 | v % 10) as u8;
+    let mut bin = Vec::new();
+    for i in 0..30u32 {
+        let pos = 150 + i;
+        let mut s = vec![0u8; 2352];
+        s[1..11].fill(0xFF);
+        s[12] = bcd(pos / 4500);
+        s[13] = bcd(pos / 75 % 60);
+        s[14] = bcd(pos % 75);
+        s[15] = 2;
+        s[18] = 8;
+        s[22] = 8;
+        for (j, b) in s[24..24 + 0x800].iter_mut().enumerate() {
+            *b = (pos as usize + j) as u8;
+        }
+        bin.extend_from_slice(&s);
+    }
+    std::fs::write(dir.join("d.bin"), bin).expect("writes the bin");
+    let cue = dir.join("d.cue");
+    std::fs::write(
+        &cue,
+        "FILE \"d.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n",
+    )
+    .expect("writes the cue");
+    cue
+}
+
+/// The clang-built cd.exe on the runtime with the test disc: Setloc
+/// 00:02:05, ReadN, the first sector's 2048 bytes read from RDDATA, Pause;
+/// it reports the first data word (bytes 155 to 158), the bytes' sum
+/// (each value eight times: 261120) and the marker, through lifted code
+/// polling the CD-ROM controller's registers.
+#[test]
+fn the_cd_exe_reads_a_sector_on_the_runtime() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1cd");
+    std::fs::create_dir_all(&dir).expect("makes the dir");
+    let cue = test_disc(&dir);
+    let text = run_on_runtime("cd", Some(&cue));
+    assert!(text.contains("run: 2661129371 261120 0xC0FFEE"), "{text}");
+}
+
+/// Lifts `cpus/mips/tests/ps1exe/<name>.exe`, builds it with the runtime
+/// and the harness, runs it (with the disc whose cue sheet is given) and
+/// returns its stdout and stderr.
+fn run_on_runtime(name: &str, cue: Option<&std::path::Path>) -> String {
+    let exe_path = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../cpus/mips/tests/ps1exe"
+    ))
+    .join(format!("{name}.exe"));
+    let e = Exe::parse(&std::fs::read(&exe_path).expect("reads the exe")).expect("a PS-EXE");
     let l = lift(&e, true);
-    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1run");
+    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ps1run-{name}"));
     std::fs::create_dir_all(&tmp).expect("makes the dir");
     for f in &l.output.files {
         std::fs::write(tmp.join(&f.name), &f.text).expect("writes");
@@ -152,20 +210,15 @@ fn the_test_exe_runs_on_the_runtime_with_the_expected_results() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let exe_path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../cpus/mips/tests/ps1exe/t.exe"
-    );
-    let run = Command::new("timeout")
-        .arg("60")
-        .arg(&bin)
-        .arg(exe_path)
-        .output()
-        .expect("runs");
-    let text = String::from_utf8_lossy(&run.stdout);
-    assert!(
-        text.contains("run: 23 900 0xC0FFEE"),
-        "stdout {text} stderr {}",
-        String::from_utf8_lossy(&run.stderr)
-    );
+    let mut run = Command::new("timeout");
+    run.arg("120").arg(&bin).arg(&exe_path);
+    if let Some(c) = cue {
+        run.arg(c);
+    }
+    let out = run.output().expect("runs");
+    format!(
+        "stdout {} stderr {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
 }

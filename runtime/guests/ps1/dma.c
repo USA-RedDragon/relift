@@ -9,9 +9,8 @@
  * come, at the cycle the transfer ends (a scheduler event). The duration is
  * psx-spx's per-channel rate ("DMA Transfer Rates"): per 100h words, 110h
  * cycles for MDEC, GPU and OTC, 420h for the SPU, 1400h for PIO, and for the
- * CD-ROM 1800h with the BIOS's delay setting or 2800h with the one games
- * use (the DEV5 delay register's bit 8; psx-spx gives both values, which
- * register value picks which is inferred). Not modeled: the CPU running on
+ * CD-ROM 1800h or 2800h by the DEV5 delay register (inferred: see
+ * ps1_dma_cycles). Not modeled: the CPU running on
  * from its cache or scratchpad during a transfer, the GPU's pace in
  * SyncMode 1 (ps1-tests dma/chopping) and chopping.
  *
@@ -83,7 +82,16 @@ static void ram_put(rl_ps1 *m, uint32_t a, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
-/** @brief The cycles a transfer of n words takes on channel ch. */
+/**
+ * @brief The cycles a transfer of n words takes on channel ch (psx-spx "DMA
+ * Transfer Rates").
+ *
+ * inferred: psx-spx gives the CD-ROM 1800h cycles per 100h words with the
+ * BIOS's delay setting and 2800h with the one most games set; which DEV5
+ * delay register (1F801018h) value means which is not stated, so bit 8
+ * (set in 00020943h, which psx-spx shows the kernel writing before its
+ * sector DMA, clear in the BIOS default 00020843h) picks 2800h here.
+ */
 uint64_t ps1_dma_cycles(const rl_ps1 *m, uint32_t ch, uint64_t n)
 {
     static const uint32_t per256[7] = {0x110, 0x110, 0x110, 0x2800, 0x420, 0x1400, 0x110};

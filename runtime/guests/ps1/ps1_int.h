@@ -1,6 +1,6 @@
 /**
  * @file ps1_int.h
- * @brief The machine's state, shared by its files (mem.c, timers.c).
+ * @brief The machine's state, shared by its files (mem.c and the devices).
  */
 #ifndef RELIFT_PS1_INT_H
 #define RELIFT_PS1_INT_H
@@ -39,6 +39,60 @@ typedef struct ps1_gpu {
     uint32_t env[4];
 } ps1_gpu;
 
+/** @brief The drive's timed actions (ps1_cdrom.due). */
+enum { CD_ACK, CD_SECOND, CD_SEEKED, CD_SECTOR, RL_PS1_CD_ACTIONS };
+/** @brief Responses the controller can hold waiting for their interrupt. */
+#define RL_PS1_CD_QUEUE 8
+
+/** @brief A response waiting for its interrupt: INT type, bytes, and for INT1 the sector slot it offers. */
+typedef struct ps1_cd_response {
+    uint8_t type;
+    uint8_t len;
+    uint8_t sector;
+    uint8_t bytes[16];
+} ps1_cd_response;
+
+/** @brief The CD-ROM controller and drive. */
+typedef struct ps1_cdrom {
+    rl_ps1_disc *disc;
+    rl_event event;
+    uint64_t due[RL_PS1_CD_ACTIONS];
+    uint8_t index;
+    uint8_t cmd;
+    bool busy;
+    uint8_t param[16];
+    uint32_t nparam;
+    uint8_t result[16];
+    uint32_t result_len;
+    uint32_t result_pos;
+    uint32_t result_left;
+    uint8_t hintsts;
+    uint8_t hintmsk;
+    bool irq_line;
+    ps1_cd_response queue[RL_PS1_CD_QUEUE];
+    uint32_t nqueue;
+    uint8_t stat;
+    uint8_t mode;
+    uint8_t file;
+    uint8_t channel;
+    bool muted;
+    uint32_t target;
+    bool target_set;
+    uint32_t pos;
+    uint8_t after_seek;
+    bool seek_plain;
+    uint8_t second;
+    uint8_t second_bytes[8];
+    bool have_header;
+    uint8_t header[8];
+    uint8_t sector[2][RL_PS1_SECTOR_SIZE];
+    uint8_t newest;
+    uint8_t int1_sector;
+    uint8_t data[0x924];
+    uint32_t data_len;
+    uint32_t data_pos;
+} ps1_cdrom;
+
 struct rl_ps1 {
     uint8_t ram[RL_PS1_RAM_SIZE];
     uint32_t i_stat;
@@ -53,6 +107,7 @@ struct rl_ps1 {
     rl_event dma_event[7];
     ps1_gpu gpu;
     rl_ps1_gpu_sink gpu_sink;
+    ps1_cdrom cd;
     uint32_t dpcr;
     uint32_t dicr;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
@@ -87,5 +142,16 @@ bool ps1_dma_write(rl_ps1 *m, uint32_t paddr, uint32_t value);
 void ps1_gpu_reset(rl_ps1 *m);
 /** @brief Makes the GPU DMA channel 2's device. */
 void ps1_gpu_attach(rl_ps1 *m);
+
+/** @brief The CD-ROM controller at reset, with its disc kept: the motor on with a disc, the shell-open bit without. */
+void ps1_cdrom_reset(rl_ps1 *m);
+/** @brief Makes the CD-ROM controller DMA channel 3's device. */
+void ps1_cdrom_attach(rl_ps1 *m);
+/** @brief A byte read of the controller's registers (0x1F801800 to 0x1F801803). */
+uint8_t ps1_cdrom_read(rl_ps1 *m, uint32_t paddr);
+/** @brief A byte write of the controller's registers. */
+void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t value);
+/** @brief Prepares GetID's second response for the inserted disc. */
+void ps1_cd_getid(rl_ps1 *m);
 
 #endif

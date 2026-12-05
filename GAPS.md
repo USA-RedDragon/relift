@@ -713,9 +713,19 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 
 ### Sony PlayStation (large, in progress on branch `mips-ps`, not on main)
 
-- On branch `mips-ps` (tip 424f762d4, 24 commits not on main, more uncommitted): the GPU software renderer (polygons, rectangles, lines, fills, VRAM transfers, 4/8/15-bit textures, the four blend modes, dithering, the mask bit) matches every pixel of the ps1-tests triangle, quad and transparency references, with draw timing fitted to ps1-tests' bandwidth logs (labeled inferred); the SPU has voices, the mixer, reverb, and CD-DA and XA-ADPCM with capture buffers, with tests that check values worked from psx-spx's formulas (the points psx-spx leaves open are labeled inferred); a lifted test PS-EXE runs. Open there: no comparison of the SPU against a reference emulator has run yet (Mednafen, with a local patch that dumps its SPU samples, was just set up as the oracle), and no CPU or GTE test-ROM suite runs end to end.
-- Missing on main: `cpus/mips/src/r3000a` is a stub (the MIPS I decode table and the integer class) with no runtime layer, no GTE (the geometry coprocessor), and no guest.
-- Plan: finish the `r3000a` profile (load delay slots, no FPU, no TLB, the GTE as COP2), a `runtime/cpus/mips` profile layer, then `guests/ps1` with the GPU, SPU, CD-ROM, DMA and memory card as devices; the BIOS is high level.
+- Missing: the R3000A and GTE (from Sail), `runtime/cpus/r3000a`, the memory map, interrupt controller, timers, DMA and the GPU's command side exist (lane mips-ps); the CD-ROM, SPU, MDEC, pads, memory card, a GPU renderer and the high-level BIOS do not.
+- Plan: `guests/ps1` with the GPU, SPU, CD-ROM, DMA and memory card as devices; the BIOS is high level.
+- Not modeled yet (timing and bus behavior of the parts that exist):
+  - instruction fetch timing (I-cache hits, misses and uncached fetches from RAM or the BIOS);
+  - DRAM refresh (the fractions in the ps1-tests cpu/access-time log); load times are that log rounded (`inferred:` in `rl_ps1_access_cycles`);
+  - the write queue: stores cost one cycle whatever their target, and its depth of four is not modeled;
+  - delay register values other than the BIOS's (memory control 1F801008h to 1F801020h);
+  - the CPU running on from cache, scratchpad, COP0 or the GTE during a DMA transfer (the CPU stalls for the whole transfer);
+  - GPU-paced SyncMode 1 transfers (ps1-tests dma/chopping), DMA chopping and channel priorities;
+  - the CD-ROM DMA rate's DEV5 mapping (`inferred:` in `ps1_dma_cycles`);
+  - GPU drawing time (GPUSTAT never reads busy) and the interlace field bit;
+  - the timers' dot clock and hblank sources and the timer 0 and 1 sync modes (need GPU video timing);
+  - CD-ROM: seek time by distance (one time for every seek), the varying response times (averages used, `inferred:` in `cdrom.c`), CD-DA and XA-ADPCM audio (need the SPU), Play's report interrupts, the sector buffer beyond its oldest and newest slots, Setmode bit 4, the region check on unlicensed discs (reads always work, as with a modchip), the drive head settling a few sectors before the target, shell open and disc swap, and the region letter from the license text (`inferred:` in `rl_ps1_disc_region`).
 - Read first: nocash PSX specs (psx-spx), `cpus/mips/README.md` (it notes what an R3000A layer adds).
 - Verify: public CPU and GTE test ROMs, an emulator oracle in `check/`.
 
