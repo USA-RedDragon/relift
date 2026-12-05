@@ -1,0 +1,117 @@
+/**
+ * @file test_macos.c
+ * @brief The macOS layer's Mach semaphores: each semaphore_create makes its own object with a fresh port name and a
+ * count of its own, and a wait blocks a real thread until another thread signals it (or its timeout, or the
+ * semaphore's destruction).
+ */
+#include "mac_priv.h"
+#include "runner.h"
+
+#include <pthread.h>
+#include <time.h>
+
+enum {
+    KERN_SUCCESS = 0,
+    KERN_INVALID_NAME = 15,
+    KERN_OPERATION_TIMED_OUT = 49,
+};
+
+static void fresh(void) { mac.next_port = 0x1003; }
+
+TEST(two_semaphores_get_their_own_names_and_counts)
+{
+    fresh();
+    uint32_t a = mac_sem_create(0), b = mac_sem_create(2);
+    CHECK(a != 0);
+    CHECK(b != 0);
+    CHECK(a != b);
+    CHECK_EQ(mac_sem_count(a), 0);
+    CHECK_EQ(mac_sem_count(b), 2);
+    CHECK_EQ(mac_sem_signal(a, false), KERN_SUCCESS);
+    CHECK_EQ(mac_sem_count(a), 1);
+    CHECK_EQ(mac_sem_count(b), 2);
+    CHECK_EQ(mac_sem_wait(b, -1), KERN_SUCCESS);
+    CHECK_EQ(mac_sem_count(b), 1);
+    CHECK_EQ(mac_sem_count(a), 1);
+    CHECK_EQ(mac_sem_destroy(a), KERN_SUCCESS);
+    CHECK_EQ(mac_sem_destroy(b), KERN_SUCCESS);
+    CHECK_EQ(mac_sem_signal(a, false), KERN_INVALID_NAME);
+}
+
+typedef struct waiter {
+    uint32_t port;
+    int64_t timeout;
+    uint32_t kr;
+    volatile int done;
+} waiter;
+
+static void *wait_thread(void *p)
+{
+    waiter *w = p;
+    w->kr = mac_sem_wait(w->port, w->timeout);
+    __atomic_store_n(&w->done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void nap_ms(int ms)
+{
+    struct timespec t = { 0, (long)ms * 1000000 };
+    nanosleep(&t, NULL);
+}
+
+TEST(a_wait_blocks_until_another_thread_signals)
+{
+    fresh();
+    uint32_t a = mac_sem_create(0), b = mac_sem_create(0);
+    waiter w = { a, -1, 99, 0 };
+    pthread_t t;
+    CHECK_EQ(pthread_create(&t, NULL, wait_thread, &w), 0);
+    nap_ms(50);
+    CHECK_EQ(__atomic_load_n(&w.done, __ATOMIC_ACQUIRE), 0);
+    CHECK_EQ(mac_sem_signal(b, false), KERN_SUCCESS);
+    nap_ms(50);
+    CHECK_EQ(__atomic_load_n(&w.done, __ATOMIC_ACQUIRE), 0);
+    CHECK_EQ(mac_sem_signal(a, false), KERN_SUCCESS);
+    pthread_join(t, NULL);
+    CHECK_EQ(w.kr, KERN_SUCCESS);
+    CHECK_EQ(mac_sem_count(a), 0);
+    CHECK_EQ(mac_sem_count(b), 1);
+    mac_sem_destroy(a);
+    mac_sem_destroy(b);
+}
+
+TEST(a_timed_wait_times_out_and_destroy_wakes_a_waiter)
+{
+    fresh();
+    uint32_t a = mac_sem_create(0);
+    CHECK_EQ(mac_sem_wait(a, 20000000), KERN_OPERATION_TIMED_OUT);
+    CHECK_EQ(mac_sem_wait(a, 0), KERN_OPERATION_TIMED_OUT);
+    waiter w = { a, -1, 99, 0 };
+    pthread_t t;
+    CHECK_EQ(pthread_create(&t, NULL, wait_thread, &w), 0);
+    for (int k = 0; k < 2000 && mac_sem_waiters(a) < 1; k++)
+        nap_ms(5);
+    CHECK_EQ(mac_sem_destroy(a), KERN_SUCCESS);
+    pthread_join(t, NULL);
+    CHECK_EQ(w.kr, KERN_INVALID_NAME);
+}
+
+TEST(signal_all_wakes_every_waiter)
+{
+    fresh();
+    uint32_t a = mac_sem_create(0);
+    waiter w[3] = { { a, -1, 99, 0 }, { a, -1, 99, 0 }, { a, -1, 99, 0 } };
+    pthread_t t[3];
+    for (int i = 0; i < 3; i++)
+        CHECK_EQ(pthread_create(&t[i], NULL, wait_thread, &w[i]), 0);
+    for (int k = 0; k < 2000 && mac_sem_waiters(a) < 3; k++)
+        nap_ms(5);
+    CHECK_EQ(mac_sem_waiters(a), 3);
+    CHECK_EQ(mac_sem_signal(a, true), KERN_SUCCESS);
+    for (int i = 0; i < 3; i++) {
+        pthread_join(t[i], NULL);
+        CHECK_EQ(w[i].kr, KERN_SUCCESS);
+    }
+    CHECK_EQ(mac_sem_count(a), 0);
+    mac_sem_destroy(a);
+}

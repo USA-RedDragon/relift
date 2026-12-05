@@ -97,7 +97,7 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
     if (port == 0x103 && id == SEMAPHORE_CREATE) {
         int32_t pv[2] = { 0, 0 };
         rl_vm_kernel_read(&mac.vm, pv, buf + 32, 8);
-        uint32_t sem = mac_sem_new(pv[1]);
+        uint32_t sem = mac_sem_create(pv[1]);
         if (sem)
             return clock_service(buf, local, id, sem);
         reply_head(buf, 36, local, id, 6);
