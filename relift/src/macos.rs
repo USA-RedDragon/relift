@@ -102,6 +102,18 @@ fn cache_file(root: &Path) -> PathBuf {
     }
 }
 
+/// The `relift.toml` import writes: the slice it chose is recorded, so the
+/// build lifts that slice and not the one this host would pick first.
+fn project_stub(slice: &str, title: &str, out: &Path, exec: &str, sha: &str) -> String {
+    format!(
+        "# The project file, written by relift import.\n\n[game]\nguest = \"macos\"\nslice = {}\ntitle = {}\nimport_dir = {}\nprogram = {}\nprogram_sha256 = \"{sha}\"\n",
+        quote(slice),
+        quote(title),
+        quote(&out.display().to_string()),
+        quote(exec),
+    )
+}
+
 /// `relift import` of the Mach-O program at `path` with the shared cache
 /// `--sysroot` names.
 ///
@@ -188,12 +200,7 @@ pub fn import(
         .unwrap_or("program")
         .to_string();
     let sha: String = hex(&relift_switch_formats::sha256(&bytes));
-    let text = format!(
-        "# The project file, written by relift import.\n\n[game]\nguest = \"macos\"\ntitle = {}\nimport_dir = {}\nprogram = {}\nprogram_sha256 = \"{sha}\"\n",
-        quote(&title),
-        quote(&out.display().to_string()),
-        quote(&exec),
-    );
+    let text = project_stub(&s.arch_name(), &title, &out, &exec, &sha);
     let wrote = crate::projectfile::write_stub(Path::new(crate::projectfile::FILE), &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} ({} bytes, macOS {}, {} of the shared cache), into {}{}, {}",
@@ -502,4 +509,20 @@ pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, Box
     let built = build(settings, false, None, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_project_file_names_the_slice_the_import_chose() {
+        let t: toml::Table = project_stub("arm64e", "echo", Path::new("/i"), "/bin/echo", "ab")
+            .parse()
+            .expect("parses");
+        let g = t["game"].as_table().expect("game");
+        assert_eq!(g["slice"].as_str(), Some("arm64e"));
+        assert_eq!(g["guest"].as_str(), Some("macos"));
+        assert_eq!(g["program"].as_str(), Some("/bin/echo"));
+    }
 }
