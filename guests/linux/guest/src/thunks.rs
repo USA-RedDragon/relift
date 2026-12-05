@@ -203,6 +203,9 @@ fn elf_hash(name: &str) -> u32 {
     h
 }
 
+/// The program header type of the stack's permissions.
+const PT_GNU_STACK: u32 = 0x6474_e551;
+
 fn put16(v: &mut [u8], at: usize, x: u16) {
     v[at..at + 2].copy_from_slice(&x.to_le_bytes());
 }
@@ -352,7 +355,7 @@ pub fn shared_object64(
     }
     let nsyms = n + 1;
     let nbucket = (nsyms / 2).max(1);
-    let hash_off = 64 + 3 * 56;
+    let hash_off = 64 + 4 * 56;
     let hash_len = 4 * (2 + nbucket + nsyms);
     let sym_off = (hash_off + hash_len + 7) & !7;
     let str_off = sym_off + 24 * nsyms;
@@ -371,7 +374,7 @@ pub fn shared_object64(
     put64(&mut f, 32, 64);
     put16(&mut f, 52, 64);
     put16(&mut f, 54, 56);
-    put16(&mut f, 56, 3);
+    put16(&mut f, 56, 4);
     put16(&mut f, 58, 64);
     let phdr =
         |f: &mut Vec<u8>, i: usize, kind: u32, off: usize, size: usize, flags: u32, align: u64| {
@@ -388,6 +391,7 @@ pub fn shared_object64(
     phdr(&mut f, 0, 1, 0, text_end, 5, PAGE);
     phdr(&mut f, 1, 1, data_off, dyn_len, 6, PAGE);
     phdr(&mut f, 2, 2, data_off, dyn_len, 6, 8);
+    phdr(&mut f, 3, PT_GNU_STACK, 0, 0, 6, 16);
     assert!(hash_off + hash_len <= sym_off);
     put32(&mut f, hash_off, nbucket as u32);
     put32(&mut f, hash_off + 4, nsyms as u32);
@@ -449,7 +453,7 @@ pub fn shared_object(soname: &str, syms: &[(&str, usize, usize)], code: &[u8]) -
     }
     let nsyms = n + 1;
     let nbucket = (nsyms / 2).max(1);
-    let hash_off = 52 + 3 * 32;
+    let hash_off = 52 + 4 * 32;
     let hash_len = 4 * (2 + nbucket + nsyms);
     let sym_off = (hash_off + hash_len + 3) & !3;
     let str_off = sym_off + 16 * nsyms;
@@ -469,7 +473,7 @@ pub fn shared_object(soname: &str, syms: &[(&str, usize, usize)], code: &[u8]) -
     put32(&mut f, 28, 52);
     put16(&mut f, 40, 52);
     put16(&mut f, 42, 32);
-    put16(&mut f, 44, 3);
+    put16(&mut f, 44, 4);
     put16(&mut f, 46, 40);
     let phdr =
         |f: &mut Vec<u8>, i: usize, kind: u32, off: usize, size: usize, flags: u32, align: u32| {
@@ -486,6 +490,9 @@ pub fn shared_object(soname: &str, syms: &[(&str, usize, usize)], code: &[u8]) -
     phdr(&mut f, 0, 1, 0, text_end, 5, PAGE as u32);
     phdr(&mut f, 1, 1, data_off, dyn_len, 6, PAGE as u32);
     phdr(&mut f, 2, 2, data_off, dyn_len, 6, 4);
+    // A non-executable stack: without PT_GNU_STACK glibc's loader takes the
+    // object to need an executable one and fails to load it.
+    phdr(&mut f, 3, PT_GNU_STACK, 0, 0, 6, 16);
     let sym_end = sym_off + 16 * nsyms;
     assert!(hash_off + hash_len <= sym_off && sym_end <= str_off);
     put32(&mut f, hash_off, nbucket as u32);
@@ -710,6 +717,46 @@ mod tests {
         }
         assert!(o.segments.iter().any(|s| s.perm.exec && !s.perm.write));
         assert!(!o.segments.iter().any(|s| s.perm.exec && s.perm.write));
+    }
+
+    /// The flags of each program header of the ELF file `b` (32 or 64 bit), by type.
+    fn phdr_flags(b: &[u8]) -> Vec<(u32, u32)> {
+        let rd16 = |at: usize| u16::from_le_bytes(b[at..at + 2].try_into().unwrap()) as usize;
+        let rd32 = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let wide = b[4] == 2;
+        let (phoff, size, n) = if wide {
+            (
+                u64::from_le_bytes(b[32..40].try_into().unwrap()) as usize,
+                rd16(54),
+                rd16(56),
+            )
+        } else {
+            (rd32(28) as usize, rd16(42), rd16(44))
+        };
+        (0..n)
+            .map(|i| {
+                let at = phoff + size * i;
+                (rd32(at), rd32(at + if wide { 4 } else { 24 }))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_stub_declares_a_non_executable_stack() {
+        let lib = zlib();
+        for bytes in [
+            stub_so(&lib, &[0x2000, 0x2010, 0x2020, 0x2030]),
+            stub_so64(Lp64::X86_64, &lib, &[0x2000, 0x2010, 0x2020, 0x2030]),
+            stub_so64(Lp64::Aarch64, &lib, &[0x2000, 0x2010, 0x2020, 0x2030]),
+        ] {
+            let stack: Vec<u32> = phdr_flags(&bytes)
+                .into_iter()
+                .filter(|(t, _)| *t == PT_GNU_STACK)
+                .map(|(_, f)| f)
+                .collect();
+            assert_eq!(stack, [6], "one PT_GNU_STACK, read and write, no execute");
+            assert!(elf::parse(&bytes).is_ok());
+        }
     }
 
     #[test]
