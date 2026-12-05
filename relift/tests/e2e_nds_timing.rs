@@ -7,12 +7,11 @@
 //! The ROM is the devkitPro build that ran on the consoles: the file
 //! `RELIFT_NDS_TIMING_ROM` names (built elsewhere, such as in the devkitPro
 //! image), or `sdk/` built at test time with `DEVKITARM` set. Without either
-//! it is the clang
-//! build (`build.py`, with clang, ld.lld and llvm-objcopy), which runs every
-//! case but the ones whose code is copied to the instruction TCM, and
-//! `compare.py --clang` leaves those out. Skipped with a note when neither
-//! can be built, or python3 is not on `PATH`. A second test runs the clang
-//! calls cartridge (`build.py --calls`: the BIOS calls, the slot-1
+//! it is the committed clang build (`rom/timing.nds`, from `build.py`), which
+//! runs every case but the ones whose code is copied to the instruction TCM,
+//! and `compare.py --clang` leaves those out. Skipped with a note when
+//! python3 is not on `PATH`. A second test runs the committed clang calls
+//! cartridge (`rom/calls.nds`, `build.py --calls`: the BIOS calls, the slot-1
 //! transfers and the BIOS waits' wake latency) and `compare.py --calls`. A
 //! third runs the main RAM arbitration ROM (`make ARB=1` in `sdk/`, with
 //! short give-ups, or the file `RELIFT_NDS_ARB_ROM` names) and
@@ -84,25 +83,16 @@ fn sdk_build(check: &Path, root: &Path, vars: &[&str]) -> Option<PathBuf> {
     Some(src.join("sdk/relift-hwtest-ntr.nds"))
 }
 
-/// The clang build of the ROM (the calls cartridge when `calls`), or `None`
-/// without its tools.
-fn clang_rom(check: &Path, root: &Path, calls: bool) -> Option<PathBuf> {
-    if !["clang", "ld.lld", "llvm-objcopy"]
-        .iter()
-        .all(|t| relift_build::find_tool(t).is_some())
-    {
-        return None;
-    }
-    let rom = root.join("rom/timing.nds");
-    std::fs::create_dir_all(root.join("rom")).expect("the ROM dir is creatable");
-    let mut build = relift_proc::command("python3");
-    build.arg("-I").arg(check.join("build.py")).arg(&rom);
-    if calls {
-        build.arg("--calls");
-    }
-    let out = build.output().expect("python3 runs");
-    ok(&out, "build.py");
-    Some(rom)
+/// The committed clang build of the ROM, `rom/timing.nds` (`rom/calls.nds`,
+/// the calls cartridge, when `calls`): a build's kernels are the code it
+/// times, and another clang compiles them to other instructions, so the
+/// test runs these bytes, whatever clang is on `PATH`.
+fn clang_rom(check: &Path, calls: bool) -> PathBuf {
+    check.join(if calls {
+        "rom/calls.nds"
+    } else {
+        "rom/timing.nds"
+    })
 }
 
 /// Lifts and runs rom under root and checks its cases with `compare.py`
@@ -199,15 +189,7 @@ fn every_timing_case_runs_as_on_the_consoles() {
     let prebuilt = std::env::var_os("RELIFT_NDS_TIMING_ROM").map(PathBuf::from);
     let (rom, flag) = match prebuilt.or_else(|| sdk_rom(&check, &root)) {
         Some(r) => (r, None),
-        None => match clang_rom(&check, &root, false) {
-            Some(r) => (r, Some("--clang")),
-            None => {
-                relift_build::skip_test(
-                    "neither devkitPro (DEVKITARM) nor clang, ld.lld and llvm-objcopy",
-                );
-                return;
-            }
-        },
+        None => (clang_rom(&check, false), Some("--clang")),
     };
     run_and_compare(&check, &root, &rom, flag);
 }
@@ -220,10 +202,7 @@ fn bios_calls_cartridge_and_wakes_take_the_consoles_time() {
     }
     let check = Path::new(env!("CARGO_MANIFEST_DIR")).join("../check/nds-timing");
     let root = tiny::scratch("e2e-nds-timing-calls");
-    let Some(rom) = clang_rom(&check, &root, true) else {
-        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
-        return;
-    };
+    let rom = clang_rom(&check, true);
     run_and_compare(&check, &root, &rom, Some("--calls"));
 }
 
