@@ -25,7 +25,7 @@
      undefined, over the classes of input.
 
    Inline assembly only: the toolchain has no spu_intrinsics.h, and the
-   instructions must be exactly these. Stops with 0x2001 when done. */
+   instructions must be exactly these. Exits the SPU thread (stop 0x102) when done. */
 
 #include <stdint.h>
 
