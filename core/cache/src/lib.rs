@@ -11,14 +11,24 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-/// Open `path` for writing, creating or truncating it. Callers pass a path
-/// no other name shares. The one function that opts out of the clippy funnel.
+/// Open `path` for writing, creating it when missing, and emptying it when
+/// `truncate`. Callers pass a path no other name shares, or a lock file.
+/// The one function that opts out of the clippy funnel.
 #[expect(
     clippy::disallowed_methods,
     reason = "the funnel clippy.toml points every other writer at"
 )]
+fn open_for_write(path: &Path, truncate: bool) -> io::Result<File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(truncate)
+        .open(path)
+}
+
+/// Open `path` for writing, creating or truncating it.
 fn create(path: &Path) -> io::Result<File> {
-    File::create(path)
+    open_for_write(path, true)
 }
 
 /// Opens the lock file `path` for a `File::lock`, creating it empty when it
@@ -32,17 +42,8 @@ fn create(path: &Path) -> io::Result<File> {
 /// # Errors
 ///
 /// Any error creating or opening the file.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a lock file is created in place, never written"
-)]
 pub fn lock_file(path: &Path) -> io::Result<File> {
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)
+    open_for_write(path, false)
 }
 
 /// Write `bytes` to `path` unless the file already holds exactly them.
