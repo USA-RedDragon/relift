@@ -4,26 +4,49 @@
 #include <pthread.h>
 
 
-static void *tg64_egl_fns[44];
-static const char *const tg64_egl_names[44] = {
+static void *tg64_egl_fns[110];
+static const char *const tg64_egl_names[110] = {
     "eglBindAPI",
     "eglBindTexImage",
     "eglChooseConfig",
+    "eglClientSignalSyncEXT",
     "eglClientWaitSync",
+    "eglClientWaitSyncKHR",
+    "eglCompositorBindTexWindowEXT",
+    "eglCompositorSetContextAttributesEXT",
+    "eglCompositorSetContextListEXT",
+    "eglCompositorSetSizeEXT",
+    "eglCompositorSetWindowAttributesEXT",
+    "eglCompositorSetWindowListEXT",
+    "eglCompositorSwapPolicyEXT",
     "eglCopyBuffers",
     "eglCreateContext",
     "eglCreateImage",
+    "eglCreateImageKHR",
     "eglCreatePbufferFromClientBuffer",
     "eglCreatePbufferSurface",
     "eglCreatePixmapSurface",
     "eglCreatePlatformPixmapSurface",
+    "eglCreatePlatformPixmapSurfaceEXT",
     "eglCreatePlatformWindowSurface",
+    "eglCreatePlatformWindowSurfaceEXT",
+    "eglCreateStreamAttribKHR",
+    "eglCreateStreamFromFileDescriptorKHR",
+    "eglCreateStreamKHR",
+    "eglCreateStreamProducerSurfaceKHR",
     "eglCreateSync",
+    "eglCreateSync64KHR",
+    "eglCreateSyncKHR",
     "eglCreateWindowSurface",
+    "eglDebugMessageControlKHR",
     "eglDestroyContext",
+    "eglDestroyDisplayEXT",
     "eglDestroyImage",
+    "eglDestroyImageKHR",
+    "eglDestroyStreamKHR",
     "eglDestroySurface",
     "eglDestroySync",
+    "eglDestroySyncKHR",
     "eglGetConfigAttrib",
     "eglGetConfigs",
     "eglGetCurrentContext",
@@ -31,32 +54,75 @@ static const char *const tg64_egl_names[44] = {
     "eglGetCurrentSurface",
     "eglGetDisplay",
     "eglGetError",
+    "eglGetOutputLayersEXT",
+    "eglGetOutputPortsEXT",
     "eglGetPlatformDisplay",
+    "eglGetPlatformDisplayEXT",
     "eglGetProcAddress",
+    "eglGetStreamFileDescriptorKHR",
     "eglGetSyncAttrib",
+    "eglGetSyncAttribKHR",
     "eglInitialize",
+    "eglLabelObjectKHR",
+    "eglLockSurfaceKHR",
     "eglMakeCurrent",
+    "eglOutputLayerAttribEXT",
+    "eglOutputPortAttribEXT",
     "eglQueryAPI",
     "eglQueryContext",
+    "eglQueryDebugKHR",
+    "eglQueryDeviceAttribEXT",
+    "eglQueryDeviceBinaryEXT",
+    "eglQueryDeviceStringEXT",
+    "eglQueryDevicesEXT",
+    "eglQueryDisplayAttribEXT",
+    "eglQueryDisplayAttribKHR",
+    "eglQueryDmaBufFormatsEXT",
+    "eglQueryDmaBufModifiersEXT",
+    "eglQueryOutputLayerAttribEXT",
+    "eglQueryOutputLayerStringEXT",
+    "eglQueryOutputPortAttribEXT",
+    "eglQueryOutputPortStringEXT",
+    "eglQueryStreamAttribKHR",
+    "eglQueryStreamKHR",
+    "eglQueryStreamTimeKHR",
+    "eglQueryStreamu64KHR",
     "eglQueryString",
+    "eglQuerySupportedCompressionRatesEXT",
     "eglQuerySurface",
+    "eglQuerySurface64KHR",
     "eglReleaseTexImage",
     "eglReleaseThread",
+    "eglSetDamageRegionKHR",
+    "eglSetStreamAttribKHR",
+    "eglSignalSyncKHR",
+    "eglStreamAttribKHR",
+    "eglStreamConsumerAcquireAttribKHR",
+    "eglStreamConsumerAcquireKHR",
+    "eglStreamConsumerGLTextureExternalKHR",
+    "eglStreamConsumerOutputEXT",
+    "eglStreamConsumerReleaseAttribKHR",
+    "eglStreamConsumerReleaseKHR",
     "eglSurfaceAttrib",
     "eglSwapBuffers",
+    "eglSwapBuffersWithDamageEXT",
+    "eglSwapBuffersWithDamageKHR",
     "eglSwapInterval",
     "eglTerminate",
+    "eglUnlockSurfaceKHR",
+    "eglUnsignalSyncEXT",
     "eglWaitClient",
     "eglWaitGL",
     "eglWaitNative",
     "eglWaitSync",
+    "eglWaitSyncKHR",
 };
 static pthread_once_t tg64_egl_once = PTHREAD_ONCE_INIT;
 
 static void tg64_egl_bind(void)
 {
-    for (uint32_t i = 0; i < 44; i++)
-        tg64_egl_fns[i] = tg64_dlsym("libEGL.so.1", tg64_egl_names[i], NULL);
+    for (uint32_t i = 0; i < 110; i++)
+        tg64_egl_fns[i] = tg64_dlsym("libEGL.so.1", tg64_egl_names[i], "eglGetProcAddress");
 }
 
 /** @brief The host function of command i; a missing one stops the program. */
@@ -69,14 +135,25 @@ static void *tg64_egl_host(uint32_t i, const char *name)
 }
 
 uint64_t tgh_eglChooseConfig(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglCreateImage(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglCreateImageKHR(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglCreatePlatformWindowSurface(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglCreatePlatformWindowSurfaceEXT(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglCreateStreamFromFileDescriptorKHR(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglCreateWindowSurface(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglDebugMessageControlKHR(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglDestroySurface(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetConfigAttrib(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetDisplay(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetPlatformDisplay(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglGetPlatformDisplayEXT(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetProcAddress(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglGetStreamFileDescriptorKHR(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglLockSurfaceKHR(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglQueryDebugKHR(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglSwapBuffers(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglSwapBuffersWithDamageEXT(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglSwapBuffersWithDamageKHR(rl_ctx *c, uint8_t *mem);
 
 static uint64_t tgt_eglBindAPI(rl_ctx *c, uint8_t *mem)
 {
@@ -104,6 +181,21 @@ static uint64_t tgt_eglBindTexImage(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
+static uint64_t tgt_eglClientSignalSyncEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    const void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(void *, void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(3, "eglClientSignalSyncEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
 static uint64_t tgt_eglClientWaitSync(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
@@ -113,9 +205,122 @@ static uint64_t tgt_eglClientWaitSync(rl_ctx *c, uint8_t *mem)
     int32_t a2 = (int32_t)tg64_ai(k, 2);
     uint64_t a3 = (uint64_t)tg64_ai(k, 3);
     typedef int32_t (*fn_t)(void *, void *, int32_t, uint64_t);
-    fn_t fn = (fn_t)tg64_egl_host(3, "eglClientWaitSync");
+    fn_t fn = (fn_t)tg64_egl_host(4, "eglClientWaitSync");
     int32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)(uint32_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglClientWaitSyncKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    uint64_t a3 = (uint64_t)tg64_ai(k, 3);
+    typedef int32_t (*fn_t)(void *, void *, int32_t, uint64_t);
+    fn_t fn = (fn_t)tg64_egl_host(5, "eglClientWaitSyncKHR");
+    int32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)(uint32_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCompositorBindTexWindowEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t a0 = (int32_t)tg64_ai(k, 0);
+    typedef uint32_t (*fn_t)(int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(6, "eglCompositorBindTexWindowEXT");
+    uint32_t r = fn(a0);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCompositorSetContextAttributesEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t a0 = (int32_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    const void *a1 = tg64_ptr(k, g1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    typedef uint32_t (*fn_t)(int32_t, const void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(7, "eglCompositorSetContextAttributesEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCompositorSetContextListEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    uint64_t g0 = tg64_ai(k, 0);
+    const void *a0 = tg64_ptr(k, g0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(const void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(8, "eglCompositorSetContextListEXT");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCompositorSetSizeEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t a0 = (int32_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    typedef uint32_t (*fn_t)(int32_t, int32_t, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(9, "eglCompositorSetSizeEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCompositorSetWindowAttributesEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t a0 = (int32_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    const void *a1 = tg64_ptr(k, g1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    typedef uint32_t (*fn_t)(int32_t, const void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(10, "eglCompositorSetWindowAttributesEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCompositorSetWindowListEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t a0 = (int32_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    const void *a1 = tg64_ptr(k, g1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    typedef uint32_t (*fn_t)(int32_t, const void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(11, "eglCompositorSetWindowListEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCompositorSwapPolicyEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t a0 = (int32_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(int32_t, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(12, "eglCompositorSwapPolicyEXT");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
 
@@ -127,7 +332,7 @@ static uint64_t tgt_eglCopyBuffers(rl_ctx *c, uint8_t *mem)
     void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
     uintptr_t a2 = (uintptr_t)tg64_ai(k, 2);
     typedef uint32_t (*fn_t)(void *, void *, uintptr_t);
-    fn_t fn = (fn_t)tg64_egl_host(4, "eglCopyBuffers");
+    fn_t fn = (fn_t)tg64_egl_host(13, "eglCopyBuffers");
     uint32_t r = fn(a0, a1, a2);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -143,25 +348,8 @@ static uint64_t tgt_eglCreateContext(rl_ctx *c, uint8_t *mem)
     uint64_t g3 = tg64_ai(k, 3);
     const void *a3 = tg64_ptr(k, g3);
     typedef void * (*fn_t)(void *, void *, void *, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(5, "eglCreateContext");
+    fn_t fn = (fn_t)tg64_egl_host(14, "eglCreateContext");
     void * r = fn(a0, a1, a2, a3);
-    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
-    return tg64_end(k);
-}
-
-static uint64_t tgt_eglCreateImage(rl_ctx *c, uint8_t *mem)
-{
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
-    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
-    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
-    void *a3 = (void *)(uintptr_t)tg64_ai(k, 3);
-    uint64_t g4 = tg64_ai(k, 4);
-    const void *a4 = tg64_ptr(k, g4);
-    typedef void * (*fn_t)(void *, void *, uint32_t, void *, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(6, "eglCreateImage");
-    void * r = fn(a0, a1, a2, a3, a4);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
 }
@@ -177,7 +365,7 @@ static uint64_t tgt_eglCreatePbufferFromClientBuffer(rl_ctx *c, uint8_t *mem)
     uint64_t g4 = tg64_ai(k, 4);
     const void *a4 = tg64_ptr(k, g4);
     typedef void * (*fn_t)(void *, uint32_t, void *, void *, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(7, "eglCreatePbufferFromClientBuffer");
+    fn_t fn = (fn_t)tg64_egl_host(17, "eglCreatePbufferFromClientBuffer");
     void * r = fn(a0, a1, a2, a3, a4);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -192,7 +380,7 @@ static uint64_t tgt_eglCreatePbufferSurface(rl_ctx *c, uint8_t *mem)
     uint64_t g2 = tg64_ai(k, 2);
     const void *a2 = tg64_ptr(k, g2);
     typedef void * (*fn_t)(void *, void *, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(8, "eglCreatePbufferSurface");
+    fn_t fn = (fn_t)tg64_egl_host(18, "eglCreatePbufferSurface");
     void * r = fn(a0, a1, a2);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -208,7 +396,7 @@ static uint64_t tgt_eglCreatePixmapSurface(rl_ctx *c, uint8_t *mem)
     uint64_t g3 = tg64_ai(k, 3);
     const void *a3 = tg64_ptr(k, g3);
     typedef void * (*fn_t)(void *, void *, uintptr_t, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(9, "eglCreatePixmapSurface");
+    fn_t fn = (fn_t)tg64_egl_host(19, "eglCreatePixmapSurface");
     void * r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -225,7 +413,68 @@ static uint64_t tgt_eglCreatePlatformPixmapSurface(rl_ctx *c, uint8_t *mem)
     uint64_t g3 = tg64_ai(k, 3);
     const void *a3 = tg64_ptr(k, g3);
     typedef void * (*fn_t)(void *, void *, void *, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(10, "eglCreatePlatformPixmapSurface");
+    fn_t fn = (fn_t)tg64_egl_host(20, "eglCreatePlatformPixmapSurface");
+    void * r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCreatePlatformPixmapSurfaceEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    uint64_t g3 = tg64_ai(k, 3);
+    const void *a3 = tg64_ptr(k, g3);
+    typedef void * (*fn_t)(void *, void *, void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(21, "eglCreatePlatformPixmapSurfaceEXT");
+    void * r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCreateStreamAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    const void *a1 = tg64_ptr(k, g1);
+    typedef void * (*fn_t)(void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(24, "eglCreateStreamAttribKHR");
+    void * r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCreateStreamKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    const void *a1 = tg64_ptr(k, g1);
+    typedef void * (*fn_t)(void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(26, "eglCreateStreamKHR");
+    void * r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCreateStreamProducerSurfaceKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    void *a2 = (void *)(uintptr_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    const void *a3 = tg64_ptr(k, g3);
+    typedef void * (*fn_t)(void *, void *, void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(27, "eglCreateStreamProducerSurfaceKHR");
     void * r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -240,7 +489,37 @@ static uint64_t tgt_eglCreateSync(rl_ctx *c, uint8_t *mem)
     uint64_t g2 = tg64_ai(k, 2);
     const void *a2 = tg64_ptr(k, g2);
     typedef void * (*fn_t)(void *, uint32_t, const void *);
-    fn_t fn = (fn_t)tg64_egl_host(12, "eglCreateSync");
+    fn_t fn = (fn_t)tg64_egl_host(28, "eglCreateSync");
+    void * r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCreateSync64KHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    uint32_t a1 = (uint32_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    const void *a2 = tg64_ptr(k, g2);
+    typedef void * (*fn_t)(void *, uint32_t, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(29, "eglCreateSync64KHR");
+    void * r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglCreateSyncKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    uint32_t a1 = (uint32_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    const void *a2 = tg64_ptr(k, g2);
+    typedef void * (*fn_t)(void *, uint32_t, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(30, "eglCreateSyncKHR");
     void * r = fn(a0, a1, a2);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -253,8 +532,20 @@ static uint64_t tgt_eglDestroyContext(rl_ctx *c, uint8_t *mem)
     void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
     void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
     typedef uint32_t (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg64_egl_host(14, "eglDestroyContext");
+    fn_t fn = (fn_t)tg64_egl_host(33, "eglDestroyContext");
     uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglDestroyDisplayEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    typedef uint32_t (*fn_t)(void *);
+    fn_t fn = (fn_t)tg64_egl_host(34, "eglDestroyDisplayEXT");
+    uint32_t r = fn(a0);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
@@ -266,7 +557,33 @@ static uint64_t tgt_eglDestroyImage(rl_ctx *c, uint8_t *mem)
     void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
     void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
     typedef uint32_t (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg64_egl_host(15, "eglDestroyImage");
+    fn_t fn = (fn_t)tg64_egl_host(35, "eglDestroyImage");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglDestroyImageKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(36, "eglDestroyImageKHR");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglDestroyStreamKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(37, "eglDestroyStreamKHR");
     uint32_t r = fn(a0, a1);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -279,7 +596,20 @@ static uint64_t tgt_eglDestroySync(rl_ctx *c, uint8_t *mem)
     void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
     void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
     typedef uint32_t (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg64_egl_host(17, "eglDestroySync");
+    fn_t fn = (fn_t)tg64_egl_host(39, "eglDestroySync");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglDestroySyncKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(40, "eglDestroySyncKHR");
     uint32_t r = fn(a0, a1);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -296,7 +626,7 @@ static uint64_t tgt_eglGetConfigs(rl_ctx *c, uint8_t *mem)
     uint64_t g3 = tg64_ai(k, 3);
     void *a3 = tg64_ptr(k, g3);
     typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
-    fn_t fn = (fn_t)tg64_egl_host(19, "eglGetConfigs");
+    fn_t fn = (fn_t)tg64_egl_host(42, "eglGetConfigs");
     uint32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -307,7 +637,7 @@ static uint64_t tgt_eglGetCurrentContext(rl_ctx *c, uint8_t *mem)
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg64_egl_host(20, "eglGetCurrentContext");
+    fn_t fn = (fn_t)tg64_egl_host(43, "eglGetCurrentContext");
     void * r = fn();
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -318,7 +648,7 @@ static uint64_t tgt_eglGetCurrentDisplay(rl_ctx *c, uint8_t *mem)
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg64_egl_host(21, "eglGetCurrentDisplay");
+    fn_t fn = (fn_t)tg64_egl_host(44, "eglGetCurrentDisplay");
     void * r = fn();
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -330,7 +660,7 @@ static uint64_t tgt_eglGetCurrentSurface(rl_ctx *c, uint8_t *mem)
     tg64_begin(k, c, mem);
     int32_t a0 = (int32_t)tg64_ai(k, 0);
     typedef void * (*fn_t)(int32_t);
-    fn_t fn = (fn_t)tg64_egl_host(22, "eglGetCurrentSurface");
+    fn_t fn = (fn_t)tg64_egl_host(45, "eglGetCurrentSurface");
     void * r = fn(a0);
     tg64_set_ret(c, (uint64_t)(uintptr_t)r);
     return tg64_end(k);
@@ -341,9 +671,47 @@ static uint64_t tgt_eglGetError(rl_ctx *c, uint8_t *mem)
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
     typedef int32_t (*fn_t)(void);
-    fn_t fn = (fn_t)tg64_egl_host(24, "eglGetError");
+    fn_t fn = (fn_t)tg64_egl_host(47, "eglGetError");
     int32_t r = fn();
     tg64_set_ret(c, (uint64_t)(uint32_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglGetOutputLayersEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    const void *a1 = tg64_ptr(k, g1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    int32_t a3 = (int32_t)tg64_ai(k, 3);
+    uint64_t g4 = tg64_ai(k, 4);
+    void *a4 = tg64_ptr(k, g4);
+    typedef uint32_t (*fn_t)(void *, const void *, void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(48, "eglGetOutputLayersEXT");
+    uint32_t r = fn(a0, a1, a2, a3, a4);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglGetOutputPortsEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    const void *a1 = tg64_ptr(k, g1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    int32_t a3 = (int32_t)tg64_ai(k, 3);
+    uint64_t g4 = tg64_ai(k, 4);
+    void *a4 = tg64_ptr(k, g4);
+    typedef uint32_t (*fn_t)(void *, const void *, void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(49, "eglGetOutputPortsEXT");
+    uint32_t r = fn(a0, a1, a2, a3, a4);
+    tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
 
@@ -357,7 +725,23 @@ static uint64_t tgt_eglGetSyncAttrib(rl_ctx *c, uint8_t *mem)
     uint64_t g3 = tg64_ai(k, 3);
     void *a3 = tg64_ptr(k, g3);
     typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
-    fn_t fn = (fn_t)tg64_egl_host(27, "eglGetSyncAttrib");
+    fn_t fn = (fn_t)tg64_egl_host(54, "eglGetSyncAttrib");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglGetSyncAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(55, "eglGetSyncAttribKHR");
     uint32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -373,9 +757,24 @@ static uint64_t tgt_eglInitialize(rl_ctx *c, uint8_t *mem)
     uint64_t g2 = tg64_ai(k, 2);
     void *a2 = tg64_ptr(k, g2);
     typedef uint32_t (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg64_egl_host(28, "eglInitialize");
+    fn_t fn = (fn_t)tg64_egl_host(56, "eglInitialize");
     uint32_t r = fn(a0, a1, a2);
     tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglLabelObjectKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    uint32_t a1 = (uint32_t)tg64_ai(k, 1);
+    void *a2 = (void *)(uintptr_t)tg64_ai(k, 2);
+    void *a3 = (void *)(uintptr_t)tg64_ai(k, 3);
+    typedef int32_t (*fn_t)(void *, uint32_t, void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(57, "eglLabelObjectKHR");
+    int32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)(uint32_t)r);
     return tg64_end(k);
 }
 
@@ -388,7 +787,37 @@ static uint64_t tgt_eglMakeCurrent(rl_ctx *c, uint8_t *mem)
     void *a2 = (void *)(uintptr_t)tg64_ai(k, 2);
     void *a3 = (void *)(uintptr_t)tg64_ai(k, 3);
     typedef uint32_t (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg64_egl_host(29, "eglMakeCurrent");
+    fn_t fn = (fn_t)tg64_egl_host(59, "eglMakeCurrent");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglOutputLayerAttribEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    intptr_t a3 = (intptr_t)tg64_ai(k, 3);
+    typedef uint32_t (*fn_t)(void *, void *, int32_t, intptr_t);
+    fn_t fn = (fn_t)tg64_egl_host(60, "eglOutputLayerAttribEXT");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglOutputPortAttribEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    intptr_t a3 = (intptr_t)tg64_ai(k, 3);
+    typedef uint32_t (*fn_t)(void *, void *, int32_t, intptr_t);
+    fn_t fn = (fn_t)tg64_egl_host(61, "eglOutputPortAttribEXT");
     uint32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -399,7 +828,7 @@ static uint64_t tgt_eglQueryAPI(rl_ctx *c, uint8_t *mem)
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
     typedef uint32_t (*fn_t)(void);
-    fn_t fn = (fn_t)tg64_egl_host(30, "eglQueryAPI");
+    fn_t fn = (fn_t)tg64_egl_host(62, "eglQueryAPI");
     uint32_t r = fn();
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -415,7 +844,260 @@ static uint64_t tgt_eglQueryContext(rl_ctx *c, uint8_t *mem)
     uint64_t g3 = tg64_ai(k, 3);
     void *a3 = tg64_ptr(k, g3);
     typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
-    fn_t fn = (fn_t)tg64_egl_host(31, "eglQueryContext");
+    fn_t fn = (fn_t)tg64_egl_host(63, "eglQueryContext");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDeviceAttribEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(65, "eglQueryDeviceAttribEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDeviceBinaryEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    uint64_t g4 = tg64_ai(k, 4);
+    void *a4 = tg64_ptr(k, g4);
+    typedef uint32_t (*fn_t)(void *, int32_t, int32_t, void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(66, "eglQueryDeviceBinaryEXT");
+    uint32_t r = fn(a0, a1, a2, a3, a4);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDeviceStringEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    typedef const char * (*fn_t)(void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(67, "eglQueryDeviceStringEXT");
+    const char * r = fn(a0, a1);
+    tg64_set_ret(c, tg64_str_out(k, r));
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDevicesEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t a0 = (int32_t)tg64_ai(k, 0);
+    uint64_t g1 = tg64_ai(k, 1);
+    void *a1 = tg64_ptr(k, g1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(int32_t, void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(68, "eglQueryDevicesEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDisplayAttribEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(69, "eglQueryDisplayAttribEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDisplayAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(70, "eglQueryDisplayAttribKHR");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDmaBufFormatsEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, int32_t, void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(71, "eglQueryDmaBufFormatsEXT");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryDmaBufModifiersEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    int32_t a1 = (int32_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    uint64_t g4 = tg64_ai(k, 4);
+    void *a4 = tg64_ptr(k, g4);
+    uint64_t g5 = tg64_ai(k, 5);
+    void *a5 = tg64_ptr(k, g5);
+    typedef uint32_t (*fn_t)(void *, int32_t, int32_t, void *, void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(72, "eglQueryDmaBufModifiersEXT");
+    uint32_t r = fn(a0, a1, a2, a3, a4, a5);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryOutputLayerAttribEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(73, "eglQueryOutputLayerAttribEXT");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryOutputLayerStringEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    typedef const char * (*fn_t)(void *, void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(74, "eglQueryOutputLayerStringEXT");
+    const char * r = fn(a0, a1, a2);
+    tg64_set_ret(c, tg64_str_out(k, r));
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryOutputPortAttribEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(75, "eglQueryOutputPortAttribEXT");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryOutputPortStringEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    typedef const char * (*fn_t)(void *, void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(76, "eglQueryOutputPortStringEXT");
+    const char * r = fn(a0, a1, a2);
+    tg64_set_ret(c, tg64_str_out(k, r));
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryStreamAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, uint32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(77, "eglQueryStreamAttribKHR");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryStreamKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, uint32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(78, "eglQueryStreamKHR");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryStreamTimeKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, uint32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(79, "eglQueryStreamTimeKHR");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQueryStreamu64KHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, uint32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(80, "eglQueryStreamu64KHR");
     uint32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -428,9 +1110,29 @@ static uint64_t tgt_eglQueryString(rl_ctx *c, uint8_t *mem)
     void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
     int32_t a1 = (int32_t)tg64_ai(k, 1);
     typedef const char * (*fn_t)(void *, int32_t);
-    fn_t fn = (fn_t)tg64_egl_host(32, "eglQueryString");
+    fn_t fn = (fn_t)tg64_egl_host(81, "eglQueryString");
     const char * r = fn(a0, a1);
     tg64_set_ret(c, tg64_str_out(k, r));
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQuerySupportedCompressionRatesEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    const void *a2 = tg64_ptr(k, g2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    int32_t a4 = (int32_t)tg64_ai(k, 4);
+    uint64_t g5 = tg64_ai(k, 5);
+    void *a5 = tg64_ptr(k, g5);
+    typedef uint32_t (*fn_t)(void *, void *, const void *, void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(82, "eglQuerySupportedCompressionRatesEXT");
+    uint32_t r = fn(a0, a1, a2, a3, a4, a5);
+    tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
 
@@ -444,7 +1146,23 @@ static uint64_t tgt_eglQuerySurface(rl_ctx *c, uint8_t *mem)
     uint64_t g3 = tg64_ai(k, 3);
     void *a3 = tg64_ptr(k, g3);
     typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
-    fn_t fn = (fn_t)tg64_egl_host(33, "eglQuerySurface");
+    fn_t fn = (fn_t)tg64_egl_host(83, "eglQuerySurface");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglQuerySurface64KHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    uint64_t g3 = tg64_ai(k, 3);
+    void *a3 = tg64_ptr(k, g3);
+    typedef uint32_t (*fn_t)(void *, void *, int32_t, void *);
+    fn_t fn = (fn_t)tg64_egl_host(84, "eglQuerySurface64KHR");
     uint32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -458,7 +1176,7 @@ static uint64_t tgt_eglReleaseTexImage(rl_ctx *c, uint8_t *mem)
     void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
     int32_t a2 = (int32_t)tg64_ai(k, 2);
     typedef uint32_t (*fn_t)(void *, void *, int32_t);
-    fn_t fn = (fn_t)tg64_egl_host(34, "eglReleaseTexImage");
+    fn_t fn = (fn_t)tg64_egl_host(85, "eglReleaseTexImage");
     uint32_t r = fn(a0, a1, a2);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -469,8 +1187,151 @@ static uint64_t tgt_eglReleaseThread(rl_ctx *c, uint8_t *mem)
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
     typedef uint32_t (*fn_t)(void);
-    fn_t fn = (fn_t)tg64_egl_host(35, "eglReleaseThread");
+    fn_t fn = (fn_t)tg64_egl_host(86, "eglReleaseThread");
     uint32_t r = fn();
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglSetDamageRegionKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    void *a2 = tg64_ptr(k, g2);
+    int32_t a3 = (int32_t)tg64_ai(k, 3);
+    typedef uint32_t (*fn_t)(void *, void *, void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(87, "eglSetDamageRegionKHR");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglSetStreamAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
+    intptr_t a3 = (intptr_t)tg64_ai(k, 3);
+    typedef uint32_t (*fn_t)(void *, void *, uint32_t, intptr_t);
+    fn_t fn = (fn_t)tg64_egl_host(88, "eglSetStreamAttribKHR");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglSignalSyncKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
+    typedef uint32_t (*fn_t)(void *, void *, uint32_t);
+    fn_t fn = (fn_t)tg64_egl_host(89, "eglSignalSyncKHR");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglStreamAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t a2 = (uint32_t)tg64_ai(k, 2);
+    int32_t a3 = (int32_t)tg64_ai(k, 3);
+    typedef uint32_t (*fn_t)(void *, void *, uint32_t, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(90, "eglStreamAttribKHR");
+    uint32_t r = fn(a0, a1, a2, a3);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglStreamConsumerAcquireAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    const void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(void *, void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(91, "eglStreamConsumerAcquireAttribKHR");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglStreamConsumerAcquireKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(92, "eglStreamConsumerAcquireKHR");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglStreamConsumerGLTextureExternalKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(93, "eglStreamConsumerGLTextureExternalKHR");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglStreamConsumerOutputEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    void *a2 = (void *)(uintptr_t)tg64_ai(k, 2);
+    typedef uint32_t (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(94, "eglStreamConsumerOutputEXT");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglStreamConsumerReleaseAttribKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    const void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(void *, void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(95, "eglStreamConsumerReleaseAttribKHR");
+    uint32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglStreamConsumerReleaseKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(96, "eglStreamConsumerReleaseKHR");
+    uint32_t r = fn(a0, a1);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
@@ -484,7 +1345,7 @@ static uint64_t tgt_eglSurfaceAttrib(rl_ctx *c, uint8_t *mem)
     int32_t a2 = (int32_t)tg64_ai(k, 2);
     int32_t a3 = (int32_t)tg64_ai(k, 3);
     typedef uint32_t (*fn_t)(void *, void *, int32_t, int32_t);
-    fn_t fn = (fn_t)tg64_egl_host(36, "eglSurfaceAttrib");
+    fn_t fn = (fn_t)tg64_egl_host(97, "eglSurfaceAttrib");
     uint32_t r = fn(a0, a1, a2, a3);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -497,7 +1358,7 @@ static uint64_t tgt_eglSwapInterval(rl_ctx *c, uint8_t *mem)
     void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
     int32_t a1 = (int32_t)tg64_ai(k, 1);
     typedef uint32_t (*fn_t)(void *, int32_t);
-    fn_t fn = (fn_t)tg64_egl_host(38, "eglSwapInterval");
+    fn_t fn = (fn_t)tg64_egl_host(101, "eglSwapInterval");
     uint32_t r = fn(a0, a1);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -509,8 +1370,36 @@ static uint64_t tgt_eglTerminate(rl_ctx *c, uint8_t *mem)
     tg64_begin(k, c, mem);
     void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
     typedef uint32_t (*fn_t)(void *);
-    fn_t fn = (fn_t)tg64_egl_host(39, "eglTerminate");
+    fn_t fn = (fn_t)tg64_egl_host(102, "eglTerminate");
     uint32_t r = fn(a0);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglUnlockSurfaceKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    typedef uint32_t (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)tg64_egl_host(103, "eglUnlockSurfaceKHR");
+    uint32_t r = fn(a0, a1);
+    tg64_set_ret(c, (uint64_t)r);
+    return tg64_end(k);
+}
+
+static uint64_t tgt_eglUnsignalSyncEXT(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint64_t g2 = tg64_ai(k, 2);
+    const void *a2 = tg64_ptr(k, g2);
+    typedef uint32_t (*fn_t)(void *, void *, const void *);
+    fn_t fn = (fn_t)tg64_egl_host(104, "eglUnsignalSyncEXT");
+    uint32_t r = fn(a0, a1, a2);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
@@ -520,7 +1409,7 @@ static uint64_t tgt_eglWaitClient(rl_ctx *c, uint8_t *mem)
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
     typedef uint32_t (*fn_t)(void);
-    fn_t fn = (fn_t)tg64_egl_host(40, "eglWaitClient");
+    fn_t fn = (fn_t)tg64_egl_host(105, "eglWaitClient");
     uint32_t r = fn();
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -531,7 +1420,7 @@ static uint64_t tgt_eglWaitGL(rl_ctx *c, uint8_t *mem)
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
     typedef uint32_t (*fn_t)(void);
-    fn_t fn = (fn_t)tg64_egl_host(41, "eglWaitGL");
+    fn_t fn = (fn_t)tg64_egl_host(106, "eglWaitGL");
     uint32_t r = fn();
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -543,7 +1432,7 @@ static uint64_t tgt_eglWaitNative(rl_ctx *c, uint8_t *mem)
     tg64_begin(k, c, mem);
     int32_t a0 = (int32_t)tg64_ai(k, 0);
     typedef uint32_t (*fn_t)(int32_t);
-    fn_t fn = (fn_t)tg64_egl_host(42, "eglWaitNative");
+    fn_t fn = (fn_t)tg64_egl_host(107, "eglWaitNative");
     uint32_t r = fn(a0);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
@@ -557,31 +1446,68 @@ static uint64_t tgt_eglWaitSync(rl_ctx *c, uint8_t *mem)
     void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
     int32_t a2 = (int32_t)tg64_ai(k, 2);
     typedef uint32_t (*fn_t)(void *, void *, int32_t);
-    fn_t fn = (fn_t)tg64_egl_host(43, "eglWaitSync");
+    fn_t fn = (fn_t)tg64_egl_host(108, "eglWaitSync");
     uint32_t r = fn(a0, a1, a2);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
 
-static const tg64_fn tg64_egl_table[44] = {
+static uint64_t tgt_eglWaitSyncKHR(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *a0 = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *a1 = (void *)(uintptr_t)tg64_ai(k, 1);
+    int32_t a2 = (int32_t)tg64_ai(k, 2);
+    typedef int32_t (*fn_t)(void *, void *, int32_t);
+    fn_t fn = (fn_t)tg64_egl_host(109, "eglWaitSyncKHR");
+    int32_t r = fn(a0, a1, a2);
+    tg64_set_ret(c, (uint64_t)(uint32_t)r);
+    return tg64_end(k);
+}
+
+static const tg64_fn tg64_egl_table[110] = {
     {"eglBindAPI", tgt_eglBindAPI},
     {"eglBindTexImage", tgt_eglBindTexImage},
     {"eglChooseConfig", tgh_eglChooseConfig},
+    {"eglClientSignalSyncEXT", tgt_eglClientSignalSyncEXT},
     {"eglClientWaitSync", tgt_eglClientWaitSync},
+    {"eglClientWaitSyncKHR", tgt_eglClientWaitSyncKHR},
+    {"eglCompositorBindTexWindowEXT", tgt_eglCompositorBindTexWindowEXT},
+    {"eglCompositorSetContextAttributesEXT", tgt_eglCompositorSetContextAttributesEXT},
+    {"eglCompositorSetContextListEXT", tgt_eglCompositorSetContextListEXT},
+    {"eglCompositorSetSizeEXT", tgt_eglCompositorSetSizeEXT},
+    {"eglCompositorSetWindowAttributesEXT", tgt_eglCompositorSetWindowAttributesEXT},
+    {"eglCompositorSetWindowListEXT", tgt_eglCompositorSetWindowListEXT},
+    {"eglCompositorSwapPolicyEXT", tgt_eglCompositorSwapPolicyEXT},
     {"eglCopyBuffers", tgt_eglCopyBuffers},
     {"eglCreateContext", tgt_eglCreateContext},
-    {"eglCreateImage", tgt_eglCreateImage},
+    {"eglCreateImage", tgh_eglCreateImage},
+    {"eglCreateImageKHR", tgh_eglCreateImageKHR},
     {"eglCreatePbufferFromClientBuffer", tgt_eglCreatePbufferFromClientBuffer},
     {"eglCreatePbufferSurface", tgt_eglCreatePbufferSurface},
     {"eglCreatePixmapSurface", tgt_eglCreatePixmapSurface},
     {"eglCreatePlatformPixmapSurface", tgt_eglCreatePlatformPixmapSurface},
+    {"eglCreatePlatformPixmapSurfaceEXT", tgt_eglCreatePlatformPixmapSurfaceEXT},
     {"eglCreatePlatformWindowSurface", tgh_eglCreatePlatformWindowSurface},
+    {"eglCreatePlatformWindowSurfaceEXT", tgh_eglCreatePlatformWindowSurfaceEXT},
+    {"eglCreateStreamAttribKHR", tgt_eglCreateStreamAttribKHR},
+    {"eglCreateStreamFromFileDescriptorKHR", tgh_eglCreateStreamFromFileDescriptorKHR},
+    {"eglCreateStreamKHR", tgt_eglCreateStreamKHR},
+    {"eglCreateStreamProducerSurfaceKHR", tgt_eglCreateStreamProducerSurfaceKHR},
     {"eglCreateSync", tgt_eglCreateSync},
+    {"eglCreateSync64KHR", tgt_eglCreateSync64KHR},
+    {"eglCreateSyncKHR", tgt_eglCreateSyncKHR},
     {"eglCreateWindowSurface", tgh_eglCreateWindowSurface},
+    {"eglDebugMessageControlKHR", tgh_eglDebugMessageControlKHR},
     {"eglDestroyContext", tgt_eglDestroyContext},
+    {"eglDestroyDisplayEXT", tgt_eglDestroyDisplayEXT},
     {"eglDestroyImage", tgt_eglDestroyImage},
+    {"eglDestroyImageKHR", tgt_eglDestroyImageKHR},
+    {"eglDestroyStreamKHR", tgt_eglDestroyStreamKHR},
     {"eglDestroySurface", tgh_eglDestroySurface},
     {"eglDestroySync", tgt_eglDestroySync},
+    {"eglDestroySyncKHR", tgt_eglDestroySyncKHR},
     {"eglGetConfigAttrib", tgh_eglGetConfigAttrib},
     {"eglGetConfigs", tgt_eglGetConfigs},
     {"eglGetCurrentContext", tgt_eglGetCurrentContext},
@@ -589,25 +1515,68 @@ static const tg64_fn tg64_egl_table[44] = {
     {"eglGetCurrentSurface", tgt_eglGetCurrentSurface},
     {"eglGetDisplay", tgh_eglGetDisplay},
     {"eglGetError", tgt_eglGetError},
+    {"eglGetOutputLayersEXT", tgt_eglGetOutputLayersEXT},
+    {"eglGetOutputPortsEXT", tgt_eglGetOutputPortsEXT},
     {"eglGetPlatformDisplay", tgh_eglGetPlatformDisplay},
+    {"eglGetPlatformDisplayEXT", tgh_eglGetPlatformDisplayEXT},
     {"eglGetProcAddress", tgh_eglGetProcAddress},
+    {"eglGetStreamFileDescriptorKHR", tgh_eglGetStreamFileDescriptorKHR},
     {"eglGetSyncAttrib", tgt_eglGetSyncAttrib},
+    {"eglGetSyncAttribKHR", tgt_eglGetSyncAttribKHR},
     {"eglInitialize", tgt_eglInitialize},
+    {"eglLabelObjectKHR", tgt_eglLabelObjectKHR},
+    {"eglLockSurfaceKHR", tgh_eglLockSurfaceKHR},
     {"eglMakeCurrent", tgt_eglMakeCurrent},
+    {"eglOutputLayerAttribEXT", tgt_eglOutputLayerAttribEXT},
+    {"eglOutputPortAttribEXT", tgt_eglOutputPortAttribEXT},
     {"eglQueryAPI", tgt_eglQueryAPI},
     {"eglQueryContext", tgt_eglQueryContext},
+    {"eglQueryDebugKHR", tgh_eglQueryDebugKHR},
+    {"eglQueryDeviceAttribEXT", tgt_eglQueryDeviceAttribEXT},
+    {"eglQueryDeviceBinaryEXT", tgt_eglQueryDeviceBinaryEXT},
+    {"eglQueryDeviceStringEXT", tgt_eglQueryDeviceStringEXT},
+    {"eglQueryDevicesEXT", tgt_eglQueryDevicesEXT},
+    {"eglQueryDisplayAttribEXT", tgt_eglQueryDisplayAttribEXT},
+    {"eglQueryDisplayAttribKHR", tgt_eglQueryDisplayAttribKHR},
+    {"eglQueryDmaBufFormatsEXT", tgt_eglQueryDmaBufFormatsEXT},
+    {"eglQueryDmaBufModifiersEXT", tgt_eglQueryDmaBufModifiersEXT},
+    {"eglQueryOutputLayerAttribEXT", tgt_eglQueryOutputLayerAttribEXT},
+    {"eglQueryOutputLayerStringEXT", tgt_eglQueryOutputLayerStringEXT},
+    {"eglQueryOutputPortAttribEXT", tgt_eglQueryOutputPortAttribEXT},
+    {"eglQueryOutputPortStringEXT", tgt_eglQueryOutputPortStringEXT},
+    {"eglQueryStreamAttribKHR", tgt_eglQueryStreamAttribKHR},
+    {"eglQueryStreamKHR", tgt_eglQueryStreamKHR},
+    {"eglQueryStreamTimeKHR", tgt_eglQueryStreamTimeKHR},
+    {"eglQueryStreamu64KHR", tgt_eglQueryStreamu64KHR},
     {"eglQueryString", tgt_eglQueryString},
+    {"eglQuerySupportedCompressionRatesEXT", tgt_eglQuerySupportedCompressionRatesEXT},
     {"eglQuerySurface", tgt_eglQuerySurface},
+    {"eglQuerySurface64KHR", tgt_eglQuerySurface64KHR},
     {"eglReleaseTexImage", tgt_eglReleaseTexImage},
     {"eglReleaseThread", tgt_eglReleaseThread},
+    {"eglSetDamageRegionKHR", tgt_eglSetDamageRegionKHR},
+    {"eglSetStreamAttribKHR", tgt_eglSetStreamAttribKHR},
+    {"eglSignalSyncKHR", tgt_eglSignalSyncKHR},
+    {"eglStreamAttribKHR", tgt_eglStreamAttribKHR},
+    {"eglStreamConsumerAcquireAttribKHR", tgt_eglStreamConsumerAcquireAttribKHR},
+    {"eglStreamConsumerAcquireKHR", tgt_eglStreamConsumerAcquireKHR},
+    {"eglStreamConsumerGLTextureExternalKHR", tgt_eglStreamConsumerGLTextureExternalKHR},
+    {"eglStreamConsumerOutputEXT", tgt_eglStreamConsumerOutputEXT},
+    {"eglStreamConsumerReleaseAttribKHR", tgt_eglStreamConsumerReleaseAttribKHR},
+    {"eglStreamConsumerReleaseKHR", tgt_eglStreamConsumerReleaseKHR},
     {"eglSurfaceAttrib", tgt_eglSurfaceAttrib},
     {"eglSwapBuffers", tgh_eglSwapBuffers},
+    {"eglSwapBuffersWithDamageEXT", tgh_eglSwapBuffersWithDamageEXT},
+    {"eglSwapBuffersWithDamageKHR", tgh_eglSwapBuffersWithDamageKHR},
     {"eglSwapInterval", tgt_eglSwapInterval},
     {"eglTerminate", tgt_eglTerminate},
+    {"eglUnlockSurfaceKHR", tgt_eglUnlockSurfaceKHR},
+    {"eglUnsignalSyncEXT", tgt_eglUnsignalSyncEXT},
     {"eglWaitClient", tgt_eglWaitClient},
     {"eglWaitGL", tgt_eglWaitGL},
     {"eglWaitNative", tgt_eglWaitNative},
     {"eglWaitSync", tgt_eglWaitSync},
+    {"eglWaitSyncKHR", tgt_eglWaitSyncKHR},
 };
 
 static void tg64_egl_load(void)
@@ -615,4 +1584,4 @@ static void tg64_egl_load(void)
     pthread_once(&tg64_egl_once, tg64_egl_bind);
 }
 
-const tg64_lib tg_lib_egl = {"libEGL.so.1", 44, tg64_egl_table, 0, NULL, 0, NULL, tg64_egl_load};
+const tg64_lib tg_lib_egl = {"libEGL.so.1", 110, tg64_egl_table, 0, NULL, 0, NULL, tg64_egl_load};

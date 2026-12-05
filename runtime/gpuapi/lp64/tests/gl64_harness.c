@@ -37,6 +37,13 @@ typedef uint64_t gaddr;
 /** @brief The guest address of the harness's debug callback. */
 #define DEBUG_FN 0x7100000000ull
 
+/** @brief What the guest's EGL debug callback saw. */
+static uint32_t egl_debug_seen, egl_debug_error;
+
+/** @brief The guest address of the harness's EGL debug callback. */
+#define EGL_DEBUG_FN 0x7300000000ull
+
+
 int rl_call_guest(rl_ctx *c, uint8_t *m, uint64_t entry);
 
 static uint8_t *mem;
@@ -78,6 +85,12 @@ uint64_t tg64_guest_symbol(const char *soname, const char *name)
                     return 0x8000 + 16 * (uint64_t)i;
     return 0;
 }
+
+/** @brief The harness's descriptor table: guest descriptor g is host descriptor g + 1000 (a real program's are not
+ * equal either), so a thunk that passes a guest descriptor through unconverted gets EBADF. */
+int tg64_host_fd(int fd) { return fd >= 1000 ? fd - 1000 : -1; }
+
+int tg64_guest_fd(int host) { return host < 0 ? -1 : host + 1000; }
 
 static gaddr galloc(size_t n) { return tg64_guest_alloc(n); }
 
@@ -233,6 +246,19 @@ static uint64_t debug_guest_fn(rl_ctx *c, uint8_t *m);
  */
 int rl_call_guest(rl_ctx *c, uint8_t *m, uint64_t entry)
 {
+    if (entry == EGL_DEBUG_FN) {
+        /* EGLDEBUGPROCKHR(error, command, messageType, threadLabel, objectLabel, message). */
+#ifdef TG64_X64
+        uint64_t err = c->r[7], cmd = c->r[6];
+#else
+        uint64_t err = c->x[0], cmd = c->x[1];
+#endif
+        if (cmd && strcmp((const char *)m + cmd, "eglQueryContext") == 0) {
+            egl_debug_seen++;
+            egl_debug_error = (uint32_t)err;
+        }
+        return RL_OK;
+    }
     if (entry == XGWA_FN) {
         /* XGetWindowAttributes(dpy, window, attrs): an 800x600 window 0x42 on display 0x1234; Status 1. */
 #ifdef TG64_X64
@@ -344,6 +370,56 @@ static int window_size(void)
     return s && rd32(w) == 800 && rd32(h) == 600 && s2 && rd32(w2) == 800 ? 0 : 9;
 }
 
+/**
+ * @brief The EGL extensions through the thunks: eglQueryDevicesEXT enumerates the host's devices into guest memory,
+ * eglGetPlatformDisplayEXT gives relift's display, and an EGL error reaches the guest's eglDebugMessageControlKHR
+ * callback on the guest's thread with the failing command's name.
+ */
+static int egl_extensions(void)
+{
+    gaddr devs = galloc(8 * 8), n = galloc(4);
+    uint32_t ok = (uint32_t)EGLC("eglQueryDevicesEXT", I(8), I(devs), I(n));
+    gaddr d = EGLC("eglGetPlatformDisplayEXT", I(EGL_PLATFORM_SURFACELESS_MESA_), I(0), I(0));
+    const int64_t attrs[] = {0x33B9 /* EGL_DEBUG_MSG_ERROR_KHR */, 1, 0x3038};
+    gaddr ga = galloc(sizeof attrs);
+    memcpy(gp(ga), attrs, sizeof attrs);
+    uint32_t set = (uint32_t)EGLC("eglDebugMessageControlKHR", I(EGL_DEBUG_FN), I(ga));
+    gaddr cb = galloc(8);
+    EGLC("eglQueryDebugKHR", I(0x33B8 /* EGL_DEBUG_CALLBACK_KHR */), I(cb));
+    EGLC("eglQueryContext", I(d), I(0x1234), I(0x3098), I(galloc(4))); /* EGL_BAD_CONTEXT */
+    printf("egl devices %u (ok %u) display %d debug set %x callback %d messages %u error %x\n", rd32(n) > 0, ok, d != 0, set,
+           rd64(cb) == EGL_DEBUG_FN, egl_debug_seen > 0, egl_debug_error);
+    return ok && rd32(n) > 0 && d && set == 0x3000 && rd64(cb) == EGL_DEBUG_FN && egl_debug_seen > 0 &&
+                   egl_debug_error == 0x3006
+               ? 0
+               : 10;
+}
+
+/** @brief Every EGL name of the table the native eglGetProcAddress offers resolves for the guest. */
+static int egl_names(const char *offered)
+{
+    FILE *f = fopen(offered, "r");
+    if (!f) {
+        perror(offered);
+        return 2;
+    }
+    char line[256];
+    unsigned n = 0, bad = 0;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\n")] = 0;
+        if (!line[0])
+            continue;
+        n++;
+        if (!EGLC("eglGetProcAddress", I(gstr(line)))) {
+            printf("NULL %s\n", line);
+            bad++;
+        }
+    }
+    fclose(f);
+    printf("egl names %u resolved %u\n", n, n - bad);
+    return bad ? 5 : 0;
+}
+
 int main(int argc, char **argv)
 {
     mem = mmap(NULL, WINDOW, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -357,6 +433,10 @@ int main(int argc, char **argv)
     gl_context();
     if (argc > 2 && strcmp(argv[1], "--names") == 0)
         return resolve_names(argv[2]);
+    if (argc > 1 && strcmp(argv[1], "--egl-extensions") == 0)
+        return egl_extensions();
+    if (argc > 2 && strcmp(argv[1], "--egl-names") == 0)
+        return egl_names(argv[2]);
     if (argc > 1 && strcmp(argv[1], "--window-size") == 0)
         return window_size();
     if (argc > 1 && strcmp(argv[1], "--debug-output") == 0)

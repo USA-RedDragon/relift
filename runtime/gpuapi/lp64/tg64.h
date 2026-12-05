@@ -44,6 +44,10 @@ uint64_t tg64_guest_alloc(size_t n);
 void tg64_guest_free(uint64_t g, size_t n);
 /** @brief A guest address whose call runs thunk fn (the guest layer registers it with its dispatch). */
 uint64_t tg64_guest_slot(rl_fn fn);
+/** @brief The host descriptor behind guest descriptor fd, or -1 (the guest layer's descriptor table gives it). */
+int tg64_host_fd(int fd);
+/** @brief Gives host descriptor host (now the guest's) a guest descriptor: the descriptor, or -1 (host closed). */
+int tg64_guest_fd(int host);
 /** @brief The guest address of symbol name of the guest's library soname: the thunk slot for a wrapped library; 0 when there is none (the guest layer gives it). */
 uint64_t tg64_guest_symbol(const char *soname, const char *name);
 

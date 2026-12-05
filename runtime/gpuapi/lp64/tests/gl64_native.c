@@ -109,11 +109,39 @@ static int offered(const char *names, const char *out)
     return 0;
 }
 
+/** @brief Of the EGL names in `names`, writes to `out` those the native eglGetProcAddress offers. */
+static int egl_offered(const char *names, const char *out)
+{
+    void *egl = dlopen("libEGL.so.1", RTLD_NOW);
+    void *(*eglp)(const char *) = egl ? (void *(*)(const char *))dlsym(egl, "eglGetProcAddress") : NULL;
+    FILE *in = fopen(names, "r"), *o = fopen(out, "w");
+    if (!eglp || !in || !o)
+        return 2;
+    char line[256];
+    unsigned n = 0, k = 0;
+    while (fgets(line, sizeof line, in)) {
+        line[strcspn(line, "\n")] = 0;
+        if (!line[0])
+            continue;
+        n++;
+        if (eglp(line)) {
+            fprintf(o, "%s\n", line);
+            k++;
+        }
+    }
+    fclose(in);
+    fclose(o);
+    printf("native offers %u of %u EGL names\n", k, n);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     gl_context();
     if (argc > 3 && strcmp(argv[1], "--offered") == 0)
         return offered(argv[2], argv[3]);
+    if (argc > 3 && strcmp(argv[1], "--egl-offered") == 0)
+        return egl_offered(argv[2], argv[3]);
     scenario(argc > 1 ? argv[1] : NULL);
     return 0;
 }
