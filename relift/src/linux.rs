@@ -153,12 +153,13 @@ const MAX_IMAGE: u64 = 1 << 30;
 /// The guest address space a Linux program for `machine` reserves at start,
 /// at the least: for A64, 36 bits when the host refuses 39
 /// (`runtime/guests/linux/start.c`). An i386 guest's is its 4 GiB and an
-/// x86-64 guest's the same 36-bit fallback.
+/// x86-64 guest's the same 36-bit fallback; a 32-bit PowerPC guest's its
+/// 4 GiB and a 64-bit one's the 36-bit fallback.
 #[must_use]
 pub fn reservation(machine: Machine) -> u64 {
     match machine {
-        Machine::X86 => 1 << 32,
-        Machine::Aarch64 | Machine::X86_64 | Machine::Other(_) => 1 << 36,
+        Machine::X86 | Machine::Ppc => 1 << 32,
+        Machine::Aarch64 | Machine::X86_64 | Machine::Ppc64 | Machine::Other(_) => 1 << 36,
     }
 }
 
