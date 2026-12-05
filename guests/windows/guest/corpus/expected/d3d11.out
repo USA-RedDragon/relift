@@ -1,0 +1,7 @@
+feature level 11_0+
+rtv ok
+shaders ok
+corner 0000ffff centre ff0000ff
+pixels 2080298245 nonzero bytes 8192
+present ok
+exit 0

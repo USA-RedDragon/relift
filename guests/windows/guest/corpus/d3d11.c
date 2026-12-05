@@ -15,7 +15,7 @@ static const char hlsl[] =
     "struct VO { float4 p : SV_Position; float4 c : COLOR; };\n"
     "VO vs(uint id : SV_VertexID) {\n"
     "  float2 pos[3] = { float2(-0.75, -0.75), float2(0.0, 0.75), float2(0.75, -0.75) };\n"
-    "  float4 col[3] = { float4(1,0,0,1), float4(0,1,0,1), float4(0,0,1,1) };\n"
+    "  float4 col[3] = { float4(1,0,0,1), float4(1,0,0,1), float4(1,0,0,1) };\n"
     "  VO o; o.p = float4(pos[id], 0, 1); o.c = col[id]; return o; }\n"
     "float4 ps(VO i) : SV_Target { return i.c; }\n";
 
@@ -98,7 +98,7 @@ int main(void)
     ID3D11Device_CreatePixelShader(dev, ID3D10Blob_GetBufferPointer(psb), ID3D10Blob_GetBufferSize(psb), NULL, &ps);
     printf("shaders %s\n", vs && ps ? "ok" : "failed");
 
-    float clear[4] = { 0.1f, 0.2f, 0.3f, 1.0f };
+    float clear[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
     D3D11_VIEWPORT vp = { 0, 0, W, H, 0, 1 };
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &rtv, NULL);
     ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
