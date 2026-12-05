@@ -1,21 +1,29 @@
-/* The SPU's single-precision floating-point instructions (SPU ISA 1.2
-chapter 9: extended-range arithmetic, compares, conversions, the FPSCR
-moves) and the estimates: relift's own model, MIT, written from IBM's
-Synergistic Processor Unit Instruction Set Architecture, Version 1.2.
+/* The SPU's floating-point instructions (SPU ISA 1.2 chapter 9):
+extended-range single precision, its compares, conversions and
+estimates, double precision and the FPSCR moves: relift's own model, MIT,
+written from IBM's Synergistic Processor Unit Instruction Set
+Architecture, Version 1.2, with what the ISA leaves to the
+implementation measured on a PS3 (the probe in `cpus/spu/tests/probe`).
 
 The cut these use (see `prelude.sail`):
-- `FpExt`: one word slot of extended-range arithmetic or conversion,
-  exact to the ISA's rules (`cpus/spu/src/fpcore.rs`), giving the result
-  and its OVF, UNF and DIFF flags;
+- `FpExt`: one word slot of extended-range arithmetic, conversion or
+  estimate (`cpus/spu/src/fpcore.rs`), giving the result and its OVF,
+  UNF, DIFF and DBZ flags;
+- `FpDbl`: one doubleword slot of double-precision arithmetic or
+  conversion in the slot's rounding mode, giving the result and its six
+  flags;
 - `FpUnknown`: an exit for an instruction or operand whose result on the
   PS3's Cell no source gives, so the runtime stops with a report.
 
-Where the ISA leaves a choice:
+Where the ISA leaves a choice, the console decides (hardware wins):
 - `frest`, `frsqest` (pages 215 and 217) give only the result's format
-  and accuracy bounds: the table values are the implementation's, and no
-  measured source for the Cell's exists yet. Both leave through
-  `FpUnknown`, and so does `fi` (page 219), whose result rounding the
-  ISA does not give.
+  and accuracy bounds: the tables are the Cell's, measured; `fi` (page
+  219) truncates, measured. `fi` with an estimate whose exponent is 0 or
+  1 (unmeasured; its result's exponent would leave the range) leaves
+  through `FpUnknown`.
+- Double precision (page 198): the Cell reads a denormal operand as a
+  zero of its sign and sets DENORM, and gives the default QNaN for every
+  NaN result, setting NAN when an input is a NaN; both measured.
 - The conversions with a scale outside 0 to 127 (I8 outside 46 to 173
   for `cflts` and `cfltu`, 28 to 155 for `csflt` and `cuflt`) are
   undefined (pages 220 to 223) and leave through `FpUnknown`.
@@ -31,19 +39,21 @@ val FpscrDefined : unit -> bits(128)
 function FpscrDefined() = 0x00000F07_00003F07_00003F07_00000F07
 
 /* Sets slot `i`'s single-precision flags (OVF, UNF, DIFF in bits 2 to 0
-   of its FPSCR word). */
-val SingleFlags : (int, bits(3)) -> unit
-function SingleFlags(i, f) =
-  FPSCR = or_vec(FPSCR, Put(zeros(128), 32, i, zero_extend(f, 64)))
+   of its FPSCR word) and its DBZ flag (bit 11 - i of the last word). */
+val SingleFlags : (int, bits(4)) -> unit
+function SingleFlags(i, f) = {
+  FPSCR = or_vec(FPSCR, Put(zeros(128), 32, i, zero_extend(f[2 .. 0], 64)));
+  if f[3] == bitone then FPSCR = or_vec(FPSCR, Put(zeros(128), 32, 3, shift_bits_right(0x0000000000000800, get_slice_int(64, i, 0))))
+}
 
 /* One extended-range operation on every word slot. */
 val FpExtAll : (bits(4), bits(128), bits(128), bits(128), bits(8)) -> bits(128)
 function FpExtAll(op, a, b, c, k) = {
   var r : bits(128) = zeros(128);
   foreach (i from 0 to 3) {
-    let x : bits(35) = FpExt(op, slice(a, 96 - 32 * i, 32), slice(b, 96 - 32 * i, 32), slice(c, 96 - 32 * i, 32), k);
+    let x : bits(36) = FpExt(op, slice(a, 96 - 32 * i, 32), slice(b, 96 - 32 * i, 32), slice(c, 96 - 32 * i, 32), k);
     r = Put(r, 32, i, zero_extend(x[31 .. 0], 64));
-    SingleFlags(i, x[34 .. 32])
+    SingleFlags(i, x[35 .. 32])
   };
   r
 }
@@ -115,12 +125,72 @@ function clause execute (FConvert(I8, RA, RT, op, bias)) = {
   else wGPR(RT, FpExtAll(op, rGPR(RA), zeros(128), zeros(128), get_slice_int(8, scale, 0)))
 }
 
-/* The estimates (pages 215 to 219): see the header. */
-union clause ast = FEstimate : unit
-function clause decode (0b00110111000 @ _ : bits(21)) = Some(FEstimate())
-function clause decode (0b00110111001 @ _ : bits(21)) = Some(FEstimate())
-function clause decode (0b01111010100 @ _ : bits(21)) = Some(FEstimate())
-function clause execute (FEstimate()) = FpUnknown()
+/* frest, frsqest (pages 215 and 217): RB is not used. */
+union clause ast = FEstimate : (bits(7), bits(7), bits(4))
+function clause decode (0b00110111000 @ _ : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(FEstimate(RA, RT, 0xA))
+function clause decode (0b00110111001 @ _ : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(FEstimate(RA, RT, 0xB))
+function clause execute (FEstimate(RA, RT, op)) =
+  wGPR(RT, FpExtAll(op, rGPR(RA), zeros(128), zeros(128), 0x00))
+
+/* fi (page 219): RB holds the estimate, RA the operand. */
+union clause ast = FInterp : (bits(7), bits(7), bits(7))
+function clause decode (0b01111010100 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(FInterp(RB, RA, RT))
+function clause execute (FInterp(RB, RA, RT)) = {
+  let b : bits(128) = rGPR(RB);
+  var low : bool = false;
+  foreach (i from 0 to 3) {
+    let e : bits(8) = slice(b, 119 - 32 * i, 8);
+    low = low | unsigned(e) < 2
+  };
+  if low then FpUnknown()
+  else wGPR(RT, FpExtAll(0xC, rGPR(RA), b, zeros(128), 0x00))
+}
+
+/* Double precision (pages 203 to 214, 224, 225). Slot `i`'s rounding mode
+   is RN0 (FPSCR bits 11:10 of the first word) or RN1 (bits 9:8). */
+val RoundMode : int -> bits(2)
+function RoundMode(i) = if i == 0 then slice(FPSCR, 106, 2) else slice(FPSCR, 104, 2)
+
+/* Sets doubleword slot `i`'s six flags (OVF, UNF, INX, INV, NAN, DENORM in
+   bits 13 to 8 of FPSCR word 1 + i). */
+val DoubleFlags : (int, bits(6)) -> unit
+function DoubleFlags(i, f) =
+  FPSCR = or_vec(FPSCR, Put(zeros(128), 32, 1 + i, shift_bits_left(zero_extend(f, 64), 0x0000000000000008)))
+
+val FpDblAll : (bits(4), bits(128), bits(128), bits(128)) -> bits(128)
+function FpDblAll(op, a, b, c) = {
+  var r : bits(128) = zeros(128);
+  foreach (i from 0 to 1) {
+    let x : bits(70) = FpDbl(op, slice(a, 64 - 64 * i, 64), slice(b, 64 - 64 * i, 64), slice(c, 64 - 64 * i, 64), RoundMode(i));
+    r = Put(r, 64, i, x[63 .. 0]);
+    DoubleFlags(i, x[69 .. 64])
+  };
+  r
+}
+
+/* dfa, dfs, dfm (RT = RA op RB). */
+union clause ast = DArith : (bits(7), bits(7), bits(7), bits(4))
+function clause decode (0b01011001100 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DArith(RB, RA, RT, 0x0))
+function clause decode (0b01011001101 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DArith(RB, RA, RT, 0x1))
+function clause decode (0b01011001110 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DArith(RB, RA, RT, 0x2))
+function clause execute (DArith(RB, RA, RT, op)) =
+  wGPR(RT, FpDblAll(op, rGPR(RA), rGPR(RB), zeros(128)))
+
+/* dfma, dfms, dfnms, dfnma: RT is the addend and the target. */
+union clause ast = DMulAdd : (bits(7), bits(7), bits(7), bits(4))
+function clause decode (0b01101011100 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DMulAdd(RB, RA, RT, 0x3))
+function clause decode (0b01101011101 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DMulAdd(RB, RA, RT, 0x4))
+function clause decode (0b01101011110 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DMulAdd(RB, RA, RT, 0x5))
+function clause decode (0b01101011111 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DMulAdd(RB, RA, RT, 0x6))
+function clause execute (DMulAdd(RB, RA, RT, op)) =
+  wGPR(RT, FpDblAll(op, rGPR(RA), rGPR(RB), rGPR(RT)))
+
+/* frds, fesd (pages 224 and 225): RB is not used. */
+union clause ast = DConvert : (bits(7), bits(7), bits(4))
+function clause decode (0b01110111001 @ _ : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DConvert(RA, RT, 0x7))
+function clause decode (0b01110111000 @ _ : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(DConvert(RA, RT, 0x8))
+function clause execute (DConvert(RA, RT, op)) =
+  wGPR(RT, FpDblAll(op, rGPR(RA), zeros(128), zeros(128)))
 
 /* fscrrd, fscrwr (pages 236 and 235); fscrwr's RT is a false target. */
 union clause ast = Fscrrd : bits(7)

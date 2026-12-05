@@ -21,8 +21,8 @@
      (page 198): denormal operands (forced to zero or not, the DENORM
      flag), NaN operands (propagated or the default QNaN, the NaN flag),
      for dfa, dfm, dfma, frds and fesd, in all four rounding modes;
-   - cflts and cfltu at every I8 from 0 to 45, the scales the ISA leaves
-     undefined, over the classes of input.
+   - cflts and cfltu at every scale from 0 to 45 (the assembler's
+     operand; I8 = 173 - scale, all defined), over the classes of input.
 
    Inline assembly only: the toolchain has no spu_intrinsics.h, and the
    instructions must be exactly these. Exits the SPU thread (stop 0x102) when done. */
@@ -279,8 +279,8 @@ static void doubles(void)
     }
 }
 
-/* cflts and cfltu at the scales the ISA leaves undefined: the instruction
-   takes I8 as an immediate, so each I8 is its own instruction. */
+/* cflts and cfltu at scales 0 to 45: the assembler takes the scale and
+   encodes I8 = 173 - scale, so each scale is its own instruction. */
 #define CFL(I)                                                               \
     do {                                                                     \
         qw rs, ru;                                                           \

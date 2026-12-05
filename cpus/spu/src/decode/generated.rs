@@ -373,6 +373,24 @@ pub enum Encoding {
     Frsqest,
     /// `fi`.
     Fi,
+    /// `dfa`.
+    Dfa,
+    /// `dfs`.
+    Dfs,
+    /// `dfm`.
+    Dfm,
+    /// `dfma`.
+    Dfma,
+    /// `dfms`.
+    Dfms,
+    /// `dfnms`.
+    Dfnms,
+    /// `dfnma`.
+    Dfnma,
+    /// `frds`.
+    Frds,
+    /// `fesd`.
+    Fesd,
     /// `fscrrd`.
     Fscrrd,
     /// `fscrwr`.
@@ -565,6 +583,15 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Frest, 0xffe00000, 0x37000000, "fp"),
     (Encoding::Frsqest, 0xffe00000, 0x37200000, "fp"),
     (Encoding::Fi, 0xffe00000, 0x7a800000, "fp"),
+    (Encoding::Dfa, 0xffe00000, 0x59800000, "fp"),
+    (Encoding::Dfs, 0xffe00000, 0x59a00000, "fp"),
+    (Encoding::Dfm, 0xffe00000, 0x59c00000, "fp"),
+    (Encoding::Dfma, 0xffe00000, 0x6b800000, "fp"),
+    (Encoding::Dfms, 0xffe00000, 0x6ba00000, "fp"),
+    (Encoding::Dfnms, 0xffe00000, 0x6bc00000, "fp"),
+    (Encoding::Dfnma, 0xffe00000, 0x6be00000, "fp"),
+    (Encoding::Frds, 0xffe00000, 0x77200000, "fp"),
+    (Encoding::Fesd, 0xffe00000, 0x77000000, "fp"),
     (Encoding::Fscrrd, 0xffe00000, 0x73000000, "fp"),
     (Encoding::Fscrwr, 0xffe00000, 0x77400000, "fp"),
 ];

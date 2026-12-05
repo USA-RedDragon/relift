@@ -13,5 +13,8 @@ band = "2"
 [dependencies]
 relift-ir = { workspace = true }
 
+[dev-dependencies]
+zstd = { workspace = true }
+
 [lints]
 workspace = true

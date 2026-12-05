@@ -26,8 +26,8 @@ The cut (`cpus/spu/gen/src/cut.rs`):
   channel interface and the SPU's other links to the runtime.
 - `SRR0`: the interrupt return address, a guest state slot.
 - `FPSCR`: the floating-point status and control register, a guest state
-  slot; `FpExt` and `FpUnknown`, the floating-point core and its exit
-  (see `fp.sail`).
+  slot; `FpExt`, `FpDbl` and `FpUnknown`, the floating-point cores and
+  their exit (see `fp.sail`).
 */
 
 default Order dec
@@ -61,7 +61,8 @@ register SRR0 : bits(32)
 /* The floating-point status and control register (page 200). */
 register FPSCR : bits(128)
 
-val FpExt : (bits(4), bits(32), bits(32), bits(32), bits(8)) -> bits(35)
+val FpExt : (bits(4), bits(32), bits(32), bits(32), bits(8)) -> bits(36)
+val FpDbl : (bits(4), bits(64), bits(64), bits(64), bits(2)) -> bits(70)
 val FpUnknown : unit -> unit
 
 val EXTS : forall 'n 'm, 'm >= 'n. (implicit('m), bits('n)) -> bits('m)
