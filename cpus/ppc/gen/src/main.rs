@@ -268,8 +268,11 @@ const FORMS: &[(&str, &[&str], &str, bool)] = &[
 ];
 
 /// The constructors only the 750 has: the paired singles, whose primary
-/// opcodes Xenon gives to VMX.
+/// opcodes Xenon gives to VMX, and `mcrxr`, which the Cell PPE, Xenon's
+/// core design, does not implement (Cell Broadband Engine Programming
+/// Handbook 1.1, A.2.4.1).
 const ONLY_750: &[&str] = &[
+    "Mcrxr",
     "PsAddSub",
     "PsMul",
     "PsMulScalar",

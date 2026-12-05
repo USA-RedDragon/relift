@@ -15,8 +15,8 @@ once in FPSCR's rounding mode, is the cut `FpCore` (`cpus/ppc/src/fpcore.rs`).
 Enabled overflow and underflow (OE, UE) give the ISA's exponent-adjusted
 results and non-IEEE mode (NI) flushes tiny results to zero, in the core
 (`FpCtl` passes the bits; `cpus/ppc/src/fpcore.rs` says what each does).
-NI is the 750's (Dolphin's hardware test `cputest/ni.cpp`); Xenon is taken
-to flush the same way, not yet checked. The program interrupt of an
+NI is the 750's (Dolphin's hardware test `cputest/ni.cpp`); on Xenon an
+arithmetic instruction under NI leaves through `FpUnknown` (`FpXenonNi`). The program interrupt of an
 enabled exception is not modeled (MSR FE0 and FE1 are 0 in user code).
 `fres` and `frsqrte` take their estimates from each CPU's tables in the
 core; where no source gives a CPU's value (`FpCore` bit 68) the
@@ -164,8 +164,20 @@ val FpNegIf : (bits(64), bool) -> bits(64)
 function FpNegIf(x, n) = if n then FpNeg(x) else x
 
 /* Add or subtract: a + b, or a - b when `sub`. */
+/* Xenon in non-IEEE mode: the Cell PPE, Xenon's core design, gives
+   divide and square root results there only to within 1 or 2 ULP of the
+   IEEE result (IBM's Cell Broadband Engine Programming Handbook 1.1, table
+   A-1), and no source gives the values or what NI does to the other
+   arithmetic, so the instruction leaves through `FpUnknown`. */
+val FpXenonNi : unit -> unit
+function FpXenonNi() = {
+  let f : bits(32) = FPSCR;
+  if Impl64 == 0b1 & f[2] == bitone then FpUnknown()
+}
+
 val FpAddSubV : (bits(64), bits(64), bool, bool) -> (bits(64), bits(32), bits(1), bits(1))
 function FpAddSubV(a, b, sub, single) = {
+  FpXenonNi();
   let bs : bits(64) = if sub then FpNeg(b) else b;
   let core : bits(69) = FpCore(if sub then 0x1 else 0x0, a, b, zeros(64), FpCtl(single));
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(b);
@@ -187,6 +199,7 @@ function FpAddSub(FRT, FRA, FRB, sub, single, Rc) = {
 
 val FpMulV : (bits(64), bits(64), bool) -> (bits(64), bits(32), bits(1), bits(1))
 function FpMulV(a, c, single) = {
+  FpXenonNi();
   let core : bits(69) = FpCore(0x2, a, zeros(64), c, FpCtl(single));
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(c);
   let imz : bool = (FpIsInf(a) & FpIsZero(c)) | (FpIsZero(a) & FpIsInf(c));
@@ -225,6 +238,7 @@ function FpMul(FRT, FRA, FRC, single, Rc) = {
 
 val FpDivV : (bits(64), bits(64), bool) -> (bits(64), bits(32), bits(1), bits(1))
 function FpDivV(a, b, single) = {
+  FpXenonNi();
   let core : bits(69) = FpCore(0x3, a, b, zeros(64), FpCtl(single));
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(b);
   let idi : bool = FpIsInf(a) & FpIsInf(b);
@@ -249,6 +263,7 @@ function FpDiv(FRT, FRA, FRB, single, Rc) = {
 
 val FpSqrt : (bits(5), bits(5), bool, bits(1)) -> unit
 function FpSqrt(FRT, FRB, single, Rc) = {
+  FpXenonNi();
   let b : bits(64) = rFPR(FRB);
   let core : bits(69) = FpCore(0x4, zeros(64), b, zeros(64), FpCtl(single));
   let snan : bool = FpIsSNaN(b);
@@ -263,6 +278,7 @@ function FpSqrt(FRT, FRB, single, Rc) = {
 
 val FpMulAddV : (bits(64), bits(64), bits(64), bool, bool, bool) -> (bits(64), bits(32), bits(1), bits(1))
 function FpMulAddV(a, b, c, sub, n, single) = {
+  FpXenonNi();
   let core : bits(69) = FpCore(if sub then 0x6 else 0x5, a, b, c, FpCtl(single));
   let bs : bits(64) = if sub then FpNeg(b) else b;
   let snan : bool = FpIsSNaN(a) | FpIsSNaN(b) | FpIsSNaN(c);
@@ -292,6 +308,7 @@ function FpMulAdd(FRT, FRA, FRB, FRC, sub, neg, single, Rc) = {
 /* frsp: FRB rounded to single precision. */
 val FpRoundSingle : (bits(5), bits(5), bits(1)) -> unit
 function FpRoundSingle(FRT, FRB, Rc) = {
+  FpXenonNi();
   let b : bits(64) = rFPR(FRB);
   let core : bits(69) = FpCore(0x7, zeros(64), b, zeros(64), FpCtl(true));
   let exc : bits(32) = if FpIsSNaN(b) then FPSCR_VXSNAN else zeros(32);
@@ -336,6 +353,7 @@ function FpToInt(FRT, FRB, wide, zero, Rc) = {
 /* fcfid: the 64-bit integer FRB to double. */
 val FpFromInt : (bits(5), bits(5), bits(1)) -> unit
 function FpFromInt(FRT, FRB, Rc) = {
+  FpXenonNi();
   let core : bits(69) = FpCore(0xA, zeros(64), rFPR(FRB), zeros(64), FpCtl(false));
   FpCommit(FRT, core[63 .. 0], zeros(32), core[65 .. 65], core[64 .. 64], false, Rc)
 }

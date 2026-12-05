@@ -40,8 +40,7 @@ IEEE arithmetic on finite operands is the cut `FpCore`, the pure intrinsic
 `ppc.pure_fcore` (`src/fpcore.rs`, rounded once from the exact result).
 Enabled overflow and underflow (OE, UE) give the ISA's exponent-adjusted
 results, and non-IEEE mode (NI) flushes tiny results to zero and keeps
-operands (Dolphin's hardware test `cputest/ni.cpp`; Xenon's NI is taken
-to be the same, not checked). `fres` and `frsqrte` use each CPU's own
+operands on the 750 (Dolphin's hardware test `cputest/ni.cpp`). `fres` and `frsqrte` use each CPU's own
 tables: the 750's from Dolphin's hardware tests (`Common/FloatUtils.h`,
 checked on the console by `cputest/reciprocal.cpp`), Xenon's from RPCS3's
 Cell PPE tables (the same IBM core; they give the values Xenia records,
@@ -49,6 +48,23 @@ but are not checked on a Xenon). For an operand where no source gives
 Xenon's value (subnormals, `fres` results outside the normal single
 range), the instruction leaves through the guard `FP_UNKNOWN`, so the
 runtime stops with a report instead of guessing.
+
+Where Xenon's floating point differs from the 750's (checked by
+`xenon_floating_point_differences` and the tests named here):
+
+- Non-IEEE mode: the Cell PPE, Xenon's core design, gives divide and
+  square root results under NI only to within 1 or 2 ULP of IEEE (IBM's
+  Cell Broadband Engine Programming Handbook 1.1, table A-1), and no
+  source gives the values, so on Xenon every arithmetic instruction under
+  NI leaves through `FP_UNKNOWN`. IEEE mode is the default (the same
+  handbook's ABI table) and exact.
+- `fres` and `frsqrte`: each CPU's own tables (above).
+- `fsqrt`, `fsqrts`, `fctid`, `fctidz` and `fcfid` are Xenon's only.
+- `mcrxr` is the 750's only: the Cell PPE does not implement it
+  (handbook A.2.4.1).
+- The 750 rounds a single multiply's C operand first and fills ps1 on
+  single results; Xenon does neither.
+- `mffs` high word: 0 on Xenon, 0xFFF80000 on the 750.
 
 Paired singles (Gekko and Broadway only; `sail/paired.sail`): every FPR
 is a pair (ps0 is `f<n>`, ps1 the slot `p<n>`), with GQR0 to GQR7 and
