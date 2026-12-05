@@ -2079,6 +2079,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-rtjit"
+version = "0.1.0"
+dependencies = [
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "target-lexicon",
+]
+
+[[package]]
 name = "relift-sail"
 version = "0.1.0"
 

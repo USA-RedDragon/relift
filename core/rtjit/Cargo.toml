@@ -1,0 +1,21 @@
+[package]
+name = "relift-rtjit"
+description = "The in-process code generator for code written at run time (`.work/design/guest-jit.md`): IR blocks to host machine code with Cranelift, into memory the runtime owns and keeps write-xor-execute; never built for iOS, where the interpreter is the only run-time tier"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+# iOS forbids code generated at run time: there the crate is empty and the
+# charter test checks no iOS build links Cranelift.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+cranelift-codegen = { workspace = true }
+cranelift-frontend = { workspace = true }
+target-lexicon = { workspace = true }
+
+[lints]
+workspace = true

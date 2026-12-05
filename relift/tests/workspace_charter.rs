@@ -80,6 +80,7 @@ const STANDALONE: &[&str] = &[
     "relift-gba-tools",
     "relift-linux-thunkgen",
     "relift-n64-tools",
+    "relift-rtjit",
     "relift-nds-tools",
     "relift-ps1",
     "relift-sms-tools",
@@ -184,6 +185,13 @@ const CHARTERS: &[Charter] = &[
         member: "relift-rtcode",
         why: "code written at run time: decodes through a CPU frontend into the IR and runs it with the reference interpreter; knows no CPU and no guest",
         normal: &["relift-guest", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-rtjit",
+        why: "the in-process code generator for code written at run time: IR to host code with Cranelift; never built for iOS",
+        normal: &["cranelift-codegen", "cranelift-frontend", "target-lexicon"],
         dev: NONE,
         build: NONE,
     },
@@ -1829,7 +1837,13 @@ fn the_reader_reads_this_workspace() {
 
 /// The packages only a test may link: a WebAssembly runtime is how
 /// `relift-emit-wasm` checks its modules, never part of a shipped build.
-const TEST_ONLY: &[&str] = &["wasmtime", "cranelift-codegen"];
+/// The code generator is the one exception ([`JIT_ONLY`]).
+const TEST_ONLY: &[&str] = &["wasmtime", "cranelift-codegen", "cranelift-frontend"];
+
+/// The test-only packages one member may link into a build: Cranelift is the
+/// in-process code generator of `relift-rtjit` (Jacob 2026-12-05: shipped for
+/// the JIT tier, never on iOS; [`no_ios_build_links_the_code_generator`]).
+const JIT_ONLY: (&str, &[&str]) = ("relift-rtjit", &["cranelift-codegen", "cranelift-frontend"]);
 
 /// No member links a [`TEST_ONLY`] package through normal or build edges.
 /// Control: `relift-emit-wasm`'s tests do reach `wasmtime`, and its own
@@ -1855,10 +1869,105 @@ fn test_only_packages_stay_out_of_every_build() {
     for (id, m) in &ws.members {
         for dep in ws.linked(id) {
             let n = name(&dep);
-            if TEST_ONLY.contains(&n.as_str()) {
+            let allowed = m.name == JIT_ONLY.0 && JIT_ONLY.1.contains(&n.as_str());
+            if TEST_ONLY.contains(&n.as_str()) && !allowed {
                 broken.push(format!("{} links {n}", m.name));
             }
         }
     }
     report("test-only packages", broken);
+}
+
+/// The iOS targets: an App Store app may not generate code at run time.
+const IOS_TARGETS: &[&str] = &[
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "x86_64-apple-ios",
+];
+
+/// Every package each member links into a build for `target`, by member
+/// name: the resolve as `cargo metadata --filter-platform` gives it.
+fn linked_for(target: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let meta = metadata(Path::new(ROOT), &["--filter-platform", target]);
+    let names: BTreeMap<String, String> = meta["packages"]
+        .as_array()
+        .expect("metadata carries packages")
+        .iter()
+        .map(|p| {
+            (
+                p["id"].as_str().expect("a package has an id").to_string(),
+                p["name"]
+                    .as_str()
+                    .expect("a package has a name")
+                    .to_string(),
+            )
+        })
+        .collect();
+    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for n in meta["resolve"]["nodes"]
+        .as_array()
+        .expect("metadata carries a resolve")
+    {
+        let id = n["id"].as_str().expect("a node has an id").to_string();
+        let deps = n["deps"]
+            .as_array()
+            .expect("a node carries deps")
+            .iter()
+            .filter(|d| {
+                d["dep_kinds"]
+                    .as_array()
+                    .expect("a dep carries dep_kinds")
+                    .iter()
+                    .any(|k| Kind::parse(&k["kind"]) != Kind::Dev)
+            })
+            .map(|d| d["pkg"].as_str().expect("a dep has a pkg id").to_string())
+            .collect();
+        edges.insert(id, deps);
+    }
+    let mut out = BTreeMap::new();
+    for m in meta["workspace_members"]
+        .as_array()
+        .expect("metadata carries workspace_members")
+    {
+        let id = m.as_str().expect("a member id is a string").to_string();
+        let mut seen = BTreeSet::new();
+        let mut queue = VecDeque::from([id.clone()]);
+        while let Some(node) = queue.pop_front() {
+            for dep in edges.get(&node).into_iter().flatten() {
+                if seen.insert(dep.clone()) {
+                    queue.push_back(dep.clone());
+                }
+            }
+        }
+        out.insert(
+            names[&id].clone(),
+            seen.iter().map(|d| names[d].clone()).collect(),
+        );
+    }
+    out
+}
+
+/// No member links the code generator into an iOS build. Control: the same
+/// walk for Android, a host the JIT tier ships on, finds `relift-rtjit`
+/// linking it.
+#[test]
+fn no_ios_build_links_the_code_generator() {
+    let android = linked_for("aarch64-linux-android");
+    assert!(
+        JIT_ONLY.1.iter().all(|p| android[JIT_ONLY.0].contains(*p)),
+        "control: {} no longer links {:?} on Android; point this control elsewhere",
+        JIT_ONLY.0,
+        JIT_ONLY.1
+    );
+    let mut broken = Vec::new();
+    for target in IOS_TARGETS {
+        for (member, linked) in linked_for(target) {
+            for p in JIT_ONLY.1 {
+                if linked.contains(*p) {
+                    broken.push(format!("{member} links {p} for {target}"));
+                }
+            }
+        }
+    }
+    report("the code generator on iOS", broken);
 }

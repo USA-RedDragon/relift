@@ -72,6 +72,7 @@ relift-override = { path = "override/api" }
 relift-override-macros = { path = "override/macros" }
 relift-proc = { path = "core/proc" }
 relift-rtcode = { path = "core/rtcode" }
+relift-rtjit = { path = "core/rtjit" }
 relift-diff = { path = "core/diff" }
 relift-objfile = { path = "core/objfile" }
 relift-patch = { path = "core/patch" }
@@ -100,11 +101,16 @@ png = "=0.18.1"
 read-fonts = "=0.47.0"
 roxmltree = "=0.21.2"
 serde = { version = "=1.0.229", features = ["derive"] }
+# The in-process code generator of relift-rtjit (Jacob 2026-12-05: shipped
+# for the JIT tier, never on iOS); the versions wasmtime already locks.
+cranelift-codegen = { version = "=0.137.4", default-features = false, features = ["std", "unwind", "host-arch"] }
+cranelift-frontend = { version = "=0.137.4", default-features = false, features = ["std"] }
 serde_json = "=1.0.154"
 uds_windows = "=1.2.1"
 sha2 = "=0.11.3"
 skera = { version = "=0.10.0", default-features = false }
 skrifa = "=0.50.0"
+target-lexicon = "=0.13.6"
 toml = "=1.2.3"
 wasm-encoder = { version = "=0.264.0", default-features = false }
 wasmtime = { version = "=50.0.4", default-features = false, features = ["cranelift", "runtime", "std"] }
