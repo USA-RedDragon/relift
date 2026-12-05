@@ -848,6 +848,20 @@ void nvn_gate_enter(void);
  * still holds is not counted.
  */
 void nvn_gate_leave(void);
+/**
+ * @brief Gives back the calling thread's place at the gate while it waits for another thread's make (a library a draw
+ * is compiling): that thread may need the place to compile, and would wait for it forever. Returns what
+ * nvn_gate_resume takes back: 0 when the thread had no place. Call with no lock the gate's waiters could need.
+ */
+uint32_t nvn_gate_pause(void);
+/**
+ * @brief Runs a warm-up worker that holds a place at the gate and waits for an entry another thread is making, while
+ * that thread needs a place to finish it: 0 when both finish within limit_ms, else 10 + the step they stalled at
+ * (12: the maker never got a place). Leaves its two threads stalled on failure: a test only.
+ */
+int nvn_pipe_claim_check(uint32_t limit_ms);
+/** @brief Takes back the place nvn_gate_pause gave up, waiting at the gate like nvn_gate_enter; 0 does nothing. */
+void nvn_gate_resume(uint32_t depth);
 /** @brief How long, in ms, a compile that is alone at the gate waits for memory before it runs anyway (default 2000). */
 void nvn_gate_set_lone_wait(uint32_t ms);
 /** @brief How many compiles ran anyway after that wait. */

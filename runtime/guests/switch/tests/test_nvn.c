@@ -85,6 +85,19 @@ static void gate_run(uint64_t *size, int n)
         pthread_join(t[i], NULL);
 }
 
+TEST(nvn_warm_gate_lets_a_compile_finish_that_a_waiting_worker_needs)
+{
+    /* Memory under the reserve, a warm-up worker inside the gate waiting for a library a draw's thread is making: the
+     * draw's thread must get a place to compile it (FE on the Thor stopped for good here). */
+    gate_avail = 1ull << 30;
+    atomic_store(&gate_cur, 0);
+    nvn_gate_src src = { fake_avail, fake_peak, fake_rss, fake_reset };
+    nvn_gate_init(&src, 8, 2ull << 30);
+    nvn_gate_set_lone_wait(60);
+    CHECK_EQ(nvn_pipe_claim_check(5000), 0);
+    nvn_gate_set_lone_wait(2000);
+}
+
 TEST(nvn_warm_gate_fit_counts_what_running_compiles_will_still_take)
 {
     uint64_t G = 1ull << 30;

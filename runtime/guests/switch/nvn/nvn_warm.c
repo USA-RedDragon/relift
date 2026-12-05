@@ -455,6 +455,27 @@ void nvn_gate_leave(void)
     pthread_mutex_unlock(&G.lock);
 }
 
+uint32_t nvn_gate_pause(void)
+{
+    uint32_t depth = t_gate_depth;
+    if (!depth)
+        return 0;
+    t_gate_depth = 0;
+    pthread_mutex_lock(&G.lock);
+    G.running--;
+    pthread_cond_broadcast(&G.cv);
+    pthread_mutex_unlock(&G.lock);
+    return depth;
+}
+
+void nvn_gate_resume(uint32_t depth)
+{
+    if (!depth)
+        return;
+    nvn_gate_enter();
+    t_gate_depth = depth;
+}
+
 uint64_t nvn_gate_footprint(void) { return G.est; }
 
 uint32_t nvn_gate_high_water(void) { return G.high; }
