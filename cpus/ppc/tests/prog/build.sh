@@ -31,3 +31,6 @@ done
 clang --target=powerpc64-unknown-linux-gnu -mabi=elfv2 -mcpu=970 -maltivec -O2 -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -fno-vectorize -fno-slp-vectorize \
     -nostdlib -static -fuse-ld=lld -Wl,--image-base=0x10000000 -Wl,-e,_start \
     -o "$out/vmx-ppc64" "$here/start.S" "$here/vmx.c"
+clang --target=powerpc64-unknown-linux-gnu -mabi=elfv2 -mcpu=970 -maltivec -O2 -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -fno-vectorize -fno-slp-vectorize \
+    -nostdlib -static -fuse-ld=lld -Wl,--image-base=0x10000000 -Wl,-e,_start \
+    -o "$out/vmxfp-ppc64" "$here/start.S" "$here/vmxfp.c"
