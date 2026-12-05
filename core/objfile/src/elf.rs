@@ -1,5 +1,4 @@
-//! ELF: 32-bit and 64-bit files of either byte order (big-endian ones
-//! static only: their dynamic section is refused), read from program headers,
+//! ELF: 32-bit and 64-bit files of either byte order, read from program headers,
 //! the dynamic section and, when the file has them, the section table
 //! and symbol table. One reader serves both classes: a [`Layout`] holds
 //! the field offsets and widths of the class.
@@ -75,6 +74,17 @@ const R_X86_64_TPOFF64: u32 = 18;
 const R_X86_64_TLSDESC: u32 = 36;
 const R_X86_64_IRELATIVE: u32 = 37;
 const EM_AARCH64: u16 = 183;
+/// 32-bit PowerPC dynamic relocations (the psABI's `R_PPC_*`).
+const R_PPC_ADDR32: u32 = 1;
+const R_PPC_COPY: u32 = 19;
+const R_PPC_GLOB_DAT: u32 = 20;
+const R_PPC_JMP_SLOT: u32 = 21;
+const R_PPC_RELATIVE: u32 = 22;
+const R_PPC_UADDR32: u32 = 24;
+const R_PPC_IRELATIVE: u32 = 248;
+const R_PPC_DTPMOD32: u32 = 68;
+const R_PPC_TPREL32: u32 = 73;
+const R_PPC_DTPREL32: u32 = 78;
 const EM_PPC: u16 = 20;
 const EM_PPC64: u16 = 21;
 
@@ -215,7 +225,7 @@ pub fn is_elf(bytes: &[u8]) -> bool {
 /// # Errors
 ///
 /// The bytes are not a well-formed executable or shared library of an ELF
-/// file, or a big-endian file has a dynamic section.
+/// file.
 pub fn parse(file: &[u8]) -> Result<Object, Error> {
     if !is_elf(file) || file.len() < 52 {
         return err("not an ELF file");
@@ -562,9 +572,6 @@ fn read_sections(
 }
 
 fn read_dynamic(lay: Layout, o: &mut Object, p: &Phdr, dynsym: Option<&Shdr>) -> Result<(), Error> {
-    if lay.big {
-        return err("the dynamic section of a big-endian ELF file is not read yet");
-    }
     let mut tags: Vec<(u64, u64)> = Vec::new();
     let w = lay.word();
     for i in 0..p.filesz / lay.dyn_size() {
@@ -607,11 +614,11 @@ fn read_dynamic(lay: Layout, o: &mut Object, p: &Phdr, dynsym: Option<&Shdr>) ->
         let count = if let Some(s) = dynsym {
             s.size / s.entsize.max(ent)
         } else if let Some(h) = get(DT_HASH) {
-            o.read(h + 4, 4).map_or(0, |b| {
-                u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            })
+            o.read(h + 4, 4)
+                .and_then(|b| lay.u32(b, 0))
+                .map_or(0, u64::from)
         } else if let Some(g) = get(DT_GNU_HASH) {
-            gnu_hash_count(o, g, w)
+            gnu_hash_count(lay, o, g, w)
         } else {
             0
         };
@@ -729,11 +736,8 @@ fn symbols(lay: Layout, table: &[u8], strs: &[u8], dynamic: bool) -> Vec<Symbol>
     out
 }
 
-fn gnu_hash_count(o: &Object, at: u64, word: u64) -> u64 {
-    let word32 = |a: u64| {
-        o.read(a, 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    };
+fn gnu_hash_count(lay: Layout, o: &Object, at: u64, word: u64) -> u64 {
+    let word32 = |a: u64| o.read(a, 4).and_then(|b| lay.u32(b, 0));
     let (Some(nbuckets), Some(symoffset), Some(bloom)) =
         (word32(at), word32(at + 4), word32(at + 8))
     else {
@@ -778,6 +782,20 @@ fn reloc_kind(machine: Machine, r#type: u32) -> RelocKind {
             R_386_TLS_GOTDESC => RelocKind::TlsGotDescriptor,
             R_386_TLS_DESC => RelocKind::TlsDescriptor,
             R_386_IRELATIVE => RelocKind::Indirect,
+            t => RelocKind::Other(t),
+        };
+    }
+    if machine == Machine::Ppc {
+        return match r#type {
+            R_PPC_ADDR32 | R_PPC_UADDR32 => RelocKind::Absolute,
+            R_PPC_COPY => RelocKind::Copy,
+            R_PPC_GLOB_DAT => RelocKind::GlobalData,
+            R_PPC_JMP_SLOT => RelocKind::JumpSlot,
+            R_PPC_RELATIVE => RelocKind::Relative,
+            R_PPC_DTPMOD32 => RelocKind::TlsModule,
+            R_PPC_DTPREL32 => RelocKind::TlsOffset,
+            R_PPC_TPREL32 => RelocKind::TlsThreadOffset,
+            R_PPC_IRELATIVE => RelocKind::Indirect,
             t => RelocKind::Other(t),
         };
     }
@@ -1480,6 +1498,21 @@ mod tests {
             assert_ne!(insn >> 26, 0, "{name}: a PowerPC opcode at the entry");
             assert!(o.symbols.iter().any(|s| s.name == "_start_c"), "{name}");
         }
+        let pie = std::fs::read(root.join("gpr-ppc32-pie")).expect("the test program");
+        let o = parse(&pie).expect("a big-endian position-independent file reads");
+        assert!(o.big_endian);
+        assert!(o.dynamic.is_some(), "its dynamic section");
+        let rel: Vec<(u64, i64)> = o
+            .relocations
+            .iter()
+            .filter(|r| r.kind == RelocKind::Relative)
+            .map(|r| (r.offset, r.addend))
+            .collect();
+        assert_eq!(
+            rel,
+            [(0x30b70, 0x1c8), (0x30b74, 0x30c20), (0x30b78, 0x30b80)],
+            "R_PPC_RELATIVE offsets and addends in big-endian order"
+        );
         let mut f = std::fs::read(root.join("gpr-ppc32")).expect("the test program");
         f[5] = 3;
         assert!(parse(&f).is_err(), "an unknown byte order");

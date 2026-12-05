@@ -34,3 +34,9 @@ clang --target=powerpc64-unknown-linux-gnu -mabi=elfv2 -mcpu=970 -maltivec -O2 -
 clang --target=powerpc64-unknown-linux-gnu -mabi=elfv2 -mcpu=970 -maltivec -O2 -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -fno-vectorize -fno-slp-vectorize \
     -nostdlib -static -fuse-ld=lld -Wl,--image-base=0x10000000 -Wl,-e,_start \
     -o "$out/vmxfp-ppc64" "$here/start.S" "$here/vmxfp.c"
+# A position-independent build of gpr.c for the ELF reader's tests: its
+# dynamic section and R_PPC_RELATIVE entries are big-endian. start.S does not
+# relocate itself, so this file is read, never run.
+clang --target=powerpc-unknown-linux-gnu -O2 -ffreestanding -fno-builtin -fPIE -fno-stack-protector -mno-altivec \
+    -nostdlib -static-pie -fuse-ld=lld -Wl,-e,_start \
+    -o "$out/gpr-ppc32-pie" "$here/start.S" "$here/gpr.c"
