@@ -270,30 +270,51 @@ static inline uint32_t rl_nzcv(const rl_ctx *c) { return (uint32_t)c->nzcv[0] <<
 /** @brief Sets NZCV of the context from the MRS NZCV layout. */
 static inline void rl_set_nzcv(rl_ctx *c, uint32_t v) { for (int i = 0; i < 4; i++) c->nzcv[i] = (v >> (31 - i)) & 1u; }
 
+/**
+ * @brief Top-byte ignore for data addresses, for a guest whose address layout has it (RL_ARM64_DATA_TBI: macOS):
+ * bits 63:56 of a data address are not part of the address. RL_TBI(a) strips them wherever the address's value
+ * matters (the exclusive monitor, its generation hash, cache maintenance); RL_TBI_HOST(a) where it only becomes the
+ * host address of a plain access. An aarch64 host whose user space has top-byte ignore itself (Linux, Android, macOS,
+ * iOS; Windows does not) needs no AND there: the tag rides in the top byte of the host address, below which the
+ * guest base and offset never carry, and the host CPU ignores it.
+ */
+#if defined(RL_ARM64_DATA_TBI)
+#define RL_TBI(a) ((uint64_t)(a) & UINT64_C(0x00ffffffffffffff))
+#if defined(__aarch64__) && !defined(_WIN32)
+#define RL_TBI_HOST(a) (a)
+#else
+#define RL_TBI_HOST(a) RL_TBI(a)
+#endif
+#else
+#define RL_TBI(a) (a)
+#define RL_TBI_HOST(a) (a)
+#endif
+
 /** @brief Plain guest load, 1 byte. A64 guest data is little-endian, like every supported host, so plain accesses copy bytes as they are. */
-static inline uint8_t rl_ld8(const uint8_t *mem, uint64_t a) { return mem[a]; }
+static inline uint8_t rl_ld8(const uint8_t *mem, uint64_t a) { return mem[RL_TBI_HOST(a)]; }
 /** @brief Plain guest load, 2 bytes, any alignment. */
-static inline uint16_t rl_ld16(const uint8_t *mem, uint64_t a) { uint16_t v; memcpy(&v, mem + a, 2); return v; }
+static inline uint16_t rl_ld16(const uint8_t *mem, uint64_t a) { uint16_t v; memcpy(&v, mem + RL_TBI_HOST(a), 2); return v; }
 /** @brief Plain guest load, 4 bytes, any alignment. */
-static inline uint32_t rl_ld32(const uint8_t *mem, uint64_t a) { uint32_t v; memcpy(&v, mem + a, 4); return v; }
+static inline uint32_t rl_ld32(const uint8_t *mem, uint64_t a) { uint32_t v; memcpy(&v, mem + RL_TBI_HOST(a), 4); return v; }
 /** @brief Plain guest load, 8 bytes, any alignment. */
-static inline uint64_t rl_ld64(const uint8_t *mem, uint64_t a) { uint64_t v; memcpy(&v, mem + a, 8); return v; }
+static inline uint64_t rl_ld64(const uint8_t *mem, uint64_t a) { uint64_t v; memcpy(&v, mem + RL_TBI_HOST(a), 8); return v; }
 /** @brief Plain guest load, 16 bytes, any alignment. */
-static inline rl_u128 rl_ld128(const uint8_t *mem, uint64_t a) { rl_u128 v; memcpy(&v, mem + a, 16); return v; }
+static inline rl_u128 rl_ld128(const uint8_t *mem, uint64_t a) { rl_u128 v; memcpy(&v, mem + RL_TBI_HOST(a), 16); return v; }
 /** @brief Plain guest store, 1 byte. */
-static inline void rl_st8(uint8_t *mem, uint64_t a, uint8_t v) { mem[a] = v; }
+static inline void rl_st8(uint8_t *mem, uint64_t a, uint8_t v) { mem[RL_TBI_HOST(a)] = v; }
 /** @brief Plain guest store, 2 bytes, any alignment. */
-static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(mem + a, &v, 2); }
+static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(mem + RL_TBI_HOST(a), &v, 2); }
 /** @brief Plain guest store, 4 bytes, any alignment. */
-static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(mem + a, &v, 4); }
+static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(mem + RL_TBI_HOST(a), &v, 4); }
 /** @brief Plain guest store, 8 bytes, any alignment. */
-static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + a, &v, 8); }
+static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + RL_TBI_HOST(a), &v, 8); }
 /** @brief Plain guest store, 16 bytes, any alignment. */
-static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + a, &v, 16); }
+static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + RL_TBI_HOST(a), &v, 16); }
 
 /** @brief LDAR/LDARB/LDARH: sequentially consistent load of size bytes (1, 2, 4, 8) at a naturally aligned address. */
 static inline uint64_t rl_ldar(const uint8_t *mem, uint64_t a, unsigned size)
 {
+    a = RL_TBI(a);
     const void *p = mem + a;
     switch (size) {
     case 1: return __atomic_load_n((const uint8_t *)p, __ATOMIC_SEQ_CST);
@@ -317,6 +338,7 @@ __attribute__((weak, visibility("default"))) const int rl_lifted_rcpc = 1;
  */
 static inline uint64_t rl_ldapr(const uint8_t *mem, uint64_t a, unsigned size)
 {
+    a = RL_TBI(a);
     const void *p = mem + a;
     switch (size) {
     case 1: return __atomic_load_n((const uint8_t *)p, __ATOMIC_ACQUIRE);
@@ -373,6 +395,7 @@ static inline uint32_t *rl_excl_slot(uint64_t a) { return &rl_excl_gen[(a >> 4) 
  */
 static inline void rl_excl_bump(uint64_t a)
 {
+    a = RL_TBI(a);
 #ifndef RL_EXCL_VALUE_ONLY
     uint32_t *g = rl_excl_slot(a);
     uint32_t v = __atomic_load_n(g, __ATOMIC_RELAXED);
@@ -396,6 +419,7 @@ static inline void rl_excl_bump(uint64_t a)
  */
 static inline uint32_t rl_excl_gen_of(uint64_t a)
 {
+    a = RL_TBI(a);
 #ifndef RL_EXCL_VALUE_ONLY
     return __atomic_load_n(rl_excl_slot(a), __ATOMIC_SEQ_CST) & ~1u;
 #else
@@ -412,6 +436,7 @@ static inline uint32_t rl_excl_gen_of(uint64_t a)
  */
 static inline uint32_t rl_excl_lock(uint64_t a)
 {
+    a = RL_TBI(a);
     uint32_t *g = rl_excl_slot(a);
     for (;;) {
         uint32_t v = __atomic_load_n(g, __ATOMIC_RELAXED);
@@ -426,12 +451,14 @@ static inline uint32_t rl_excl_lock(uint64_t a)
  */
 static inline void rl_excl_unlock(uint64_t a, uint32_t gen, int wrote)
 {
+    a = RL_TBI(a);
     __atomic_store_n(rl_excl_slot(a), gen + (wrote ? 2u : 0u), __ATOMIC_RELEASE);
 }
 
 /** @brief STLR/STLRB/STLRH: sequentially consistent store of size bytes (1, 2, 4, 8) at a naturally aligned address. */
 static inline void rl_stlr_raw_(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
 {
+    a = RL_TBI(a);
     void *p = mem + a;
     switch (size) {
     case 1: __atomic_store_n((uint8_t *)p, (uint8_t)v, __ATOMIC_SEQ_CST); break;
@@ -444,6 +471,7 @@ static inline void rl_stlr_raw_(uint8_t *mem, uint64_t a, unsigned size, uint64_
 /** @brief STLR/STLRB/STLRH: the release store, then a write mark for exclusive monitors (an unlock that puts back the value a load-exclusive saw). */
 static inline void rl_stlr(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
 {
+    a = RL_TBI(a);
     rl_stlr_raw_(mem, a, size, v);
     rl_excl_bump(a);
 }
@@ -458,7 +486,8 @@ static inline void rl_dmb_st(void) { __atomic_thread_fence(__ATOMIC_RELEASE); }
 static inline void rl_isb(void) { __atomic_signal_fence(__ATOMIC_SEQ_CST); }
 
 /** @brief DC ZVA: zero the RL_DC_ZVA_BYTES block that contains guest address a. */
-static inline void rl_dc_zva(uint8_t *mem, uint64_t a) { memset(mem + (a & ~(uint64_t)(RL_DC_ZVA_BYTES - 1)), 0, RL_DC_ZVA_BYTES); }
+static inline void rl_dc_zva(uint8_t *mem, uint64_t a) {
+    a = RL_TBI(a); memset(mem + (a & ~(uint64_t)(RL_DC_ZVA_BYTES - 1)), 0, RL_DC_ZVA_BYTES); }
 /** @brief DC CVAC, CVAU, CIVAC, CVAP and IC IVAU: no effect on a cache-coherent host without guest code generation. */
 static inline void rl_cache_maint(uint64_t a) { (void)a; rl_isb(); }
 
@@ -470,6 +499,7 @@ static inline void rl_cache_maint(uint64_t a) { (void)a; rl_isb(); }
 /** @brief LDXR/LDAXR (size 1, 2, 4, 8): load and mark the monitor. */
 static inline uint64_t rl_ldx(rl_excl *m, const uint8_t *mem, uint64_t a, unsigned size, int ord)
 {
+    a = RL_TBI(a);
     const void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     uint64_t v;
@@ -490,6 +520,7 @@ static inline uint64_t rl_ldx(rl_excl *m, const uint8_t *mem, uint64_t a, unsign
 /** @brief STXR/STLXR (size 1, 2, 4, 8): store if the monitor holds a and the value is unchanged. Returns the status register value (0 success, 1 fail) and opens the monitor. */
 static inline uint32_t rl_stx(rl_excl *m, uint8_t *mem, uint64_t a, unsigned size, uint64_t v, int ord)
 {
+    a = RL_TBI(a);
     void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     uint32_t held = m->size == size && m->addr == a;
@@ -530,6 +561,7 @@ static inline uint32_t rl_stx(rl_excl *m, uint8_t *mem, uint64_t a, unsigned siz
 /** @brief LDXP/LDAXP with 64-bit registers: loads both halves, marks a 16-byte reservation, returns the low half and stores the high half in *hi. */
 static inline uint64_t rl_ldxp64(rl_excl *m, const uint8_t *mem, uint64_t a, uint64_t *hi, int ord)
 {
+    a = RL_TBI(a);
     const uint64_t *p = (const uint64_t *)(const void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     m->gen = rl_excl_gen_of(a);
@@ -546,6 +578,7 @@ static inline uint64_t rl_ldxp64(rl_excl *m, const uint8_t *mem, uint64_t a, uin
 /** @brief STXP/STLXP with 64-bit registers: 16-byte compare-and-swap against the marked pair. Needs -mcx16 on x86-64. */
 static inline uint32_t rl_stxp64(rl_excl *m, uint8_t *mem, uint64_t a, uint64_t lo, uint64_t hi, int ord)
 {
+    a = RL_TBI(a);
     rl_u128 *p = (rl_u128 *)(void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     uint32_t held = m->size == 16 && m->addr == a;
@@ -636,6 +669,7 @@ RL_ATOMIC_SIZED_(64, uint64_t, int64_t)
 /** @brief LD<op> and SWP (size 1, 2, 4, 8; op RL_AT_*): atomic read-modify-write at guest address a. Returns the old value, zero-extended. */
 static inline uint64_t rl_atomic_raw_(uint8_t *mem, uint64_t a, unsigned size, int op, uint64_t v, int ord)
 {
+    a = RL_TBI(a);
     void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     switch (size) {
@@ -648,6 +682,7 @@ static inline uint64_t rl_atomic_raw_(uint8_t *mem, uint64_t a, unsigned size, i
 
 static inline uint64_t rl_atomic(uint8_t *mem, uint64_t a, unsigned size, int op, uint64_t v, int ord)
 {
+    a = RL_TBI(a);
     uint64_t old = rl_atomic_raw_(mem, a, size, op, v, ord);
     rl_excl_bump(a);
     return old;
@@ -665,6 +700,7 @@ static inline rl_u128 rl_load128_(const rl_u128 *p)
 /** @brief LDCLRP, LDSETP and SWPP (op RL_AT_CLR, RL_AT_SET, RL_AT_SWP; RL_AT_ADD and RL_AT_EOR also work): 16-byte atomic read-modify-write at guest address a, a CAS loop. Returns the old value. Needs -mcx16 on x86-64. */
 static inline rl_u128 rl_atomic128_raw_(uint8_t *mem, uint64_t a, int op, rl_u128 v, int ord)
 {
+    a = RL_TBI(a);
     rl_u128 *p = (rl_u128 *)(void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     rl_u128 old = rl_load128_(p);
@@ -681,6 +717,7 @@ static inline rl_u128 rl_atomic128_raw_(uint8_t *mem, uint64_t a, int op, rl_u12
 
 static inline rl_u128 rl_atomic128(uint8_t *mem, uint64_t a, int op, rl_u128 v, int ord)
 {
+    a = RL_TBI(a);
     rl_u128 old = rl_atomic128_raw_(mem, a, op, v, ord);
     rl_excl_bump(a);
     return old;
@@ -689,6 +726,7 @@ static inline rl_u128 rl_atomic128(uint8_t *mem, uint64_t a, int op, rl_u128 v, 
 /** @brief CAS, CASA, CASL, CASAL (size 1, 2, 4, 8; CASP with 32-bit registers is size 8): store v if memory holds expected. Returns the old value, zero-extended; a failed compare stores nothing. */
 static inline uint64_t rl_cas_raw_(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
 {
+    a = RL_TBI(a);
     void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     switch (size) {
@@ -701,6 +739,7 @@ static inline uint64_t rl_cas_raw_(uint8_t *mem, uint64_t a, unsigned size, uint
 
 static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
 {
+    a = RL_TBI(a);
     uint64_t old = rl_cas_raw_(mem, a, size, expected, v, ord);
     rl_excl_bump(a);
     return old;
@@ -709,6 +748,7 @@ static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t 
 /** @brief CASP with 64-bit registers: 16-byte compare-and-swap (low register in bits 63:0). Returns the old value. Needs -mcx16 on x86-64. */
 static inline rl_u128 rl_cas128_raw_(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u128 v, int ord)
 {
+    a = RL_TBI(a);
     rl_u128 *p = (rl_u128 *)(void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     __atomic_compare_exchange_n(p, &expected, v, 0, o, o);
@@ -717,6 +757,7 @@ static inline rl_u128 rl_cas128_raw_(uint8_t *mem, uint64_t a, rl_u128 expected,
 
 static inline rl_u128 rl_cas128(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u128 v, int ord)
 {
+    a = RL_TBI(a);
     rl_u128 old = rl_cas128_raw_(mem, a, expected, v, ord);
     rl_excl_bump(a);
     return old;

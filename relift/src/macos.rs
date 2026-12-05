@@ -47,8 +47,22 @@ const MACOS_LAYERS: Layers = Layers {
     cache: "macos-runtime",
     cx16: true,
     share_lifted: true,
+    lifted_defines: data_tbi,
+    rt_defines: data_tbi,
     ..Layers::BASE
 };
+
+/// `-DRL_ARM64_DATA_TBI` when the guest's address layout ignores the top
+/// byte of data addresses (`relift/arm64/abi.h`): the lifted code and the
+/// runtime both strip it, so a tagged pointer reaches the same memory and
+/// the same exclusive monitor as the Mac's.
+fn data_tbi(_: bool) -> Vec<String> {
+    relift_macos::cpu::VA
+        .tbi
+        .then(|| "-DRL_ARM64_DATA_TBI".to_string())
+        .into_iter()
+        .collect()
+}
 
 const MAX_IMAGE: u64 = 1 << 30;
 
