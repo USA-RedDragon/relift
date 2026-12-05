@@ -2734,6 +2734,15 @@ bool rl_setting_text(const char *key, rl_setting_source layer, char *out, size_t
         v = s->allval.set && layer >= RL_SOURCE_ALL_GAMES ? &s->allval : NULL;
     if (v == &s->allval && layer < RL_SOURCE_ALL_GAMES)
         v = NULL;
+    /* A live value set since the last frame boundary (rl_settings_frame publishes it) is what the setting says now:
+       the settings screen holds the game, so no frame publishes it while the screen shows, and a row that read the
+       published value would show the old one and step again from it. The cell keeps the published value. */
+    if (s->has_pending && s->pending.set && v != &s->envval) {
+        if (!s->pending_all && layer >= RL_SOURCE_GAME)
+            v = &s->pending;
+        else if (s->pending_all && layer >= RL_SOURCE_ALL_GAMES && v != &s->val)
+            v = &s->pending;
+    }
     if (!v) {
         memset(&d, 0, sizeof d);
         d.i = s->def->def_int;

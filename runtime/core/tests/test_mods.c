@@ -3,6 +3,7 @@
  * @brief Bundled mods: their settings' defaults and values, the flags a lifted
  * function reads for a combination, exclusive pairs and the data writes in mod order.
  */
+#include <string.h>
 #include "runner.h"
 
 #include <relift/mods.h>
@@ -129,6 +130,9 @@ TEST(live_mods_switch_at_the_frame_boundary_and_restore_the_game_bytes)
     CHECK_EQ(pad.buttons, 0u);
     CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
     CHECK(!rl_setting_bool("mod.a"));
+    char text[16];
+    CHECK(rl_setting_text("mod.a", RL_SOURCE_ENV, text, sizeof text) && !strcmp(text, "true"));
+    CHECK(rl_setting_text("mod.a", RL_SOURCE_DEFAULT, text, sizeof text) && !strcmp(text, "false"));
     CHECK_EQ(rl_mods_frame(), 0u);
     CHECK(ab() == 0u);
     CHECK_EQ(rl_settings_frame(), 1u);
