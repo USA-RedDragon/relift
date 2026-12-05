@@ -1077,3 +1077,16 @@ TEST(pselect6_takes_4_byte_fd_set_words_and_its_time64_form_a_16_byte_timespec)
     wr32(0x08049208, 1000000000u);
     CHECK_EQ(sys(c, I386_pselect6_time64, fd + 1, 0x08049100, 0, 0, 0x08049200, 0), -L_EINVAL);
 }
+
+TEST(a_program_that_forwards_a_gpu_api_runs_under_the_window_backend)
+{
+    rl_linux_program p = prog;
+    p.thunk_libs = (const void *const[]){ &z_lib };
+    p.thunk_lib_count = 1;
+    CHECK(!lx_program_draws(&p));
+    p.thunk_libs = (const void *const[]){ &z_lib, &gl_lib };
+    p.thunk_lib_count = 2;
+    CHECK(lx_program_draws(&p));
+    p.thunk_lib_count = 0;
+    CHECK(!lx_program_draws(&p));
+}

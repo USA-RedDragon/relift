@@ -10,6 +10,8 @@
  * kernel's default of 8 MiB; the stack size the file asks for is the size
  * of a thread's stack, not of the main stack.
  */
+#include <relift/window.h>
+
 #include "hostio.h"
 #include "linux_priv.h"
 #include "arch.h"
@@ -495,11 +497,11 @@ static uint32_t gdb_threads(rl_gdb_thread *out, uint32_t max)
 static const rl_gdb_guest g_gdb_guest = { .threads = gdb_threads, .vm = &lx.vm };
 #endif
 
-int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
+/** @brief The guest's run, from its first instruction to its exit status. */
+static int run_guest(void *arg)
 {
-    rl_ctx *c;
-    if (lx_start(p, argc, argv, &c) != 0)
-        return 1;
+    const rl_linux_program *p = lx.prog;
+    rl_ctx *c = arg;
     const rl_linux_module *start = module_of(p, RL_LINUX_INTERPRETER);
     if (!start)
         start = module_of(p, RL_LINUX_MAIN);
@@ -518,4 +520,14 @@ int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
     lx_report_cold();
     lx_exit_process((uint32_t)status);
     return status;
+}
+
+int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
+{
+    rl_ctx *c;
+    if (lx_start(p, argc, argv, &c) != 0)
+        return 1;
+    /* A program that draws (a forwarded GL, EGL or Vulkan) presents in relift's window: the backend runs on this
+     * thread and the guest on its own, as every guest that draws does. */
+    return lx_program_draws(p) ? rl_window_main(run_guest, c) : run_guest(c);
 }

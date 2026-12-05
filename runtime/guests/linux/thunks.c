@@ -121,6 +121,18 @@ uint64_t lx_thunk_lookup(const char *soname, const char *name)
     return 0;
 }
 
+bool lx_program_draws(const rl_linux_program *p)
+{
+    static const char *const gpu[] = {"libGL.so.1", "libEGL.so.1", "libvulkan.so.1"};
+    for (uint32_t i = 0; p && p->thunk_libs && i < p->thunk_lib_count; i++) {
+        const char *s = ((const tg_lib *const *)p->thunk_libs)[i]->soname;
+        for (unsigned g = 0; g < sizeof gpu / sizeof gpu[0]; g++)
+            if (strcmp(s, gpu[g]) == 0)
+                return true;
+    }
+    return false;
+}
+
 bool lx_thunk_lib_wrapped(const char *soname)
 {
     for (uint32_t i = 0; i < lx.prog->thunk_lib_count; i++)
