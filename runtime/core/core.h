@@ -206,6 +206,13 @@ RL_RUNTIME_API bool rl_exe_path(char *buf, size_t n);
  * buf (n bytes). Returns false when the OS does not say or buf is too small.
  */
 RL_RUNTIME_API bool rl_exe_dir(char *buf, size_t n);
+/**
+ * @brief A path that runs or reads the running program's own executable, written to buf (n bytes): on Linux and
+ * Android /proc/self/exe, which still opens the program's file after it was replaced or deleted (an update while
+ * running), where rl_exe_path then names "<path> (deleted)"; elsewhere rl_exe_path. For exec and for reading the
+ * program's bytes, not for finding files beside it (rl_exe_dir).
+ */
+RL_RUNTIME_API bool rl_exe_self(char *buf, size_t n);
 
 /** @brief A host's way to read a file the program ships inside its package (an Android APK's assets). */
 typedef void *(*rl_asset_loader)(const char *name, size_t *len);

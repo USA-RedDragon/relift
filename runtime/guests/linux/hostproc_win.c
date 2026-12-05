@@ -64,6 +64,8 @@ bool hio_self_exe(char *buf, size_t n)
     return r > 0 && r < n;
 }
 
+bool hio_self_exec_path(char *buf, size_t n) { return hio_self_exe(buf, n); }
+
 bool hio_realpath(const char *path, char *buf, size_t n)
 {
     DWORD r = GetFullPathNameA(path, (DWORD)n, buf, NULL);

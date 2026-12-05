@@ -1759,7 +1759,7 @@ TEST(nvn_shader_tables_follow_the_executable)
     char root[PATH_MAX], built[PATH_MAX + 32], moved[PATH_MAX + 32], elsewhere[PATH_MAX + 32], from[PATH_MAX], exe[PATH_MAX + 64];
     char shaders[PATH_MAX + 64], bare[PATH_MAX + 32];
     CHECK(make_scratch(root));
-    CHECK(rl_exe_path(from, sizeof from));
+    CHECK(rl_exe_self(from, sizeof from));
     snprintf(built, sizeof built, "%s/built", root);
     snprintf(moved, sizeof moved, "%s/moved", root);
     snprintf(elsewhere, sizeof elsewhere, "%s/elsewhere", root);

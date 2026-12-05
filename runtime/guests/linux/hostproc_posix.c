@@ -162,6 +162,18 @@ bool hio_self_exe(char *buf, size_t n)
 #endif
 }
 
+bool hio_self_exec_path(char *buf, size_t n)
+{
+#if defined(__linux__)
+    static const char self[] = "/proc/self/exe";
+    if (access(self, X_OK) == 0 && n > sizeof self) {
+        memcpy(buf, self, sizeof self);
+        return true;
+    }
+#endif
+    return hio_self_exe(buf, n);
+}
+
 bool hio_realpath(const char *path, char *buf, size_t n)
 {
     char tmp[PATH_MAX];
