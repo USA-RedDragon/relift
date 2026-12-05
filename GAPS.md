@@ -419,7 +419,7 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 
 #### Restartable ranges are stored, not honored (medium, owed by signal delivery)
 
-- Missing: `task_restartable_ranges_register` (task routine 8000, libobjc) is answered and its ranges kept (`runtime/guests/macos/mig.c`, `mac_rr_get`), but no thread is ever moved to a range's recovery address: the layer delivers no asynchronous signal and never interrupts a lifted thread, so nothing needs the restart yet.
+- Missing: `task_restartable_ranges_register` (task routine 8000, libobjc) is answered and its ranges kept, and `task_restartable_ranges_synchronize` (8001) answers KERN_SUCCESS with nothing reset (`runtime/guests/macos/mig.c`, `mac_rr_get`), but no thread is ever moved to a range's recovery address: the layer delivers no asynchronous signal and never interrupts a lifted thread, so nothing needs the restart yet.
 - Why: xnu resets a thread interrupted inside a range to its recovery point (`osfmk/kern/restartable.c`); once signals or preemption can stop a guest thread mid-range, objc's caches can be torn.
 - Where: whatever adds signal delivery or preemption to `runtime/guests/macos`; read the ranges with `mac_rr_get`.
 - Verify: `macos_tests` `restartable_ranges_are_kept_and_read_back` stays green; add a test that a signal delivered inside a range resumes at `location + recovery_offs`.
