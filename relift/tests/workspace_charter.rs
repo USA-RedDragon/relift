@@ -722,7 +722,7 @@ const CHARTERS: &[Charter] = &[
             "relift-guest",
             "relift-ir",
         ],
-        dev: NONE,
+        dev: &["relift-build", "relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
