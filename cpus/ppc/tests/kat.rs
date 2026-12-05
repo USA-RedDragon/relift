@@ -641,6 +641,29 @@ fn mfocrf_is_mfcr_on_the_750() {
 }
 
 #[test]
+fn a_conditional_return_falls_through_to_the_next_instruction() {
+    let opts = relift_cpu_ppc::Options::new(Profile::Gekko);
+    let b = relift_cpu_ppc::lift_word(0x4D82_0020, PC, &opts)
+        .expect("beqlr")
+        .block;
+    assert_eq!(b.exit.flow, Flow::Return, "beqlr is a return");
+    let ft = b.fall_through().expect("a conditional return");
+    assert_eq!(ft.addr, PC + 4);
+    assert!(!ft.when, "the return is taken when CR0.EQ is set");
+    let blr = relift_cpu_ppc::lift_word(0x4E80_0020, PC, &opts)
+        .expect("blr")
+        .block;
+    assert_eq!(blr.exit.flow, Flow::Return);
+    assert!(blr.fall_through().is_none(), "blr always returns");
+    let mut c = Cpu::new(Profile::Gekko);
+    c.st.regs[regs::LR.index()] = 0x4000;
+    c.st.regs[regs::cr(2).index()] = 1;
+    assert_eq!(c.run(&[0x4D82_0020]).expect("taken").0, 0x4000);
+    c.st.regs[regs::cr(2).index()] = 0;
+    assert_eq!(c.run(&[0x4D82_0020]).expect("not taken").0, PC + 4);
+}
+
+#[test]
 fn sc_is_a_trap() {
     let mut c = Cpu::new(Profile::Gekko);
     let (next, flow) = c.run(&[0x4400_0002]).expect("sc");
