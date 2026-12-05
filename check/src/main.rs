@@ -14,7 +14,7 @@
 //! relift-check --oracle nba rom ...             (GBA, see gba/cli.rs)
 //! relift-check --oracle ares lift ...           (VR4300, see mips/cli.rs)
 //! relift-check --oracle sst-z80|zex|ares-z80 ... (Z80, see z80/cli.rs)
-//! options: [-n N] [--seed S] [--mutate] [--hand] [--dce] [--fpcr HEX] [--fpsr]
+//! options: [-n N] [--seed S] [--mutate] [--mutate-reg dit] [--hand] [--dce] [--fpcr HEX] [--fpsr]
 //!          [--oracle unicorn|qemu|qemu-max|m2|cmd:<argv>] [--features SPEC]
 //!          [--slow cmd:<argv>] [--all-slow] [--fp-flags] [--undef]
 //!          [--pac-states]
@@ -60,17 +60,23 @@ mod z80;
 use std::process::ExitCode;
 
 use relift_cpu_arm64::decode::{Encoding, Insn};
-use relift_cpu_arm64::lift::sail::{SLOW_FLAGS, SLOW_FPCR, SLOW_FPCR_FZ};
+use relift_cpu_arm64::lift::sail::{FormLine, SLOW_FLAGS, SLOW_FPCR, SLOW_FPCR_FZ};
 use relift_cpu_arm64::lift::{lifter, supported};
 
 use emu::{Guest, compare, interpret, lift_all};
 use oracle::{Case, Oracle};
 use states::{Rng, decode};
 
+/// The forms the generator makes, with their form parts.
+const FORMS: &str = include_str!("../../cpus/arm64/gen/forms.txt");
+
 struct Opts {
     n: u64,
     seed: u64,
     mutate: bool,
+    /// `--mutate-reg dit`: the control for `PSTATE.DIT`, whose reads and
+    /// writes move to N, so only the DIT comparison can catch it.
+    mutate_dit: bool,
     fpcr: u64,
 }
 
@@ -100,7 +106,12 @@ fn prepare(words: Vec<u32>, g: Guest, opts: &Opts, rep: &mut Report) -> Prepared
         && let Ok(bs) = &mut blocks
         && let Some(last) = bs.last_mut()
     {
-        let m = mutate::mutate(last);
+        let m = if opts.mutate_dit {
+            mutate::swap_reg(last, relift_cpu_arm64::regs::DIT, relift_cpu_arm64::regs::N)
+                .unwrap_or_else(|| "no DIT access to move".to_string())
+        } else {
+            mutate::mutate(last)
+        };
         rep.mutation.get_or_insert(m);
     }
     Prepared {
@@ -235,16 +246,18 @@ fn run_all(
 fn check_form(
     oracle: &mut dyn Oracle,
     slow: &mut Option<Slow>,
-    enc: Encoding,
+    form: FormLine,
+    name: &str,
     opts: &Opts,
 ) -> Result<Report, String> {
-    let mut r = Rng::new(enc.name(), opts.seed);
+    let enc = form.encoding;
+    let mut r = Rng::new(name, opts.seed);
     let mut rep = Report::default();
     let mut ps = Vec::new();
     let mut tries = 0;
     while (ps.len() as u64) < opts.n && tries < opts.n * 10 {
         tries += 1;
-        let Some(word) = states::word_of(enc, &mut r) else {
+        let Some(word) = states::word_in(enc, form.mask(), form.value(), &mut r) else {
             rep.first = Some(NO_WORD.to_string());
             break;
         };
@@ -350,7 +363,7 @@ fn print(name: &str, rep: &Report, opts: &Opts) -> bool {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: relift-check insn <hex>[,<hex>...] [options]\n       relift-check forms <name>[,<name>...]|all [options]\noptions: [-n N] [--seed S] [--mutate] [--hand] [--dce] [--fpcr HEX] [--fpsr]\n         [--oracle unicorn|qemu|qemu-max|m2|cmd:<argv>] [--features SPEC]\n         [--slow cmd:<argv>] [--all-slow] [--fp-flags] [--undef]\n         [--pac-states]\n       relift-check --oracle rustyboi step|lift|rom ...  (Game Boy)\n       relift-check --oracle nba rom ...  (GBA)\n       relift-check --oracle ares lift ...  (VR4300)\n       relift-check --oracle sst-z80|zex|ares-z80 ...  (Z80)"
+        "usage: relift-check insn <hex>[,<hex>...] [options]\n       relift-check forms <name>[,<name>...]|all [options]\noptions: [-n N] [--seed S] [--mutate] [--mutate-reg dit] [--hand] [--dce] [--fpcr HEX] [--fpsr]\n         [--oracle unicorn|qemu|qemu-max|m2|cmd:<argv>] [--features SPEC]\n         [--slow cmd:<argv>] [--all-slow] [--fp-flags] [--undef]\n         [--pac-states]\n       relift-check --oracle rustyboi step|lift|rom ...  (Game Boy)\n       relift-check --oracle nba rom ...  (GBA)\n       relift-check --oracle ares lift ...  (VR4300)\n       relift-check --oracle sst-z80|zex|ares-z80 ...  (Z80)"
     );
     ExitCode::from(2)
 }
@@ -379,6 +392,7 @@ fn main() -> ExitCode {
         n: 10_000,
         seed: 1,
         mutate: false,
+        mutate_dit: false,
         fpcr: 0,
     };
     let mut oracle_spec = "unicorn".to_string();
@@ -424,6 +438,11 @@ fn main() -> ExitCode {
             "--fp-flags" => emu::FP_FLAGS.store(true, std::sync::atomic::Ordering::Relaxed),
             "--fpsr" => emu::FPSR.store(true, std::sync::atomic::Ordering::Relaxed),
             "--mutate" => opts.mutate = true,
+            "--mutate-reg" if args.get(i + 1).map(String::as_str) == Some("dit") => {
+                opts.mutate = true;
+                opts.mutate_dit = true;
+                i += 1;
+            }
             "--hand" => emu::HAND.store(true, std::sync::atomic::Ordering::Relaxed),
             "--undef" => emu::UNDEF.store(true, std::sync::atomic::Ordering::Relaxed),
             "--dce" => emu::DCE.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -473,21 +492,43 @@ fn main() -> ExitCode {
         }
         "forms" => {
             let hand = emu::HAND.load(std::sync::atomic::Ordering::Relaxed);
-            let encs: Vec<Encoding> = if args[1] == "all" && hand {
-                Encoding::all().filter(|e| lifter(*e).is_some()).collect()
+            let whole = |e: Encoding| {
+                (
+                    e.name().to_string(),
+                    FormLine {
+                        encoding: e,
+                        fix: 0,
+                        val: 0,
+                        feature: None,
+                    },
+                )
+            };
+            let encs: Vec<(String, FormLine)> = if args[1] == "all" && hand {
+                Encoding::all()
+                    .filter(|e| lifter(*e).is_some())
+                    .map(whole)
+                    .collect()
             } else if args[1] == "all" {
-                supported().collect()
+                let mut v: Vec<(String, FormLine)> = supported().map(whole).collect();
+                v.extend(
+                    FORMS
+                        .lines()
+                        .map(str::trim)
+                        .filter(|l| l.contains('@'))
+                        .filter_map(|l| Some((l.to_string(), FormLine::parse(l)?))),
+                );
+                v
             } else {
                 let mut v = Vec::new();
                 for name in args[1].split(',') {
-                    match Encoding::all().find(|e| e.name() == name) {
-                        Some(e) if hand && lifter(e).is_none() => {
+                    match FormLine::parse(name) {
+                        Some(f) if hand && lifter(f.encoding).is_none() => {
                             eprintln!("{name} has no hand-written lifter");
                             return ExitCode::FAILURE;
                         }
-                        Some(e) => v.push(e),
+                        Some(f) => v.push((name.to_string(), f)),
                         None => {
-                            eprintln!("no encoding named {name}");
+                            eprintln!("no encoding or form part named {name}");
                             return ExitCode::FAILURE;
                         }
                     }
@@ -495,8 +536,8 @@ fn main() -> ExitCode {
                 v
             };
             let (mut pass, mut total, mut skip) = (0, 0, 0);
-            for enc in encs {
-                let rep = match check_form(oracle, &mut slow, enc, &opts) {
+            for (name, form) in encs {
+                let rep = match check_form(oracle, &mut slow, form, &name, &opts) {
                     Ok(r) => r,
                     Err(e) => {
                         eprintln!("{e}");
@@ -505,11 +546,11 @@ fn main() -> ExitCode {
                 };
                 if skipped(&rep) {
                     skip += 1;
-                    print(enc.name(), &rep, &opts);
+                    print(&name, &rep, &opts);
                     continue;
                 }
                 total += 1;
-                if print(enc.name(), &rep, &opts) {
+                if print(&name, &rep, &opts) {
                     pass += 1;
                 } else {
                     all_ok = false;

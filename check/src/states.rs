@@ -187,9 +187,15 @@ pub fn decode(w: u32) -> Option<Insn> {
 /// `enc` and lifts (under `--undef`: that the oracle's CPU does not
 /// implement), or `None` after many tries.
 pub fn word_of(enc: Encoding, r: &mut Rng) -> Option<u32> {
+    word_in(enc, enc.mask(), enc.value(), r)
+}
+
+/// A random word of `enc` whose bits `mask` are `value` (a form part of
+/// `cpus/arm64/gen/forms.txt`), as [`word_of`].
+pub fn word_in(enc: Encoding, mask: u32, value: u32, r: &mut Rng) -> Option<u32> {
     let undef = crate::emu::UNDEF.load(std::sync::atomic::Ordering::Relaxed);
     for _ in 0..1000 {
-        let w = enc.value() | (r.next() as u32 & !enc.mask());
+        let w = value | (r.next() as u32 & !mask);
         if decode(w).map(|i| i.encoding) != Some(enc) {
             continue;
         }
@@ -358,6 +364,7 @@ pub fn state(insn: &Insn, r: &mut Rng) -> Option<Guest> {
         x: [0; 31],
         sp: DATA + 0x2000 - 16 * r.below(0x40),
         nzcv: [false; 4],
+        dit: false,
         v: [0; 32],
         fpcr: 0,
         fpsr: 0,
@@ -385,6 +392,7 @@ pub fn state(insn: &Insn, r: &mut Rng) -> Option<Guest> {
     for f in &mut g.nzcv {
         *f = r.chance(0.5);
     }
+    g.dit = r.chance(0.5);
     match kind(insn.encoding) {
         Kind::Plain => {}
         Kind::BranchReg => {

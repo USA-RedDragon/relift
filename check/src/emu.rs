@@ -42,6 +42,9 @@ pub struct Guest {
     pub sp: u64,
     /// N, Z, C, V.
     pub nzcv: [bool; 4],
+    /// `PSTATE.DIT` (FEAT_DIT): a timing guarantee only, so it is compared as
+    /// the bit the guest reads back.
+    pub dit: bool,
     /// `v0` to `v31`.
     pub v: [u128; 32],
     /// FPCR; the lifted FP blocks run only while it is zero.
@@ -242,6 +245,7 @@ impl Emu {
             x: [0; 31],
             sp: uc.reg_read(R::SP)?,
             nzcv: [false; 4],
+            dit: input.dit,
             v: [0; 32],
             fpcr: uc.reg_read(R::FPCR)?,
             fpsr: uc.reg_read(R::FPSR)? as u32,
@@ -492,6 +496,7 @@ pub fn interpret(blocks: &[Block], words: &[u32], input: &Guest) -> Outcome {
     for (i, r) in [regs::N, regs::Z, regs::C, regs::V].iter().enumerate() {
         st.regs[r.index()] = u128::from(input.nzcv[i]);
     }
+    st.regs[regs::DIT.index()] = u128::from(input.dit);
     let mut mem = Memory {
         data: FlatMemory {
             base: DATA,
@@ -530,6 +535,7 @@ pub fn interpret(blocks: &[Block], words: &[u32], input: &Guest) -> Outcome {
         x: [0; 31],
         sp: st.regs[regs::SP.index()] as u64,
         nzcv: [false; 4],
+        dit: st.regs[regs::DIT.index()] == 1,
         v: [0; 32],
         fpcr: st.regs[regs::FPCR.index()] as u64,
         // As MRS FPSR would read it: the slot and the host's flags.
@@ -580,6 +586,9 @@ pub fn compare(ir: &Outcome, uc: &Outcome) -> Vec<String> {
                 if a.nzcv[i] != b.nzcv[i] {
                     d.push(format!("{f} ir={} or={}", a.nzcv[i], b.nzcv[i]));
                 }
+            }
+            if a.dit != b.dit {
+                d.push(format!("dit ir={} or={}", a.dit, b.dit));
             }
             // FPCR after MSR: the mode bits every Armv8.0 CPU implements;
             // trap enables and other bits are IMPLEMENTATION DEFINED.

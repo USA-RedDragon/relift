@@ -458,6 +458,7 @@ fn cross(dir: &Path) -> Result<(), String> {
                 x: c.input.x,
                 sp: c.input.sp,
                 nzcv: [3, 2, 1, 0].map(|i| c.input.nzcv >> i & 1 == 1),
+                dit: false,
                 v: c.input.v,
                 fpcr: u64::from(c.input.fpcr),
                 fpsr: c.input.fpsr,

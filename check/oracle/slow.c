@@ -64,7 +64,7 @@ int main(void)
         memcpy(out.x, c.x, sizeof out.x);
         out.sp = c.sp;
         out.pc = pc + 4;
-        out.nzcv = rl_nzcv(&c);
+        out.nzcv = rl_nzcv(&c) | (in.nzcv & 0x01000000u);
         out.fpcr = c.fpcr;
         out.fpsr = c.fpsr;
         memcpy(out.v, c.v, sizeof out.v);

@@ -142,13 +142,16 @@ static uint32_t *ctx_fpsr(ucontext_t *uc) { return &fpsimd_of(uc)->fpsr; }
 static uint32_t *ctx_fpcr(ucontext_t *uc) { return &fpsimd_of(uc)->fpcr; }
 #endif
 
+/* The PSTATE bits a state carries: N, Z, C, V (31 to 28) and DIT (24). */
+#define FLAGS_MASK 0xf1000000u
+
 static void capture(ucontext_t *uc)
 {
     for (int i = 0; i < 31; i++)
         g_out.x[i] = ctx_x(uc, i);
     g_out.sp = CTX_SP(uc);
     g_out.pc = CTX_PC(uc);
-    g_out.nzcv = (uint32_t)CTX_PSTATE(uc) & 0xf0000000u;
+    g_out.nzcv = (uint32_t)CTX_PSTATE(uc) & FLAGS_MASK;
     g_out.fpsr = *ctx_fpsr(uc);
     g_out.fpcr = *ctx_fpcr(uc);
     memcpy(g_out.v, ctx_v(uc), sizeof g_out.v);
@@ -165,7 +168,7 @@ static void on_signal(int sig, siginfo_t *si, void *ctx)
             ctx_set_x(uc, i, g_in.x[i]);
         CTX_SP(uc) = g_in.sp;
         CTX_PC(uc) = g_in.pc;
-        CTX_PSTATE(uc) = (CTX_PSTATE(uc) & ~(uint64_t)0xf0000000u) | g_in.nzcv;
+        CTX_PSTATE(uc) = (CTX_PSTATE(uc) & ~(uint64_t)FLAGS_MASK) | (g_in.nzcv & FLAGS_MASK);
         *ctx_fpsr(uc) = g_in.fpsr;
         *ctx_fpcr(uc) = g_in.fpcr;
         memcpy(ctx_v(uc), g_in.v, sizeof g_in.v);

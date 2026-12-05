@@ -6,7 +6,8 @@
 //!
 //! The protocol is little-endian. A request is the magic `RLOQ`, the word
 //! count, the words, the 800-byte state (`x0`-`x30`, SP, PC, NZCV in bits
-//! 31 to 28, FPCR, FPSR, padding, `v0`-`v31`) and the data window: kind 0
+//! 31 to 28 and DIT in bit 24 of one word, FPCR, FPSR, padding,
+//! `v0`-`v31`) and the data window: kind 0
 //! and a 64-bit seed for [`fill_window`], or kind 1 and the window's bytes.
 //! A result is the magic `RLOR`, a status (0 ran, 1 faulted, 2 refused, 3
 //! no slow path), the
@@ -92,6 +93,9 @@ pub struct Native {
 
 const REQ_MAGIC: u32 = 0x514f_4c52;
 const RES_MAGIC: u32 = 0x524f_4c52;
+/// `PSTATE.DIT` in the state's flags word, where SPSR keeps it.
+const DIT_BIT: u32 = 24;
+
 /// The most words one request may carry.
 pub const MAX_WORDS: usize = 64;
 
@@ -105,7 +109,9 @@ fn put_state(b: &mut Vec<u8>, g: &Guest) {
         .nzcv
         .iter()
         .enumerate()
-        .fold(0u32, |acc, (i, f)| acc | (u32::from(*f) << (31 - i)));
+        .fold(u32::from(g.dit) << DIT_BIT, |acc, (i, f)| {
+            acc | (u32::from(*f) << (31 - i))
+        });
     b.extend_from_slice(&nzcv.to_le_bytes());
     b.extend_from_slice(&(g.fpcr as u32).to_le_bytes());
     b.extend_from_slice(&g.fpsr.to_le_bytes());
@@ -242,6 +248,7 @@ impl Native {
         for (i, f) in g.nzcv.iter_mut().enumerate() {
             *f = (nzcv >> (31 - i)) & 1 == 1;
         }
+        g.dit = (nzcv >> DIT_BIT) & 1 == 1;
         for (i, v) in g.v.iter_mut().enumerate() {
             let o = 288 + 16 * i;
             *v = u128::from_le_bytes(s[o..o + 16].try_into().expect("16 bytes"));
@@ -290,7 +297,8 @@ pub const M2_FEATURES: &[&str] = &[
 
 /// The oracle `spec` names and the CPU features to lift for:
 ///
-/// - `unicorn`: Unicorn's max CPU, every feature;
+/// - `unicorn`: Unicorn's max CPU, every feature but FEAT_DIT, which
+///   Unicorn 2.1.5's QEMU does not implement;
 /// - `qemu`: the harness under `qemu-aarch64 -cpu cortex-a57`, the Switch's
 ///   CPU; `qemu-max` under `-cpu max` without SVE and SME, every feature.
 ///   The harness path is `$RELIFT_CHECK_HARNESS_LINUX`;
@@ -312,7 +320,7 @@ pub fn open(spec: &str) -> Result<(Box<dyn Oracle>, String), String> {
     match spec {
         "unicorn" => Ok((
             Box::new(Unicorn::new().map_err(|e| format!("unicorn: {e:?}"))?),
-            "all".to_string(),
+            "all,-DIT".to_string(),
         )),
         "qemu" => Ok((
             Box::new(Native::spawn("qemu", &qemu("cortex-a57")?)?),
@@ -362,6 +370,7 @@ mod tests {
             x: [7; 31],
             sp: 0x10,
             nzcv: [true, false, false, true],
+            dit: false,
             v: [3; 32],
             fpcr: 0x0040_0000,
             fpsr: 0x9f,
