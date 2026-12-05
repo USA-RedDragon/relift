@@ -695,3 +695,74 @@ TEST(getdirentries64_and_fstatfs64_answer_in_the_macs_layout)
     remove(p);
     rmdir(dir);
 }
+
+/** getattrlistbulk with /bin/ls's attribute list answers in the M2's layout (runtime/tools/macos/bulkcap.txt): a file
+ * entry of 64 bytes with the link count and the name at 52, a directory entry without it and the name at 48, no "."
+ * or "..", then 0 at the end; an attribute the layer does not build is refused. */
+TEST(getattrlistbulk_answers_in_the_m2s_layout)
+{
+    uint64_t m = fs_mem();
+    CHECK(m != 0);
+    char dir[64], p[128];
+    snprintf(dir, sizeof dir, "bulktest-%d", (int)getpid());
+    CHECK(mkdir(dir, 0755) == 0);
+    snprintf(p, sizeof p, "%s/b.txt", dir);
+    FILE *f = fopen(p, "w");
+    CHECK(f != NULL);
+    fclose(f);
+    snprintf(p, sizeof p, "%s/sub", dir);
+    CHECK(mkdir(p, 0755) == 0);
+    int fd = -1;
+    for (int i = 3; i < MAC_FDS; i++)
+        if (!mac.fds[i].used) {
+            fd = i;
+            break;
+        }
+    CHECK(fd > 0);
+    mac.fds[fd] = (mac_fd){ .used = true, .host = open(dir, O_RDONLY | O_DIRECTORY) };
+    const uint8_t al[24] = { 5, 0, 0, 0, 0x0b, 0, 0, 0x82, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
+    rl_vm_kernel_write(&mac.vm, m + 0x100, al, sizeof al);
+    uint64_t a[8] = { (uint64_t)fd, m + 0x100, m + 0x8000, 4096, 8, 0, 0, 0 }, r[2] = { 0, 0 };
+    CHECK_EQ(mac_getattrlistbulk(a, r), 0);
+    CHECK_EQ(r[0], 2u);
+    uint8_t b[128];
+    rl_vm_kernel_read(&mac.vm, b, m + 0x8000, sizeof b);
+    int seen = 0;
+    for (unsigned i = 0, at = 0; i < 2; i++) {
+        uint32_t len, set0, file, type;
+        int32_t ref;
+        memcpy(&len, b + at, 4);
+        memcpy(&set0, b + at + 4, 4);
+        memcpy(&file, b + at + 16, 4);
+        memcpy(&ref, b + at + 24, 4);
+        memcpy(&type, b + at + 36, 4);
+        CHECK_EQ(set0, 0x8200000bu);
+        const char *name = (const char *)b + at + 24 + ref;
+        if (!strcmp(name, "b.txt")) {
+            seen |= 1;
+            CHECK_EQ(len, 64u);
+            CHECK_EQ(file, 1u);
+            CHECK_EQ(type, 1u);
+            CHECK_EQ(ref, 28);
+        } else if (!strcmp(name, "sub")) {
+            seen |= 2;
+            CHECK_EQ(len, 56u);
+            CHECK_EQ(file, 0u);
+            CHECK_EQ(type, 2u);
+            CHECK_EQ(ref, 24);
+        }
+        at += len;
+    }
+    CHECK_EQ(seen, 3);
+    CHECK_EQ(mac_getattrlistbulk(a, r), 0);
+    CHECK_EQ(r[0], 0u);
+    const uint8_t bad[24] = { 5, 0, 0, 0, 0x0b, 0, 0, 0x82, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0 };
+    rl_vm_kernel_write(&mac.vm, m + 0x100, bad, sizeof bad);
+    CHECK_EQ(mac_getattrlistbulk(a, r), 78);
+    close(mac.fds[fd].host);
+    mac.fds[fd].used = false;
+    rmdir(p);
+    snprintf(p, sizeof p, "%s/b.txt", dir);
+    remove(p);
+    rmdir(dir);
+}
