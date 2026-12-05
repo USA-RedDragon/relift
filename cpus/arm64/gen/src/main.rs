@@ -163,12 +163,10 @@ fn real_main() -> ExitCode {
         for path in &args[1..] {
             let done = std::fs::read_to_string(path)
                 .map_err(|e| e.to_string())
+                .and_then(|t| tables::tables(path, &t))
                 .and_then(|t| {
-                    relift_cache::write_if_changed(
-                        std::path::Path::new(path),
-                        tables::tables(&t).as_bytes(),
-                    )
-                    .map_err(|e| e.to_string())
+                    relift_cache::write_if_changed(std::path::Path::new(path), t.as_bytes())
+                        .map_err(|e| e.to_string())
                 });
             if let Err(e) = done {
                 eprintln!("{path}: {e}");
