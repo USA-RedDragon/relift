@@ -150,7 +150,7 @@ pub fn Op83(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut s_i128,
                 &[13, 18, 52],
             );
-            xh::h1705(
+            xh::h1706(
                 b,
                 st,
                 &mut s_i128,
@@ -348,7 +348,7 @@ pub fn Op83(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut s_i128,
                 &[13, 18, 52],
             );
-            xh::h1705(
+            xh::h1706(
                 b,
                 st,
                 &mut s_i128,
@@ -545,7 +545,7 @@ pub fn Op83(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut s_i128,
                 &[13, 18, 52],
             );
-            xh::h1705(
+            xh::h1706(
                 b,
                 st,
                 &mut s_i128,
@@ -767,7 +767,7 @@ pub fn Op85(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             );
             v[21] = st.gpr(b, (s_i128[20]) as u32, 32, !(s_bool[19]));
             v[22] = st.gpr(b, (s_i128[15]) as u32, 32, !(s_bool[10]));
-            xh::h1667(b, st, &mut v, &[23, 21, 22, 24, 25, 26]);
+            xh::h1668(b, st, &mut v, &[23, 21, 22, 24, 25, 26]);
             xh::h772(
                 b,
                 st,
@@ -825,7 +825,7 @@ pub fn Op85(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             );
             v[21] = st.gpr(b, (s_i128[20]) as u32, 16, !(s_bool[19]));
             v[22] = st.gpr(b, (s_i128[15]) as u32, 16, !(s_bool[10]));
-            xh::h1667(b, st, &mut v, &[23, 21, 22, 24, 25, 26]);
+            xh::h1668(b, st, &mut v, &[23, 21, 22, 24, 25, 26]);
             xh::h773(
                 b,
                 st,
@@ -883,7 +883,7 @@ pub fn Op85(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             );
             v[21] = st.gpr(b, (s_i128[20]) as u32, 64, !(s_bool[19]));
             v[22] = st.gpr(b, (s_i128[15]) as u32, 64, !(s_bool[10]));
-            xh::h1667(b, st, &mut v, &[23, 21, 22, 24, 25, 26]);
+            xh::h1668(b, st, &mut v, &[23, 21, 22, 24, 25, 26]);
             xh::h776(
                 b,
                 st,
@@ -1746,9 +1746,9 @@ pub fn Op8C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
         | 0x0000d500 | 0x0000d600 | 0x0000d700 | 0x0000d800 | 0x0000d900 | 0x0000da00
         | 0x0000db00 | 0x0000dc00 | 0x0000dd00 | 0x0000de00 | 0x0000df00 | 0x0000e000
         | 0x0000e100 | 0x0000e200 | 0x0000e300 | 0x0000e400 | 0x0000e500 | 0x0000e600
-        | 0x0000e700 | 0x0000e800 | 0x0000e900 | 0x0000ea00 | 0x0000eb00 | 0x0000ec00
-        | 0x0000ed00 => Op8C_0(word, b, st),
-        0x0000ee00 | 0x0000ef00 | 0x0000f000 | 0x0000f100 | 0x0000f200 | 0x0000f300
+        | 0x0000e700 => Op8C_0(word, b, st),
+        0x0000e800 | 0x0000e900 | 0x0000ea00 | 0x0000eb00 | 0x0000ec00 | 0x0000ed00
+        | 0x0000ee00 | 0x0000ef00 | 0x0000f000 | 0x0000f100 | 0x0000f200 | 0x0000f300
         | 0x0000f400 | 0x0000f500 | 0x0000f600 | 0x0000f700 | 0x0000f800 | 0x0000f900
         | 0x0000fa00 | 0x0000fb00 | 0x0000fc00 | 0x0000fd00 | 0x0000fe00 | 0x0000ff00
         | 0x0001f000 | 0x0001f100 | 0x0001f200 | 0x0001f300 | 0x0001f400 | 0x0001f500
@@ -1767,27 +1767,27 @@ pub fn Op8C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
         | 0x0001d900 | 0x0001da00 | 0x0001db00 | 0x0001dc00 | 0x0001dd00 | 0x0001de00
         | 0x0001df00 | 0x0001e000 | 0x0001e100 | 0x0001e200 | 0x0001e300 | 0x0001e400
         | 0x0001e500 | 0x0001e600 | 0x0001e700 | 0x0001e800 | 0x0001e900 | 0x0001ea00
-        | 0x0001eb00 | 0x0001ec00 | 0x0001ed00 | 0x0001ee00 | 0x0001ef00 | 0x100000c000
-        | 0x100001c000 | 0x100000c100 | 0x100001c100 | 0x100000c200 | 0x100001c200
-        | 0x100000c300 | 0x100001c300 | 0x100000c400 | 0x100001c400 | 0x100000c500
-        | 0x100001c500 => Op8C_1(word, b, st),
-        0x100000c600 | 0x100001c600 | 0x100000c700 | 0x100001c700 | 0x100000c800 | 0x100001c800
-        | 0x100000c900 | 0x100001c900 | 0x100000ca00 | 0x100001ca00 | 0x100000cb00
-        | 0x100001cb00 | 0x100000cc00 | 0x100001cc00 | 0x100000cd00 | 0x100001cd00
-        | 0x100000ce00 | 0x100001ce00 | 0x100000cf00 | 0x100001cf00 | 0x100000d000
-        | 0x100001d000 | 0x100000d100 | 0x100001d100 | 0x100000d200 | 0x100001d200
-        | 0x100000d300 | 0x100001d300 | 0x100000d400 | 0x100001d400 | 0x100000d500
-        | 0x100001d500 | 0x100000d600 | 0x100001d600 | 0x100000d700 | 0x100001d700
-        | 0x100000d800 | 0x100001d800 | 0x100000d900 | 0x100001d900 | 0x100000da00
-        | 0x100001da00 | 0x100000db00 | 0x100001db00 | 0x100000dc00 | 0x100001dc00
-        | 0x100000dd00 | 0x100001dd00 | 0x100000de00 | 0x100001de00 | 0x100000df00
-        | 0x100001df00 | 0x100000e000 | 0x100001e000 | 0x100000e100 | 0x100001e100
-        | 0x100000e200 | 0x100001e200 | 0x100000e300 | 0x100001e300 | 0x100000e400
-        | 0x100001e400 | 0x100000e500 | 0x100001e500 | 0x100000e600 | 0x100001e600
-        | 0x100000e700 | 0x100001e700 | 0x100000e800 | 0x100001e800 | 0x100000e900
-        | 0x100001e900 | 0x100000ea00 | 0x100001ea00 | 0x100000eb00 | 0x100001eb00
-        | 0x100000ec00 | 0x100001ec00 | 0x100000ed00 | 0x100001ed00 | 0x100000ee00
-        | 0x100001ee00 | 0x100000ef00 | 0x100001ef00 => Op8C_2(word, b, st),
+        | 0x0001eb00 | 0x0001ec00 | 0x0001ed00 | 0x0001ee00 => Op8C_1(word, b, st),
+        0x0001ef00 | 0x100000c000 | 0x100001c000 | 0x100000c100 | 0x100001c100 | 0x100000c200
+        | 0x100001c200 | 0x100000c300 | 0x100001c300 | 0x100000c400 | 0x100001c400
+        | 0x100000c500 | 0x100001c500 | 0x100000c600 | 0x100001c600 | 0x100000c700
+        | 0x100001c700 | 0x100000c800 | 0x100001c800 | 0x100000c900 | 0x100001c900
+        | 0x100000ca00 | 0x100001ca00 | 0x100000cb00 | 0x100001cb00 | 0x100000cc00
+        | 0x100001cc00 | 0x100000cd00 | 0x100001cd00 | 0x100000ce00 | 0x100001ce00
+        | 0x100000cf00 | 0x100001cf00 | 0x100000d000 | 0x100001d000 | 0x100000d100
+        | 0x100001d100 | 0x100000d200 | 0x100001d200 | 0x100000d300 | 0x100001d300
+        | 0x100000d400 | 0x100001d400 | 0x100000d500 | 0x100001d500 | 0x100000d600
+        | 0x100001d600 | 0x100000d700 | 0x100001d700 | 0x100000d800 | 0x100001d800
+        | 0x100000d900 | 0x100001d900 | 0x100000da00 | 0x100001da00 | 0x100000db00
+        | 0x100001db00 | 0x100000dc00 | 0x100001dc00 | 0x100000dd00 | 0x100001dd00
+        | 0x100000de00 | 0x100001de00 | 0x100000df00 | 0x100001df00 | 0x100000e000
+        | 0x100001e000 | 0x100000e100 | 0x100001e100 | 0x100000e200 | 0x100001e200
+        | 0x100000e300 | 0x100001e300 | 0x100000e400 | 0x100001e400 | 0x100000e500
+        | 0x100001e500 | 0x100000e600 | 0x100001e600 | 0x100000e700 | 0x100001e700
+        | 0x100000e800 | 0x100001e800 | 0x100000e900 | 0x100001e900 | 0x100000ea00
+        | 0x100001ea00 | 0x100000eb00 | 0x100001eb00 | 0x100000ec00 | 0x100001ec00
+        | 0x100000ed00 | 0x100001ed00 | 0x100000ee00 | 0x100001ee00 | 0x100000ef00
+        | 0x100001ef00 => Op8C_2(word, b, st),
         _ => unreachable!(),
     }
 }
@@ -2110,7 +2110,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1706(
+            xh::h1707(
                 b,
                 st,
                 w,
@@ -2132,7 +2132,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1707(
+            xh::h1708(
                 b,
                 st,
                 w,
@@ -2154,7 +2154,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1708(
+            xh::h1709(
                 b,
                 st,
                 w,
@@ -2176,7 +2176,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1709(
+            xh::h1710(
                 b,
                 st,
                 w,
@@ -2198,7 +2198,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1710(
+            xh::h1711(
                 b,
                 st,
                 w,
@@ -2220,7 +2220,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1711(
+            xh::h1712(
                 b,
                 st,
                 w,
@@ -2242,7 +2242,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1712(
+            xh::h1713(
                 b,
                 st,
                 w,
@@ -2264,7 +2264,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1713(
+            xh::h1714(
                 b,
                 st,
                 w,
@@ -2286,7 +2286,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1714(
+            xh::h1715(
                 b,
                 st,
                 w,
@@ -2308,7 +2308,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1715(
+            xh::h1716(
                 b,
                 st,
                 w,
@@ -2330,7 +2330,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1716(
+            xh::h1717(
                 b,
                 st,
                 w,
@@ -2352,7 +2352,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1717(
+            xh::h1718(
                 b,
                 st,
                 w,
@@ -2374,7 +2374,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1719(
                 b,
                 st,
                 w,
@@ -2396,7 +2396,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1719(
+            xh::h1720(
                 b,
                 st,
                 w,
@@ -2418,7 +2418,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1720(
+            xh::h1721(
                 b,
                 st,
                 w,
@@ -2440,7 +2440,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1721(
+            xh::h1722(
                 b,
                 st,
                 w,
@@ -2462,7 +2462,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1722(
+            xh::h1723(
                 b,
                 st,
                 w,
@@ -2484,7 +2484,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1723(
+            xh::h1724(
                 b,
                 st,
                 w,
@@ -2506,7 +2506,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1724(
+            xh::h1725(
                 b,
                 st,
                 w,
@@ -2528,7 +2528,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1725(
+            xh::h1726(
                 b,
                 st,
                 w,
@@ -2550,7 +2550,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1726(
+            xh::h1727(
                 b,
                 st,
                 w,
@@ -2572,7 +2572,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1727(
+            xh::h1728(
                 b,
                 st,
                 w,
@@ -2594,7 +2594,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1728(
+            xh::h1729(
                 b,
                 st,
                 w,
@@ -2616,7 +2616,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1729(
+            xh::h1730(
                 b,
                 st,
                 w,
@@ -2638,7 +2638,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1731(
                 b,
                 st,
                 w,
@@ -2660,7 +2660,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1731(
+            xh::h1732(
                 b,
                 st,
                 w,
@@ -2682,7 +2682,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1732(
+            xh::h1733(
                 b,
                 st,
                 w,
@@ -2704,7 +2704,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1733(
+            xh::h1734(
                 b,
                 st,
                 w,
@@ -2726,7 +2726,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1734(
+            xh::h1735(
                 b,
                 st,
                 w,
@@ -2748,7 +2748,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1735(
+            xh::h1736(
                 b,
                 st,
                 w,
@@ -2770,7 +2770,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1736(
+            xh::h1737(
                 b,
                 st,
                 w,
@@ -2792,7 +2792,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1737(
+            xh::h1738(
                 b,
                 st,
                 w,
@@ -2814,7 +2814,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1738(
+            xh::h1739(
                 b,
                 st,
                 w,
@@ -2836,7 +2836,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1739(
+            xh::h1740(
                 b,
                 st,
                 w,
@@ -2858,7 +2858,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1740(
+            xh::h1741(
                 b,
                 st,
                 w,
@@ -2880,7 +2880,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1741(
+            xh::h1742(
                 b,
                 st,
                 w,
@@ -2902,7 +2902,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1742(
+            xh::h1743(
                 b,
                 st,
                 w,
@@ -2924,7 +2924,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1743(
+            xh::h1744(
                 b,
                 st,
                 w,
@@ -2946,7 +2946,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1744(
+            xh::h1745(
                 b,
                 st,
                 w,
@@ -2968,7 +2968,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1745(
+            xh::h1746(
                 b,
                 st,
                 w,
@@ -2985,29 +2985,21 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
+        _ => unreachable!(),
+    }
+}
+
+/// Part 1 of [`Op8C`].
+fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 32];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 32];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 16];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 16];
+    const ENC: Encoding = Encoding::Op8C;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x100001ff00 {
         0x0000e800 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            if s_bool[2] {
-                return Err(LiftError::Undefined64(ENC));
-            }
-            xh::h1746(
-                b,
-                st,
-                w,
-                &mut s_u128,
-                &[12, 13],
-                &mut s_bool,
-                &[14],
-                &mut s_i128,
-                &[15],
-                &mut v,
-                &[21],
-            );
-            v[22] = b.zext(v[21], Width::new(32));
-            st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
-            Ok(())
-        }
-        0x0000e900 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -3029,7 +3021,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x0000ea00 => {
+        0x0000e900 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -3051,7 +3043,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x0000eb00 => {
+        0x0000ea00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -3073,7 +3065,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x0000ec00 => {
+        0x0000eb00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -3095,7 +3087,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x0000ed00 => {
+        0x0000ec00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -3117,21 +3109,7 @@ fn Op8C_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 1 of [`Op8C`].
-fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 32];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 32];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 16];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 16];
-    const ENC: Encoding = Encoding::Op8C;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x100001ff00 {
-        0x0000ee00 => {
+        0x0000ed00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -3153,12 +3131,34 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x0000ef00 => {
+        0x0000ee00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
             xh::h1753(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[12, 13],
+                &mut s_bool,
+                &[14],
+                &mut s_i128,
+                &[15],
+                &mut v,
+                &[21],
+            );
+            v[22] = b.zext(v[21], Width::new(32));
+            st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
+            Ok(())
+        }
+        0x0000ef00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1754(
                 b,
                 st,
                 w,
@@ -3200,7 +3200,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1706(
+            xh::h1707(
                 b,
                 st,
                 w,
@@ -3221,7 +3221,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1707(
+            xh::h1708(
                 b,
                 st,
                 w,
@@ -3242,7 +3242,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1708(
+            xh::h1709(
                 b,
                 st,
                 w,
@@ -3263,7 +3263,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1709(
+            xh::h1710(
                 b,
                 st,
                 w,
@@ -3284,7 +3284,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1710(
+            xh::h1711(
                 b,
                 st,
                 w,
@@ -3305,7 +3305,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1711(
+            xh::h1712(
                 b,
                 st,
                 w,
@@ -3326,7 +3326,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1712(
+            xh::h1713(
                 b,
                 st,
                 w,
@@ -3347,7 +3347,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1713(
+            xh::h1714(
                 b,
                 st,
                 w,
@@ -3368,7 +3368,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1714(
+            xh::h1715(
                 b,
                 st,
                 w,
@@ -3389,7 +3389,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1715(
+            xh::h1716(
                 b,
                 st,
                 w,
@@ -3410,7 +3410,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1716(
+            xh::h1717(
                 b,
                 st,
                 w,
@@ -3431,7 +3431,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1717(
+            xh::h1718(
                 b,
                 st,
                 w,
@@ -3452,7 +3452,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1718(
+            xh::h1719(
                 b,
                 st,
                 w,
@@ -3473,7 +3473,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1719(
+            xh::h1720(
                 b,
                 st,
                 w,
@@ -3494,7 +3494,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1720(
+            xh::h1721(
                 b,
                 st,
                 w,
@@ -3515,7 +3515,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1721(
+            xh::h1722(
                 b,
                 st,
                 w,
@@ -3536,7 +3536,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1722(
+            xh::h1723(
                 b,
                 st,
                 w,
@@ -3557,7 +3557,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1723(
+            xh::h1724(
                 b,
                 st,
                 w,
@@ -3578,7 +3578,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1724(
+            xh::h1725(
                 b,
                 st,
                 w,
@@ -3599,7 +3599,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1725(
+            xh::h1726(
                 b,
                 st,
                 w,
@@ -3620,7 +3620,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1726(
+            xh::h1727(
                 b,
                 st,
                 w,
@@ -3641,7 +3641,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1727(
+            xh::h1728(
                 b,
                 st,
                 w,
@@ -3662,7 +3662,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1728(
+            xh::h1729(
                 b,
                 st,
                 w,
@@ -3683,7 +3683,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1729(
+            xh::h1730(
                 b,
                 st,
                 w,
@@ -3704,7 +3704,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1730(
+            xh::h1731(
                 b,
                 st,
                 w,
@@ -3725,7 +3725,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1731(
+            xh::h1732(
                 b,
                 st,
                 w,
@@ -3746,7 +3746,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1732(
+            xh::h1733(
                 b,
                 st,
                 w,
@@ -3767,7 +3767,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1733(
+            xh::h1734(
                 b,
                 st,
                 w,
@@ -3788,7 +3788,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1734(
+            xh::h1735(
                 b,
                 st,
                 w,
@@ -3809,7 +3809,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1735(
+            xh::h1736(
                 b,
                 st,
                 w,
@@ -3830,7 +3830,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1736(
+            xh::h1737(
                 b,
                 st,
                 w,
@@ -3851,7 +3851,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1737(
+            xh::h1738(
                 b,
                 st,
                 w,
@@ -3872,7 +3872,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1738(
+            xh::h1739(
                 b,
                 st,
                 w,
@@ -3893,7 +3893,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1739(
+            xh::h1740(
                 b,
                 st,
                 w,
@@ -3914,7 +3914,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1740(
+            xh::h1741(
                 b,
                 st,
                 w,
@@ -3935,7 +3935,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1741(
+            xh::h1742(
                 b,
                 st,
                 w,
@@ -3956,7 +3956,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1742(
+            xh::h1743(
                 b,
                 st,
                 w,
@@ -3977,7 +3977,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1743(
+            xh::h1744(
                 b,
                 st,
                 w,
@@ -3998,7 +3998,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1744(
+            xh::h1745(
                 b,
                 st,
                 w,
@@ -4019,7 +4019,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1745(
+            xh::h1746(
                 b,
                 st,
                 w,
@@ -4040,7 +4040,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1746(
+            xh::h1747(
                 b,
                 st,
                 w,
@@ -4061,7 +4061,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1747(
+            xh::h1748(
                 b,
                 st,
                 w,
@@ -4082,7 +4082,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1748(
+            xh::h1749(
                 b,
                 st,
                 w,
@@ -4103,7 +4103,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1749(
+            xh::h1750(
                 b,
                 st,
                 w,
@@ -4124,7 +4124,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1750(
+            xh::h1751(
                 b,
                 st,
                 w,
@@ -4145,7 +4145,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1751(
+            xh::h1752(
                 b,
                 st,
                 w,
@@ -4166,7 +4166,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1752(
+            xh::h1753(
                 b,
                 st,
                 w,
@@ -4182,12 +4182,26 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[21], !(s_bool[14]), None);
             Ok(())
         }
+        _ => unreachable!(),
+    }
+}
+
+/// Part 2 of [`Op8C`].
+fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 32];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 32];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 16];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 16];
+    const ENC: Encoding = Encoding::Op8C;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x100001ff00 {
         0x0001ef00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1753(
+            xh::h1754(
                 b,
                 st,
                 w,
@@ -4208,7 +4222,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1706(
+            xh::h1707(
                 b,
                 st,
                 w,
@@ -4230,7 +4244,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1707(
+            xh::h1708(
                 b,
                 st,
                 w,
@@ -4252,7 +4266,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1708(
+            xh::h1709(
                 b,
                 st,
                 w,
@@ -4274,7 +4288,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1709(
+            xh::h1710(
                 b,
                 st,
                 w,
@@ -4296,7 +4310,7 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1710(
+            xh::h1711(
                 b,
                 st,
                 w,
@@ -4318,42 +4332,6 @@ fn Op8C_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1711(
-                b,
-                st,
-                w,
-                &mut s_u128,
-                &[12, 13],
-                &mut s_bool,
-                &[14],
-                &mut s_i128,
-                &[15],
-                &mut v,
-                &[16],
-            );
-            v[22] = b.zext(v[16], Width::new(64));
-            st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
-            Ok(())
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 2 of [`Op8C`].
-fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 32];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 32];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 16];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 16];
-    const ENC: Encoding = Encoding::Op8C;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x100001ff00 {
-        0x100000c600 | 0x100001c600 => {
-            s_bool[2] = (w & 0x100000) != 0;
-            if s_bool[2] {
-                return Err(LiftError::Undefined64(ENC));
-            }
             xh::h1712(
                 b,
                 st,
@@ -4371,7 +4349,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000c700 | 0x100001c700 => {
+        0x100000c600 | 0x100001c600 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4393,7 +4371,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000c800 | 0x100001c800 => {
+        0x100000c700 | 0x100001c700 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4409,13 +4387,13 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &mut s_i128,
                 &[15],
                 &mut v,
-                &[17],
+                &[16],
             );
-            v[22] = b.zext(v[17], Width::new(64));
+            v[22] = b.zext(v[16], Width::new(64));
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000c900 | 0x100001c900 => {
+        0x100000c800 | 0x100001c800 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4437,7 +4415,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000ca00 | 0x100001ca00 => {
+        0x100000c900 | 0x100001c900 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4459,7 +4437,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000cb00 | 0x100001cb00 => {
+        0x100000ca00 | 0x100001ca00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4481,7 +4459,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000cc00 | 0x100001cc00 => {
+        0x100000cb00 | 0x100001cb00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4503,7 +4481,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000cd00 | 0x100001cd00 => {
+        0x100000cc00 | 0x100001cc00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4525,7 +4503,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000ce00 | 0x100001ce00 => {
+        0x100000cd00 | 0x100001cd00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4547,7 +4525,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000cf00 | 0x100001cf00 => {
+        0x100000ce00 | 0x100001ce00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4569,7 +4547,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d000 | 0x100001d000 => {
+        0x100000cf00 | 0x100001cf00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4585,13 +4563,13 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &mut s_i128,
                 &[15],
                 &mut v,
-                &[18],
+                &[17],
             );
-            v[22] = b.zext(v[18], Width::new(64));
+            v[22] = b.zext(v[17], Width::new(64));
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d100 | 0x100001d100 => {
+        0x100000d000 | 0x100001d000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4613,7 +4591,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d200 | 0x100001d200 => {
+        0x100000d100 | 0x100001d100 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4635,7 +4613,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d300 | 0x100001d300 => {
+        0x100000d200 | 0x100001d200 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4657,7 +4635,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d400 | 0x100001d400 => {
+        0x100000d300 | 0x100001d300 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4679,7 +4657,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d500 | 0x100001d500 => {
+        0x100000d400 | 0x100001d400 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4701,7 +4679,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d600 | 0x100001d600 => {
+        0x100000d500 | 0x100001d500 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4723,7 +4701,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d700 | 0x100001d700 => {
+        0x100000d600 | 0x100001d600 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4745,7 +4723,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d800 | 0x100001d800 => {
+        0x100000d700 | 0x100001d700 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4761,13 +4739,13 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &mut s_i128,
                 &[15],
                 &mut v,
-                &[19],
+                &[18],
             );
-            v[22] = b.zext(v[19], Width::new(64));
+            v[22] = b.zext(v[18], Width::new(64));
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000d900 | 0x100001d900 => {
+        0x100000d800 | 0x100001d800 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4789,7 +4767,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000da00 | 0x100001da00 => {
+        0x100000d900 | 0x100001d900 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4811,7 +4789,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000db00 | 0x100001db00 => {
+        0x100000da00 | 0x100001da00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4833,7 +4811,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000dc00 | 0x100001dc00 => {
+        0x100000db00 | 0x100001db00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4855,7 +4833,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000dd00 | 0x100001dd00 => {
+        0x100000dc00 | 0x100001dc00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4877,7 +4855,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000de00 | 0x100001de00 => {
+        0x100000dd00 | 0x100001dd00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4899,7 +4877,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000df00 | 0x100001df00 => {
+        0x100000de00 | 0x100001de00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4921,7 +4899,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e000 | 0x100001e000 => {
+        0x100000df00 | 0x100001df00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4937,13 +4915,13 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &mut s_i128,
                 &[15],
                 &mut v,
-                &[20],
+                &[19],
             );
-            v[22] = b.zext(v[20], Width::new(64));
+            v[22] = b.zext(v[19], Width::new(64));
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e100 | 0x100001e100 => {
+        0x100000e000 | 0x100001e000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4965,7 +4943,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e200 | 0x100001e200 => {
+        0x100000e100 | 0x100001e100 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4987,7 +4965,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e300 | 0x100001e300 => {
+        0x100000e200 | 0x100001e200 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5009,7 +4987,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e400 | 0x100001e400 => {
+        0x100000e300 | 0x100001e300 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5031,7 +5009,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e500 | 0x100001e500 => {
+        0x100000e400 | 0x100001e400 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5053,7 +5031,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e600 | 0x100001e600 => {
+        0x100000e500 | 0x100001e500 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5075,7 +5053,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e700 | 0x100001e700 => {
+        0x100000e600 | 0x100001e600 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5097,7 +5075,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e800 | 0x100001e800 => {
+        0x100000e700 | 0x100001e700 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5113,13 +5091,13 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &mut s_i128,
                 &[15],
                 &mut v,
-                &[21],
+                &[20],
             );
-            v[22] = b.zext(v[21], Width::new(64));
+            v[22] = b.zext(v[20], Width::new(64));
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000e900 | 0x100001e900 => {
+        0x100000e800 | 0x100001e800 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5141,7 +5119,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000ea00 | 0x100001ea00 => {
+        0x100000e900 | 0x100001e900 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5163,7 +5141,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000eb00 | 0x100001eb00 => {
+        0x100000ea00 | 0x100001ea00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5185,7 +5163,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000ec00 | 0x100001ec00 => {
+        0x100000eb00 | 0x100001eb00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5207,7 +5185,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000ed00 | 0x100001ed00 => {
+        0x100000ec00 | 0x100001ec00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5229,7 +5207,7 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000ee00 | 0x100001ee00 => {
+        0x100000ed00 | 0x100001ed00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5251,12 +5229,34 @@ fn Op8C_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
             Ok(())
         }
-        0x100000ef00 | 0x100001ef00 => {
+        0x100000ee00 | 0x100001ee00 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
             xh::h1753(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[12, 13],
+                &mut s_bool,
+                &[14],
+                &mut s_i128,
+                &[15],
+                &mut v,
+                &[21],
+            );
+            v[22] = b.zext(v[21], Width::new(64));
+            st.set_gpr(b, (s_i128[15]) as u32, v[22], !(s_bool[14]), None);
+            Ok(())
+        }
+        0x100000ef00 | 0x100001ef00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            xh::h1754(
                 b,
                 st,
                 w,
@@ -5298,7 +5298,7 @@ pub fn Op8D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1754(
+            xh::h1755(
                 b,
                 st,
                 w,
@@ -5329,7 +5329,7 @@ pub fn Op8D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1754(
+            xh::h1755(
                 b,
                 st,
                 w,
@@ -5351,7 +5351,7 @@ pub fn Op8D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1754(
+            xh::h1755(
                 b,
                 st,
                 w,
@@ -5388,7 +5388,7 @@ pub fn Op8E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1689(
+            xh::h1690(
                 b,
                 st,
                 w,
@@ -6382,7 +6382,11 @@ pub fn Op9D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1755(b, st, &mut v, &[12, 13, 14, 15, 16, 17]);
+            v[12] = st.gpr(b, 4, 64, false);
+            v[13] = st.seg_base(b, 2);
+            v[14] = b.bin(BinOp::Add, v[13], v[12]);
+            v[15] = st.load(b, v[14], 64, None);
+            tab::run(b, st, &mut v, &T12);
             st.set_gpr(b, 4, v[17], false, None);
             xh::h1108(
                 b,
@@ -6390,14 +6394,14 @@ pub fn Op9D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[18, 20, 15, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32],
             );
-            tab::run(b, st, &mut v, &T12);
+            tab::run(b, st, &mut v, &T13);
             xh::h895(
                 b,
                 st,
                 &mut v,
                 &[36, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46],
             );
-            tab::run(b, st, &mut v, &T13);
+            tab::run(b, st, &mut v, &T14);
             Ok(())
         }
         0x00010000 => {
@@ -6405,21 +6409,21 @@ pub fn Op9D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1554(b, st, &mut v, &[12, 13, 14, 15, 16, 17, 18]);
+            xh::h1523(b, st, &mut v, &[12, 13, 14, 15, 16, 17, 18]);
             xh::h1108(
                 b,
                 st,
                 &mut v,
                 &[19, 21, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33],
             );
-            tab::run(b, st, &mut v, &T14);
+            tab::run(b, st, &mut v, &T15);
             xh::h895(
                 b,
                 st,
                 &mut v,
                 &[47, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57],
             );
-            tab::run(b, st, &mut v, &T15);
+            tab::run(b, st, &mut v, &T16);
             Ok(())
         }
         _ => unreachable!(),
@@ -6447,7 +6451,7 @@ pub fn Op9E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     );
     v[28] = st.gpr(b, 14, 64, false);
     v[29] = st.gpr(b, 15, 64, false);
-    tab::run(b, st, &mut v, &T16);
+    tab::run(b, st, &mut v, &T17);
     Ok(())
 }
 
@@ -6464,7 +6468,7 @@ pub fn Op9F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     if s_bool[2] {
         return Err(LiftError::Undefined64(ENC));
     }
-    tab::run(b, st, &mut v, &T17);
+    tab::run(b, st, &mut v, &T18);
     xh::h1109(
         b,
         st,
@@ -6473,7 +6477,7 @@ pub fn Op9F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     );
     v[43] = st.gpr(b, 14, 64, false);
     v[44] = st.gpr(b, 15, 64, false);
-    tab::run(b, st, &mut v, &T18);
+    tab::run(b, st, &mut v, &T19);
     st.set_gpr(b, 0, v[48], false, None);
     Ok(())
 }
@@ -6969,7 +6973,7 @@ pub fn OpA8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     v[15] = st.gpr(b, 0, 8, false);
     v[16] = b.zext(v[15], Width::new(64));
     v[17] = b.konst(Width::new(64), s_u128[14]);
-    tab::run(b, st, &mut v, &T19);
+    tab::run(b, st, &mut v, &T20);
     xh::h764(
         b,
         st,
@@ -7000,7 +7004,7 @@ pub fn OpA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             xh::h1505(b, st, w, &mut s_u128, &[12, 13, 14, 15, 16, 17, 18]);
-            xh::h1533(b, st, &mut v, &[19, 20, 21, 22, 23, 24], &mut s_u128, &[18]);
+            xh::h1534(b, st, &mut v, &[19, 20, 21, 22, 23, 24], &mut s_u128, &[18]);
             xh::h772(
                 b,
                 st,
@@ -7023,7 +7027,7 @@ pub fn OpA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[14] = (s_u128[13] << 8) | s_u128[12];
             v[15] = st.gpr(b, 0, 16, false);
             v[16] = b.konst(Width::new(16), s_u128[14]);
-            xh::h1667(b, st, &mut v, &[17, 15, 16, 18, 19, 20]);
+            xh::h1668(b, st, &mut v, &[17, 15, 16, 18, 19, 20]);
             xh::h773(
                 b,
                 st,
@@ -7308,7 +7312,7 @@ pub fn OpB8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x0u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -7389,7 +7393,7 @@ pub fn OpB9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x1u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -7470,7 +7474,7 @@ pub fn OpBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x2u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -7551,7 +7555,7 @@ pub fn OpBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x3u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -7632,7 +7636,7 @@ pub fn OpBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x4u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -7713,7 +7717,7 @@ pub fn OpBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x5u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -7794,7 +7798,7 @@ pub fn OpBE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x6u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -7875,7 +7879,7 @@ pub fn OpBF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[12] = (s_u128[9] << 3) | 0x7u128;
-            xh::h1678(
+            xh::h1679(
                 b,
                 st,
                 w,
@@ -8760,6 +8764,56 @@ pub fn OpC1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     }
 }
 
+/// `OpC2`.
+///
+/// Split on the word bits `0x1000010000`.
+///
+/// Cut: CONFIG, CTRL, DECODE, FAULT, MEM, STATE.
+pub fn OpC2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 32];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 4];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 16];
+    const ENC: Encoding = Encoding::OpC2;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x1000010000 {
+        0x00000000 | 0x1000000000 | 0x1000010000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(1);
+            s_u128[12] = (w >> 8) & 0xff;
+            s_u128[13] = st.byte(2);
+            s_u128[14] = (s_u128[13] << 8) | s_u128[12];
+            xh::h1555(b, st, &mut v, &[15, 16, 17, 18, 19, 20]);
+            v[21] = st.gpr(b, 4, 64, false);
+            v[22] = b.konst(Width::new(64), s_u128[14]);
+            v[23] = b.bin(BinOp::Add, v[21], v[22]);
+            st.set_gpr(b, 4, v[23], false, None);
+            Ok(())
+        }
+        0x00010000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(1);
+            s_u128[12] = (w >> 8) & 0xff;
+            s_u128[13] = st.byte(2);
+            s_u128[14] = (s_u128[13] << 8) | s_u128[12];
+            xh::h1523(b, st, &mut v, &[15, 16, 17, 18, 19, 20, 21]);
+            st.branch(b, Target::Dynamic(v[21]), None);
+            v[22] = st.gpr(b, 4, 64, false);
+            v[23] = b.konst(Width::new(64), s_u128[14]);
+            v[24] = b.bin(BinOp::Add, v[22], v[23]);
+            st.set_gpr(b, 4, v[24], false, None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
 /// `OpC3`.
 ///
 /// Split on the word bits `0x1000010000`.
@@ -8777,9 +8831,7 @@ pub fn OpC3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1755(b, st, &mut v, &[12, 13, 14, 15, 16, 17]);
-            st.set_gpr(b, 4, v[17], false, None);
-            st.branch(b, Target::Dynamic(v[15]), None);
+            xh::h1555(b, st, &mut v, &[12, 13, 14, 15, 16, 17]);
             Ok(())
         }
         0x00010000 => {
@@ -8787,7 +8839,7 @@ pub fn OpC3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1554(b, st, &mut v, &[12, 13, 14, 15, 16, 17, 18]);
+            xh::h1523(b, st, &mut v, &[12, 13, 14, 15, 16, 17, 18]);
             st.branch(b, Target::Dynamic(v[18]), None);
             Ok(())
         }
@@ -8870,7 +8922,7 @@ pub fn OpC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1689(
+            xh::h1690(
                 b,
                 st,
                 w,
@@ -8951,7 +9003,7 @@ pub fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1689(
+            xh::h1690(
                 b,
                 st,
                 w,
@@ -9026,7 +9078,7 @@ pub fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1689(
+            xh::h1690(
                 b,
                 st,
                 w,
@@ -9093,7 +9145,7 @@ pub fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined64(ENC));
             }
-            xh::h1689(
+            xh::h1690(
                 b,
                 st,
                 w,
@@ -9178,7 +9230,11 @@ pub fn OpC9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             v[12] = st.gpr(b, 5, 64, false);
             st.set_gpr(b, 4, v[12], false, None);
-            xh::h1755(b, st, &mut v, &[13, 14, 15, 16, 17, 18]);
+            v[13] = st.gpr(b, 4, 64, false);
+            v[14] = st.seg_base(b, 2);
+            v[15] = b.bin(BinOp::Add, v[14], v[13]);
+            v[16] = st.load(b, v[15], 64, None);
+            tab::run(b, st, &mut v, &T21);
             st.set_gpr(b, 4, v[18], false, None);
             st.set_gpr(b, 5, v[16], false, None);
             Ok(())
@@ -9194,7 +9250,7 @@ pub fn OpC9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[14] = st.seg_base(b, 2);
             v[15] = b.bin(BinOp::Add, v[14], v[13]);
             v[16] = st.load(b, v[15], 16, None);
-            tab::run(b, st, &mut v, &T20);
+            tab::run(b, st, &mut v, &T22);
             st.set_gpr(b, 4, v[18], false, None);
             st.set_gpr(b, 5, v[16], false, None);
             Ok(())
@@ -9564,7 +9620,7 @@ pub fn OpD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut s_i128,
                 &[14],
             );
-            xh::h1555(
+            xh::h1556(
                 b,
                 st,
                 &mut v,
@@ -9710,7 +9766,7 @@ pub fn OpD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut s_i128,
                 &[14],
             );
-            xh::h1555(
+            xh::h1556(
                 b,
                 st,
                 &mut v,
@@ -9954,7 +10010,7 @@ pub fn OpD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                     471, 472, 473, 474, 475, 476, 477, 478, 479,
                 ],
             );
-            xh::h1556(
+            xh::h1557(
                 b,
                 st,
                 &mut v,
@@ -10050,7 +10106,7 @@ pub fn OpD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                     464, 465, 466, 467, 468, 469, 470, 471,
                 ],
             );
-            xh::h1556(
+            xh::h1557(
                 b,
                 st,
                 &mut v,
@@ -10165,14 +10221,20 @@ static T11: [Op; 2] = [
 ];
 
 /// Table 12.
-static T12: [Op; 3] = [
+static T12: [Op; 2] = [
+    Op::Konst(16, Width::new(64), 0x8u128),
+    Op::Bin(17, BinOp::Add, 12, 16),
+];
+
+/// Table 13.
+static T13: [Op; 3] = [
     Op::Extract(33, 23, 10, Width::new(54)),
     Op::Concat(34, 33, 32),
     Op::Extract(35, 23, 0, Width::new(9)),
 ];
 
-/// Table 13.
-static T13: [Op; 9] = [
+/// Table 14.
+static T14: [Op; 9] = [
     Op::Set(regs::IOPL, 46),
     Op::Extract(47, 36, 14, Width::new(1)),
     Op::Set(regs::NT, 47),
@@ -10184,8 +10246,8 @@ static T13: [Op; 9] = [
     Op::Set(regs::RF, 50),
 ];
 
-/// Table 14.
-static T14: [Op; 13] = [
+/// Table 15.
+static T15: [Op; 13] = [
     Op::Extract(34, 24, 10, Width::new(54)),
     Op::Concat(35, 34, 33),
     Op::Extract(36, 24, 0, Width::new(9)),
@@ -10201,8 +10263,8 @@ static T14: [Op; 13] = [
     Op::Extract(46, 42, 0, Width::new(21)),
 ];
 
-/// Table 15.
-static T15: [Op; 7] = [
+/// Table 16.
+static T16: [Op; 7] = [
     Op::Set(regs::IOPL, 57),
     Op::Extract(58, 47, 14, Width::new(1)),
     Op::Set(regs::NT, 58),
@@ -10212,8 +10274,8 @@ static T15: [Op; 7] = [
     Op::Set(regs::ID, 60),
 ];
 
-/// Table 16.
-static T16: [Op; 11] = [
+/// Table 17.
+static T17: [Op; 11] = [
     Op::Extract(30, 14, 8, Width::new(8)),
     Op::Extract(31, 30, 0, Width::new(1)),
     Op::Set(regs::CF, 31),
@@ -10227,8 +10289,8 @@ static T16: [Op; 11] = [
     Op::Set(regs::SF, 35),
 ];
 
-/// Table 17.
-static T17: [Op; 15] = [
+/// Table 18.
+static T18: [Op; 15] = [
     Op::Get(14, regs::SF),
     Op::Get(15, regs::ZF),
     Op::Get(16, regs::AF),
@@ -10246,16 +10308,16 @@ static T17: [Op; 15] = [
     Op::Concat(28, 14, 27),
 ];
 
-/// Table 18.
-static T18: [Op; 4] = [
+/// Table 19.
+static T19: [Op; 4] = [
     Op::Extract(45, 29, 16, Width::new(48)),
     Op::Concat(46, 45, 28),
     Op::Extract(47, 29, 0, Width::new(8)),
     Op::Concat(48, 46, 47),
 ];
 
-/// Table 19.
-static T19: [Op; 7] = [
+/// Table 20.
+static T20: [Op; 7] = [
     Op::Bin(18, BinOp::And, 16, 17),
     Op::Extract(19, 18, 0, Width::new(8)),
     Op::Konst(20, Width::new(1), 0x0u128),
@@ -10265,8 +10327,14 @@ static T19: [Op; 7] = [
     Op::Konst(22, Width::new(1), 0x0u128),
 ];
 
-/// Table 20.
-static T20: [Op; 2] = [
+/// Table 21.
+static T21: [Op; 2] = [
+    Op::Konst(17, Width::new(64), 0x8u128),
+    Op::Bin(18, BinOp::Add, 13, 17),
+];
+
+/// Table 22.
+static T22: [Op; 2] = [
     Op::Konst(17, Width::new(64), 0x2u128),
     Op::Bin(18, BinOp::Add, 13, 17),
 ];

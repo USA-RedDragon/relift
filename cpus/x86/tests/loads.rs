@@ -119,3 +119,50 @@ fn x87_stores_to_memory_lift_in_long_mode() {
         assert_eq!(l.len as usize, code.len());
     }
 }
+
+/// `ret 0` and `ret 0x10` (MSVC ends functions with `C2 00 00`), generated
+/// from the Sail model in both modes: the return address is popped at the
+/// stack width, then the stack pointer moves past it and imm16 bytes, and
+/// execution goes on at the address.
+#[test]
+fn ret_imm16_pops_the_return_address_and_adds_the_immediate() {
+    use relift_cpu_x86::{regs, regs64};
+    use relift_ir::interp::{FlatMemory, NoIntrinsics, State, run};
+    for long in [true, false] {
+        for (code, imm) in [
+            (&[0xc2u8, 0x00, 0x00][..], 0u64),
+            (&[0xc2, 0x10, 0x00][..], 0x10),
+        ] {
+            let l = if long {
+                relift_cpu_x86::lift::lift_bytes64(code, 0x1000)
+            } else {
+                relift_cpu_x86::lift::lift_bytes(code, 0x1000)
+            }
+            .expect("lifts");
+            assert_eq!(l.len, 3);
+            let (sp, slot) = if long {
+                (regs64::RSP.index(), 8)
+            } else {
+                (regs::ESP.index(), 4)
+            };
+            let mut bytes = vec![0u8; 0x1000];
+            bytes[0x800..0x808].copy_from_slice(&0x4000_1234u64.to_le_bytes());
+            let mut mem = FlatMemory {
+                base: 0x8000,
+                bytes,
+            };
+            let mut st = State::new(l.block.regs.len());
+            st.regs[sp] = 0x8800;
+            let out = run(&l.block, &mut st, &mut mem, &mut NoIntrinsics).expect("runs");
+            assert_eq!(
+                out.next, 0x4000_1234,
+                "long {long}: returns to the popped address"
+            );
+            assert_eq!(
+                st.regs[sp] as u64,
+                0x8800 + slot + imm,
+                "long {long}: pops the return address and imm16 bytes"
+            );
+        }
+    }
+}

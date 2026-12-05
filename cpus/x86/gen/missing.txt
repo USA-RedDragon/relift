@@ -1,4 +1,4 @@
-# Opcodes without a template: 1656 of 1778 generate.
+# Opcodes without a template: 1657 of 1778 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -14,7 +14,6 @@ OpAC: not a concrete bool: D(Bool, "v11")
 OpAD: not a concrete bool: D(Bool, "v13")
 OpAE: not a concrete bool: D(Bool, "v10")
 OpAF: not a concrete bool: D(Bool, "v12")
-OpC2: signature mismatch zero_extend [Bits]
 OpC4: no overload of read_mem for [Struct("MemRef")]
 OpC5: no overload of read_mem for [Struct("MemRef")]
 OpC8: not a concrete int: S(Int, "s27", 0)
