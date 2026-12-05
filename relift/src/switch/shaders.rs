@@ -383,6 +383,9 @@ pub struct CheckOptions<'a> {
     pub chunk: Option<u32>,
     /// Seconds without progress before a child counts as hung.
     pub timeout: Option<u32>,
+    /// A keys file whose recorded pipelines are made in place of the
+    /// table's programs.
+    pub recorded: Option<&'a Path>,
 }
 
 /// Makes every program of the tables in `opts.dir` on this machine's Vulkan
@@ -421,6 +424,9 @@ pub fn check_compile(
     cmd.arg(opts.dir).arg("--work").arg(&work);
     if let Some(d) = opts.device {
         cmd.arg("--device").arg(d);
+    }
+    if let Some(r) = opts.recorded {
+        cmd.arg("--recorded").arg(r);
     }
     for (name, v) in [
         ("--jobs", opts.jobs),
