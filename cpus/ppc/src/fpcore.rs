@@ -64,6 +64,12 @@ pub const VEST: u8 = 13;
 /// `b` rounded to an integral value in the rounding mode of `ctl` (`vrfin`,
 /// `vrfiz`, `vrfip`, `vrfim`), a finite operand.
 pub const RINT: u8 = 14;
+/// A half conversion of VMX128's Direct3D formats: `a` 0 gives the half of
+/// the single in the low word of `b`, rounded toward zero; `a` 1 the single
+/// of the half in the low 16 bits of `b`. As x86 F16C does (Xenia's
+/// conversion): an overflow toward zero gives the largest finite half, a
+/// NaN keeps its sign and the top of its payload, made quiet.
+pub const HALF: u8 = 15;
 /// `b` to a 32-bit signed integer in the rounding mode, saturated.
 pub const TO_I32: u8 = 8;
 /// `b` to a 64-bit signed integer in the rounding mode, saturated.
@@ -532,6 +538,58 @@ const VEXPTEFP: [(u32, u32); 16] = [
     (0x3a08, 12),
 ];
 
+/// The half of the single `x`, rounded toward zero.
+fn half_of(x: u32) -> u16 {
+    let sign = ((x >> 16) & 0x8000) as u16;
+    let exp = ((x >> 23) & 0xFF) as i32;
+    let m = x & 0x7F_FFFF;
+    if exp == 0xFF {
+        return if m != 0 {
+            sign | 0x7E00 | (m >> 13) as u16
+        } else {
+            sign | 0x7C00
+        };
+    }
+    if exp == 0 {
+        return sign;
+    }
+    let e = exp - 127;
+    if e > 15 {
+        return sign | 0x7BFF;
+    }
+    if e >= -14 {
+        return sign | (((e + 15) as u16) << 10) | (m >> 13) as u16;
+    }
+    let shift = -e - 1;
+    if shift >= 24 {
+        return sign;
+    }
+    sign | ((0x80_0000 | m) >> shift) as u16
+}
+
+/// The single of the half `h`, exact.
+fn single_of_half(h: u16) -> u32 {
+    let sign = u32::from(h & 0x8000) << 16;
+    let e = u32::from((h >> 10) & 0x1F);
+    let m = u32::from(h & 0x3FF);
+    if e == 0x1F {
+        return if m != 0 {
+            sign | 0x7FC0_0000 | (m << 13)
+        } else {
+            sign | 0x7F80_0000
+        };
+    }
+    if e == 0 {
+        if m == 0 {
+            return sign;
+        }
+        let p = 31 - m.leading_zeros();
+        let frac = (m << (23 - p)) & 0x7F_FFFF;
+        return sign | ((p + 127 - 24) << 23) | frac;
+    }
+    sign | ((e + 112) << 23) | (m << 13)
+}
+
 /// The exponent and fraction of a single with a nonzero fraction and a
 /// zero exponent field, normalized.
 fn normalize(m: u32) -> (i32, u32) {
@@ -945,6 +1003,8 @@ pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
         TO_I64 => return to_int(b, m.rn, 64),
         FROM_I64 => return from_i64(b, m),
         VEST => return u128::from(vmx_estimate(a, b as u32, m.ni)),
+        HALF if a == 0 => return u128::from(half_of(b as u32)),
+        HALF => return u128::from(single_of_half(b as u16)),
         RINT => return u128::from(rint(b, m.rn)),
         RES | RSQRTE if b << 1 == 0 || (b >> 52) & 0x7FF == 0x7FF => return 0,
         RES if xenon => return res_xenon(b),

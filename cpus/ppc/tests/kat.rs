@@ -170,15 +170,7 @@ fn xenia_corpus_integer_tests_pass_on_xenon() {
     assert!(passed > 0);
 }
 
-/// The vector tests whose instructions Xenon's model does not decode yet
-/// (VMX128); a ratchet that only falls.
-const VEC_OUTSIDE: usize = 45;
-
-/// The vector tests the corpus encodes only as VMX128 (left out until the
-/// generator encodes VMX128); a ratchet that only falls.
-const VEC_LEFT_OUT: usize = 45;
-
-/// Every Xenia vector test the model decodes gives its answers on Xenon.
+/// Every Xenia vector test (all 314) gives its answers on Xenon.
 #[test]
 fn xenia_corpus_vector_tests_pass_on_xenon() {
     let mut outside = Vec::new();
@@ -244,19 +236,28 @@ fn xenia_corpus_vector_tests_pass_on_xenon() {
         wrong.join("\n")
     );
     assert!(
-        outside.len() <= VEC_OUTSIDE,
-        "{} tests use instructions outside the lifted set (ceiling {VEC_OUTSIDE}):\n{}",
+        outside.is_empty(),
+        "{} tests use instructions outside the lifted set:\n{}",
         outside.len(),
         outside.join("\n")
     );
-    assert_eq!(
-        outside.len(),
-        VEC_OUTSIDE,
-        "lower VEC_OUTSIDE to {}",
-        outside.len()
-    );
-    assert_eq!(xenia_vec_kat::VEC_LEFT_OUT.len(), VEC_LEFT_OUT);
-    assert_eq!(passed, xenia_vec_kat::VEC_KATS.len() - VEC_OUTSIDE);
+    assert!(xenia_vec_kat::VEC_LEFT_OUT.is_empty());
+    assert_eq!(passed, 314);
+}
+
+/// Every vector instruction of Xenia's opcode table decodes on Xenon to the
+/// encoding of the same name.
+#[test]
+fn xenia_vector_opcode_table_decodes_on_xenon() {
+    let mut wrong = Vec::new();
+    for (name, word) in xenia_vec_kat::VEC_OPCODES {
+        match decode(*word, Profile::Xenon) {
+            Ok(e) if format!("{e:?}").eq_ignore_ascii_case(name) => {}
+            other => wrong.push(format!("{name} {word:#010x}: {other:?}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(xenia_vec_kat::VEC_OPCODES.len(), 239);
 }
 
 /// The VMX estimates: the special values the ISA gives for each, and spot
