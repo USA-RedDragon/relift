@@ -125,7 +125,9 @@ main() {
 
   CI_MAC=${CI_MAC-mac}
   # mac_clear_scratch: the test scratch every cache dir's target holds (test
-  # programs, lifted projects and their builds) goes before this run counts
+  # programs, lifted projects and their builds) and every tree copy's work
+  # folder (each mac job's CI_WORK, which mac-run.sh clears only when the same
+  # job runs again) go before this run counts
   # the Mac's free space, so what an earlier run left (one whose mac jobs
   # refused to start too) never keeps this one out. It takes the mac lock the
   # mac phase holds for its whole length: no run's mac job is using it then.
@@ -135,7 +137,7 @@ main() {
     mkdir -p "$(dirname "$lock")"
     (
       flock 7
-      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; true'
+      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; true'
     ) 7>"$lock"
   }
   mac_dir="relift-ci/$(basename "$ROOT")-$(printf %s "$ROOT" | sha256sum | cut -c1-8)"
@@ -340,7 +342,7 @@ main() {
       # out: the test scratch the jobs left in the cache's target dirs (test
       # programs, lifted projects and their builds; 6 GB after one run) goes,
       # as on a runner. The cargo builds stay.
-      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; true' || true
+      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; true' || true
     ) &
     mac_holder=$!
   fi
