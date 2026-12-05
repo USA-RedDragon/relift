@@ -1005,6 +1005,7 @@ pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
         VEST => return u128::from(vmx_estimate(a, b as u32, m.ni)),
         HALF if a == 0 => return u128::from(half_of(b as u32)),
         HALF => return u128::from(single_of_half(b as u16)),
+        RINT if (b >> 52) & 0x7FF == 0x7FF => return 0,
         RINT => return u128::from(rint(b, m.rn)),
         RES | RSQRTE if b << 1 == 0 || (b >> 52) & 0x7FF == 0x7FF => return 0,
         RES if xenon => return res_xenon(b),

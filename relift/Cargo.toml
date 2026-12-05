@@ -75,6 +75,7 @@ sha2 = { workspace = true }
 
 [dev-dependencies]
 relift-cpu-arm32-analyze = { workspace = true }
+relift-cpu-ppc = { workspace = true }
 relift-cpu-x86 = { workspace = true }
 relift-cpu-z80 = { workspace = true }
 
