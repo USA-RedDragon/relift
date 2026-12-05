@@ -1517,3 +1517,74 @@ fn a_conditional_computed_transfer_falls_through_to_its_constant_arm() {
     let plain = Toy.lift(&word(0x03, 0, 0), 0x1000).unwrap();
     assert!(select_targets(&plain).is_empty(), "no computed transfer");
 }
+
+/// A 32-bit guest lifted with 64-bit registers (PowerPC) truncates every
+/// stack address to 32 bits, and its stores go through the address map as
+/// I/O stores of kind Any: a store proven on the stack is still a slot; one
+/// elsewhere (a device register) is not, and nothing is read from it.
+#[test]
+fn stack_frames_follow_a_truncated_stack_through_io_stores() {
+    use relift_ir::{BinOp, Builder, Endian, Exit, Flow, IoKind, Next, Width};
+    let regs = Toy.regs();
+    let at = |k: u64| BASE + 4 * k;
+    let jump = |k: u64| Exit {
+        next: Next::Const(at(k + 1)),
+        flow: Flow::Jump,
+    };
+    // sp = zext32(sp - 0x318); r1 = 0x8001C150 (stwu, lis/addi)
+    let mut b = Builder::new(regs, Width::W32, at(0));
+    let sp = b.get(Reg(2));
+    let k = b.konst(Width::W64, 0x318);
+    let d = b.bin(BinOp::Sub, sp, k);
+    let t = b.trunc(d, Width::W32);
+    let z = b.zext(t, Width::W64);
+    b.set(Reg(2), z);
+    let v = b.konst(Width::W64, 0x8001_C150);
+    b.set(Reg(1), v);
+    let i0 = b.finish(4, jump(0));
+    // stw r1, 692(sp), through the address map
+    let mut b = Builder::new(regs, Width::W32, at(1));
+    let sp = b.get(Reg(2));
+    let k = b.konst(Width::W64, 692);
+    let a = b.add(sp, k);
+    let a = b.trunc(a, Width::W32);
+    let r1 = b.get(Reg(1));
+    let r1 = b.trunc(r1, Width::W32);
+    b.io_store(a, r1, Endian::Big, IoKind::Any);
+    let i1 = b.finish(4, jump(1));
+    // stw r1, 0xCC003004: a device register, never a slot
+    let mut b = Builder::new(regs, Width::W32, at(2));
+    let a = b.konst(Width::W32, 0xCC00_3004);
+    let r1 = b.get(Reg(1));
+    let r1 = b.trunc(r1, Width::W32);
+    b.io_store(a, r1, Endian::Big, IoKind::Any);
+    let i2 = b.finish(4, jump(2));
+    let mut b = Builder::new(regs, Width::W32, at(3));
+    let r = b.get(Reg(3));
+    let r = b.trunc(r, Width::W32);
+    let i3 = b.finish(
+        4,
+        Exit {
+            next: Next::Dynamic(r),
+            flow: Flow::Return,
+        },
+    );
+    let insts: BTreeMap<u64, Insn> = [i0, i1, i2, i3]
+        .into_iter()
+        .enumerate()
+        .map(|(k, b)| (at(k as u64), Insn::Lifted(Arc::new(b))))
+        .collect();
+    let frames = consts::stack_frames(
+        &insts,
+        &BTreeMap::new(),
+        BASE,
+        &Toy.preserved(),
+        &BTreeSet::new(),
+        Reg(2),
+        &|_| None,
+    );
+    assert_eq!(
+        frames.slots(Reg(2), at(3)),
+        BTreeMap::from([(692, vec![0x80, 0x01, 0xC1, 0x50])])
+    );
+}

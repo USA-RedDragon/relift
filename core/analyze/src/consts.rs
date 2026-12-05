@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use relift_guest::Module;
-use relift_ir::{BinOp, Block, Endian, ExtKind, Flow, Next, Op, Reg, Value};
+use relift_ir::{BinOp, Block, Endian, ExtKind, Flow, IoKind, Next, Op, Reg, Value};
 
 use crate::Insn;
 
@@ -335,11 +335,32 @@ pub(crate) struct Frames {
     stack: u128,
     reach: u128,
     mask: u128,
+    /// The function's stack pointer is truncated to 32 bits (a 32-bit
+    /// guest lifted with wider registers): the stack's low 32 bits count
+    /// as the stack too ([`low32`]).
+    wrap32: bool,
 }
+
+/// Whether `a` is within `reach` of the model stack `stack`, or, for a
+/// function whose stack pointer is truncated to 32 bits (`wrap32`), within
+/// [`LOW_REACH`] of the stack's low 32 bits.
+fn on_stack(a: u128, stack: u128, reach: u128, wrap32: bool) -> bool {
+    (reach != 0 && a.abs_diff(stack) < reach) || (wrap32 && a.abs_diff(low32(stack)) < LOW_REACH)
+}
+
+/// The model stack's low 32 bits, zero-extended: what a 32-bit guest's
+/// address arithmetic leaves of it.
+fn low32(stack: u128) -> u128 {
+    stack & 0xFFFF_FFFF
+}
+
+/// How far from the model stack's low 32 bits an address counts as the
+/// stack in a function whose stack pointer is truncated.
+const LOW_REACH: u128 = 1 << 24;
 
 impl Frames {
     fn near(&self, a: u128) -> bool {
-        self.reach != 0 && a.abs_diff(self.stack) < self.reach
+        on_stack(a, self.stack, self.reach, self.wrap32)
     }
 
     /// The constant stack slots when `at` starts, by offset from register
@@ -423,12 +444,14 @@ pub(crate) fn stack_frames(
         .unwrap_or(64)
         .clamp(8, 64);
     let (stack, reach): (u128, u128) = if bits >= 64 {
-        (STACK, 1 << 32)
+        // Low 32 bits 0xE0000000, so a 32-bit guest's truncation of a
+        // stack address below it does not wrap around 2^32.
+        (STACK | 0xE000_0000, 1 << 32)
     } else {
         let top = (1u128 << bits) - 1;
         (top - (top >> 3), 1 << (bits - 8))
     };
-    let near = |a: u128| a.abs_diff(stack) < reach;
+    let mut wrap32 = false;
     let mut ins: HashMap<u64, Frame> = HashMap::new();
     let mut start = Frame::default();
     start.regs.insert(sp, stack);
@@ -450,10 +473,19 @@ pub(crate) fn stack_frames(
         for n in 0..b.insts.len() {
             let mut v = eval(b, &vals, &known, n);
             match &b.insts[n].op {
-                Op::Load { addr, .. } => {
+                // An I/O access the address map classifies (kind Any) is
+                // plain memory only where its address is proven on the
+                // model stack; anywhere else it may reach a device and is
+                // never read or recorded as a slot.
+                Op::Load { addr, .. }
+                | Op::IoLoad {
+                    addr,
+                    kind: IoKind::Any,
+                    ..
+                } => {
                     let size = b.insts[n].width.map_or(0, |w| w.bits() / 8) as usize;
                     v = vals[addr.index()]
-                        .filter(|a| near(*a))
+                        .filter(|a| on_stack(*a, stack, reach, wrap32))
                         .and_then(|a| out.slots.get(&a))
                         .filter(|s| s.len() == size && size <= 16)
                         .map(|s| {
@@ -467,8 +499,16 @@ pub(crate) fn stack_frames(
                     value,
                     endian,
                     ..
+                }
+                | Op::IoStore {
+                    addr,
+                    value,
+                    endian,
+                    kind: IoKind::Any,
                 } => {
-                    if let Some(a) = vals[addr.index()].filter(|a| near(*a)) {
+                    if let Some(a) =
+                        vals[addr.index()].filter(|a| on_stack(*a, stack, reach, wrap32))
+                    {
                         let size = b.width_of(*value).map_or(0, |w| w.bits() / 8) as u128;
                         let end = a.wrapping_add(size);
                         let lo = a.saturating_sub(16);
@@ -498,6 +538,19 @@ pub(crate) fn stack_frames(
             if let Op::Set(r, x) = &inst.op {
                 match vals[x.index()] {
                     Some(c) => {
+                        // A stack pointer that was on the full-width stack
+                        // and is now on its low 32 bits was truncated.
+                        if *r == sp
+                            && !wrap32
+                            && out
+                                .regs
+                                .get(&sp)
+                                .is_some_and(|&o| on_stack(o, stack, reach, false))
+                            && !on_stack(c, stack, reach, false)
+                            && on_stack(c, stack, reach, true)
+                        {
+                            wrap32 = true;
+                        }
                         out.regs.insert(*r, c);
                     }
                     None => {
@@ -552,6 +605,7 @@ pub(crate) fn stack_frames(
         at: ins,
         stack,
         reach,
+        wrap32,
         mask: if bits >= 64 {
             u128::from(u64::MAX)
         } else {
