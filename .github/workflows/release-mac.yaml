@@ -65,6 +65,10 @@ jobs:
           retention-days: 1
           compression-level: 1
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   relift:
     needs: crates
     name: relift for ${{ matrix.arch }}

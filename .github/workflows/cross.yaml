@@ -115,6 +115,10 @@ jobs:
       - name: Cross-build the runtime and a program of the guest, check the release, run it
         run: scripts/ci/gbcross.sh "${{ matrix.target }}" --guest "${{ matrix.guest }}"
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   macos:
     name: cross ${{ matrix.guest }} ${{ matrix.target }}
     runs-on: macos-latest
@@ -158,3 +162,7 @@ jobs:
 
       - name: Cross-build the runtime and a program of the guest, check the release
         run: scripts/ci/gbcross.sh "${{ matrix.target }}" --guest "${{ matrix.guest }}"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
