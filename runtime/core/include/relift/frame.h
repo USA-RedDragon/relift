@@ -52,6 +52,12 @@ RL_RUNTIME_API uint64_t rl_frame_program_seen(const char *prefix);
 RL_RUNTIME_API void rl_frame_program_ran(const char *key);
 /** @brief The guest's clock in seconds (rl_guest_clock_ns): monotonic, from an arbitrary start. Lock-free. */
 RL_RUNTIME_API double rl_time_seconds(void);
+/**
+ * @brief The input script's frame now (rl_ports_script_frame): the guest's own clock less the frames the blocking
+ * shader warm-up held, the number a script step names. A run logs it with a game event, so a driver can append steps
+ * at that event plus fixed frames and two runs act at the same guest frame. 0 before the guest layer counted one.
+ */
+RL_RUNTIME_API uint64_t rl_script_frame(void);
 
 #ifdef __cplusplus
 }

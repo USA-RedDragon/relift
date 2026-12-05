@@ -264,6 +264,21 @@ TEST(ports_extras_may_be_declared_before_the_native_ports)
     CHECK(rl_ports_find("p1", "a") != RL_PORT_NONE);
 }
 
+TEST(script_frame_gives_the_input_scripts_frame)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_set_script("10:p1.a"));
+    CHECK_EQ(rl_script_frame(), 0ull);
+    rl_ports_script_frame(7);
+    CHECK_EQ(rl_script_frame(), 7ull);
+    rl_ports_script_frame(42);
+    CHECK_EQ(rl_script_frame(), 42ull);
+    rl_ports_script_reset();
+    CHECK_EQ(rl_script_frame(), 0ull);
+}
+
 TEST(ports_input_script_holds_controls_at_guest_frames)
 {
     rl_ports_reset();

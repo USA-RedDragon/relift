@@ -54,6 +54,7 @@
 
 #include "png.h"
 
+#include <relift/frame.h>
 #include <relift/menu.h>
 #include <relift/mods.h>
 #include <relift/mouse.h>
@@ -597,6 +598,14 @@ static void follow_settings(void)
     }
     clearerr(g_set_follow);
     pthread_mutex_unlock(&g_set_lock);
+}
+
+uint64_t rl_script_frame(void)
+{
+    pthread_mutex_lock(&g_lock);
+    uint64_t f = g_frame;
+    pthread_mutex_unlock(&g_lock);
+    return f;
 }
 
 void rl_ports_script_frame(uint64_t guest)
