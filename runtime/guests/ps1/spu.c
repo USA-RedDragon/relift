@@ -79,6 +79,11 @@ static void touch(rl_ps1 *m, uint32_t a)
         ps1_spu_irq(m);
 }
 
+void ps1_spu_touch(rl_ps1 *m, uint32_t a)
+{
+    touch(m, a);
+}
+
 void ps1_spu_irq(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
@@ -303,6 +308,10 @@ static void spu_write(rl_ps1 *m, uint32_t paddr, uint16_t v)
     uint32_t off = (paddr - RL_PS1_SPU_BASE) & 0x3FEu;
     switch (off) {
     case REG_STATX:
+        return;
+    case 0x1A2:
+        s->regs[off >> 1] = v;
+        ps1_spu_reverb_esa(s);
         return;
     case REG_TSA:
         s->regs[off >> 1] = v;

@@ -145,6 +145,12 @@ static int32_t clamp16(int32_t v) { return v < -0x8000 ? -0x8000 : v > 0x7FFF ? 
 void ps1_spu_voices_step(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
+    int32_t left = 0, right = 0, prev = 0, rl = 0, rr = 0;
+    uint32_t eon = (uint32_t)s->regs[0x198 >> 1] | (uint32_t)s->regs[0x19A >> 1] << 16;
+        if (eon & (1u << v)) {
+            rl += vl;
+            rr += vr;
+        }
         s->regs[(v * 0x10u + 0xC) >> 1] = (uint16_t)x->env;
         s->regs[(0x200u + v * 4u) >> 1] = (uint16_t)x->vol[0];
         s->regs[(0x202u + v * 4u) >> 1] = (uint16_t)x->vol[1];
@@ -154,6 +160,10 @@ void ps1_spu_voices_step(rl_ps1 *m)
     s->regs[0x19C >> 1] = (uint16_t)s->endx;
     s->regs[0x19E >> 1] = (uint16_t)(s->endx >> 16);
     uint16_t attr = s->regs[0x1AA >> 1];
+    int32_t el = 0, er = 0;
+    ps1_spu_reverb_step(m, rl, rr, &el, &er);
+    left = clamp16(left) + el;
+    right = clamp16(right) + er;
 }
 
 void ps1_spu_key(ps1_spu *s, uint32_t off, uint16_t v)
