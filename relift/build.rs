@@ -8,7 +8,8 @@ mod lift_hash;
 use std::path::Path;
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let root = Path::new(&manifest)
         .parent()
         .expect("the relift crate sits in the workspace");
     println!("cargo:rerun-if-changed=lift_hash.rs");
