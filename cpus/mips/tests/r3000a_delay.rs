@@ -1,0 +1,350 @@
+//! Every delayed GPR write of the R3000A against the twin lifting
+//! (`lift_twin`): LW, LB, LBU, LH, LHU, LWL and LWR, MFC0, MFC2 and CFC2.
+//! A load lands one instruction late; the instruction after it reads the old
+//! value; a write to the same register in that slot wins (a load there
+//! cancels the first); a load in a branch delay slot reaches the target's
+//! first instruction still pending (a constant, a not-taken fall through or
+//! a computed target); an exception raised by the instruction after a load
+//! finds the load landed. Each program runs on the IR interpreter through
+//! the twin blocks and its registers are checked against what the MIPS I
+//! rules give (psx-spx "CPU Specifications", "GTE Load Delay Slots").
+//! LWC2 writes a GTE register and no GPR, so it has no GPR delay: its
+//! value is there for the next instruction.
+
+use relift_cpu_mips::r3000a::lift::{self, EXC_GUARD, Exc, resolve};
+use relift_cpu_mips::r3000a::regs;
+use relift_ir::Flow;
+use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
+
+const BASE: u32 = 0x8000_1000;
+const DATA: u32 = 0x8001_0000;
+
+fn r_type(rs: u32, rt: u32, rd: u32, sa: u32, funct: u32) -> u32 {
+    (rs << 21) | (rt << 16) | (rd << 11) | (sa << 6) | funct
+}
+
+fn i_type(op: u32, rs: u32, rt: u32, imm: u16) -> u32 {
+    (op << 26) | (rs << 21) | (rt << 16) | u32::from(imm)
+}
+
+fn addu(rd: u32, rs: u32, rt: u32) -> u32 {
+    r_type(rs, rt, rd, 0, 0x21)
+}
+
+fn lw(rt: u32, off: u16) -> u32 {
+    i_type(0x23, 1, rt, off)
+}
+
+fn li(rt: u32, v: u16) -> u32 {
+    i_type(0x09, 0, rt, v)
+}
+
+fn beq(rs: u32, rt: u32, words: i16) -> u32 {
+    i_type(0x04, rs, rt, words as u16)
+}
+
+fn bne(rs: u32, rt: u32, words: i16) -> u32 {
+    i_type(0x05, rs, rt, words as u16)
+}
+
+fn jr(rs: u32) -> u32 {
+    r_type(rs, 0, 0, 0, 0x08)
+}
+
+fn jalr(rd: u32, rs: u32) -> u32 {
+    r_type(rs, 0, rd, 0, 0x09)
+}
+
+fn mfc0(rt: u32, rd: u32) -> u32 {
+    0x4000_0000 | (rt << 16) | (rd << 11)
+}
+
+fn mfc2(rt: u32, rd: u32) -> u32 {
+    0x4800_0000 | (rt << 16) | (rd << 11)
+}
+
+fn cfc2(rt: u32, rd: u32) -> u32 {
+    0x4840_0000 | (rt << 16) | (rd << 11)
+}
+
+fn lwc2(rt: u32, off: u16) -> u32 {
+    i_type(0x32, 1, rt, off)
+}
+
+const NOP: u32 = 0;
+const SYSCALL: u32 = 0x0000_000C;
+
+struct NoIntrinsics;
+
+impl Intrinsics for NoIntrinsics {
+    fn call(&mut self, name: &'static str, _a: &[u128]) -> Result<u128, Error> {
+        Err(Error::UnknownIntrinsic(name))
+    }
+}
+
+/// What a run ended with.
+struct End {
+    st: State,
+    trap: Option<u32>,
+    pc: u32,
+}
+
+fn gpr(e: &End, n: u8) -> u32 {
+    e.st.regs[regs::gpr(n).index()] as u32
+}
+
+/// Runs `prog` at `BASE` through the twin blocks until the pc leaves it or a
+/// block raises an exception (the load in flight then lands, as
+/// `rl_r3000a_guard` does). `twins` are the registers with twins.
+fn run(prog: &[u32], twins: &[u8], init: &[(u8, u32)]) -> End {
+    let mut st = State::new(regs::regs().len());
+    for &(n, v) in init {
+        st.regs[regs::gpr(n).index()] = u128::from(v);
+    }
+    st.regs[regs::gpr(1).index()] = u128::from(DATA);
+    st.regs[regs::STATUS.index()] = 0x7000_0000 | 0x0000_0002;
+    st.regs[regs::gte_data(9).index()] = 0x99;
+    st.regs[regs::gte_ctrl(5).index()] = 0xC5;
+    let mut mem = FlatMemory {
+        base: 0,
+        bytes: vec![0; 0x20000],
+    };
+    let word = |m: &mut FlatMemory, a: u32, v: u32| {
+        m.bytes[a as usize..a as usize + 4].copy_from_slice(&v.to_le_bytes())
+    };
+    word(&mut mem, DATA & 0x1FFF_FFFF, 0x1111_1111);
+    word(&mut mem, (DATA & 0x1FFF_FFFF) + 4, 0x2222_2222);
+    word(&mut mem, (DATA & 0x1FFF_FFFF) + 8, 0x8081_8283);
+    for (i, w) in prog.iter().enumerate() {
+        word(&mut mem, (BASE & 0x1FFF_FFFF) + 4 * i as u32, *w);
+    }
+    let end = BASE + 4 * prog.len() as u32;
+    let mut pc = BASE;
+    for _ in 0..100 {
+        let (real, _) = resolve(twins, pc);
+        if !(BASE..end).contains(&real) {
+            break;
+        }
+        let at = |a: u32| {
+            let i = ((a - BASE) / 4) as usize;
+            prog.get(i).copied().unwrap_or(NOP)
+        };
+        let l = lift::lift_twin(twins, pc, at(real), at(real + 4)).expect("lifts");
+        l.block.verify().expect("verifies");
+        let out = interp::run(&l.block, &mut st, &mut mem, &mut NoIntrinsics).expect("runs");
+        if let Flow::Trap(code) = out.flow {
+            land(&mut st);
+            return End {
+                st,
+                trap: Some(code),
+                pc,
+            };
+        }
+        pc = out.next as u32;
+    }
+    land(&mut st);
+    End { st, trap: None, pc }
+}
+
+/// The load in flight lands.
+fn land(st: &mut State) {
+    let r = st.regs[regs::LOAD_REG.index()] as usize;
+    if r != 0 {
+        st.regs[regs::gpr(r as u8).index()] = st.regs[regs::LOAD_VAL.index()];
+        st.regs[regs::LOAD_REG.index()] = 0;
+    }
+}
+
+const OLD: u32 = 7;
+
+#[test]
+fn the_next_instruction_reads_the_old_value() {
+    for (name, ld, want) in [
+        ("lw", lw(2, 0), 0x1111_1111u32),
+        ("lb", i_type(0x20, 1, 2, 8), 0xFFFF_FF83),
+        ("lbu", i_type(0x24, 1, 2, 8), 0x83),
+        ("lh", i_type(0x21, 1, 2, 8), 0xFFFF_8283),
+        ("lhu", i_type(0x25, 1, 2, 8), 0x8283),
+    ] {
+        let e = run(&[ld, addu(3, 2, 0), addu(4, 2, 0)], &[2], &[(2, OLD)]);
+        assert_eq!(gpr(&e, 3), OLD, "{name}: the slot after the load");
+        assert_eq!(gpr(&e, 4), want, "{name}: the instruction after it");
+        assert_eq!(gpr(&e, 2), want, "{name}");
+    }
+}
+
+#[test]
+fn a_write_in_the_load_slot_wins() {
+    let e = run(&[lw(2, 0), li(2, 5), addu(4, 2, 0)], &[2], &[(2, OLD)]);
+    assert_eq!(gpr(&e, 2), 5);
+    assert_eq!(gpr(&e, 4), 5);
+}
+
+#[test]
+fn a_second_load_to_the_same_register_hides_the_first() {
+    let e = run(
+        &[lw(2, 0), lw(2, 4), addu(3, 2, 0), addu(4, 2, 0)],
+        &[2],
+        &[(2, OLD)],
+    );
+    assert_eq!(gpr(&e, 3), OLD, "the first value never shows");
+    assert_eq!(gpr(&e, 4), 0x2222_2222, "the second lands after its slot");
+    assert_eq!(gpr(&e, 2), 0x2222_2222);
+}
+
+#[test]
+fn loads_to_different_registers_both_land() {
+    let e = run(
+        &[lw(2, 0), lw(3, 4), addu(4, 2, 0), addu(5, 3, 0)],
+        &[2, 3],
+        &[(2, OLD), (3, 9)],
+    );
+    assert_eq!(
+        gpr(&e, 4),
+        0x1111_1111,
+        "the first landed after the second load"
+    );
+    assert_eq!(gpr(&e, 5), 0x2222_2222, "the second landed after its slot");
+    assert_eq!(gpr(&e, 3), 0x2222_2222);
+}
+
+#[test]
+fn a_load_in_a_delay_slot_reaches_a_constant_target_pending() {
+    let e = run(
+        &[
+            beq(0, 0, 2),
+            lw(2, 0),
+            li(9, 1),
+            addu(3, 2, 0),
+            addu(4, 2, 0),
+        ],
+        &[2],
+        &[(2, OLD)],
+    );
+    assert_eq!(gpr(&e, 9), 0, "the skipped instruction did not run");
+    assert_eq!(
+        gpr(&e, 3),
+        OLD,
+        "the target's first instruction sees the old value"
+    );
+    assert_eq!(gpr(&e, 4), 0x1111_1111);
+}
+
+#[test]
+fn a_load_in_a_delay_slot_reaches_the_fall_through_pending() {
+    let e = run(
+        &[bne(0, 0, 3), lw(2, 0), addu(3, 2, 0), addu(4, 2, 0)],
+        &[2],
+        &[(2, OLD)],
+    );
+    assert_eq!(gpr(&e, 3), OLD);
+    assert_eq!(gpr(&e, 4), 0x1111_1111);
+}
+
+#[test]
+fn a_load_in_a_jr_delay_slot_reaches_a_computed_target_pending() {
+    let target = BASE + 4 * 3;
+    let e = run(
+        &[jr(5), lw(2, 0), li(9, 1), addu(3, 2, 0), addu(4, 2, 0)],
+        &[2],
+        &[(2, OLD), (5, target)],
+    );
+    assert_eq!(gpr(&e, 9), 0);
+    assert_eq!(gpr(&e, 3), OLD);
+    assert_eq!(gpr(&e, 4), 0x1111_1111);
+}
+
+#[test]
+fn a_load_in_a_jalr_delay_slot_reaches_a_computed_target_pending() {
+    let target = BASE + 4 * 3;
+    let e = run(
+        &[jalr(6, 5), lw(2, 0), li(9, 1), addu(3, 2, 0), addu(4, 2, 0)],
+        &[2],
+        &[(2, OLD), (5, target)],
+    );
+    assert_eq!(gpr(&e, 6), BASE + 8, "the link");
+    assert_eq!(gpr(&e, 3), OLD);
+    assert_eq!(gpr(&e, 4), 0x1111_1111);
+}
+
+#[test]
+fn a_load_in_a_delay_slot_to_the_branch_s_link_register_keeps_the_load() {
+    let target = BASE + 4 * 3;
+    let e = run(
+        &[jalr(2, 5), lw(2, 0), li(9, 1), addu(3, 2, 0), addu(4, 2, 0)],
+        &[2],
+        &[(2, OLD), (5, target)],
+    );
+    assert_eq!(
+        gpr(&e, 3),
+        BASE + 8,
+        "the slot's load is still in flight: the link shows"
+    );
+    assert_eq!(gpr(&e, 4), 0x1111_1111, "the load wins after");
+}
+
+#[test]
+fn an_exception_after_a_load_finds_the_load_landed() {
+    let e = run(&[lw(2, 0), SYSCALL], &[2], &[(2, OLD)]);
+    assert_eq!(e.trap, Some(EXC_GUARD + Exc::Sys.code()));
+    assert_eq!(gpr(&e, 2), 0x1111_1111);
+    let ov = r_type(4, 4, 3, 0, 0x20);
+    let e = run(&[lw(2, 0), ov], &[2], &[(2, OLD), (4, 0x7FFF_FFFF)]);
+    assert_eq!(e.trap, Some(EXC_GUARD + Exc::Ov.code()));
+    assert_eq!(gpr(&e, 2), 0x1111_1111);
+    assert_eq!(gpr(&e, 3), 0, "the faulting instruction wrote nothing");
+}
+
+#[test]
+fn coprocessor_reads_are_delayed_too() {
+    for (name, rd, op, want) in [
+        ("mfc0", 12u32, mfc0(2, 12), 0x7000_0002u32),
+        ("mfc2", 9, mfc2(2, 9), 0x99),
+        ("cfc2", 5, cfc2(2, 5), 0xC5),
+    ] {
+        let _ = rd;
+        let e = run(&[op, addu(3, 2, 0), addu(4, 2, 0)], &[2], &[(2, OLD)]);
+        assert_eq!(gpr(&e, 3), OLD, "{name}: the slot after the read");
+        assert_eq!(gpr(&e, 4), want, "{name}: the instruction after it");
+        assert_eq!(gpr(&e, 2), want, "{name}");
+    }
+}
+
+#[test]
+fn lwc2_writes_a_gte_register_and_no_gpr_delay() {
+    let e = run(
+        &[lwc2(24, 0), mfc2(2, 24), addu(3, 2, 0), addu(4, 2, 0)],
+        &[2],
+        &[(2, OLD)],
+    );
+    assert_eq!(e.st.regs[regs::gte_data(24).index()] as u32, 0x1111_1111);
+    assert_eq!(gpr(&e, 3), OLD, "the mfc2's own delay");
+    assert_eq!(gpr(&e, 4), 0x1111_1111);
+    assert_eq!(e.pc, BASE + 16);
+}
+
+#[test]
+fn lwl_and_lwr_see_the_load_in_flight() {
+    let lwr = i_type(0x26, 1, 2, 0);
+    let lwl = i_type(0x22, 1, 2, 3);
+    let e = run(
+        &[lwr, lwl, addu(3, 2, 0), addu(4, 2, 0)],
+        &[2],
+        &[(2, 0xAAAA_AAAA)],
+    );
+    assert_eq!(gpr(&e, 3), 0xAAAA_AAAA, "the slot after LWL");
+    assert_eq!(gpr(&e, 4), 0x1111_1111);
+}
+
+#[test]
+fn a_register_without_twins_is_refused() {
+    let l = lift::lift_twin(&[3], BASE, lw(2, 0), NOP);
+    assert!(matches!(l, Err(lift::LiftError::NoTwins(2))));
+}
+
+#[test]
+fn a_block_that_leaves_no_load_clears_the_one_it_took() {
+    let e = run(&[lw(2, 0), addu(3, 2, 0)], &[2], &[(2, OLD)]);
+    assert_eq!(e.st.regs[regs::LOAD_REG.index()], 0);
+    assert_eq!(gpr(&e, 2), 0x1111_1111);
+}
