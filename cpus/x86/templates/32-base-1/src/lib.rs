@@ -14,6 +14,1333 @@ use relift_cpu_x86_rt::regs;
 
 use relift_cpu_x86_t32_shared as xh;
 
+/// `Op8C`.
+///
+/// Split on the word bits `0x0001ff00`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub fn Op8C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 20];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 9];
+    const ENC: Encoding = Encoding::Op8C;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0001ff00 {
+        0x00000000 | 0x00000100 | 0x00000200 | 0x00000300 | 0x00000400 | 0x00000500
+        | 0x00000600 | 0x00000700 | 0x00004000 | 0x00004100 | 0x00004200 | 0x00004300
+        | 0x00004400 | 0x00004500 | 0x00004600 | 0x00004700 | 0x00008000 | 0x00008100
+        | 0x00008200 | 0x00008300 | 0x00008400 | 0x00008500 | 0x00008600 | 0x00008700
+        | 0x00010000 | 0x00010100 | 0x00010200 | 0x00010300 | 0x00010400 | 0x00010500
+        | 0x00010600 | 0x00010700 | 0x00014000 | 0x00014100 | 0x00014200 | 0x00014300
+        | 0x00014400 | 0x00014500 | 0x00014600 | 0x00014700 | 0x00018000 | 0x00018100
+        | 0x00018200 | 0x00018300 | 0x00018400 | 0x00018500 | 0x00018600 | 0x00018700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_i128[8] = st.ea_seg();
+            v[9] = st.ea(b);
+            v[10] = st.get(b, regs::seg(0));
+            v[16] = st.seg_base(b, (s_i128[8]) as u32);
+            v[17] = b.bin(BinOp::Add, v[9], v[16]);
+            v[18] = b.extract(v[17], 0, Width::new(32));
+            v[19] = b.zext(v[18], Width::new(64));
+            st.store(b, v[19], v[10], None);
+            Ok(())
+        }
+        0x00000800 | 0x00000900 | 0x00000a00 | 0x00000b00 | 0x00000c00 | 0x00000d00
+        | 0x00000e00 | 0x00000f00 | 0x00004800 | 0x00004900 | 0x00004a00 | 0x00004b00
+        | 0x00004c00 | 0x00004d00 | 0x00004e00 | 0x00004f00 | 0x00008800 | 0x00008900
+        | 0x00008a00 | 0x00008b00 | 0x00008c00 | 0x00008d00 | 0x00008e00 | 0x00008f00
+        | 0x00010800 | 0x00010900 | 0x00010a00 | 0x00010b00 | 0x00010c00 | 0x00010d00
+        | 0x00010e00 | 0x00010f00 | 0x00014800 | 0x00014900 | 0x00014a00 | 0x00014b00
+        | 0x00014c00 | 0x00014d00 | 0x00014e00 | 0x00014f00 | 0x00018800 | 0x00018900
+        | 0x00018a00 | 0x00018b00 | 0x00018c00 | 0x00018d00 | 0x00018e00 | 0x00018f00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_i128[8] = st.ea_seg();
+            v[9] = st.ea(b);
+            v[11] = st.get(b, regs::seg(1));
+            v[16] = st.seg_base(b, (s_i128[8]) as u32);
+            v[17] = b.bin(BinOp::Add, v[9], v[16]);
+            v[18] = b.extract(v[17], 0, Width::new(32));
+            v[19] = b.zext(v[18], Width::new(64));
+            st.store(b, v[19], v[11], None);
+            Ok(())
+        }
+        0x00001000 | 0x00001100 | 0x00001200 | 0x00001300 | 0x00001400 | 0x00001500
+        | 0x00001600 | 0x00001700 | 0x00005000 | 0x00005100 | 0x00005200 | 0x00005300
+        | 0x00005400 | 0x00005500 | 0x00005600 | 0x00005700 | 0x00009000 | 0x00009100
+        | 0x00009200 | 0x00009300 | 0x00009400 | 0x00009500 | 0x00009600 | 0x00009700
+        | 0x00011000 | 0x00011100 | 0x00011200 | 0x00011300 | 0x00011400 | 0x00011500
+        | 0x00011600 | 0x00011700 | 0x00015000 | 0x00015100 | 0x00015200 | 0x00015300
+        | 0x00015400 | 0x00015500 | 0x00015600 | 0x00015700 | 0x00019000 | 0x00019100
+        | 0x00019200 | 0x00019300 | 0x00019400 | 0x00019500 | 0x00019600 | 0x00019700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_i128[8] = st.ea_seg();
+            v[9] = st.ea(b);
+            v[12] = st.get(b, regs::seg(2));
+            v[16] = st.seg_base(b, (s_i128[8]) as u32);
+            v[17] = b.bin(BinOp::Add, v[9], v[16]);
+            v[18] = b.extract(v[17], 0, Width::new(32));
+            v[19] = b.zext(v[18], Width::new(64));
+            st.store(b, v[19], v[12], None);
+            Ok(())
+        }
+        0x00001800 | 0x00001900 | 0x00001a00 | 0x00001b00 | 0x00001c00 | 0x00001d00
+        | 0x00001e00 | 0x00001f00 | 0x00005800 | 0x00005900 | 0x00005a00 | 0x00005b00
+        | 0x00005c00 | 0x00005d00 | 0x00005e00 | 0x00005f00 | 0x00009800 | 0x00009900
+        | 0x00009a00 | 0x00009b00 | 0x00009c00 | 0x00009d00 | 0x00009e00 | 0x00009f00
+        | 0x00011800 | 0x00011900 | 0x00011a00 | 0x00011b00 | 0x00011c00 | 0x00011d00
+        | 0x00011e00 | 0x00011f00 | 0x00015800 | 0x00015900 | 0x00015a00 | 0x00015b00
+        | 0x00015c00 | 0x00015d00 | 0x00015e00 | 0x00015f00 | 0x00019800 | 0x00019900
+        | 0x00019a00 | 0x00019b00 | 0x00019c00 | 0x00019d00 | 0x00019e00 | 0x00019f00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_i128[8] = st.ea_seg();
+            v[9] = st.ea(b);
+            v[13] = st.get(b, regs::seg(3));
+            v[16] = st.seg_base(b, (s_i128[8]) as u32);
+            v[17] = b.bin(BinOp::Add, v[9], v[16]);
+            v[18] = b.extract(v[17], 0, Width::new(32));
+            v[19] = b.zext(v[18], Width::new(64));
+            st.store(b, v[19], v[13], None);
+            Ok(())
+        }
+        0x00002000 | 0x00002100 | 0x00002200 | 0x00002300 | 0x00002400 | 0x00002500
+        | 0x00002600 | 0x00002700 | 0x00006000 | 0x00006100 | 0x00006200 | 0x00006300
+        | 0x00006400 | 0x00006500 | 0x00006600 | 0x00006700 | 0x0000a000 | 0x0000a100
+        | 0x0000a200 | 0x0000a300 | 0x0000a400 | 0x0000a500 | 0x0000a600 | 0x0000a700
+        | 0x00012000 | 0x00012100 | 0x00012200 | 0x00012300 | 0x00012400 | 0x00012500
+        | 0x00012600 | 0x00012700 | 0x00016000 | 0x00016100 | 0x00016200 | 0x00016300
+        | 0x00016400 | 0x00016500 | 0x00016600 | 0x00016700 | 0x0001a000 | 0x0001a100
+        | 0x0001a200 | 0x0001a300 | 0x0001a400 | 0x0001a500 | 0x0001a600 | 0x0001a700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_i128[8] = st.ea_seg();
+            v[9] = st.ea(b);
+            v[14] = st.get(b, regs::seg(4));
+            v[16] = st.seg_base(b, (s_i128[8]) as u32);
+            v[17] = b.bin(BinOp::Add, v[9], v[16]);
+            v[18] = b.extract(v[17], 0, Width::new(32));
+            v[19] = b.zext(v[18], Width::new(64));
+            st.store(b, v[19], v[14], None);
+            Ok(())
+        }
+        0x00002800 | 0x00002900 | 0x00002a00 | 0x00002b00 | 0x00002c00 | 0x00002d00
+        | 0x00002e00 | 0x00002f00 | 0x00006800 | 0x00006900 | 0x00006a00 | 0x00006b00
+        | 0x00006c00 | 0x00006d00 | 0x00006e00 | 0x00006f00 | 0x0000a800 | 0x0000a900
+        | 0x0000aa00 | 0x0000ab00 | 0x0000ac00 | 0x0000ad00 | 0x0000ae00 | 0x0000af00
+        | 0x00012800 | 0x00012900 | 0x00012a00 | 0x00012b00 | 0x00012c00 | 0x00012d00
+        | 0x00012e00 | 0x00012f00 | 0x00016800 | 0x00016900 | 0x00016a00 | 0x00016b00
+        | 0x00016c00 | 0x00016d00 | 0x00016e00 | 0x00016f00 | 0x0001a800 | 0x0001a900
+        | 0x0001aa00 | 0x0001ab00 | 0x0001ac00 | 0x0001ad00 | 0x0001ae00 | 0x0001af00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_i128[8] = st.ea_seg();
+            v[9] = st.ea(b);
+            v[15] = st.get(b, regs::seg(5));
+            v[16] = st.seg_base(b, (s_i128[8]) as u32);
+            v[17] = b.bin(BinOp::Add, v[9], v[16]);
+            v[18] = b.extract(v[17], 0, Width::new(32));
+            v[19] = b.zext(v[18], Width::new(64));
+            st.store(b, v[19], v[15], None);
+            Ok(())
+        }
+        0x00003000 | 0x00003100 | 0x00003200 | 0x00003300 | 0x00003400 | 0x00003500
+        | 0x00003600 | 0x00003700 | 0x00003800 | 0x00003900 | 0x00003a00 | 0x00003b00
+        | 0x00003c00 | 0x00003d00 | 0x00003e00 | 0x00003f00 | 0x00007000 | 0x00007100
+        | 0x00007200 | 0x00007300 | 0x00007400 | 0x00007500 | 0x00007600 | 0x00007700
+        | 0x00007800 | 0x00007900 | 0x00007a00 | 0x00007b00 | 0x00007c00 | 0x00007d00
+        | 0x00007e00 | 0x00007f00 | 0x0000b000 | 0x0000b100 | 0x0000b200 | 0x0000b300
+        | 0x0000b400 | 0x0000b500 | 0x0000b600 | 0x0000b700 | 0x0000b800 | 0x0000b900
+        | 0x0000ba00 | 0x0000bb00 | 0x0000bc00 | 0x0000bd00 | 0x0000be00 | 0x0000bf00
+        | 0x00013000 | 0x00013100 | 0x00013200 | 0x00013300 | 0x00013400 | 0x00013500
+        | 0x00013600 | 0x00013700 | 0x00013800 | 0x00013900 | 0x00013a00 | 0x00013b00
+        | 0x00013c00 | 0x00013d00 | 0x00013e00 | 0x00013f00 | 0x00017000 | 0x00017100
+        | 0x00017200 | 0x00017300 | 0x00017400 | 0x00017500 | 0x00017600 | 0x00017700
+        | 0x00017800 | 0x00017900 | 0x00017a00 | 0x00017b00 | 0x00017c00 | 0x00017d00
+        | 0x00017e00 | 0x00017f00 | 0x0001b000 | 0x0001b100 | 0x0001b200 | 0x0001b300
+        | 0x0001b400 | 0x0001b500 | 0x0001b600 | 0x0001b700 | 0x0001b800 | 0x0001b900
+        | 0x0001ba00 | 0x0001bb00 | 0x0001bc00 | 0x0001bd00 | 0x0001be00 | 0x0001bf00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000c000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 0, v[14], true, None);
+            Ok(())
+        }
+        0x0000c100 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 1, v[14], true, None);
+            Ok(())
+        }
+        0x0000c200 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 2, v[14], true, None);
+            Ok(())
+        }
+        0x0000c300 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 3, v[14], true, None);
+            Ok(())
+        }
+        0x0000c400 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 4, v[14], true, None);
+            Ok(())
+        }
+        0x0000c500 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 5, v[14], true, None);
+            Ok(())
+        }
+        0x0000c600 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 6, v[14], true, None);
+            Ok(())
+        }
+        0x0000c700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            v[14] = b.zext(v[8], Width::new(32));
+            st.set_gpr(b, 7, v[14], true, None);
+            Ok(())
+        }
+        0x0000c800 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 0, v[14], true, None);
+            Ok(())
+        }
+        0x0000c900 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 1, v[14], true, None);
+            Ok(())
+        }
+        0x0000ca00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 2, v[14], true, None);
+            Ok(())
+        }
+        0x0000cb00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 3, v[14], true, None);
+            Ok(())
+        }
+        0x0000cc00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 4, v[14], true, None);
+            Ok(())
+        }
+        0x0000cd00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 5, v[14], true, None);
+            Ok(())
+        }
+        0x0000ce00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 6, v[14], true, None);
+            Ok(())
+        }
+        0x0000cf00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            v[14] = b.zext(v[9], Width::new(32));
+            st.set_gpr(b, 7, v[14], true, None);
+            Ok(())
+        }
+        0x0000d000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 0, v[14], true, None);
+            Ok(())
+        }
+        0x0000d100 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 1, v[14], true, None);
+            Ok(())
+        }
+        0x0000d200 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 2, v[14], true, None);
+            Ok(())
+        }
+        0x0000d300 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 3, v[14], true, None);
+            Ok(())
+        }
+        0x0000d400 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 4, v[14], true, None);
+            Ok(())
+        }
+        0x0000d500 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 5, v[14], true, None);
+            Ok(())
+        }
+        0x0000d600 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 6, v[14], true, None);
+            Ok(())
+        }
+        0x0000d700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            v[14] = b.zext(v[10], Width::new(32));
+            st.set_gpr(b, 7, v[14], true, None);
+            Ok(())
+        }
+        0x0000d800 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 0, v[14], true, None);
+            Ok(())
+        }
+        0x0000d900 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 1, v[14], true, None);
+            Ok(())
+        }
+        0x0000da00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 2, v[14], true, None);
+            Ok(())
+        }
+        0x0000db00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 3, v[14], true, None);
+            Ok(())
+        }
+        0x0000dc00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 4, v[14], true, None);
+            Ok(())
+        }
+        0x0000dd00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 5, v[14], true, None);
+            Ok(())
+        }
+        0x0000de00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 6, v[14], true, None);
+            Ok(())
+        }
+        0x0000df00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            v[14] = b.zext(v[11], Width::new(32));
+            st.set_gpr(b, 7, v[14], true, None);
+            Ok(())
+        }
+        0x0000e000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 0, v[14], true, None);
+            Ok(())
+        }
+        0x0000e100 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 1, v[14], true, None);
+            Ok(())
+        }
+        0x0000e200 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 2, v[14], true, None);
+            Ok(())
+        }
+        0x0000e300 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 3, v[14], true, None);
+            Ok(())
+        }
+        0x0000e400 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 4, v[14], true, None);
+            Ok(())
+        }
+        0x0000e500 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 5, v[14], true, None);
+            Ok(())
+        }
+        0x0000e600 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 6, v[14], true, None);
+            Ok(())
+        }
+        0x0000e700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            v[14] = b.zext(v[12], Width::new(32));
+            st.set_gpr(b, 7, v[14], true, None);
+            Ok(())
+        }
+        0x0000e800 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 0, v[14], true, None);
+            Ok(())
+        }
+        0x0000e900 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 1, v[14], true, None);
+            Ok(())
+        }
+        0x0000ea00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 2, v[14], true, None);
+            Ok(())
+        }
+        0x0000eb00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 3, v[14], true, None);
+            Ok(())
+        }
+        0x0000ec00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 4, v[14], true, None);
+            Ok(())
+        }
+        0x0000ed00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 5, v[14], true, None);
+            Ok(())
+        }
+        0x0000ee00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 6, v[14], true, None);
+            Ok(())
+        }
+        0x0000ef00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            v[14] = b.zext(v[13], Width::new(32));
+            st.set_gpr(b, 7, v[14], true, None);
+            Ok(())
+        }
+        0x0000f000 | 0x0000f100 | 0x0000f200 | 0x0000f300 | 0x0000f400 | 0x0000f500
+        | 0x0000f600 | 0x0000f700 | 0x0000f800 | 0x0000f900 | 0x0000fa00 | 0x0000fb00
+        | 0x0000fc00 | 0x0000fd00 | 0x0000fe00 | 0x0000ff00 | 0x0001f000 | 0x0001f100
+        | 0x0001f200 | 0x0001f300 | 0x0001f400 | 0x0001f500 | 0x0001f600 | 0x0001f700
+        | 0x0001f800 | 0x0001f900 | 0x0001fa00 | 0x0001fb00 | 0x0001fc00 | 0x0001fd00
+        | 0x0001fe00 | 0x0001ff00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001c000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 0, v[8], true, None);
+            Ok(())
+        }
+        0x0001c100 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 1, v[8], true, None);
+            Ok(())
+        }
+        0x0001c200 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 2, v[8], true, None);
+            Ok(())
+        }
+        0x0001c300 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 3, v[8], true, None);
+            Ok(())
+        }
+        0x0001c400 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 4, v[8], true, None);
+            Ok(())
+        }
+        0x0001c500 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 5, v[8], true, None);
+            Ok(())
+        }
+        0x0001c600 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 6, v[8], true, None);
+            Ok(())
+        }
+        0x0001c700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[8] = st.get(b, regs::seg(0));
+            st.set_gpr(b, 7, v[8], true, None);
+            Ok(())
+        }
+        0x0001c800 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 0, v[9], true, None);
+            Ok(())
+        }
+        0x0001c900 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 1, v[9], true, None);
+            Ok(())
+        }
+        0x0001ca00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 2, v[9], true, None);
+            Ok(())
+        }
+        0x0001cb00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 3, v[9], true, None);
+            Ok(())
+        }
+        0x0001cc00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 4, v[9], true, None);
+            Ok(())
+        }
+        0x0001cd00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 5, v[9], true, None);
+            Ok(())
+        }
+        0x0001ce00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 6, v[9], true, None);
+            Ok(())
+        }
+        0x0001cf00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[9] = st.get(b, regs::seg(1));
+            st.set_gpr(b, 7, v[9], true, None);
+            Ok(())
+        }
+        0x0001d000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 0, v[10], true, None);
+            Ok(())
+        }
+        0x0001d100 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 1, v[10], true, None);
+            Ok(())
+        }
+        0x0001d200 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 2, v[10], true, None);
+            Ok(())
+        }
+        0x0001d300 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 3, v[10], true, None);
+            Ok(())
+        }
+        0x0001d400 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 4, v[10], true, None);
+            Ok(())
+        }
+        0x0001d500 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 5, v[10], true, None);
+            Ok(())
+        }
+        0x0001d600 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 6, v[10], true, None);
+            Ok(())
+        }
+        0x0001d700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[10] = st.get(b, regs::seg(2));
+            st.set_gpr(b, 7, v[10], true, None);
+            Ok(())
+        }
+        0x0001d800 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 0, v[11], true, None);
+            Ok(())
+        }
+        0x0001d900 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 1, v[11], true, None);
+            Ok(())
+        }
+        0x0001da00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 2, v[11], true, None);
+            Ok(())
+        }
+        0x0001db00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 3, v[11], true, None);
+            Ok(())
+        }
+        0x0001dc00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 4, v[11], true, None);
+            Ok(())
+        }
+        0x0001dd00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 5, v[11], true, None);
+            Ok(())
+        }
+        0x0001de00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 6, v[11], true, None);
+            Ok(())
+        }
+        0x0001df00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[11] = st.get(b, regs::seg(3));
+            st.set_gpr(b, 7, v[11], true, None);
+            Ok(())
+        }
+        0x0001e000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 0, v[12], true, None);
+            Ok(())
+        }
+        0x0001e100 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 1, v[12], true, None);
+            Ok(())
+        }
+        0x0001e200 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 2, v[12], true, None);
+            Ok(())
+        }
+        0x0001e300 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 3, v[12], true, None);
+            Ok(())
+        }
+        0x0001e400 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 4, v[12], true, None);
+            Ok(())
+        }
+        0x0001e500 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 5, v[12], true, None);
+            Ok(())
+        }
+        0x0001e600 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 6, v[12], true, None);
+            Ok(())
+        }
+        0x0001e700 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[12] = st.get(b, regs::seg(4));
+            st.set_gpr(b, 7, v[12], true, None);
+            Ok(())
+        }
+        0x0001e800 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 0, v[13], true, None);
+            Ok(())
+        }
+        0x0001e900 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 1, v[13], true, None);
+            Ok(())
+        }
+        0x0001ea00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 2, v[13], true, None);
+            Ok(())
+        }
+        0x0001eb00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 3, v[13], true, None);
+            Ok(())
+        }
+        0x0001ec00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 4, v[13], true, None);
+            Ok(())
+        }
+        0x0001ed00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 5, v[13], true, None);
+            Ok(())
+        }
+        0x0001ee00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 6, v[13], true, None);
+            Ok(())
+        }
+        0x0001ef00 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            v[13] = st.get(b, regs::seg(5));
+            st.set_gpr(b, 7, v[13], true, None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `Op8D`.
+///
+/// Split on the word bits `0x0001c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, STATE.
+pub fn Op8D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 15];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 3];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 12];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 11];
+    const ENC: Encoding = Encoding::Op8D;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0001c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_u128[8] = (w >> 8) & 0xff;
+            s_u128[9] = (s_u128[8] >> 3) & 0x7;
+            s_u128[10] = (0x0u128 << 3) | s_u128[9];
+            s_i128[11] = s_u128[10] as i128;
+            v[13] = st.ea(b);
+            v[14] = b.extract(v[13], 0, Width::new(32));
+            st.set_gpr(b, (s_i128[11]) as u32, v[14], true, None);
+            Ok(())
+        }
+        0x0000c000 | 0x0001c000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010000 | 0x00014000 | 0x00018000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            s_u128[8] = (w >> 8) & 0xff;
+            s_u128[9] = (s_u128[8] >> 3) & 0x7;
+            s_u128[10] = (0x0u128 << 3) | s_u128[9];
+            s_i128[11] = s_u128[10] as i128;
+            v[13] = st.ea(b);
+            v[14] = b.extract(v[13], 0, Width::new(16));
+            st.set_gpr(b, (s_i128[11]) as u32, v[14], true, None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `Op8E`.
+///
+/// Split on the word bits `0x0000c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
+pub fn Op8E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 23];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 17];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 14];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 13];
+    const ENC: Encoding = Encoding::Op8E;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0000c000 {
+        0x00000000 | 0x00004000 | 0x00008000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            xh::h1532(
+                b,
+                st,
+                w,
+                &mut s_u128,
+                &[9, 10],
+                &mut s_i128,
+                &[11, 12],
+                &mut v,
+                &[13],
+            );
+            s_bool[14] = s_i128[11] > (5i128);
+            if s_bool[14] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            s_bool[16] = s_i128[11] == (1i128);
+            if s_bool[16] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            v[18] = st.seg_base(b, (s_i128[12]) as u32);
+            v[19] = b.bin(BinOp::Add, v[13], v[18]);
+            v[20] = b.extract(v[19], 0, Width::new(32));
+            v[21] = b.zext(v[20], Width::new(64));
+            v[22] = st.load(b, v[21], 16, None);
+            st.load_seg(b, (s_i128[11]) as u32, v[22], None);
+            Ok(())
+        }
+        0x0000c000 => {
+            s_bool[2] = (w & 0x100000) != 0;
+            if s_bool[2] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            xh::h1515(b, st, w, &mut s_u128, &[9, 10, 12], &mut s_i128, &[11, 13]);
+            s_bool[14] = s_i128[11] > (5i128);
+            if s_bool[14] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            s_bool[16] = s_i128[11] == (1i128);
+            if s_bool[16] {
+                return Err(LiftError::Undefined(ENC));
+            }
+            v[18] = st.gpr(b, (s_i128[13]) as u32, 16, true);
+            st.load_seg(b, (s_i128[11]) as u32, v[18], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
 /// `Op8F`.
 ///
 /// Split on the word bits `0x0001c000`.
@@ -41,26 +1368,29 @@ pub fn Op8F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[11] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[13], s_i128[14], s_bool[15], s_u128[16], s_u128[17], s_i128[18], v[19],
-                v[20], v[21], v[22], v[23], v[24], v[25],
-            ) = xh::h913(
+            xh::h913(
                 b,
                 st,
-                [s_u128[13], s_u128[8], s_u128[16], s_u128[17]],
-                [s_i128[14], s_i128[18]],
-                [s_bool[15]],
-                [v[19], v[20], v[21], v[22], v[23], v[24], v[25]],
+                &mut s_u128,
+                &[13, 8, 16, 17],
+                &mut s_i128,
+                &[14, 18],
+                &mut s_bool,
+                &[15],
+                &mut v,
+                &[19, 20, 21, 22, 23, 24, 25],
             );
             if s_bool[15] {
                 st.set_gpr(b, (s_i128[18]) as u32, v[23], false, None);
             }
             s_bool[26] = !s_bool[15];
-            (v[27], v[28], v[29], v[30], v[31], v[32], v[33]) = xh::h1363(
+            xh::h1363(
                 b,
                 st,
-                [v[27], v[28], v[29], v[30], v[31], v[32], v[33]],
-                [s_bool[26]],
+                &mut v,
+                &[27, 28, 29, 30, 31, 32, 33],
+                &mut s_bool,
+                &[26],
             );
             v[34] = b.zext(v[31], Width::new(64));
             s_i128[35] = st.ea_seg();
@@ -88,16 +1418,17 @@ pub fn Op8F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[11] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[13], s_i128[14], s_bool[15], s_u128[16], s_u128[17], s_i128[18], v[19],
-                v[20], v[21], v[22], v[23], v[24], v[25],
-            ) = xh::h913(
+            xh::h913(
                 b,
                 st,
-                [s_u128[13], s_u128[8], s_u128[16], s_u128[17]],
-                [s_i128[14], s_i128[18]],
-                [s_bool[15]],
-                [v[19], v[20], v[21], v[22], v[23], v[24], v[25]],
+                &mut s_u128,
+                &[13, 8, 16, 17],
+                &mut s_i128,
+                &[14, 18],
+                &mut s_bool,
+                &[15],
+                &mut v,
+                &[19, 20, 21, 22, 23, 24, 25],
             );
             if s_bool[15] {
                 st.set_gpr(b, (s_i128[18]) as u32, v[23], false, None);
@@ -128,26 +1459,29 @@ pub fn Op8F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[11] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[13], s_i128[14], s_bool[15], s_u128[16], s_u128[17], s_i128[18], v[19],
-                v[20], v[21], v[22], v[23], v[24], v[25],
-            ) = xh::h914(
+            xh::h914(
                 b,
                 st,
-                [s_u128[13], s_u128[8], s_u128[16], s_u128[17]],
-                [s_i128[14], s_i128[18]],
-                [s_bool[15]],
-                [v[19], v[20], v[21], v[22], v[23], v[24], v[25]],
+                &mut s_u128,
+                &[13, 8, 16, 17],
+                &mut s_i128,
+                &[14, 18],
+                &mut s_bool,
+                &[15],
+                &mut v,
+                &[19, 20, 21, 22, 23, 24, 25],
             );
             if s_bool[15] {
                 st.set_gpr(b, (s_i128[18]) as u32, v[23], false, None);
             }
             s_bool[26] = !s_bool[15];
-            (v[27], v[28], v[31], v[32], v[33]) = xh::h1364(
+            xh::h1364(
                 b,
                 st,
-                [v[27], v[28], v[29], v[30], v[31], v[32], v[33]],
-                [s_bool[26]],
+                &mut v,
+                &[27, 28, 29, 30, 31, 32, 33],
+                &mut s_bool,
+                &[26],
             );
             v[34] = b.zext(v[31], Width::new(64));
             s_i128[35] = st.ea_seg();
@@ -175,16 +1509,17 @@ pub fn Op8F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[11] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[13], s_i128[14], s_bool[15], s_u128[16], s_u128[17], s_i128[18], v[19],
-                v[20], v[21], v[22], v[23], v[24], v[25],
-            ) = xh::h914(
+            xh::h914(
                 b,
                 st,
-                [s_u128[13], s_u128[8], s_u128[16], s_u128[17]],
-                [s_i128[14], s_i128[18]],
-                [s_bool[15]],
-                [v[19], v[20], v[21], v[22], v[23], v[24], v[25]],
+                &mut s_u128,
+                &[13, 8, 16, 17],
+                &mut s_i128,
+                &[14, 18],
+                &mut s_bool,
+                &[15],
+                &mut v,
+                &[19, 20, 21, 22, 23, 24, 25],
             );
             if s_bool[15] {
                 st.set_gpr(b, (s_i128[18]) as u32, v[23], false, None);
@@ -599,35 +1934,24 @@ pub fn Op9C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16], v[17], v[18], v[19],
-                v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31],
-                v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
-                v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55],
-                v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67],
-                v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
-            ) = xh::h231(
+            xh::h231(
                 b,
                 st,
-                [
-                    v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16], v[17], v[18],
-                    v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29],
-                    v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
-                    v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51],
-                    v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62],
-                    v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73],
-                    v[74], v[75],
+                &mut v,
+                &[
+                    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+                    28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+                    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+                    68, 69, 70, 71, 72, 73, 74, 75,
                 ],
             );
-            (
-                v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
-                v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
-            ) = xh::h731(
+            xh::h731(
                 b,
                 st,
-                [
-                    v[76], v[77], v[75], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
-                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                &mut v,
+                &[
+                    76, 77, 75, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94,
+                    95,
                 ],
             );
             v[96] = b.konst(Width::new(64), 0xfcffff);
@@ -648,35 +1972,24 @@ pub fn Op9C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16], v[17], v[18], v[19],
-                v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31],
-                v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
-                v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55],
-                v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67],
-                v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
-            ) = xh::h231(
+            xh::h231(
                 b,
                 st,
-                [
-                    v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16], v[17], v[18],
-                    v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29],
-                    v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
-                    v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51],
-                    v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62],
-                    v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73],
-                    v[74], v[75],
+                &mut v,
+                &[
+                    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+                    28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+                    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+                    68, 69, 70, 71, 72, 73, 74, 75,
                 ],
             );
-            (
-                v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
-                v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
-            ) = xh::h731(
+            xh::h731(
                 b,
                 st,
-                [
-                    v[76], v[77], v[75], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85],
-                    v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
+                &mut v,
+                &[
+                    76, 77, 75, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94,
+                    95,
                 ],
             );
             v[96] = b.konst(Width::new(64), 0xfcffff);
@@ -719,26 +2032,20 @@ pub fn Op9D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[11] = b.bin(BinOp::Add, v[9], v[10]);
             v[12] = st.load(b, v[11], 32, None);
             v[13] = b.konst(Width::new(32), 0x4);
-            (
-                v[14], v[15], v[16], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
-                v[27], v[28], v[29], v[30], v[31], v[32], v[33],
-            ) = xh::h732(
+            xh::h732(
                 b,
                 st,
-                [
-                    v[14], v[8], v[13], v[15], v[12], v[16], v[18], v[19], v[20], v[21], v[22],
-                    v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                &mut v,
+                &[
+                    14, 8, 13, 15, 12, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                    32, 33,
                 ],
             );
-            (
-                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
-            ) = xh::h733(
+            xh::h733(
                 b,
                 st,
-                [
-                    v[34], v[32], v[33], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
-                    v[43], v[44],
-                ],
+                &mut v,
+                &[34, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44],
             );
             st.set(b, regs::IOPL, v[44], None);
             v[45] = b.extract(v[34], 14, Width::new(1));
@@ -760,15 +2067,13 @@ pub fn Op9D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[11] = b.bin(BinOp::Add, v[9], v[10]);
             v[12] = st.load(b, v[11], 16, None);
             v[13] = b.konst(Width::new(32), 0x2);
-            (
-                v[14], v[15], v[16], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26],
-                v[27], v[28], v[29], v[30], v[31], v[32], v[33],
-            ) = xh::h732(
+            xh::h732(
                 b,
                 st,
-                [
-                    v[14], v[8], v[13], v[15], v[12], v[16], v[18], v[19], v[20], v[21], v[22],
-                    v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                &mut v,
+                &[
+                    14, 8, 13, 15, 12, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                    32, 33,
                 ],
             );
             v[34] = b.concat(v[32], v[33]);
@@ -781,15 +2086,11 @@ pub fn Op9D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[41] = b.extract(v[39], 22, Width::new(42));
             v[42] = b.concat(v[41], v[40]);
             v[43] = b.extract(v[39], 0, Width::new(21));
-            (
-                v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54],
-            ) = xh::h733(
+            xh::h733(
                 b,
                 st,
-                [
-                    v[44], v[42], v[43], v[45], v[46], v[47], v[48], v[49], v[50], v[51], v[52],
-                    v[53], v[54],
-                ],
+                &mut v,
+                &[44, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54],
             );
             st.set(b, regs::IOPL, v[54], None);
             v[55] = b.extract(v[44], 14, Width::new(1));
@@ -817,11 +2118,7 @@ pub fn Op9E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     if s_bool[2] {
         return Err(LiftError::Undefined(ENC));
     }
-    (v[9],) = xh::h1407(
-        b,
-        st,
-        [v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16]],
-    );
+    xh::h1407(b, st, &mut v, &[9, 10, 11, 12, 13, 14, 15, 16]);
     v[17] = b.extract(v[9], 8, Width::new(8));
     v[18] = b.extract(v[17], 0, Width::new(1));
     st.set(b, regs::CF, v[18], None);
@@ -864,11 +2161,7 @@ pub fn Op9F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     v[21] = b.concat(v[20], v[19]);
     v[22] = b.concat(v[10], v[21]);
     v[23] = b.concat(v[9], v[22]);
-    (v[24],) = xh::h1407(
-        b,
-        st,
-        [v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31]],
-    );
+    xh::h1407(b, st, &mut v, &[24, 25, 26, 27, 28, 29, 30, 31]);
     v[32] = b.extract(v[24], 16, Width::new(48));
     v[33] = b.concat(v[32], v[23]);
     v[34] = b.extract(v[24], 0, Width::new(8));
@@ -896,19 +2189,16 @@ pub fn OpA0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-                s_i128[15], v[16], v[17], v[18], v[19], v[20],
-            ) = xh::h900(
+            xh::h900(
                 b,
                 st,
                 w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-                [s_i128[15]],
-                [v[16], v[17], v[18], v[19], v[20]],
+                &mut s_u128,
+                &[8, 9, 10, 11, 12, 13, 14],
+                &mut s_i128,
+                &[15],
+                &mut v,
+                &[16, 17, 18, 19, 20],
             );
             v[21] = st.load(b, v[20], 8, None);
             st.set_gpr(b, 0, v[21], false, None);
@@ -919,15 +2209,16 @@ pub fn OpA0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_i128[11], v[12], v[13], v[14], v[15], v[16],
-            ) = xh::h1136(
+            xh::h1136(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9], s_u128[10]],
-                [s_i128[11]],
-                [v[12], v[13], v[14], v[15], v[16]],
+                &mut s_u128,
+                &[8, 9, 10],
+                &mut s_i128,
+                &[11],
+                &mut v,
+                &[12, 13, 14, 15, 16],
             );
             v[17] = st.load(b, v[16], 8, None);
             st.set_gpr(b, 0, v[17], false, None);
@@ -956,18 +2247,16 @@ pub fn OpA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                s_i128[14], v[15], v[16], v[17], v[18], v[19],
-            ) = xh::h900(
+            xh::h900(
                 b,
                 st,
                 w,
-                [
-                    s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                ],
-                [s_i128[14]],
-                [v[15], v[16], v[17], v[18], v[19]],
+                &mut s_u128,
+                &[7, 8, 9, 10, 11, 12, 13],
+                &mut s_i128,
+                &[14],
+                &mut v,
+                &[15, 16, 17, 18, 19],
             );
             v[20] = st.load(b, v[19], 32, None);
             st.set_gpr(b, 0, v[20], false, None);
@@ -978,18 +2267,16 @@ pub fn OpA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                s_i128[14], v[15], v[16], v[17], v[18], v[19],
-            ) = xh::h900(
+            xh::h900(
                 b,
                 st,
                 w,
-                [
-                    s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                ],
-                [s_i128[14]],
-                [v[15], v[16], v[17], v[18], v[19]],
+                &mut s_u128,
+                &[7, 8, 9, 10, 11, 12, 13],
+                &mut s_i128,
+                &[14],
+                &mut v,
+                &[15, 16, 17, 18, 19],
             );
             v[20] = st.load(b, v[19], 16, None);
             st.set_gpr(b, 0, v[20], false, None);
@@ -1000,15 +2287,16 @@ pub fn OpA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[7], s_u128[8], s_u128[9], s_i128[10], v[11], v[12], v[13], v[14], v[15],
-            ) = xh::h1136(
+            xh::h1136(
                 b,
                 st,
                 w,
-                [s_u128[7], s_u128[8], s_u128[9]],
-                [s_i128[10]],
-                [v[11], v[12], v[13], v[14], v[15]],
+                &mut s_u128,
+                &[7, 8, 9],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[11, 12, 13, 14, 15],
             );
             v[16] = st.load(b, v[15], 32, None);
             st.set_gpr(b, 0, v[16], false, None);
@@ -1019,15 +2307,16 @@ pub fn OpA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[7], s_u128[8], s_u128[9], s_i128[10], v[11], v[12], v[13], v[14], v[15],
-            ) = xh::h1136(
+            xh::h1136(
                 b,
                 st,
                 w,
-                [s_u128[7], s_u128[8], s_u128[9]],
-                [s_i128[10]],
-                [v[11], v[12], v[13], v[14], v[15]],
+                &mut s_u128,
+                &[7, 8, 9],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[11, 12, 13, 14, 15],
             );
             v[16] = st.load(b, v[15], 16, None);
             st.set_gpr(b, 0, v[16], false, None);
@@ -1056,24 +2345,17 @@ pub fn OpA2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
+            xh::h1408(
                 b,
                 st,
                 w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
-            (v[16], v[17]) = xh::h1408(
-                b,
-                st,
-                w,
-                [s_i128[15]],
-                [v[16], v[17], v[18], v[19], v[20], v[21]],
-                [s_u128[14]],
+                &mut s_i128,
+                &[15],
+                &mut v,
+                &[16, 17, 18, 19, 20, 21],
+                &mut s_u128,
+                &[14],
             );
             Ok(())
         }
@@ -1086,13 +2368,16 @@ pub fn OpA2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[8] = (w >> 8) & 0xff;
             s_u128[9] = st.byte(2);
             s_u128[10] = (s_u128[9] << 8) | s_u128[8];
-            (v[12], v[13]) = xh::h1408(
+            xh::h1408(
                 b,
                 st,
                 w,
-                [s_i128[11]],
-                [v[12], v[13], v[14], v[15], v[16], v[17]],
-                [s_u128[10]],
+                &mut s_i128,
+                &[11],
+                &mut v,
+                &[12, 13, 14, 15, 16, 17],
+                &mut s_u128,
+                &[10],
             );
             Ok(())
         }
@@ -1119,23 +2404,17 @@ pub fn OpA3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-            ) = xh::h1348(
+            xh::h1348(b, st, w, &mut s_u128, &[7, 8, 9, 10, 11, 12, 13]);
+            xh::h1409(
                 b,
                 st,
                 w,
-                [
-                    s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                ],
-            );
-            (s_i128[14], v[15], v[16], v[17], v[18], v[19], v[20]) = xh::h1409(
-                b,
-                st,
-                w,
-                [s_i128[14]],
-                [v[15], v[16], v[17], v[18], v[19], v[20]],
-                [s_u128[13]],
+                &mut s_i128,
+                &[14],
+                &mut v,
+                &[15, 16, 17, 18, 19, 20],
+                &mut s_u128,
+                &[13],
             );
             Ok(())
         }
@@ -1144,23 +2423,17 @@ pub fn OpA3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-            ) = xh::h1348(
+            xh::h1348(b, st, w, &mut s_u128, &[7, 8, 9, 10, 11, 12, 13]);
+            xh::h1410(
                 b,
                 st,
                 w,
-                [
-                    s_u128[7], s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                ],
-            );
-            (v[15], v[16]) = xh::h1410(
-                b,
-                st,
-                w,
-                [s_i128[14]],
-                [v[15], v[16], v[17], v[18], v[19], v[20]],
-                [s_u128[13]],
+                &mut s_i128,
+                &[14],
+                &mut v,
+                &[15, 16, 17, 18, 19, 20],
+                &mut s_u128,
+                &[13],
             );
             Ok(())
         }
@@ -1173,13 +2446,16 @@ pub fn OpA3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[7] = (w >> 8) & 0xff;
             s_u128[8] = st.byte(2);
             s_u128[9] = (s_u128[8] << 8) | s_u128[7];
-            (s_i128[10], v[11], v[12], v[13], v[14], v[15], v[16]) = xh::h1409(
+            xh::h1409(
                 b,
                 st,
                 w,
-                [s_i128[10]],
-                [v[11], v[12], v[13], v[14], v[15], v[16]],
-                [s_u128[9]],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[11, 12, 13, 14, 15, 16],
+                &mut s_u128,
+                &[9],
             );
             Ok(())
         }
@@ -1192,13 +2468,16 @@ pub fn OpA3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[7] = (w >> 8) & 0xff;
             s_u128[8] = st.byte(2);
             s_u128[9] = (s_u128[8] << 8) | s_u128[7];
-            (v[11], v[12]) = xh::h1410(
+            xh::h1410(
                 b,
                 st,
                 w,
-                [s_i128[10]],
-                [v[11], v[12], v[13], v[14], v[15], v[16]],
-                [s_u128[9]],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[11, 12, 13, 14, 15, 16],
+                &mut s_u128,
+                &[9],
             );
             Ok(())
         }
@@ -1232,15 +2511,12 @@ pub fn OpA8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     v[16] = b.konst(Width::new(1), 0x0);
     st.set(b, regs::OF, v[16], None);
     v[17] = b.konst(Width::new(1), 0x0);
-    (
-        v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30],
-        v[31], v[32], v[33],
-    ) = xh::h642(
+    xh::h642(
         b,
         st,
-        [
-            v[17], v[18], v[14], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27],
-            v[28], v[29], v[30], v[31], v[32], v[33],
+        &mut v,
+        &[
+            17, 18, 14, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
         ],
     );
     Ok(())
@@ -1264,32 +2540,14 @@ pub fn OpA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
+            xh::h1402(b, st, &mut v, &[15, 16, 17, 18, 19, 20], &mut s_u128, &[14]);
+            xh::h643(
                 b,
                 st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
-            (v[15], v[16], v[17], v[18], v[19], v[20]) = xh::h1402(
-                b,
-                st,
-                [v[15], v[16], v[17], v[18], v[19], v[20]],
-                [s_u128[14]],
-            );
-            (
-                v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32],
-                v[33], v[34], v[35], v[36], v[37],
-            ) = xh::h643(
-                b,
-                st,
-                [
-                    v[20], v[21], v[17], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[29],
-                    v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37],
+                &mut v,
+                &[
+                    20, 21, 17, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
                 ],
             );
             st.set(b, regs::PF, v[37], None);
@@ -1306,17 +2564,13 @@ pub fn OpA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[10] = (s_u128[9] << 8) | s_u128[8];
             v[11] = st.gpr(b, 0, 16, false);
             v[12] = b.konst(Width::new(16), s_u128[10]);
-            (v[13], v[14], v[15], v[16]) =
-                xh::h1509(b, st, [v[13], v[11], v[12], v[14], v[15], v[16]]);
-            (
-                v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[28],
-                v[29], v[30], v[31], v[32], v[33],
-            ) = xh::h644(
+            xh::h1509(b, st, &mut v, &[13, 11, 12, 14, 15, 16]);
+            xh::h644(
                 b,
                 st,
-                [
-                    v[16], v[17], v[13], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[25],
-                    v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33],
+                &mut v,
+                &[
+                    16, 17, 13, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
                 ],
             );
             st.set(b, regs::PF, v[33], None);
@@ -1512,17 +2766,7 @@ pub fn OpB8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 0, v[15], false, None);
             Ok(())
@@ -1562,17 +2806,7 @@ pub fn OpB9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 1, v[15], false, None);
             Ok(())
@@ -1612,17 +2846,7 @@ pub fn OpBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 2, v[15], false, None);
             Ok(())
@@ -1662,17 +2886,7 @@ pub fn OpBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 3, v[15], false, None);
             Ok(())
@@ -1712,17 +2926,7 @@ pub fn OpBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 4, v[15], false, None);
             Ok(())
@@ -1762,17 +2966,7 @@ pub fn OpBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 5, v[15], false, None);
             Ok(())
@@ -1812,17 +3006,7 @@ pub fn OpBE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 6, v[15], false, None);
             Ok(())
@@ -1862,17 +3046,7 @@ pub fn OpBF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13], s_u128[14],
-            ) = xh::h1348(
-                b,
-                st,
-                w,
-                [
-                    s_u128[8], s_u128[9], s_u128[10], s_u128[11], s_u128[12], s_u128[13],
-                    s_u128[14],
-                ],
-            );
+            xh::h1348(b, st, w, &mut s_u128, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.konst(Width::new(32), s_u128[14]);
             st.set_gpr(b, 7, v[15], false, None);
             Ok(())
@@ -1914,571 +3088,95 @@ pub fn OpC0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(1);
-            (
-                s_u128[9], s_u128[10], s_i128[11], s_i128[12], v[13], s_u128[14], v[15], v[16],
-                v[17], v[18],
-            ) = xh::h1091(
+            xh::h1091(
                 b,
                 st,
                 w,
-                [s_u128[9], s_u128[10], s_u128[14]],
-                [s_i128[11], s_i128[12]],
-                [v[13], v[15], v[16], v[17], v[18]],
+                &mut s_u128,
+                &[9, 10, 14],
+                &mut s_i128,
+                &[11, 12],
+                &mut v,
+                &[13, 15, 16, 17, 18],
             );
             v[19] = st.load(b, v[18], 8, None);
-            (
-                s_bool[20],
-                s_i128[21],
-                v[23],
-                v[26],
-                v[27],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                s_u128[41],
-                s_bool[42],
-                v[44],
-                v[51],
-                s_bool[52],
-                s_bool[54],
-                v[55],
-                s_bool[57],
-                s_bool[58],
-                s_i128[59],
-                v[61],
-                v[64],
-                v[65],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                s_u128[79],
-                s_bool[80],
-                v[82],
-                v[89],
-                s_bool[90],
-                s_bool[92],
-                v[93],
-                s_bool[96],
-                s_bool[97],
-                v[101],
-                v[102],
-                v[104],
-                v[105],
-                v[106],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                s_u128[120],
-                s_bool[121],
-                v[123],
-                s_bool[128],
-                s_bool[137],
-                v[138],
-                s_bool[141],
-                s_bool[142],
-                v[146],
-                v[147],
-                v[148],
-                v[150],
-                v[151],
-                v[154],
-                v[155],
-                v[157],
-                v[158],
-                v[160],
-                v[161],
-                v[164],
-                v[165],
-                v[167],
-                v[168],
-                v[179],
-                v[181],
-                v[182],
-                v[183],
-                v[188],
-                s_bool[193],
-                s_bool[202],
-                v[203],
-                s_bool[206],
-                s_bool[207],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[272],
-                v[275],
-                v[278],
-                v[281],
-                v[285],
-                s_bool[286],
-                s_bool[288],
-                v[289],
-                s_bool[292],
-                s_bool[293],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[312],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[355],
-                v[358],
-                v[361],
-                v[364],
-                v[368],
-                s_bool[369],
-                s_bool[371],
-                v[372],
-                s_bool[375],
-                s_bool[376],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[441],
-                v[444],
-                v[447],
-                v[450],
-                v[454],
-                s_bool[455],
-                s_bool[457],
-                v[458],
-                s_bool[462],
-                s_i128[464],
-                s_u128[465],
-                v[466],
-                v[467],
-                v[468],
-                v[469],
-            ) = xh::h5(
+            xh::h5(
                 b,
                 st,
-                [
-                    s_bool[20],
-                    s_bool[40],
-                    s_bool[42],
-                    s_bool[43],
-                    s_bool[46],
-                    s_bool[49],
-                    s_bool[52],
-                    s_bool[54],
-                    s_bool[56],
-                    s_bool[57],
-                    s_bool[58],
-                    s_bool[78],
-                    s_bool[80],
-                    s_bool[81],
-                    s_bool[84],
-                    s_bool[87],
-                    s_bool[90],
-                    s_bool[92],
-                    s_bool[94],
-                    s_bool[95],
-                    s_bool[96],
-                    s_bool[97],
-                    s_bool[119],
-                    s_bool[121],
-                    s_bool[122],
-                    s_bool[125],
-                    s_bool[128],
-                    s_bool[132],
-                    s_bool[134],
-                    s_bool[137],
-                    s_bool[139],
-                    s_bool[140],
-                    s_bool[141],
-                    s_bool[142],
-                    s_bool[175],
-                    s_bool[177],
-                    s_bool[178],
-                    s_bool[190],
-                    s_bool[193],
-                    s_bool[197],
-                    s_bool[199],
-                    s_bool[202],
-                    s_bool[204],
-                    s_bool[205],
-                    s_bool[206],
-                    s_bool[207],
-                    s_bool[219],
-                    s_bool[221],
-                    s_bool[222],
-                    s_bool[255],
-                    s_bool[257],
-                    s_bool[258],
-                    s_bool[265],
-                    s_bool[266],
-                    s_bool[268],
-                    s_bool[271],
-                    s_bool[274],
-                    s_bool[277],
-                    s_bool[280],
-                    s_bool[283],
-                    s_bool[286],
-                    s_bool[288],
-                    s_bool[290],
-                    s_bool[291],
-                    s_bool[292],
-                    s_bool[293],
-                    s_bool[305],
-                    s_bool[307],
-                    s_bool[308],
-                    s_bool[337],
-                    s_bool[339],
-                    s_bool[340],
-                    s_bool[348],
-                    s_bool[349],
-                    s_bool[351],
-                    s_bool[354],
-                    s_bool[357],
-                    s_bool[360],
-                    s_bool[363],
-                    s_bool[366],
-                    s_bool[369],
-                    s_bool[371],
-                    s_bool[373],
-                    s_bool[374],
-                    s_bool[375],
-                    s_bool[376],
-                    s_bool[388],
-                    s_bool[390],
-                    s_bool[391],
-                    s_bool[424],
-                    s_bool[426],
-                    s_bool[427],
-                    s_bool[434],
-                    s_bool[435],
-                    s_bool[437],
-                    s_bool[440],
-                    s_bool[443],
-                    s_bool[446],
-                    s_bool[449],
-                    s_bool[452],
-                    s_bool[455],
-                    s_bool[457],
-                    s_bool[459],
-                    s_bool[460],
-                    s_bool[461],
-                    s_bool[462],
+                &mut s_bool,
+                &[
+                    20, 40, 42, 43, 46, 49, 52, 54, 56, 57, 58, 78, 80, 81, 84, 87, 90, 92, 94, 95,
+                    96, 97, 119, 121, 122, 125, 128, 132, 134, 137, 139, 140, 141, 142, 175, 177,
+                    178, 190, 193, 197, 199, 202, 204, 205, 206, 207, 219, 221, 222, 255, 257, 258,
+                    265, 266, 268, 271, 274, 277, 280, 283, 286, 288, 290, 291, 292, 293, 305, 307,
+                    308, 337, 339, 340, 348, 349, 351, 354, 357, 360, 363, 366, 369, 371, 373, 374,
+                    375, 376, 388, 390, 391, 424, 426, 427, 434, 435, 437, 440, 443, 446, 449, 452,
+                    455, 457, 459, 460, 461, 462,
                 ],
-                [
-                    s_i128[11],
-                    s_i128[21],
-                    s_i128[22],
-                    s_i128[25],
-                    s_i128[28],
-                    s_i128[59],
-                    s_i128[60],
-                    s_i128[63],
-                    s_i128[66],
-                    s_i128[98],
-                    s_i128[99],
-                    s_i128[100],
-                    s_i128[107],
-                    s_i128[143],
-                    s_i128[144],
-                    s_i128[145],
-                    s_i128[153],
-                    s_i128[156],
-                    s_i128[163],
-                    s_i128[166],
-                    s_i128[184],
-                    s_i128[208],
-                    s_i128[209],
-                    s_i128[224],
-                    s_i128[225],
-                    s_i128[226],
-                    s_i128[227],
-                    s_i128[294],
-                    s_i128[295],
-                    s_i128[310],
-                    s_i128[311],
-                    s_i128[313],
-                    s_i128[377],
-                    s_i128[378],
-                    s_i128[393],
-                    s_i128[394],
-                    s_i128[395],
-                    s_i128[396],
-                    s_i128[463],
-                    s_i128[464],
+                &mut s_i128,
+                &[
+                    11, 21, 22, 25, 28, 59, 60, 63, 66, 98, 99, 100, 107, 143, 144, 145, 153, 156,
+                    163, 166, 184, 208, 209, 224, 225, 226, 227, 294, 295, 310, 311, 313, 377, 378,
+                    393, 394, 395, 396, 463, 464,
                 ],
-                [
-                    s_u128[14],
-                    s_u128[38],
-                    s_u128[39],
-                    s_u128[41],
-                    s_u128[45],
-                    s_u128[47],
-                    s_u128[76],
-                    s_u128[77],
-                    s_u128[79],
-                    s_u128[83],
-                    s_u128[85],
-                    s_u128[117],
-                    s_u128[118],
-                    s_u128[120],
-                    s_u128[124],
-                    s_u128[126],
-                    s_u128[131],
-                    s_u128[133],
-                    s_u128[173],
-                    s_u128[174],
-                    s_u128[176],
-                    s_u128[189],
-                    s_u128[191],
-                    s_u128[196],
-                    s_u128[198],
-                    s_u128[210],
-                    s_u128[220],
-                    s_u128[223],
-                    s_u128[254],
-                    s_u128[256],
-                    s_u128[262],
-                    s_u128[263],
-                    s_u128[264],
-                    s_u128[269],
-                    s_u128[296],
-                    s_u128[306],
-                    s_u128[309],
-                    s_u128[336],
-                    s_u128[338],
-                    s_u128[345],
-                    s_u128[346],
-                    s_u128[347],
-                    s_u128[352],
-                    s_u128[379],
-                    s_u128[389],
-                    s_u128[392],
-                    s_u128[423],
-                    s_u128[425],
-                    s_u128[431],
-                    s_u128[432],
-                    s_u128[433],
-                    s_u128[438],
-                    s_u128[465],
+                &mut s_u128,
+                &[
+                    14, 38, 39, 41, 45, 47, 76, 77, 79, 83, 85, 117, 118, 120, 124, 126, 131, 133,
+                    173, 174, 176, 189, 191, 196, 198, 210, 220, 223, 254, 256, 262, 263, 264, 269,
+                    296, 306, 309, 336, 338, 345, 346, 347, 352, 379, 389, 392, 423, 425, 431, 432,
+                    433, 438, 465,
                 ],
-                [
-                    v[23], v[24], v[26], v[27], v[19], v[29], v[30], v[31], v[32], v[33], v[34],
-                    v[35], v[36], v[37], v[44], v[48], v[50], v[51], v[53], v[55], v[61], v[62],
-                    v[64], v[65], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
-                    v[82], v[86], v[88], v[89], v[91], v[93], v[101], v[102], v[103], v[104],
-                    v[105], v[106], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
-                    v[116], v[123], v[127], v[129], v[130], v[135], v[136], v[138], v[146], v[147],
-                    v[148], v[149], v[150], v[151], v[152], v[154], v[155], v[157], v[158], v[159],
-                    v[160], v[161], v[162], v[164], v[165], v[167], v[168], v[169], v[170], v[171],
-                    v[172], v[179], v[180], v[181], v[182], v[183], v[185], v[186], v[187], v[188],
-                    v[192], v[194], v[195], v[200], v[201], v[203], v[211], v[212], v[213], v[214],
-                    v[215], v[216], v[217], v[218], v[228], v[229], v[230], v[231], v[232], v[233],
-                    v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243],
-                    v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253],
-                    v[259], v[260], v[261], v[267], v[270], v[272], v[273], v[275], v[276], v[278],
-                    v[279], v[281], v[282], v[284], v[285], v[287], v[289], v[297], v[298], v[299],
-                    v[300], v[301], v[302], v[303], v[304], v[312], v[314], v[315], v[316], v[317],
-                    v[318], v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327],
-                    v[328], v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[341], v[342],
-                    v[343], v[344], v[350], v[353], v[355], v[356], v[358], v[359], v[361], v[362],
-                    v[364], v[365], v[367], v[368], v[370], v[372], v[380], v[381], v[382], v[383],
-                    v[384], v[385], v[386], v[387], v[397], v[398], v[399], v[400], v[401], v[402],
-                    v[403], v[404], v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412],
-                    v[413], v[414], v[415], v[416], v[417], v[418], v[419], v[420], v[421], v[422],
-                    v[428], v[429], v[430], v[436], v[439], v[441], v[442], v[444], v[445], v[447],
-                    v[448], v[450], v[451], v[453], v[454], v[456], v[458], v[466], v[467], v[468],
-                    v[469],
+                &mut v,
+                &[
+                    23, 24, 26, 27, 19, 29, 30, 31, 32, 33, 34, 35, 36, 37, 44, 48, 50, 51, 53, 55,
+                    61, 62, 64, 65, 67, 68, 69, 70, 71, 72, 73, 74, 75, 82, 86, 88, 89, 91, 93,
+                    101, 102, 103, 104, 105, 106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 123,
+                    127, 129, 130, 135, 136, 138, 146, 147, 148, 149, 150, 151, 152, 154, 155, 157,
+                    158, 159, 160, 161, 162, 164, 165, 167, 168, 169, 170, 171, 172, 179, 180, 181,
+                    182, 183, 185, 186, 187, 188, 192, 194, 195, 200, 201, 203, 211, 212, 213, 214,
+                    215, 216, 217, 218, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+                    240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 259, 260,
+                    261, 267, 270, 272, 273, 275, 276, 278, 279, 281, 282, 284, 285, 287, 289, 297,
+                    298, 299, 300, 301, 302, 303, 304, 312, 314, 315, 316, 317, 318, 319, 320, 321,
+                    322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 341, 342,
+                    343, 344, 350, 353, 355, 356, 358, 359, 361, 362, 364, 365, 367, 368, 370, 372,
+                    380, 381, 382, 383, 384, 385, 386, 387, 397, 398, 399, 400, 401, 402, 403, 404,
+                    405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420,
+                    421, 422, 428, 429, 430, 436, 439, 441, 442, 444, 445, 447, 448, 450, 451, 453,
+                    454, 456, 458, 466, 467, 468, 469,
                 ],
             );
-            (
-                s_u128[476],
-                s_u128[480],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[507],
-                v[508],
-                v[509],
-                v[510],
-                v[511],
-                s_bool[519],
-                v[521],
-                v[527],
-                v[530],
-                v[533],
-                v[536],
-                v[540],
-                s_bool[543],
-                v[544],
-                s_bool[547],
-                v[548],
-                s_bool[549],
-                v[550],
-                s_bool[551],
-                v[552],
-                s_bool[553],
-                v[554],
-                s_bool[555],
-                v[556],
-                s_bool[557],
-                v[558],
-            ) = xh::h169(
+            xh::h169(
                 b,
                 st,
-                [
-                    v[470], v[471], v[486], v[487], v[19], v[488], v[489], v[490], v[491], v[492],
-                    v[493], v[494], v[495], v[496], v[497], v[498], v[499], v[500], v[501], v[502],
-                    v[503], v[504], v[505], v[506], v[507], v[508], v[509], v[510], v[511], v[512],
-                    v[513], v[514], v[515], v[521], v[522], v[525], v[527], v[466], v[528], v[530],
-                    v[467], v[531], v[533], v[468], v[534], v[536], v[469], v[537], v[539], v[540],
-                    v[542], v[544], v[548], v[458], v[550], v[372], v[552], v[289], v[554], v[203],
-                    v[556], v[138], v[558], v[93],
+                &mut v,
+                &[
+                    470, 471, 486, 487, 19, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
+                    499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514,
+                    515, 521, 522, 525, 527, 466, 528, 530, 467, 531, 533, 468, 534, 536, 469, 537,
+                    539, 540, 542, 544, 548, 458, 550, 372, 552, 289, 554, 203, 556, 138, 558, 93,
                 ],
-                [
-                    s_bool[472],
-                    s_bool[474],
-                    s_bool[475],
-                    s_bool[483],
-                    s_bool[462],
-                    s_bool[517],
-                    s_bool[519],
-                    s_bool[520],
-                    s_bool[523],
-                    s_bool[526],
-                    s_bool[529],
-                    s_bool[532],
-                    s_bool[535],
-                    s_bool[538],
-                    s_bool[541],
-                    s_bool[543],
-                    s_bool[547],
-                    s_bool[376],
-                    s_bool[375],
-                    s_bool[549],
-                    s_bool[293],
-                    s_bool[292],
-                    s_bool[551],
-                    s_bool[207],
-                    s_bool[206],
-                    s_bool[553],
-                    s_bool[142],
-                    s_bool[141],
-                    s_bool[555],
-                    s_bool[97],
-                    s_bool[96],
-                    s_bool[557],
-                    s_bool[58],
-                    s_bool[57],
+                &mut s_bool,
+                &[
+                    472, 474, 475, 483, 462, 517, 519, 520, 523, 526, 529, 532, 535, 538, 541, 543,
+                    547, 376, 375, 549, 293, 292, 551, 207, 206, 553, 142, 141, 555, 97, 96, 557,
+                    58, 57,
                 ],
-                [
-                    s_u128[465],
-                    s_u128[473],
-                    s_u128[476],
-                    s_u128[480],
-                    s_u128[481],
-                    s_u128[482],
-                    s_u128[484],
-                    s_u128[516],
-                    s_u128[518],
-                    s_u128[524],
-                ],
-                [
-                    s_i128[477],
-                    s_i128[478],
-                    s_i128[464],
-                    s_i128[479],
-                    s_i128[485],
-                ],
+                &mut s_u128,
+                &[465, 473, 476, 480, 481, 482, 484, 516, 518, 524],
+                &mut s_i128,
+                &[477, 478, 464, 479, 485],
             );
             s_bool[559] = s_bool[20] || s_bool[557];
-            (v[560], v[561], v[562], v[563], v[564]) = xh::h1533(
+            xh::h1533(
                 b,
                 st,
-                [v[560], v[55], v[558], v[561], v[562], v[13], v[563], v[564]],
-                [s_bool[20], s_bool[559]],
-                [s_i128[12]],
+                &mut v,
+                &[560, 55, 558, 561, 562, 13, 563, 564],
+                &mut s_bool,
+                &[20, 559],
+                &mut s_i128,
+                &[12],
             );
             Ok(())
         }
@@ -2487,559 +3185,75 @@ pub fn OpC0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[9], s_u128[10], s_i128[11], s_u128[12], s_i128[13]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[9], s_u128[10], s_u128[12]],
-                [s_i128[11], s_i128[13]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[9, 10, 12], &mut s_i128, &[11, 13]);
             s_u128[14] = st.byte(2);
             v[15] = st.gpr(b, (s_i128[13]) as u32, 8, true);
-            (
-                s_bool[16],
-                s_i128[17],
-                v[19],
-                v[22],
-                v[23],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                s_u128[37],
-                s_bool[38],
-                v[40],
-                v[47],
-                s_bool[48],
-                s_bool[50],
-                v[51],
-                s_bool[53],
-                s_bool[54],
-                s_i128[55],
-                v[57],
-                v[60],
-                v[61],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                s_u128[75],
-                s_bool[76],
-                v[78],
-                v[85],
-                s_bool[86],
-                s_bool[88],
-                v[89],
-                s_bool[92],
-                s_bool[93],
-                v[97],
-                v[98],
-                v[100],
-                v[101],
-                v[102],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                s_u128[116],
-                s_bool[117],
-                v[119],
-                s_bool[124],
-                s_bool[133],
-                v[134],
-                s_bool[137],
-                s_bool[138],
-                v[142],
-                v[143],
-                v[144],
-                v[146],
-                v[147],
-                v[150],
-                v[151],
-                v[153],
-                v[154],
-                v[156],
-                v[157],
-                v[160],
-                v[161],
-                v[163],
-                v[164],
-                v[175],
-                v[177],
-                v[178],
-                v[179],
-                v[184],
-                s_bool[189],
-                s_bool[198],
-                v[199],
-                s_bool[202],
-                s_bool[203],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[268],
-                v[271],
-                v[274],
-                v[277],
-                v[281],
-                s_bool[282],
-                s_bool[284],
-                v[285],
-                s_bool[288],
-                s_bool[289],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[308],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[351],
-                v[354],
-                v[357],
-                v[360],
-                v[364],
-                s_bool[365],
-                s_bool[367],
-                v[368],
-                s_bool[371],
-                s_bool[372],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[437],
-                v[440],
-                v[443],
-                v[446],
-                v[450],
-                s_bool[451],
-                s_bool[453],
-                v[454],
-                s_bool[458],
-                s_i128[460],
-                s_u128[461],
-                v[462],
-                v[463],
-                v[464],
-                v[465],
-            ) = xh::h5(
+            xh::h5(
                 b,
                 st,
-                [
-                    s_bool[16],
-                    s_bool[36],
-                    s_bool[38],
-                    s_bool[39],
-                    s_bool[42],
-                    s_bool[45],
-                    s_bool[48],
-                    s_bool[50],
-                    s_bool[52],
-                    s_bool[53],
-                    s_bool[54],
-                    s_bool[74],
-                    s_bool[76],
-                    s_bool[77],
-                    s_bool[80],
-                    s_bool[83],
-                    s_bool[86],
-                    s_bool[88],
-                    s_bool[90],
-                    s_bool[91],
-                    s_bool[92],
-                    s_bool[93],
-                    s_bool[115],
-                    s_bool[117],
-                    s_bool[118],
-                    s_bool[121],
-                    s_bool[124],
-                    s_bool[128],
-                    s_bool[130],
-                    s_bool[133],
-                    s_bool[135],
-                    s_bool[136],
-                    s_bool[137],
-                    s_bool[138],
-                    s_bool[171],
-                    s_bool[173],
-                    s_bool[174],
-                    s_bool[186],
-                    s_bool[189],
-                    s_bool[193],
-                    s_bool[195],
-                    s_bool[198],
-                    s_bool[200],
-                    s_bool[201],
-                    s_bool[202],
-                    s_bool[203],
-                    s_bool[215],
-                    s_bool[217],
-                    s_bool[218],
-                    s_bool[251],
-                    s_bool[253],
-                    s_bool[254],
-                    s_bool[261],
-                    s_bool[262],
-                    s_bool[264],
-                    s_bool[267],
-                    s_bool[270],
-                    s_bool[273],
-                    s_bool[276],
-                    s_bool[279],
-                    s_bool[282],
-                    s_bool[284],
-                    s_bool[286],
-                    s_bool[287],
-                    s_bool[288],
-                    s_bool[289],
-                    s_bool[301],
-                    s_bool[303],
-                    s_bool[304],
-                    s_bool[333],
-                    s_bool[335],
-                    s_bool[336],
-                    s_bool[344],
-                    s_bool[345],
-                    s_bool[347],
-                    s_bool[350],
-                    s_bool[353],
-                    s_bool[356],
-                    s_bool[359],
-                    s_bool[362],
-                    s_bool[365],
-                    s_bool[367],
-                    s_bool[369],
-                    s_bool[370],
-                    s_bool[371],
-                    s_bool[372],
-                    s_bool[384],
-                    s_bool[386],
-                    s_bool[387],
-                    s_bool[420],
-                    s_bool[422],
-                    s_bool[423],
-                    s_bool[430],
-                    s_bool[431],
-                    s_bool[433],
-                    s_bool[436],
-                    s_bool[439],
-                    s_bool[442],
-                    s_bool[445],
-                    s_bool[448],
-                    s_bool[451],
-                    s_bool[453],
-                    s_bool[455],
-                    s_bool[456],
-                    s_bool[457],
-                    s_bool[458],
+                &mut s_bool,
+                &[
+                    16, 36, 38, 39, 42, 45, 48, 50, 52, 53, 54, 74, 76, 77, 80, 83, 86, 88, 90, 91,
+                    92, 93, 115, 117, 118, 121, 124, 128, 130, 133, 135, 136, 137, 138, 171, 173,
+                    174, 186, 189, 193, 195, 198, 200, 201, 202, 203, 215, 217, 218, 251, 253, 254,
+                    261, 262, 264, 267, 270, 273, 276, 279, 282, 284, 286, 287, 288, 289, 301, 303,
+                    304, 333, 335, 336, 344, 345, 347, 350, 353, 356, 359, 362, 365, 367, 369, 370,
+                    371, 372, 384, 386, 387, 420, 422, 423, 430, 431, 433, 436, 439, 442, 445, 448,
+                    451, 453, 455, 456, 457, 458,
                 ],
-                [
-                    s_i128[11],
-                    s_i128[17],
-                    s_i128[18],
-                    s_i128[21],
-                    s_i128[24],
-                    s_i128[55],
-                    s_i128[56],
-                    s_i128[59],
-                    s_i128[62],
-                    s_i128[94],
-                    s_i128[95],
-                    s_i128[96],
-                    s_i128[103],
-                    s_i128[139],
-                    s_i128[140],
-                    s_i128[141],
-                    s_i128[149],
-                    s_i128[152],
-                    s_i128[159],
-                    s_i128[162],
-                    s_i128[180],
-                    s_i128[204],
-                    s_i128[205],
-                    s_i128[220],
-                    s_i128[221],
-                    s_i128[222],
-                    s_i128[223],
-                    s_i128[290],
-                    s_i128[291],
-                    s_i128[306],
-                    s_i128[307],
-                    s_i128[309],
-                    s_i128[373],
-                    s_i128[374],
-                    s_i128[389],
-                    s_i128[390],
-                    s_i128[391],
-                    s_i128[392],
-                    s_i128[459],
-                    s_i128[460],
+                &mut s_i128,
+                &[
+                    11, 17, 18, 21, 24, 55, 56, 59, 62, 94, 95, 96, 103, 139, 140, 141, 149, 152,
+                    159, 162, 180, 204, 205, 220, 221, 222, 223, 290, 291, 306, 307, 309, 373, 374,
+                    389, 390, 391, 392, 459, 460,
                 ],
-                [
-                    s_u128[14],
-                    s_u128[34],
-                    s_u128[35],
-                    s_u128[37],
-                    s_u128[41],
-                    s_u128[43],
-                    s_u128[72],
-                    s_u128[73],
-                    s_u128[75],
-                    s_u128[79],
-                    s_u128[81],
-                    s_u128[113],
-                    s_u128[114],
-                    s_u128[116],
-                    s_u128[120],
-                    s_u128[122],
-                    s_u128[127],
-                    s_u128[129],
-                    s_u128[169],
-                    s_u128[170],
-                    s_u128[172],
-                    s_u128[185],
-                    s_u128[187],
-                    s_u128[192],
-                    s_u128[194],
-                    s_u128[206],
-                    s_u128[216],
-                    s_u128[219],
-                    s_u128[250],
-                    s_u128[252],
-                    s_u128[258],
-                    s_u128[259],
-                    s_u128[260],
-                    s_u128[265],
-                    s_u128[292],
-                    s_u128[302],
-                    s_u128[305],
-                    s_u128[332],
-                    s_u128[334],
-                    s_u128[341],
-                    s_u128[342],
-                    s_u128[343],
-                    s_u128[348],
-                    s_u128[375],
-                    s_u128[385],
-                    s_u128[388],
-                    s_u128[419],
-                    s_u128[421],
-                    s_u128[427],
-                    s_u128[428],
-                    s_u128[429],
-                    s_u128[434],
-                    s_u128[461],
+                &mut s_u128,
+                &[
+                    14, 34, 35, 37, 41, 43, 72, 73, 75, 79, 81, 113, 114, 116, 120, 122, 127, 129,
+                    169, 170, 172, 185, 187, 192, 194, 206, 216, 219, 250, 252, 258, 259, 260, 265,
+                    292, 302, 305, 332, 334, 341, 342, 343, 348, 375, 385, 388, 419, 421, 427, 428,
+                    429, 434, 461,
                 ],
-                [
-                    v[19], v[20], v[22], v[23], v[15], v[25], v[26], v[27], v[28], v[29], v[30],
-                    v[31], v[32], v[33], v[40], v[44], v[46], v[47], v[49], v[51], v[57], v[58],
-                    v[60], v[61], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
-                    v[78], v[82], v[84], v[85], v[87], v[89], v[97], v[98], v[99], v[100], v[101],
-                    v[102], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112],
-                    v[119], v[123], v[125], v[126], v[131], v[132], v[134], v[142], v[143], v[144],
-                    v[145], v[146], v[147], v[148], v[150], v[151], v[153], v[154], v[155], v[156],
-                    v[157], v[158], v[160], v[161], v[163], v[164], v[165], v[166], v[167], v[168],
-                    v[175], v[176], v[177], v[178], v[179], v[181], v[182], v[183], v[184], v[188],
-                    v[190], v[191], v[196], v[197], v[199], v[207], v[208], v[209], v[210], v[211],
-                    v[212], v[213], v[214], v[224], v[225], v[226], v[227], v[228], v[229], v[230],
-                    v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239], v[240],
-                    v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249], v[255],
-                    v[256], v[257], v[263], v[266], v[268], v[269], v[271], v[272], v[274], v[275],
-                    v[277], v[278], v[280], v[281], v[283], v[285], v[293], v[294], v[295], v[296],
-                    v[297], v[298], v[299], v[300], v[308], v[310], v[311], v[312], v[313], v[314],
-                    v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323], v[324],
-                    v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[337], v[338], v[339],
-                    v[340], v[346], v[349], v[351], v[352], v[354], v[355], v[357], v[358], v[360],
-                    v[361], v[363], v[364], v[366], v[368], v[376], v[377], v[378], v[379], v[380],
-                    v[381], v[382], v[383], v[393], v[394], v[395], v[396], v[397], v[398], v[399],
-                    v[400], v[401], v[402], v[403], v[404], v[405], v[406], v[407], v[408], v[409],
-                    v[410], v[411], v[412], v[413], v[414], v[415], v[416], v[417], v[418], v[424],
-                    v[425], v[426], v[432], v[435], v[437], v[438], v[440], v[441], v[443], v[444],
-                    v[446], v[447], v[449], v[450], v[452], v[454], v[462], v[463], v[464], v[465],
+                &mut v,
+                &[
+                    19, 20, 22, 23, 15, 25, 26, 27, 28, 29, 30, 31, 32, 33, 40, 44, 46, 47, 49, 51,
+                    57, 58, 60, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 78, 82, 84, 85, 87, 89, 97,
+                    98, 99, 100, 101, 102, 104, 105, 106, 107, 108, 109, 110, 111, 112, 119, 123,
+                    125, 126, 131, 132, 134, 142, 143, 144, 145, 146, 147, 148, 150, 151, 153, 154,
+                    155, 156, 157, 158, 160, 161, 163, 164, 165, 166, 167, 168, 175, 176, 177, 178,
+                    179, 181, 182, 183, 184, 188, 190, 191, 196, 197, 199, 207, 208, 209, 210, 211,
+                    212, 213, 214, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236,
+                    237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 255, 256, 257,
+                    263, 266, 268, 269, 271, 272, 274, 275, 277, 278, 280, 281, 283, 285, 293, 294,
+                    295, 296, 297, 298, 299, 300, 308, 310, 311, 312, 313, 314, 315, 316, 317, 318,
+                    319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 337, 338, 339,
+                    340, 346, 349, 351, 352, 354, 355, 357, 358, 360, 361, 363, 364, 366, 368, 376,
+                    377, 378, 379, 380, 381, 382, 383, 393, 394, 395, 396, 397, 398, 399, 400, 401,
+                    402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417,
+                    418, 424, 425, 426, 432, 435, 437, 438, 440, 441, 443, 444, 446, 447, 449, 450,
+                    452, 454, 462, 463, 464, 465,
                 ],
             );
-            (
-                s_u128[472],
-                s_u128[476],
-                v[482],
-                v[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[507],
-                s_bool[515],
-                v[517],
-                v[523],
-                v[526],
-                v[529],
-                v[532],
-                v[536],
-                s_bool[539],
-                v[540],
-                s_bool[543],
-                v[544],
-                s_bool[545],
-                v[546],
-                s_bool[547],
-                v[548],
-                s_bool[549],
-                v[550],
-                s_bool[551],
-                v[552],
-                s_bool[553],
-                v[554],
-            ) = xh::h169(
+            xh::h169(
                 b,
                 st,
-                [
-                    v[466], v[467], v[482], v[483], v[15], v[484], v[485], v[486], v[487], v[488],
-                    v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497], v[498],
-                    v[499], v[500], v[501], v[502], v[503], v[504], v[505], v[506], v[507], v[508],
-                    v[509], v[510], v[511], v[517], v[518], v[521], v[523], v[462], v[524], v[526],
-                    v[463], v[527], v[529], v[464], v[530], v[532], v[465], v[533], v[535], v[536],
-                    v[538], v[540], v[544], v[454], v[546], v[368], v[548], v[285], v[550], v[199],
-                    v[552], v[134], v[554], v[89],
+                &mut v,
+                &[
+                    466, 467, 482, 483, 15, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494,
+                    495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510,
+                    511, 517, 518, 521, 523, 462, 524, 526, 463, 527, 529, 464, 530, 532, 465, 533,
+                    535, 536, 538, 540, 544, 454, 546, 368, 548, 285, 550, 199, 552, 134, 554, 89,
                 ],
-                [
-                    s_bool[468],
-                    s_bool[470],
-                    s_bool[471],
-                    s_bool[479],
-                    s_bool[458],
-                    s_bool[513],
-                    s_bool[515],
-                    s_bool[516],
-                    s_bool[519],
-                    s_bool[522],
-                    s_bool[525],
-                    s_bool[528],
-                    s_bool[531],
-                    s_bool[534],
-                    s_bool[537],
-                    s_bool[539],
-                    s_bool[543],
-                    s_bool[372],
-                    s_bool[371],
-                    s_bool[545],
-                    s_bool[289],
-                    s_bool[288],
-                    s_bool[547],
-                    s_bool[203],
-                    s_bool[202],
-                    s_bool[549],
-                    s_bool[138],
-                    s_bool[137],
-                    s_bool[551],
-                    s_bool[93],
-                    s_bool[92],
-                    s_bool[553],
-                    s_bool[54],
-                    s_bool[53],
+                &mut s_bool,
+                &[
+                    468, 470, 471, 479, 458, 513, 515, 516, 519, 522, 525, 528, 531, 534, 537, 539,
+                    543, 372, 371, 545, 289, 288, 547, 203, 202, 549, 138, 137, 551, 93, 92, 553,
+                    54, 53,
                 ],
-                [
-                    s_u128[461],
-                    s_u128[469],
-                    s_u128[472],
-                    s_u128[476],
-                    s_u128[477],
-                    s_u128[478],
-                    s_u128[480],
-                    s_u128[512],
-                    s_u128[514],
-                    s_u128[520],
-                ],
-                [
-                    s_i128[473],
-                    s_i128[474],
-                    s_i128[460],
-                    s_i128[475],
-                    s_i128[481],
-                ],
+                &mut s_u128,
+                &[461, 469, 472, 476, 477, 478, 480, 512, 514, 520],
+                &mut s_i128,
+                &[473, 474, 460, 475, 481],
             );
             s_bool[555] = s_bool[16] || s_bool[553];
             v[556] = if s_bool[16] { v[51] } else { v[554] };
@@ -3058,16 +3272,6 @@ pub fn OpC0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
 pub fn OpC1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    match word & 0x0001c000 {
-        0x00000000 | 0x00004000 | 0x00008000 => OpC1_0(word, b, st),
-        0x0000c000 => OpC1_1(word, b, st),
-        0x00010000 | 0x00014000 | 0x00018000 | 0x0001c000 => OpC1_2(word, b, st),
-        _ => unreachable!(),
-    }
-}
-
-/// Part 0 of [`OpC1`].
-fn OpC1_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     let mut v = vec![relift_ir::Value(0); 568];
     let mut s_bool: Vec<bool> = vec![Default::default(); 563];
     let mut s_i128: Vec<i128> = vec![Default::default(); 488];
@@ -3082,1756 +3286,172 @@ fn OpC1_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(1);
-            (
-                s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12], s_u128[13], v[14], v[15],
-                v[16], v[17],
-            ) = xh::h1091(
+            xh::h1091(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9], s_u128[13]],
-                [s_i128[10], s_i128[11]],
-                [v[12], v[14], v[15], v[16], v[17]],
+                &mut s_u128,
+                &[8, 9, 13],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12, 14, 15, 16, 17],
             );
             v[18] = st.load(b, v[17], 32, None);
-            (
-                s_bool[19],
-                s_i128[20],
-                s_i128[21],
-                v[22],
-                v[23],
-                s_i128[24],
-                v[25],
-                v[26],
-                s_i128[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                v[34],
-                v[35],
-                v[36],
-                s_u128[37],
-                s_u128[38],
-                s_bool[39],
-                s_u128[40],
-                s_bool[41],
-                s_bool[42],
-                v[43],
-                s_u128[44],
-                s_bool[45],
-                s_u128[46],
-                v[47],
-                s_bool[48],
-                v[49],
-                v[50],
-                s_bool[51],
-                v[52],
-                s_bool[53],
-                v[54],
-                s_bool[55],
-                s_bool[56],
-                s_bool[57],
-                s_i128[58],
-                s_i128[59],
-                v[60],
-                v[61],
-                s_i128[62],
-                v[63],
-                v[64],
-                s_i128[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                v[74],
-                s_u128[75],
-                s_u128[76],
-                s_bool[77],
-                s_u128[78],
-                s_bool[79],
-                s_bool[80],
-                v[81],
-                s_u128[82],
-                s_bool[83],
-                s_u128[84],
-                v[85],
-                s_bool[86],
-                v[87],
-                v[88],
-                s_bool[89],
-                v[90],
-                s_bool[91],
-                v[92],
-                s_bool[93],
-                s_bool[94],
-                s_bool[95],
-                s_bool[96],
-                s_i128[97],
-                s_i128[98],
-                s_i128[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                s_i128[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                v[113],
-                v[114],
-                v[115],
-                s_u128[116],
-                s_u128[117],
-                s_bool[118],
-                s_u128[119],
-                s_bool[120],
-                s_bool[121],
-                v[122],
-                s_u128[123],
-                s_bool[124],
-                s_u128[125],
-                v[126],
-                s_bool[127],
-                v[128],
-                v[129],
-                s_u128[130],
-                s_bool[131],
-                s_u128[132],
-                s_bool[133],
-                v[134],
-                v[135],
-                s_bool[136],
-                v[137],
-                s_bool[138],
-                s_bool[139],
-                s_bool[140],
-                s_bool[141],
-                s_i128[142],
-                s_i128[143],
-                s_i128[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                s_i128[152],
-                v[153],
-                v[154],
-                s_i128[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                s_i128[162],
-                v[163],
-                v[164],
-                s_i128[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                s_u128[172],
-                s_u128[173],
-                s_bool[174],
-                s_u128[175],
-                s_bool[176],
-                s_bool[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                s_i128[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                s_u128[188],
-                s_bool[189],
-                s_u128[190],
-                v[191],
-                s_bool[192],
-                v[193],
-                v[194],
-                s_u128[195],
-                s_bool[196],
-                s_u128[197],
-                s_bool[198],
-                v[199],
-                v[200],
-                s_bool[201],
-                v[202],
-                s_bool[203],
-                s_bool[204],
-                s_bool[205],
-                s_bool[206],
-                s_i128[207],
-                s_i128[208],
-                s_u128[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                s_bool[218],
-                s_u128[219],
-                s_bool[220],
-                s_bool[221],
-                s_u128[222],
-                s_i128[223],
-                s_i128[224],
-                s_i128[225],
-                s_i128[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                s_u128[254],
-                s_bool[255],
-                s_u128[256],
-                s_bool[257],
-                s_bool[258],
-                v[259],
-                v[260],
-                v[261],
-                s_u128[262],
-                s_u128[263],
-                s_u128[264],
-                s_bool[265],
-                s_bool[266],
-                v[267],
-                s_bool[268],
-                s_u128[269],
-                v[270],
-                s_bool[271],
-                v[272],
-                v[273],
-                s_bool[274],
-                v[275],
-                v[276],
-                s_bool[277],
-                v[278],
-                v[279],
-                s_bool[280],
-                v[281],
-                v[282],
-                s_bool[283],
-                v[284],
-                v[285],
-                s_bool[286],
-                v[287],
-                s_bool[288],
-                v[289],
-                s_bool[290],
-                s_bool[291],
-                s_bool[292],
-                s_bool[293],
-                s_i128[294],
-                s_i128[295],
-                s_u128[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                s_bool[305],
-                s_u128[306],
-                s_bool[307],
-                s_bool[308],
-                s_u128[309],
-                s_i128[310],
-                s_i128[311],
-                v[312],
-                s_i128[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                s_u128[337],
-                s_bool[338],
-                s_u128[339],
-                s_bool[340],
-                s_bool[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                s_u128[346],
-                s_u128[347],
-                s_u128[348],
-                s_bool[349],
-                s_bool[350],
-                v[351],
-                s_bool[352],
-                s_u128[353],
-                v[354],
-                s_bool[355],
-                v[356],
-                v[357],
-                s_bool[358],
-                v[359],
-                v[360],
-                s_bool[361],
-                v[362],
-                v[363],
-                s_bool[364],
-                v[365],
-                v[366],
-                s_bool[367],
-                v[368],
-                v[369],
-                s_bool[370],
-                v[371],
-                s_bool[372],
-                v[373],
-                s_bool[374],
-                s_bool[375],
-                s_bool[376],
-                s_bool[377],
-                s_i128[378],
-                s_i128[379],
-                s_u128[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                s_bool[389],
-                s_u128[390],
-                s_bool[391],
-                s_bool[392],
-                s_u128[393],
-                s_i128[394],
-                s_i128[395],
-                s_i128[396],
-                s_i128[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[421],
-                v[422],
-                v[423],
-                v[424],
-                s_u128[425],
-                s_bool[426],
-                s_u128[427],
-                s_bool[428],
-                s_bool[429],
-                v[430],
-                v[431],
-                v[432],
-                s_u128[433],
-                s_u128[434],
-                s_u128[435],
-                s_bool[436],
-                s_bool[437],
-                v[438],
-                s_bool[439],
-                s_u128[440],
-                v[441],
-                s_bool[442],
-                v[443],
-                v[444],
-                s_bool[445],
-                v[446],
-                v[447],
-                s_bool[448],
-                v[449],
-                v[450],
-                s_bool[451],
-                v[452],
-                v[453],
-                s_bool[454],
-                v[455],
-                v[456],
-                s_bool[457],
-                v[458],
-                s_bool[459],
-                v[460],
-                s_bool[461],
-                s_bool[462],
-                s_bool[463],
-                s_bool[464],
-                s_i128[465],
-                s_i128[466],
-                s_u128[467],
-                v[468],
-            ) = xh::h6(
+            xh::h6(
                 b,
                 st,
-                [
-                    s_bool[19],
-                    s_bool[39],
-                    s_bool[41],
-                    s_bool[42],
-                    s_bool[45],
-                    s_bool[48],
-                    s_bool[51],
-                    s_bool[53],
-                    s_bool[55],
-                    s_bool[56],
-                    s_bool[57],
-                    s_bool[77],
-                    s_bool[79],
-                    s_bool[80],
-                    s_bool[83],
-                    s_bool[86],
-                    s_bool[89],
-                    s_bool[91],
-                    s_bool[93],
-                    s_bool[94],
-                    s_bool[95],
-                    s_bool[96],
-                    s_bool[118],
-                    s_bool[120],
-                    s_bool[121],
-                    s_bool[124],
-                    s_bool[127],
-                    s_bool[131],
-                    s_bool[133],
-                    s_bool[136],
-                    s_bool[138],
-                    s_bool[139],
-                    s_bool[140],
-                    s_bool[141],
-                    s_bool[174],
-                    s_bool[176],
-                    s_bool[177],
-                    s_bool[189],
-                    s_bool[192],
-                    s_bool[196],
-                    s_bool[198],
-                    s_bool[201],
-                    s_bool[203],
-                    s_bool[204],
-                    s_bool[205],
-                    s_bool[206],
-                    s_bool[218],
-                    s_bool[220],
-                    s_bool[221],
-                    s_bool[255],
-                    s_bool[257],
-                    s_bool[258],
-                    s_bool[265],
-                    s_bool[266],
-                    s_bool[268],
-                    s_bool[271],
-                    s_bool[274],
-                    s_bool[277],
-                    s_bool[280],
-                    s_bool[283],
-                    s_bool[286],
-                    s_bool[288],
-                    s_bool[290],
-                    s_bool[291],
-                    s_bool[292],
-                    s_bool[293],
-                    s_bool[305],
-                    s_bool[307],
-                    s_bool[308],
-                    s_bool[338],
-                    s_bool[340],
-                    s_bool[341],
-                    s_bool[349],
-                    s_bool[350],
-                    s_bool[352],
-                    s_bool[355],
-                    s_bool[358],
-                    s_bool[361],
-                    s_bool[364],
-                    s_bool[367],
-                    s_bool[370],
-                    s_bool[372],
-                    s_bool[374],
-                    s_bool[375],
-                    s_bool[376],
-                    s_bool[377],
-                    s_bool[389],
-                    s_bool[391],
-                    s_bool[392],
-                    s_bool[426],
-                    s_bool[428],
-                    s_bool[429],
-                    s_bool[436],
-                    s_bool[437],
-                    s_bool[439],
-                    s_bool[442],
-                    s_bool[445],
-                    s_bool[448],
-                    s_bool[451],
-                    s_bool[454],
-                    s_bool[457],
-                    s_bool[459],
-                    s_bool[461],
-                    s_bool[462],
-                    s_bool[463],
-                    s_bool[464],
+                &mut s_bool,
+                &[
+                    19, 39, 41, 42, 45, 48, 51, 53, 55, 56, 57, 77, 79, 80, 83, 86, 89, 91, 93, 94,
+                    95, 96, 118, 120, 121, 124, 127, 131, 133, 136, 138, 139, 140, 141, 174, 176,
+                    177, 189, 192, 196, 198, 201, 203, 204, 205, 206, 218, 220, 221, 255, 257, 258,
+                    265, 266, 268, 271, 274, 277, 280, 283, 286, 288, 290, 291, 292, 293, 305, 307,
+                    308, 338, 340, 341, 349, 350, 352, 355, 358, 361, 364, 367, 370, 372, 374, 375,
+                    376, 377, 389, 391, 392, 426, 428, 429, 436, 437, 439, 442, 445, 448, 451, 454,
+                    457, 459, 461, 462, 463, 464,
                 ],
-                [
-                    s_i128[10],
-                    s_i128[20],
-                    s_i128[21],
-                    s_i128[24],
-                    s_i128[27],
-                    s_i128[58],
-                    s_i128[59],
-                    s_i128[62],
-                    s_i128[65],
-                    s_i128[97],
-                    s_i128[98],
-                    s_i128[99],
-                    s_i128[106],
-                    s_i128[142],
-                    s_i128[143],
-                    s_i128[144],
-                    s_i128[152],
-                    s_i128[155],
-                    s_i128[162],
-                    s_i128[165],
-                    s_i128[183],
-                    s_i128[207],
-                    s_i128[208],
-                    s_i128[223],
-                    s_i128[224],
-                    s_i128[225],
-                    s_i128[226],
-                    s_i128[294],
-                    s_i128[295],
-                    s_i128[310],
-                    s_i128[311],
-                    s_i128[313],
-                    s_i128[378],
-                    s_i128[379],
-                    s_i128[394],
-                    s_i128[395],
-                    s_i128[396],
-                    s_i128[397],
-                    s_i128[465],
-                    s_i128[466],
+                &mut s_i128,
+                &[
+                    10, 20, 21, 24, 27, 58, 59, 62, 65, 97, 98, 99, 106, 142, 143, 144, 152, 155,
+                    162, 165, 183, 207, 208, 223, 224, 225, 226, 294, 295, 310, 311, 313, 378, 379,
+                    394, 395, 396, 397, 465, 466,
                 ],
-                [
-                    s_u128[13],
-                    s_u128[37],
-                    s_u128[38],
-                    s_u128[40],
-                    s_u128[44],
-                    s_u128[46],
-                    s_u128[75],
-                    s_u128[76],
-                    s_u128[78],
-                    s_u128[82],
-                    s_u128[84],
-                    s_u128[116],
-                    s_u128[117],
-                    s_u128[119],
-                    s_u128[123],
-                    s_u128[125],
-                    s_u128[130],
-                    s_u128[132],
-                    s_u128[172],
-                    s_u128[173],
-                    s_u128[175],
-                    s_u128[188],
-                    s_u128[190],
-                    s_u128[195],
-                    s_u128[197],
-                    s_u128[209],
-                    s_u128[219],
-                    s_u128[222],
-                    s_u128[254],
-                    s_u128[256],
-                    s_u128[262],
-                    s_u128[263],
-                    s_u128[264],
-                    s_u128[269],
-                    s_u128[296],
-                    s_u128[306],
-                    s_u128[309],
-                    s_u128[337],
-                    s_u128[339],
-                    s_u128[346],
-                    s_u128[347],
-                    s_u128[348],
-                    s_u128[353],
-                    s_u128[380],
-                    s_u128[390],
-                    s_u128[393],
-                    s_u128[425],
-                    s_u128[427],
-                    s_u128[433],
-                    s_u128[434],
-                    s_u128[435],
-                    s_u128[440],
-                    s_u128[467],
+                &mut s_u128,
+                &[
+                    13, 37, 38, 40, 44, 46, 75, 76, 78, 82, 84, 116, 117, 119, 123, 125, 130, 132,
+                    172, 173, 175, 188, 190, 195, 197, 209, 219, 222, 254, 256, 262, 263, 264, 269,
+                    296, 306, 309, 337, 339, 346, 347, 348, 353, 380, 390, 393, 425, 427, 433, 434,
+                    435, 440, 467,
                 ],
-                [
-                    v[22], v[23], v[25], v[26], v[18], v[28], v[29], v[30], v[31], v[32], v[33],
-                    v[34], v[35], v[36], v[43], v[47], v[49], v[50], v[52], v[54], v[60], v[61],
-                    v[63], v[64], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
-                    v[81], v[85], v[87], v[88], v[90], v[92], v[100], v[101], v[102], v[103],
-                    v[104], v[105], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
-                    v[115], v[122], v[126], v[128], v[129], v[134], v[135], v[137], v[145], v[146],
-                    v[147], v[148], v[149], v[150], v[151], v[153], v[154], v[156], v[157], v[158],
-                    v[159], v[160], v[161], v[163], v[164], v[166], v[167], v[168], v[169], v[170],
-                    v[171], v[178], v[179], v[180], v[181], v[182], v[184], v[185], v[186], v[187],
-                    v[191], v[193], v[194], v[199], v[200], v[202], v[210], v[211], v[212], v[213],
-                    v[214], v[215], v[216], v[217], v[227], v[228], v[229], v[230], v[231], v[232],
-                    v[233], v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242],
-                    v[243], v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252],
-                    v[253], v[259], v[260], v[261], v[267], v[270], v[272], v[273], v[275], v[276],
-                    v[278], v[279], v[281], v[282], v[284], v[285], v[287], v[289], v[297], v[298],
-                    v[299], v[300], v[301], v[302], v[303], v[304], v[312], v[314], v[315], v[316],
-                    v[317], v[318], v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326],
-                    v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336],
-                    v[342], v[343], v[344], v[345], v[351], v[354], v[356], v[357], v[359], v[360],
-                    v[362], v[363], v[365], v[366], v[368], v[369], v[371], v[373], v[381], v[382],
-                    v[383], v[384], v[385], v[386], v[387], v[388], v[398], v[399], v[400], v[401],
-                    v[402], v[403], v[404], v[405], v[406], v[407], v[408], v[409], v[410], v[411],
-                    v[412], v[413], v[414], v[415], v[416], v[417], v[418], v[419], v[420], v[421],
-                    v[422], v[423], v[424], v[430], v[431], v[432], v[438], v[441], v[443], v[444],
-                    v[446], v[447], v[449], v[450], v[452], v[453], v[455], v[456], v[458], v[460],
-                    v[468],
+                &mut v,
+                &[
+                    22, 23, 25, 26, 18, 28, 29, 30, 31, 32, 33, 34, 35, 36, 43, 47, 49, 50, 52, 54,
+                    60, 61, 63, 64, 66, 67, 68, 69, 70, 71, 72, 73, 74, 81, 85, 87, 88, 90, 92,
+                    100, 101, 102, 103, 104, 105, 107, 108, 109, 110, 111, 112, 113, 114, 115, 122,
+                    126, 128, 129, 134, 135, 137, 145, 146, 147, 148, 149, 150, 151, 153, 154, 156,
+                    157, 158, 159, 160, 161, 163, 164, 166, 167, 168, 169, 170, 171, 178, 179, 180,
+                    181, 182, 184, 185, 186, 187, 191, 193, 194, 199, 200, 202, 210, 211, 212, 213,
+                    214, 215, 216, 217, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238,
+                    239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 259,
+                    260, 261, 267, 270, 272, 273, 275, 276, 278, 279, 281, 282, 284, 285, 287, 289,
+                    297, 298, 299, 300, 301, 302, 303, 304, 312, 314, 315, 316, 317, 318, 319, 320,
+                    321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336,
+                    342, 343, 344, 345, 351, 354, 356, 357, 359, 360, 362, 363, 365, 366, 368, 369,
+                    371, 373, 381, 382, 383, 384, 385, 386, 387, 388, 398, 399, 400, 401, 402, 403,
+                    404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419,
+                    420, 421, 422, 423, 424, 430, 431, 432, 438, 441, 443, 444, 446, 447, 449, 450,
+                    452, 453, 455, 456, 458, 460, 468,
                 ],
             );
-            (
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                s_bool[474],
-                s_u128[475],
-                s_bool[476],
-                s_bool[477],
-                s_u128[478],
-                s_i128[479],
-                s_i128[480],
-                s_i128[481],
-                s_u128[482],
-                s_u128[483],
-                s_u128[484],
-                s_bool[485],
-                s_u128[486],
-                s_i128[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[507],
-                v[508],
-                v[509],
-                v[510],
-                v[511],
-                v[512],
-                v[513],
-                v[514],
-                v[515],
-                v[516],
-                v[517],
-                v[518],
-                s_u128[519],
-                s_bool[520],
-                s_u128[521],
-                s_bool[522],
-                s_bool[523],
-                v[524],
-                v[525],
-                s_bool[526],
-                s_u128[527],
-                v[528],
-                s_bool[529],
-                v[530],
-                v[531],
-                s_bool[532],
-                v[533],
-                v[534],
-                s_bool[535],
-                v[536],
-                v[537],
-                s_bool[538],
-                v[539],
-                v[540],
-                s_bool[541],
-                v[542],
-                v[543],
-                s_bool[544],
-                v[545],
-                s_bool[546],
-                v[547],
-                s_bool[550],
-                v[551],
-                s_bool[552],
-                v[553],
-                s_bool[554],
-                v[555],
-                s_bool[556],
-                v[557],
-            ) = xh::h170(
+            xh::h170(
                 b,
                 st,
-                [
-                    v[469], v[470], v[471], v[472], v[473], v[488], v[489], v[18], v[490], v[491],
-                    v[492], v[493], v[494], v[495], v[496], v[497], v[498], v[499], v[500], v[501],
-                    v[502], v[503], v[504], v[505], v[506], v[507], v[508], v[509], v[510], v[511],
-                    v[512], v[513], v[514], v[515], v[516], v[517], v[518], v[524], v[525], v[528],
-                    v[530], v[468], v[531], v[533], v[534], v[536], v[537], v[539], v[540], v[542],
-                    v[543], v[545], v[547], v[551], v[460], v[553], v[373], v[555], v[289], v[557],
-                    v[202],
+                &mut v,
+                &[
+                    469, 470, 471, 472, 473, 488, 489, 18, 490, 491, 492, 493, 494, 495, 496, 497,
+                    498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513,
+                    514, 515, 516, 517, 518, 524, 525, 528, 530, 468, 531, 533, 534, 536, 537, 539,
+                    540, 542, 543, 545, 547, 551, 460, 553, 373, 555, 289, 557, 202,
                 ],
-                [
-                    s_bool[474],
-                    s_bool[476],
-                    s_bool[477],
-                    s_bool[485],
-                    s_bool[464],
-                    s_bool[520],
-                    s_bool[522],
-                    s_bool[523],
-                    s_bool[526],
-                    s_bool[529],
-                    s_bool[532],
-                    s_bool[535],
-                    s_bool[538],
-                    s_bool[541],
-                    s_bool[544],
-                    s_bool[546],
-                    s_bool[550],
-                    s_bool[377],
-                    s_bool[376],
-                    s_bool[552],
-                    s_bool[293],
-                    s_bool[292],
-                    s_bool[554],
-                    s_bool[206],
-                    s_bool[205],
-                    s_bool[556],
-                    s_bool[141],
-                    s_bool[140],
+                &mut s_bool,
+                &[
+                    474, 476, 477, 485, 464, 520, 522, 523, 526, 529, 532, 535, 538, 541, 544, 546,
+                    550, 377, 376, 552, 293, 292, 554, 206, 205, 556, 141, 140,
                 ],
-                [
-                    s_u128[467],
-                    s_u128[475],
-                    s_u128[478],
-                    s_u128[482],
-                    s_u128[483],
-                    s_u128[484],
-                    s_u128[486],
-                    s_u128[519],
-                    s_u128[521],
-                    s_u128[527],
-                ],
-                [
-                    s_i128[479],
-                    s_i128[480],
-                    s_i128[466],
-                    s_i128[481],
-                    s_i128[487],
-                ],
+                &mut s_u128,
+                &[467, 475, 478, 482, 483, 484, 486, 519, 521, 527],
+                &mut s_i128,
+                &[479, 480, 466, 481, 487],
             );
-            (
-                s_bool[558],
-                v[559],
-                s_bool[560],
-                v[561],
-                s_bool[562],
-                v[563],
-                v[564],
-                v[565],
-                v[566],
-                v[567],
-            ) = xh::h1099(
+            xh::h1099(
                 b,
                 st,
-                [
-                    s_bool[558],
-                    s_bool[96],
-                    s_bool[556],
-                    s_bool[95],
-                    s_bool[560],
-                    s_bool[57],
-                    s_bool[56],
-                    s_bool[562],
-                    s_bool[19],
-                ],
-                [
-                    v[559], v[137], v[557], v[561], v[92], v[563], v[54], v[564], v[565], v[12],
-                    v[566], v[567],
-                ],
-                [s_i128[11]],
+                &mut s_bool,
+                &[558, 96, 556, 95, 560, 57, 56, 562, 19],
+                &mut v,
+                &[559, 137, 557, 561, 92, 563, 54, 564, 565, 12, 566, 567],
+                &mut s_i128,
+                &[11],
             );
             if s_bool[562] {
                 st.store(b, v[567], v[563], None);
             }
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 1 of [`OpC1`].
-fn OpC1_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 568];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 563];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 488];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 528];
-    const ENC: Encoding = Encoding::OpC1;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0001c000 {
         0x0000c000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             s_u128[13] = st.byte(2);
             v[14] = st.gpr(b, (s_i128[12]) as u32, 32, true);
-            (
-                s_bool[15],
-                s_i128[16],
-                s_i128[17],
-                v[18],
-                v[19],
-                s_i128[20],
-                v[21],
-                v[22],
-                s_i128[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                s_u128[33],
-                s_u128[34],
-                s_bool[35],
-                s_u128[36],
-                s_bool[37],
-                s_bool[38],
-                v[39],
-                s_u128[40],
-                s_bool[41],
-                s_u128[42],
-                v[43],
-                s_bool[44],
-                v[45],
-                v[46],
-                s_bool[47],
-                v[48],
-                s_bool[49],
-                v[50],
-                s_bool[51],
-                s_bool[52],
-                s_bool[53],
-                s_i128[54],
-                s_i128[55],
-                v[56],
-                v[57],
-                s_i128[58],
-                v[59],
-                v[60],
-                s_i128[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                s_u128[71],
-                s_u128[72],
-                s_bool[73],
-                s_u128[74],
-                s_bool[75],
-                s_bool[76],
-                v[77],
-                s_u128[78],
-                s_bool[79],
-                s_u128[80],
-                v[81],
-                s_bool[82],
-                v[83],
-                v[84],
-                s_bool[85],
-                v[86],
-                s_bool[87],
-                v[88],
-                s_bool[89],
-                s_bool[90],
-                s_bool[91],
-                s_bool[92],
-                s_i128[93],
-                s_i128[94],
-                s_i128[95],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                s_i128[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                s_u128[112],
-                s_u128[113],
-                s_bool[114],
-                s_u128[115],
-                s_bool[116],
-                s_bool[117],
-                v[118],
-                s_u128[119],
-                s_bool[120],
-                s_u128[121],
-                v[122],
-                s_bool[123],
-                v[124],
-                v[125],
-                s_u128[126],
-                s_bool[127],
-                s_u128[128],
-                s_bool[129],
-                v[130],
-                v[131],
-                s_bool[132],
-                v[133],
-                s_bool[134],
-                s_bool[135],
-                s_bool[136],
-                s_bool[137],
-                s_i128[138],
-                s_i128[139],
-                s_i128[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                s_i128[148],
-                v[149],
-                v[150],
-                s_i128[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                s_i128[158],
-                v[159],
-                v[160],
-                s_i128[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                s_u128[168],
-                s_u128[169],
-                s_bool[170],
-                s_u128[171],
-                s_bool[172],
-                s_bool[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                s_i128[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                s_u128[184],
-                s_bool[185],
-                s_u128[186],
-                v[187],
-                s_bool[188],
-                v[189],
-                v[190],
-                s_u128[191],
-                s_bool[192],
-                s_u128[193],
-                s_bool[194],
-                v[195],
-                v[196],
-                s_bool[197],
-                v[198],
-                s_bool[199],
-                s_bool[200],
-                s_bool[201],
-                s_bool[202],
-                s_i128[203],
-                s_i128[204],
-                s_u128[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                s_bool[214],
-                s_u128[215],
-                s_bool[216],
-                s_bool[217],
-                s_u128[218],
-                s_i128[219],
-                s_i128[220],
-                s_i128[221],
-                s_i128[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                s_u128[250],
-                s_bool[251],
-                s_u128[252],
-                s_bool[253],
-                s_bool[254],
-                v[255],
-                v[256],
-                v[257],
-                s_u128[258],
-                s_u128[259],
-                s_u128[260],
-                s_bool[261],
-                s_bool[262],
-                v[263],
-                s_bool[264],
-                s_u128[265],
-                v[266],
-                s_bool[267],
-                v[268],
-                v[269],
-                s_bool[270],
-                v[271],
-                v[272],
-                s_bool[273],
-                v[274],
-                v[275],
-                s_bool[276],
-                v[277],
-                v[278],
-                s_bool[279],
-                v[280],
-                v[281],
-                s_bool[282],
-                v[283],
-                s_bool[284],
-                v[285],
-                s_bool[286],
-                s_bool[287],
-                s_bool[288],
-                s_bool[289],
-                s_i128[290],
-                s_i128[291],
-                s_u128[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                s_bool[301],
-                s_u128[302],
-                s_bool[303],
-                s_bool[304],
-                s_u128[305],
-                s_i128[306],
-                s_i128[307],
-                v[308],
-                s_i128[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                s_u128[333],
-                s_bool[334],
-                s_u128[335],
-                s_bool[336],
-                s_bool[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                s_u128[342],
-                s_u128[343],
-                s_u128[344],
-                s_bool[345],
-                s_bool[346],
-                v[347],
-                s_bool[348],
-                s_u128[349],
-                v[350],
-                s_bool[351],
-                v[352],
-                v[353],
-                s_bool[354],
-                v[355],
-                v[356],
-                s_bool[357],
-                v[358],
-                v[359],
-                s_bool[360],
-                v[361],
-                v[362],
-                s_bool[363],
-                v[364],
-                v[365],
-                s_bool[366],
-                v[367],
-                s_bool[368],
-                v[369],
-                s_bool[370],
-                s_bool[371],
-                s_bool[372],
-                s_bool[373],
-                s_i128[374],
-                s_i128[375],
-                s_u128[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                s_bool[385],
-                s_u128[386],
-                s_bool[387],
-                s_bool[388],
-                s_u128[389],
-                s_i128[390],
-                s_i128[391],
-                s_i128[392],
-                s_i128[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                s_u128[421],
-                s_bool[422],
-                s_u128[423],
-                s_bool[424],
-                s_bool[425],
-                v[426],
-                v[427],
-                v[428],
-                s_u128[429],
-                s_u128[430],
-                s_u128[431],
-                s_bool[432],
-                s_bool[433],
-                v[434],
-                s_bool[435],
-                s_u128[436],
-                v[437],
-                s_bool[438],
-                v[439],
-                v[440],
-                s_bool[441],
-                v[442],
-                v[443],
-                s_bool[444],
-                v[445],
-                v[446],
-                s_bool[447],
-                v[448],
-                v[449],
-                s_bool[450],
-                v[451],
-                v[452],
-                s_bool[453],
-                v[454],
-                s_bool[455],
-                v[456],
-                s_bool[457],
-                s_bool[458],
-                s_bool[459],
-                s_bool[460],
-                s_i128[461],
-                s_i128[462],
-                s_u128[463],
-                v[464],
-            ) = xh::h6(
+            xh::h6(
                 b,
                 st,
-                [
-                    s_bool[15],
-                    s_bool[35],
-                    s_bool[37],
-                    s_bool[38],
-                    s_bool[41],
-                    s_bool[44],
-                    s_bool[47],
-                    s_bool[49],
-                    s_bool[51],
-                    s_bool[52],
-                    s_bool[53],
-                    s_bool[73],
-                    s_bool[75],
-                    s_bool[76],
-                    s_bool[79],
-                    s_bool[82],
-                    s_bool[85],
-                    s_bool[87],
-                    s_bool[89],
-                    s_bool[90],
-                    s_bool[91],
-                    s_bool[92],
-                    s_bool[114],
-                    s_bool[116],
-                    s_bool[117],
-                    s_bool[120],
-                    s_bool[123],
-                    s_bool[127],
-                    s_bool[129],
-                    s_bool[132],
-                    s_bool[134],
-                    s_bool[135],
-                    s_bool[136],
-                    s_bool[137],
-                    s_bool[170],
-                    s_bool[172],
-                    s_bool[173],
-                    s_bool[185],
-                    s_bool[188],
-                    s_bool[192],
-                    s_bool[194],
-                    s_bool[197],
-                    s_bool[199],
-                    s_bool[200],
-                    s_bool[201],
-                    s_bool[202],
-                    s_bool[214],
-                    s_bool[216],
-                    s_bool[217],
-                    s_bool[251],
-                    s_bool[253],
-                    s_bool[254],
-                    s_bool[261],
-                    s_bool[262],
-                    s_bool[264],
-                    s_bool[267],
-                    s_bool[270],
-                    s_bool[273],
-                    s_bool[276],
-                    s_bool[279],
-                    s_bool[282],
-                    s_bool[284],
-                    s_bool[286],
-                    s_bool[287],
-                    s_bool[288],
-                    s_bool[289],
-                    s_bool[301],
-                    s_bool[303],
-                    s_bool[304],
-                    s_bool[334],
-                    s_bool[336],
-                    s_bool[337],
-                    s_bool[345],
-                    s_bool[346],
-                    s_bool[348],
-                    s_bool[351],
-                    s_bool[354],
-                    s_bool[357],
-                    s_bool[360],
-                    s_bool[363],
-                    s_bool[366],
-                    s_bool[368],
-                    s_bool[370],
-                    s_bool[371],
-                    s_bool[372],
-                    s_bool[373],
-                    s_bool[385],
-                    s_bool[387],
-                    s_bool[388],
-                    s_bool[422],
-                    s_bool[424],
-                    s_bool[425],
-                    s_bool[432],
-                    s_bool[433],
-                    s_bool[435],
-                    s_bool[438],
-                    s_bool[441],
-                    s_bool[444],
-                    s_bool[447],
-                    s_bool[450],
-                    s_bool[453],
-                    s_bool[455],
-                    s_bool[457],
-                    s_bool[458],
-                    s_bool[459],
-                    s_bool[460],
+                &mut s_bool,
+                &[
+                    15, 35, 37, 38, 41, 44, 47, 49, 51, 52, 53, 73, 75, 76, 79, 82, 85, 87, 89, 90,
+                    91, 92, 114, 116, 117, 120, 123, 127, 129, 132, 134, 135, 136, 137, 170, 172,
+                    173, 185, 188, 192, 194, 197, 199, 200, 201, 202, 214, 216, 217, 251, 253, 254,
+                    261, 262, 264, 267, 270, 273, 276, 279, 282, 284, 286, 287, 288, 289, 301, 303,
+                    304, 334, 336, 337, 345, 346, 348, 351, 354, 357, 360, 363, 366, 368, 370, 371,
+                    372, 373, 385, 387, 388, 422, 424, 425, 432, 433, 435, 438, 441, 444, 447, 450,
+                    453, 455, 457, 458, 459, 460,
                 ],
-                [
-                    s_i128[10],
-                    s_i128[16],
-                    s_i128[17],
-                    s_i128[20],
-                    s_i128[23],
-                    s_i128[54],
-                    s_i128[55],
-                    s_i128[58],
-                    s_i128[61],
-                    s_i128[93],
-                    s_i128[94],
-                    s_i128[95],
-                    s_i128[102],
-                    s_i128[138],
-                    s_i128[139],
-                    s_i128[140],
-                    s_i128[148],
-                    s_i128[151],
-                    s_i128[158],
-                    s_i128[161],
-                    s_i128[179],
-                    s_i128[203],
-                    s_i128[204],
-                    s_i128[219],
-                    s_i128[220],
-                    s_i128[221],
-                    s_i128[222],
-                    s_i128[290],
-                    s_i128[291],
-                    s_i128[306],
-                    s_i128[307],
-                    s_i128[309],
-                    s_i128[374],
-                    s_i128[375],
-                    s_i128[390],
-                    s_i128[391],
-                    s_i128[392],
-                    s_i128[393],
-                    s_i128[461],
-                    s_i128[462],
+                &mut s_i128,
+                &[
+                    10, 16, 17, 20, 23, 54, 55, 58, 61, 93, 94, 95, 102, 138, 139, 140, 148, 151,
+                    158, 161, 179, 203, 204, 219, 220, 221, 222, 290, 291, 306, 307, 309, 374, 375,
+                    390, 391, 392, 393, 461, 462,
                 ],
-                [
-                    s_u128[13],
-                    s_u128[33],
-                    s_u128[34],
-                    s_u128[36],
-                    s_u128[40],
-                    s_u128[42],
-                    s_u128[71],
-                    s_u128[72],
-                    s_u128[74],
-                    s_u128[78],
-                    s_u128[80],
-                    s_u128[112],
-                    s_u128[113],
-                    s_u128[115],
-                    s_u128[119],
-                    s_u128[121],
-                    s_u128[126],
-                    s_u128[128],
-                    s_u128[168],
-                    s_u128[169],
-                    s_u128[171],
-                    s_u128[184],
-                    s_u128[186],
-                    s_u128[191],
-                    s_u128[193],
-                    s_u128[205],
-                    s_u128[215],
-                    s_u128[218],
-                    s_u128[250],
-                    s_u128[252],
-                    s_u128[258],
-                    s_u128[259],
-                    s_u128[260],
-                    s_u128[265],
-                    s_u128[292],
-                    s_u128[302],
-                    s_u128[305],
-                    s_u128[333],
-                    s_u128[335],
-                    s_u128[342],
-                    s_u128[343],
-                    s_u128[344],
-                    s_u128[349],
-                    s_u128[376],
-                    s_u128[386],
-                    s_u128[389],
-                    s_u128[421],
-                    s_u128[423],
-                    s_u128[429],
-                    s_u128[430],
-                    s_u128[431],
-                    s_u128[436],
-                    s_u128[463],
+                &mut s_u128,
+                &[
+                    13, 33, 34, 36, 40, 42, 71, 72, 74, 78, 80, 112, 113, 115, 119, 121, 126, 128,
+                    168, 169, 171, 184, 186, 191, 193, 205, 215, 218, 250, 252, 258, 259, 260, 265,
+                    292, 302, 305, 333, 335, 342, 343, 344, 349, 376, 386, 389, 421, 423, 429, 430,
+                    431, 436, 463,
                 ],
-                [
-                    v[18], v[19], v[21], v[22], v[14], v[24], v[25], v[26], v[27], v[28], v[29],
-                    v[30], v[31], v[32], v[39], v[43], v[45], v[46], v[48], v[50], v[56], v[57],
-                    v[59], v[60], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
-                    v[77], v[81], v[83], v[84], v[86], v[88], v[96], v[97], v[98], v[99], v[100],
-                    v[101], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
-                    v[118], v[122], v[124], v[125], v[130], v[131], v[133], v[141], v[142], v[143],
-                    v[144], v[145], v[146], v[147], v[149], v[150], v[152], v[153], v[154], v[155],
-                    v[156], v[157], v[159], v[160], v[162], v[163], v[164], v[165], v[166], v[167],
-                    v[174], v[175], v[176], v[177], v[178], v[180], v[181], v[182], v[183], v[187],
-                    v[189], v[190], v[195], v[196], v[198], v[206], v[207], v[208], v[209], v[210],
-                    v[211], v[212], v[213], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
-                    v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
-                    v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
-                    v[255], v[256], v[257], v[263], v[266], v[268], v[269], v[271], v[272], v[274],
-                    v[275], v[277], v[278], v[280], v[281], v[283], v[285], v[293], v[294], v[295],
-                    v[296], v[297], v[298], v[299], v[300], v[308], v[310], v[311], v[312], v[313],
-                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
-                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[338],
-                    v[339], v[340], v[341], v[347], v[350], v[352], v[353], v[355], v[356], v[358],
-                    v[359], v[361], v[362], v[364], v[365], v[367], v[369], v[377], v[378], v[379],
-                    v[380], v[381], v[382], v[383], v[384], v[394], v[395], v[396], v[397], v[398],
-                    v[399], v[400], v[401], v[402], v[403], v[404], v[405], v[406], v[407], v[408],
-                    v[409], v[410], v[411], v[412], v[413], v[414], v[415], v[416], v[417], v[418],
-                    v[419], v[420], v[426], v[427], v[428], v[434], v[437], v[439], v[440], v[442],
-                    v[443], v[445], v[446], v[448], v[449], v[451], v[452], v[454], v[456], v[464],
+                &mut v,
+                &[
+                    18, 19, 21, 22, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 39, 43, 45, 46, 48, 50,
+                    56, 57, 59, 60, 62, 63, 64, 65, 66, 67, 68, 69, 70, 77, 81, 83, 84, 86, 88, 96,
+                    97, 98, 99, 100, 101, 103, 104, 105, 106, 107, 108, 109, 110, 111, 118, 122,
+                    124, 125, 130, 131, 133, 141, 142, 143, 144, 145, 146, 147, 149, 150, 152, 153,
+                    154, 155, 156, 157, 159, 160, 162, 163, 164, 165, 166, 167, 174, 175, 176, 177,
+                    178, 180, 181, 182, 183, 187, 189, 190, 195, 196, 198, 206, 207, 208, 209, 210,
+                    211, 212, 213, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 255, 256,
+                    257, 263, 266, 268, 269, 271, 272, 274, 275, 277, 278, 280, 281, 283, 285, 293,
+                    294, 295, 296, 297, 298, 299, 300, 308, 310, 311, 312, 313, 314, 315, 316, 317,
+                    318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 338,
+                    339, 340, 341, 347, 350, 352, 353, 355, 356, 358, 359, 361, 362, 364, 365, 367,
+                    369, 377, 378, 379, 380, 381, 382, 383, 384, 394, 395, 396, 397, 398, 399, 400,
+                    401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416,
+                    417, 418, 419, 420, 426, 427, 428, 434, 437, 439, 440, 442, 443, 445, 446, 448,
+                    449, 451, 452, 454, 456, 464,
                 ],
             );
-            (
-                v[465],
-                v[466],
-                v[467],
-                v[468],
-                v[469],
-                s_bool[470],
-                s_u128[471],
-                s_bool[472],
-                s_bool[473],
-                s_u128[474],
-                s_i128[475],
-                s_i128[476],
-                s_i128[477],
-                s_u128[478],
-                s_u128[479],
-                s_u128[480],
-                s_bool[481],
-                s_u128[482],
-                s_i128[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[507],
-                v[508],
-                v[509],
-                v[510],
-                v[511],
-                v[512],
-                v[513],
-                v[514],
-                s_u128[515],
-                s_bool[516],
-                s_u128[517],
-                s_bool[518],
-                s_bool[519],
-                v[520],
-                v[521],
-                s_bool[522],
-                s_u128[523],
-                v[524],
-                s_bool[525],
-                v[526],
-                v[527],
-                s_bool[528],
-                v[529],
-                v[530],
-                s_bool[531],
-                v[532],
-                v[533],
-                s_bool[534],
-                v[535],
-                v[536],
-                s_bool[537],
-                v[538],
-                v[539],
-                s_bool[540],
-                v[541],
-                s_bool[542],
-                v[543],
-                s_bool[546],
-                v[547],
-                s_bool[548],
-                v[549],
-                s_bool[550],
-                v[551],
-                s_bool[552],
-                v[553],
-            ) = xh::h170(
+            xh::h170(
                 b,
                 st,
-                [
-                    v[465], v[466], v[467], v[468], v[469], v[484], v[485], v[14], v[486], v[487],
-                    v[488], v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497],
-                    v[498], v[499], v[500], v[501], v[502], v[503], v[504], v[505], v[506], v[507],
-                    v[508], v[509], v[510], v[511], v[512], v[513], v[514], v[520], v[521], v[524],
-                    v[526], v[464], v[527], v[529], v[530], v[532], v[533], v[535], v[536], v[538],
-                    v[539], v[541], v[543], v[547], v[456], v[549], v[369], v[551], v[285], v[553],
-                    v[198],
+                &mut v,
+                &[
+                    465, 466, 467, 468, 469, 484, 485, 14, 486, 487, 488, 489, 490, 491, 492, 493,
+                    494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509,
+                    510, 511, 512, 513, 514, 520, 521, 524, 526, 464, 527, 529, 530, 532, 533, 535,
+                    536, 538, 539, 541, 543, 547, 456, 549, 369, 551, 285, 553, 198,
                 ],
-                [
-                    s_bool[470],
-                    s_bool[472],
-                    s_bool[473],
-                    s_bool[481],
-                    s_bool[460],
-                    s_bool[516],
-                    s_bool[518],
-                    s_bool[519],
-                    s_bool[522],
-                    s_bool[525],
-                    s_bool[528],
-                    s_bool[531],
-                    s_bool[534],
-                    s_bool[537],
-                    s_bool[540],
-                    s_bool[542],
-                    s_bool[546],
-                    s_bool[373],
-                    s_bool[372],
-                    s_bool[548],
-                    s_bool[289],
-                    s_bool[288],
-                    s_bool[550],
-                    s_bool[202],
-                    s_bool[201],
-                    s_bool[552],
-                    s_bool[137],
-                    s_bool[136],
+                &mut s_bool,
+                &[
+                    470, 472, 473, 481, 460, 516, 518, 519, 522, 525, 528, 531, 534, 537, 540, 542,
+                    546, 373, 372, 548, 289, 288, 550, 202, 201, 552, 137, 136,
                 ],
-                [
-                    s_u128[463],
-                    s_u128[471],
-                    s_u128[474],
-                    s_u128[478],
-                    s_u128[479],
-                    s_u128[480],
-                    s_u128[482],
-                    s_u128[515],
-                    s_u128[517],
-                    s_u128[523],
-                ],
-                [
-                    s_i128[475],
-                    s_i128[476],
-                    s_i128[462],
-                    s_i128[477],
-                    s_i128[483],
-                ],
+                &mut s_u128,
+                &[463, 471, 474, 478, 479, 480, 482, 515, 517, 523],
+                &mut s_i128,
+                &[475, 476, 462, 477, 483],
             );
             s_bool[554] = s_bool[92] || s_bool[552];
             v[555] = if s_bool[91] { v[133] } else { v[553] };
@@ -4844,606 +3464,99 @@ fn OpC1_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 2 of [`OpC1`].
-fn OpC1_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 568];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 563];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 488];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 528];
-    const ENC: Encoding = Encoding::OpC1;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0001c000 {
         0x00010000 | 0x00014000 | 0x00018000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
             st.used(1);
-            (
-                s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12], s_u128[13], v[14], v[15],
-                v[16], v[17],
-            ) = xh::h1091(
+            xh::h1091(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9], s_u128[13]],
-                [s_i128[10], s_i128[11]],
-                [v[12], v[14], v[15], v[16], v[17]],
+                &mut s_u128,
+                &[8, 9, 13],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12, 14, 15, 16, 17],
             );
             v[18] = st.load(b, v[17], 16, None);
-            (
-                s_bool[19],
-                s_i128[20],
-                v[22],
-                v[25],
-                v[26],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                s_u128[40],
-                s_bool[41],
-                v[43],
-                v[50],
-                s_bool[51],
-                s_bool[53],
-                v[54],
-                s_bool[56],
-                s_bool[57],
-                s_i128[58],
-                v[60],
-                v[63],
-                v[64],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                s_u128[78],
-                s_bool[79],
-                v[81],
-                v[88],
-                s_bool[89],
-                s_bool[91],
-                v[92],
-                s_bool[95],
-                s_bool[96],
-                v[100],
-                v[101],
-                v[103],
-                v[104],
-                v[105],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                s_u128[119],
-                s_bool[120],
-                v[122],
-                s_bool[127],
-                s_bool[136],
-                v[137],
-                s_bool[140],
-                s_bool[141],
-                v[145],
-                v[146],
-                v[147],
-                v[149],
-                v[150],
-                v[153],
-                v[154],
-                v[156],
-                v[157],
-                v[159],
-                v[160],
-                v[163],
-                v[164],
-                v[166],
-                v[167],
-                v[178],
-                v[180],
-                v[181],
-                v[182],
-                v[187],
-                s_bool[192],
-                s_bool[201],
-                v[202],
-                s_bool[205],
-                s_bool[206],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[272],
-                v[275],
-                v[278],
-                v[281],
-                v[285],
-                s_bool[286],
-                s_bool[288],
-                v[289],
-                s_bool[292],
-                s_bool[293],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[312],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[356],
-                v[359],
-                v[362],
-                v[365],
-                v[369],
-                s_bool[370],
-                s_bool[372],
-                v[373],
-                s_bool[376],
-                s_bool[377],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[443],
-                v[446],
-                v[449],
-                v[452],
-                v[456],
-                s_bool[457],
-                s_bool[459],
-                v[460],
-                s_bool[464],
-                s_i128[466],
-                s_u128[467],
-                v[468],
-            ) = xh::h7(
+            xh::h7(
                 b,
                 st,
-                [
-                    s_bool[19],
-                    s_bool[39],
-                    s_bool[41],
-                    s_bool[42],
-                    s_bool[45],
-                    s_bool[48],
-                    s_bool[51],
-                    s_bool[53],
-                    s_bool[55],
-                    s_bool[56],
-                    s_bool[57],
-                    s_bool[77],
-                    s_bool[79],
-                    s_bool[80],
-                    s_bool[83],
-                    s_bool[86],
-                    s_bool[89],
-                    s_bool[91],
-                    s_bool[93],
-                    s_bool[94],
-                    s_bool[95],
-                    s_bool[96],
-                    s_bool[118],
-                    s_bool[120],
-                    s_bool[121],
-                    s_bool[124],
-                    s_bool[127],
-                    s_bool[131],
-                    s_bool[133],
-                    s_bool[136],
-                    s_bool[138],
-                    s_bool[139],
-                    s_bool[140],
-                    s_bool[141],
-                    s_bool[174],
-                    s_bool[176],
-                    s_bool[177],
-                    s_bool[189],
-                    s_bool[192],
-                    s_bool[196],
-                    s_bool[198],
-                    s_bool[201],
-                    s_bool[203],
-                    s_bool[204],
-                    s_bool[205],
-                    s_bool[206],
-                    s_bool[218],
-                    s_bool[220],
-                    s_bool[221],
-                    s_bool[255],
-                    s_bool[257],
-                    s_bool[258],
-                    s_bool[265],
-                    s_bool[266],
-                    s_bool[268],
-                    s_bool[271],
-                    s_bool[274],
-                    s_bool[277],
-                    s_bool[280],
-                    s_bool[283],
-                    s_bool[286],
-                    s_bool[288],
-                    s_bool[290],
-                    s_bool[291],
-                    s_bool[292],
-                    s_bool[293],
-                    s_bool[305],
-                    s_bool[307],
-                    s_bool[308],
-                    s_bool[338],
-                    s_bool[340],
-                    s_bool[341],
-                    s_bool[349],
-                    s_bool[350],
-                    s_bool[352],
-                    s_bool[355],
-                    s_bool[358],
-                    s_bool[361],
-                    s_bool[364],
-                    s_bool[367],
-                    s_bool[370],
-                    s_bool[372],
-                    s_bool[374],
-                    s_bool[375],
-                    s_bool[376],
-                    s_bool[377],
-                    s_bool[389],
-                    s_bool[391],
-                    s_bool[392],
-                    s_bool[426],
-                    s_bool[428],
-                    s_bool[429],
-                    s_bool[436],
-                    s_bool[437],
-                    s_bool[439],
-                    s_bool[442],
-                    s_bool[445],
-                    s_bool[448],
-                    s_bool[451],
-                    s_bool[454],
-                    s_bool[457],
-                    s_bool[459],
-                    s_bool[461],
-                    s_bool[462],
-                    s_bool[463],
-                    s_bool[464],
+                &mut s_bool,
+                &[
+                    19, 39, 41, 42, 45, 48, 51, 53, 55, 56, 57, 77, 79, 80, 83, 86, 89, 91, 93, 94,
+                    95, 96, 118, 120, 121, 124, 127, 131, 133, 136, 138, 139, 140, 141, 174, 176,
+                    177, 189, 192, 196, 198, 201, 203, 204, 205, 206, 218, 220, 221, 255, 257, 258,
+                    265, 266, 268, 271, 274, 277, 280, 283, 286, 288, 290, 291, 292, 293, 305, 307,
+                    308, 338, 340, 341, 349, 350, 352, 355, 358, 361, 364, 367, 370, 372, 374, 375,
+                    376, 377, 389, 391, 392, 426, 428, 429, 436, 437, 439, 442, 445, 448, 451, 454,
+                    457, 459, 461, 462, 463, 464,
                 ],
-                [
-                    s_i128[10],
-                    s_i128[20],
-                    s_i128[21],
-                    s_i128[24],
-                    s_i128[27],
-                    s_i128[58],
-                    s_i128[59],
-                    s_i128[62],
-                    s_i128[65],
-                    s_i128[97],
-                    s_i128[98],
-                    s_i128[99],
-                    s_i128[106],
-                    s_i128[142],
-                    s_i128[143],
-                    s_i128[144],
-                    s_i128[152],
-                    s_i128[155],
-                    s_i128[162],
-                    s_i128[165],
-                    s_i128[183],
-                    s_i128[207],
-                    s_i128[208],
-                    s_i128[223],
-                    s_i128[224],
-                    s_i128[225],
-                    s_i128[226],
-                    s_i128[294],
-                    s_i128[295],
-                    s_i128[310],
-                    s_i128[311],
-                    s_i128[313],
-                    s_i128[378],
-                    s_i128[379],
-                    s_i128[394],
-                    s_i128[395],
-                    s_i128[396],
-                    s_i128[397],
-                    s_i128[465],
-                    s_i128[466],
+                &mut s_i128,
+                &[
+                    10, 20, 21, 24, 27, 58, 59, 62, 65, 97, 98, 99, 106, 142, 143, 144, 152, 155,
+                    162, 165, 183, 207, 208, 223, 224, 225, 226, 294, 295, 310, 311, 313, 378, 379,
+                    394, 395, 396, 397, 465, 466,
                 ],
-                [
-                    s_u128[13],
-                    s_u128[37],
-                    s_u128[38],
-                    s_u128[40],
-                    s_u128[44],
-                    s_u128[46],
-                    s_u128[75],
-                    s_u128[76],
-                    s_u128[78],
-                    s_u128[82],
-                    s_u128[84],
-                    s_u128[116],
-                    s_u128[117],
-                    s_u128[119],
-                    s_u128[123],
-                    s_u128[125],
-                    s_u128[130],
-                    s_u128[132],
-                    s_u128[172],
-                    s_u128[173],
-                    s_u128[175],
-                    s_u128[188],
-                    s_u128[190],
-                    s_u128[195],
-                    s_u128[197],
-                    s_u128[209],
-                    s_u128[219],
-                    s_u128[222],
-                    s_u128[254],
-                    s_u128[256],
-                    s_u128[262],
-                    s_u128[263],
-                    s_u128[264],
-                    s_u128[269],
-                    s_u128[296],
-                    s_u128[306],
-                    s_u128[309],
-                    s_u128[337],
-                    s_u128[339],
-                    s_u128[346],
-                    s_u128[347],
-                    s_u128[348],
-                    s_u128[353],
-                    s_u128[380],
-                    s_u128[390],
-                    s_u128[393],
-                    s_u128[425],
-                    s_u128[427],
-                    s_u128[433],
-                    s_u128[434],
-                    s_u128[435],
-                    s_u128[440],
-                    s_u128[467],
+                &mut s_u128,
+                &[
+                    13, 37, 38, 40, 44, 46, 75, 76, 78, 82, 84, 116, 117, 119, 123, 125, 130, 132,
+                    172, 173, 175, 188, 190, 195, 197, 209, 219, 222, 254, 256, 262, 263, 264, 269,
+                    296, 306, 309, 337, 339, 346, 347, 348, 353, 380, 390, 393, 425, 427, 433, 434,
+                    435, 440, 467,
                 ],
-                [
-                    v[22], v[23], v[25], v[26], v[18], v[28], v[29], v[30], v[31], v[32], v[33],
-                    v[34], v[35], v[36], v[43], v[47], v[49], v[50], v[52], v[54], v[60], v[61],
-                    v[63], v[64], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
-                    v[81], v[85], v[87], v[88], v[90], v[92], v[100], v[101], v[102], v[103],
-                    v[104], v[105], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
-                    v[115], v[122], v[126], v[128], v[129], v[134], v[135], v[137], v[145], v[146],
-                    v[147], v[148], v[149], v[150], v[151], v[153], v[154], v[156], v[157], v[158],
-                    v[159], v[160], v[161], v[163], v[164], v[166], v[167], v[168], v[169], v[170],
-                    v[171], v[178], v[179], v[180], v[181], v[182], v[184], v[185], v[186], v[187],
-                    v[191], v[193], v[194], v[199], v[200], v[202], v[210], v[211], v[212], v[213],
-                    v[214], v[215], v[216], v[217], v[227], v[228], v[229], v[230], v[231], v[232],
-                    v[233], v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241], v[242],
-                    v[243], v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252],
-                    v[253], v[259], v[260], v[261], v[267], v[270], v[272], v[273], v[275], v[276],
-                    v[278], v[279], v[281], v[282], v[284], v[285], v[287], v[289], v[297], v[298],
-                    v[299], v[300], v[301], v[302], v[303], v[304], v[312], v[314], v[315], v[316],
-                    v[317], v[318], v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326],
-                    v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336],
-                    v[342], v[343], v[344], v[345], v[351], v[354], v[356], v[357], v[359], v[360],
-                    v[362], v[363], v[365], v[366], v[368], v[369], v[371], v[373], v[381], v[382],
-                    v[383], v[384], v[385], v[386], v[387], v[388], v[398], v[399], v[400], v[401],
-                    v[402], v[403], v[404], v[405], v[406], v[407], v[408], v[409], v[410], v[411],
-                    v[412], v[413], v[414], v[415], v[416], v[417], v[418], v[419], v[420], v[421],
-                    v[422], v[423], v[424], v[430], v[431], v[432], v[438], v[441], v[443], v[444],
-                    v[446], v[447], v[449], v[450], v[452], v[453], v[455], v[456], v[458], v[460],
-                    v[468],
+                &mut v,
+                &[
+                    22, 23, 25, 26, 18, 28, 29, 30, 31, 32, 33, 34, 35, 36, 43, 47, 49, 50, 52, 54,
+                    60, 61, 63, 64, 66, 67, 68, 69, 70, 71, 72, 73, 74, 81, 85, 87, 88, 90, 92,
+                    100, 101, 102, 103, 104, 105, 107, 108, 109, 110, 111, 112, 113, 114, 115, 122,
+                    126, 128, 129, 134, 135, 137, 145, 146, 147, 148, 149, 150, 151, 153, 154, 156,
+                    157, 158, 159, 160, 161, 163, 164, 166, 167, 168, 169, 170, 171, 178, 179, 180,
+                    181, 182, 184, 185, 186, 187, 191, 193, 194, 199, 200, 202, 210, 211, 212, 213,
+                    214, 215, 216, 217, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238,
+                    239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 259,
+                    260, 261, 267, 270, 272, 273, 275, 276, 278, 279, 281, 282, 284, 285, 287, 289,
+                    297, 298, 299, 300, 301, 302, 303, 304, 312, 314, 315, 316, 317, 318, 319, 320,
+                    321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336,
+                    342, 343, 344, 345, 351, 354, 356, 357, 359, 360, 362, 363, 365, 366, 368, 369,
+                    371, 373, 381, 382, 383, 384, 385, 386, 387, 388, 398, 399, 400, 401, 402, 403,
+                    404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419,
+                    420, 421, 422, 423, 424, 430, 431, 432, 438, 441, 443, 444, 446, 447, 449, 450,
+                    452, 453, 455, 456, 458, 460, 468,
                 ],
             );
-            (
-                v[469],
-                s_u128[478],
-                s_u128[482],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[507],
-                v[508],
-                v[509],
-                v[510],
-                v[511],
-                v[512],
-                v[513],
-                v[514],
-                s_bool[522],
-                v[524],
-                v[530],
-                v[533],
-                v[536],
-                v[539],
-                v[543],
-                s_bool[546],
-                v[547],
-                s_bool[550],
-                v[551],
-                s_bool[552],
-                v[553],
-                s_bool[554],
-                v[555],
-                s_bool[556],
-                v[557],
-            ) = xh::h171(
+            xh::h171(
                 b,
                 st,
-                [
-                    v[469], v[470], v[471], v[472], v[473], v[488], v[489], v[18], v[490], v[491],
-                    v[492], v[493], v[494], v[495], v[496], v[497], v[498], v[499], v[500], v[501],
-                    v[502], v[503], v[504], v[505], v[506], v[507], v[508], v[509], v[510], v[511],
-                    v[512], v[513], v[514], v[515], v[516], v[517], v[518], v[524], v[525], v[528],
-                    v[530], v[468], v[531], v[533], v[534], v[536], v[537], v[539], v[540], v[542],
-                    v[543], v[545], v[547], v[551], v[460], v[553], v[373], v[555], v[289], v[557],
-                    v[202],
+                &mut v,
+                &[
+                    469, 470, 471, 472, 473, 488, 489, 18, 490, 491, 492, 493, 494, 495, 496, 497,
+                    498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513,
+                    514, 515, 516, 517, 518, 524, 525, 528, 530, 468, 531, 533, 534, 536, 537, 539,
+                    540, 542, 543, 545, 547, 551, 460, 553, 373, 555, 289, 557, 202,
                 ],
-                [
-                    s_bool[474],
-                    s_bool[476],
-                    s_bool[477],
-                    s_bool[485],
-                    s_bool[464],
-                    s_bool[520],
-                    s_bool[522],
-                    s_bool[523],
-                    s_bool[526],
-                    s_bool[529],
-                    s_bool[532],
-                    s_bool[535],
-                    s_bool[538],
-                    s_bool[541],
-                    s_bool[544],
-                    s_bool[546],
-                    s_bool[550],
-                    s_bool[377],
-                    s_bool[376],
-                    s_bool[552],
-                    s_bool[293],
-                    s_bool[292],
-                    s_bool[554],
-                    s_bool[206],
-                    s_bool[205],
-                    s_bool[556],
-                    s_bool[141],
-                    s_bool[140],
+                &mut s_bool,
+                &[
+                    474, 476, 477, 485, 464, 520, 522, 523, 526, 529, 532, 535, 538, 541, 544, 546,
+                    550, 377, 376, 552, 293, 292, 554, 206, 205, 556, 141, 140,
                 ],
-                [
-                    s_u128[467],
-                    s_u128[475],
-                    s_u128[478],
-                    s_u128[482],
-                    s_u128[483],
-                    s_u128[484],
-                    s_u128[486],
-                    s_u128[519],
-                    s_u128[521],
-                    s_u128[527],
-                ],
-                [
-                    s_i128[479],
-                    s_i128[480],
-                    s_i128[466],
-                    s_i128[481],
-                    s_i128[487],
-                ],
+                &mut s_u128,
+                &[467, 475, 478, 482, 483, 484, 486, 519, 521, 527],
+                &mut s_i128,
+                &[479, 480, 466, 481, 487],
             );
-            (
-                s_bool[558],
-                v[559],
-                s_bool[560],
-                v[561],
-                s_bool[562],
-                v[563],
-                v[564],
-                v[565],
-                v[566],
-                v[567],
-            ) = xh::h1099(
+            xh::h1099(
                 b,
                 st,
-                [
-                    s_bool[558],
-                    s_bool[96],
-                    s_bool[556],
-                    s_bool[95],
-                    s_bool[560],
-                    s_bool[57],
-                    s_bool[56],
-                    s_bool[562],
-                    s_bool[19],
-                ],
-                [
-                    v[559], v[137], v[557], v[561], v[92], v[563], v[54], v[564], v[565], v[12],
-                    v[566], v[567],
-                ],
-                [s_i128[11]],
+                &mut s_bool,
+                &[558, 96, 556, 95, 560, 57, 56, 562, 19],
+                &mut v,
+                &[559, 137, 557, 561, 92, 563, 54, 564, 565, 12, 566, 567],
+                &mut s_i128,
+                &[11],
             );
             if s_bool[562] {
                 st.store(b, v[567], v[563], None);
@@ -5455,551 +3568,74 @@ fn OpC1_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             s_u128[13] = st.byte(2);
             v[14] = st.gpr(b, (s_i128[12]) as u32, 16, true);
-            (
-                s_bool[15],
-                s_i128[16],
-                v[18],
-                v[21],
-                v[22],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                s_u128[36],
-                s_bool[37],
-                v[39],
-                v[46],
-                s_bool[47],
-                s_bool[49],
-                v[50],
-                s_bool[52],
-                s_bool[53],
-                s_i128[54],
-                v[56],
-                v[59],
-                v[60],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                s_u128[74],
-                s_bool[75],
-                v[77],
-                v[84],
-                s_bool[85],
-                s_bool[87],
-                v[88],
-                s_bool[91],
-                s_bool[92],
-                v[96],
-                v[97],
-                v[99],
-                v[100],
-                v[101],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                s_u128[115],
-                s_bool[116],
-                v[118],
-                s_bool[123],
-                s_bool[132],
-                v[133],
-                s_bool[136],
-                s_bool[137],
-                v[141],
-                v[142],
-                v[143],
-                v[145],
-                v[146],
-                v[149],
-                v[150],
-                v[152],
-                v[153],
-                v[155],
-                v[156],
-                v[159],
-                v[160],
-                v[162],
-                v[163],
-                v[174],
-                v[176],
-                v[177],
-                v[178],
-                v[183],
-                s_bool[188],
-                s_bool[197],
-                v[198],
-                s_bool[201],
-                s_bool[202],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[268],
-                v[271],
-                v[274],
-                v[277],
-                v[281],
-                s_bool[282],
-                s_bool[284],
-                v[285],
-                s_bool[288],
-                s_bool[289],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[308],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[352],
-                v[355],
-                v[358],
-                v[361],
-                v[365],
-                s_bool[366],
-                s_bool[368],
-                v[369],
-                s_bool[372],
-                s_bool[373],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[439],
-                v[442],
-                v[445],
-                v[448],
-                v[452],
-                s_bool[453],
-                s_bool[455],
-                v[456],
-                s_bool[460],
-                s_i128[462],
-                s_u128[463],
-                v[464],
-            ) = xh::h7(
+            xh::h7(
                 b,
                 st,
-                [
-                    s_bool[15],
-                    s_bool[35],
-                    s_bool[37],
-                    s_bool[38],
-                    s_bool[41],
-                    s_bool[44],
-                    s_bool[47],
-                    s_bool[49],
-                    s_bool[51],
-                    s_bool[52],
-                    s_bool[53],
-                    s_bool[73],
-                    s_bool[75],
-                    s_bool[76],
-                    s_bool[79],
-                    s_bool[82],
-                    s_bool[85],
-                    s_bool[87],
-                    s_bool[89],
-                    s_bool[90],
-                    s_bool[91],
-                    s_bool[92],
-                    s_bool[114],
-                    s_bool[116],
-                    s_bool[117],
-                    s_bool[120],
-                    s_bool[123],
-                    s_bool[127],
-                    s_bool[129],
-                    s_bool[132],
-                    s_bool[134],
-                    s_bool[135],
-                    s_bool[136],
-                    s_bool[137],
-                    s_bool[170],
-                    s_bool[172],
-                    s_bool[173],
-                    s_bool[185],
-                    s_bool[188],
-                    s_bool[192],
-                    s_bool[194],
-                    s_bool[197],
-                    s_bool[199],
-                    s_bool[200],
-                    s_bool[201],
-                    s_bool[202],
-                    s_bool[214],
-                    s_bool[216],
-                    s_bool[217],
-                    s_bool[251],
-                    s_bool[253],
-                    s_bool[254],
-                    s_bool[261],
-                    s_bool[262],
-                    s_bool[264],
-                    s_bool[267],
-                    s_bool[270],
-                    s_bool[273],
-                    s_bool[276],
-                    s_bool[279],
-                    s_bool[282],
-                    s_bool[284],
-                    s_bool[286],
-                    s_bool[287],
-                    s_bool[288],
-                    s_bool[289],
-                    s_bool[301],
-                    s_bool[303],
-                    s_bool[304],
-                    s_bool[334],
-                    s_bool[336],
-                    s_bool[337],
-                    s_bool[345],
-                    s_bool[346],
-                    s_bool[348],
-                    s_bool[351],
-                    s_bool[354],
-                    s_bool[357],
-                    s_bool[360],
-                    s_bool[363],
-                    s_bool[366],
-                    s_bool[368],
-                    s_bool[370],
-                    s_bool[371],
-                    s_bool[372],
-                    s_bool[373],
-                    s_bool[385],
-                    s_bool[387],
-                    s_bool[388],
-                    s_bool[422],
-                    s_bool[424],
-                    s_bool[425],
-                    s_bool[432],
-                    s_bool[433],
-                    s_bool[435],
-                    s_bool[438],
-                    s_bool[441],
-                    s_bool[444],
-                    s_bool[447],
-                    s_bool[450],
-                    s_bool[453],
-                    s_bool[455],
-                    s_bool[457],
-                    s_bool[458],
-                    s_bool[459],
-                    s_bool[460],
+                &mut s_bool,
+                &[
+                    15, 35, 37, 38, 41, 44, 47, 49, 51, 52, 53, 73, 75, 76, 79, 82, 85, 87, 89, 90,
+                    91, 92, 114, 116, 117, 120, 123, 127, 129, 132, 134, 135, 136, 137, 170, 172,
+                    173, 185, 188, 192, 194, 197, 199, 200, 201, 202, 214, 216, 217, 251, 253, 254,
+                    261, 262, 264, 267, 270, 273, 276, 279, 282, 284, 286, 287, 288, 289, 301, 303,
+                    304, 334, 336, 337, 345, 346, 348, 351, 354, 357, 360, 363, 366, 368, 370, 371,
+                    372, 373, 385, 387, 388, 422, 424, 425, 432, 433, 435, 438, 441, 444, 447, 450,
+                    453, 455, 457, 458, 459, 460,
                 ],
-                [
-                    s_i128[10],
-                    s_i128[16],
-                    s_i128[17],
-                    s_i128[20],
-                    s_i128[23],
-                    s_i128[54],
-                    s_i128[55],
-                    s_i128[58],
-                    s_i128[61],
-                    s_i128[93],
-                    s_i128[94],
-                    s_i128[95],
-                    s_i128[102],
-                    s_i128[138],
-                    s_i128[139],
-                    s_i128[140],
-                    s_i128[148],
-                    s_i128[151],
-                    s_i128[158],
-                    s_i128[161],
-                    s_i128[179],
-                    s_i128[203],
-                    s_i128[204],
-                    s_i128[219],
-                    s_i128[220],
-                    s_i128[221],
-                    s_i128[222],
-                    s_i128[290],
-                    s_i128[291],
-                    s_i128[306],
-                    s_i128[307],
-                    s_i128[309],
-                    s_i128[374],
-                    s_i128[375],
-                    s_i128[390],
-                    s_i128[391],
-                    s_i128[392],
-                    s_i128[393],
-                    s_i128[461],
-                    s_i128[462],
+                &mut s_i128,
+                &[
+                    10, 16, 17, 20, 23, 54, 55, 58, 61, 93, 94, 95, 102, 138, 139, 140, 148, 151,
+                    158, 161, 179, 203, 204, 219, 220, 221, 222, 290, 291, 306, 307, 309, 374, 375,
+                    390, 391, 392, 393, 461, 462,
                 ],
-                [
-                    s_u128[13],
-                    s_u128[33],
-                    s_u128[34],
-                    s_u128[36],
-                    s_u128[40],
-                    s_u128[42],
-                    s_u128[71],
-                    s_u128[72],
-                    s_u128[74],
-                    s_u128[78],
-                    s_u128[80],
-                    s_u128[112],
-                    s_u128[113],
-                    s_u128[115],
-                    s_u128[119],
-                    s_u128[121],
-                    s_u128[126],
-                    s_u128[128],
-                    s_u128[168],
-                    s_u128[169],
-                    s_u128[171],
-                    s_u128[184],
-                    s_u128[186],
-                    s_u128[191],
-                    s_u128[193],
-                    s_u128[205],
-                    s_u128[215],
-                    s_u128[218],
-                    s_u128[250],
-                    s_u128[252],
-                    s_u128[258],
-                    s_u128[259],
-                    s_u128[260],
-                    s_u128[265],
-                    s_u128[292],
-                    s_u128[302],
-                    s_u128[305],
-                    s_u128[333],
-                    s_u128[335],
-                    s_u128[342],
-                    s_u128[343],
-                    s_u128[344],
-                    s_u128[349],
-                    s_u128[376],
-                    s_u128[386],
-                    s_u128[389],
-                    s_u128[421],
-                    s_u128[423],
-                    s_u128[429],
-                    s_u128[430],
-                    s_u128[431],
-                    s_u128[436],
-                    s_u128[463],
+                &mut s_u128,
+                &[
+                    13, 33, 34, 36, 40, 42, 71, 72, 74, 78, 80, 112, 113, 115, 119, 121, 126, 128,
+                    168, 169, 171, 184, 186, 191, 193, 205, 215, 218, 250, 252, 258, 259, 260, 265,
+                    292, 302, 305, 333, 335, 342, 343, 344, 349, 376, 386, 389, 421, 423, 429, 430,
+                    431, 436, 463,
                 ],
-                [
-                    v[18], v[19], v[21], v[22], v[14], v[24], v[25], v[26], v[27], v[28], v[29],
-                    v[30], v[31], v[32], v[39], v[43], v[45], v[46], v[48], v[50], v[56], v[57],
-                    v[59], v[60], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
-                    v[77], v[81], v[83], v[84], v[86], v[88], v[96], v[97], v[98], v[99], v[100],
-                    v[101], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
-                    v[118], v[122], v[124], v[125], v[130], v[131], v[133], v[141], v[142], v[143],
-                    v[144], v[145], v[146], v[147], v[149], v[150], v[152], v[153], v[154], v[155],
-                    v[156], v[157], v[159], v[160], v[162], v[163], v[164], v[165], v[166], v[167],
-                    v[174], v[175], v[176], v[177], v[178], v[180], v[181], v[182], v[183], v[187],
-                    v[189], v[190], v[195], v[196], v[198], v[206], v[207], v[208], v[209], v[210],
-                    v[211], v[212], v[213], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
-                    v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
-                    v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
-                    v[255], v[256], v[257], v[263], v[266], v[268], v[269], v[271], v[272], v[274],
-                    v[275], v[277], v[278], v[280], v[281], v[283], v[285], v[293], v[294], v[295],
-                    v[296], v[297], v[298], v[299], v[300], v[308], v[310], v[311], v[312], v[313],
-                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
-                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[338],
-                    v[339], v[340], v[341], v[347], v[350], v[352], v[353], v[355], v[356], v[358],
-                    v[359], v[361], v[362], v[364], v[365], v[367], v[369], v[377], v[378], v[379],
-                    v[380], v[381], v[382], v[383], v[384], v[394], v[395], v[396], v[397], v[398],
-                    v[399], v[400], v[401], v[402], v[403], v[404], v[405], v[406], v[407], v[408],
-                    v[409], v[410], v[411], v[412], v[413], v[414], v[415], v[416], v[417], v[418],
-                    v[419], v[420], v[426], v[427], v[428], v[434], v[437], v[439], v[440], v[442],
-                    v[443], v[445], v[446], v[448], v[449], v[451], v[452], v[454], v[456], v[464],
+                &mut v,
+                &[
+                    18, 19, 21, 22, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 39, 43, 45, 46, 48, 50,
+                    56, 57, 59, 60, 62, 63, 64, 65, 66, 67, 68, 69, 70, 77, 81, 83, 84, 86, 88, 96,
+                    97, 98, 99, 100, 101, 103, 104, 105, 106, 107, 108, 109, 110, 111, 118, 122,
+                    124, 125, 130, 131, 133, 141, 142, 143, 144, 145, 146, 147, 149, 150, 152, 153,
+                    154, 155, 156, 157, 159, 160, 162, 163, 164, 165, 166, 167, 174, 175, 176, 177,
+                    178, 180, 181, 182, 183, 187, 189, 190, 195, 196, 198, 206, 207, 208, 209, 210,
+                    211, 212, 213, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 255, 256,
+                    257, 263, 266, 268, 269, 271, 272, 274, 275, 277, 278, 280, 281, 283, 285, 293,
+                    294, 295, 296, 297, 298, 299, 300, 308, 310, 311, 312, 313, 314, 315, 316, 317,
+                    318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 338,
+                    339, 340, 341, 347, 350, 352, 353, 355, 356, 358, 359, 361, 362, 364, 365, 367,
+                    369, 377, 378, 379, 380, 381, 382, 383, 384, 394, 395, 396, 397, 398, 399, 400,
+                    401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416,
+                    417, 418, 419, 420, 426, 427, 428, 434, 437, 439, 440, 442, 443, 445, 446, 448,
+                    449, 451, 452, 454, 456, 464,
                 ],
             );
-            (
-                v[465],
-                s_u128[474],
-                s_u128[478],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[507],
-                v[508],
-                v[509],
-                v[510],
-                s_bool[518],
-                v[520],
-                v[526],
-                v[529],
-                v[532],
-                v[535],
-                v[539],
-                s_bool[542],
-                v[543],
-                s_bool[546],
-                v[547],
-                s_bool[548],
-                v[549],
-                s_bool[550],
-                v[551],
-                s_bool[552],
-                v[553],
-            ) = xh::h171(
+            xh::h171(
                 b,
                 st,
-                [
-                    v[465], v[466], v[467], v[468], v[469], v[484], v[485], v[14], v[486], v[487],
-                    v[488], v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497],
-                    v[498], v[499], v[500], v[501], v[502], v[503], v[504], v[505], v[506], v[507],
-                    v[508], v[509], v[510], v[511], v[512], v[513], v[514], v[520], v[521], v[524],
-                    v[526], v[464], v[527], v[529], v[530], v[532], v[533], v[535], v[536], v[538],
-                    v[539], v[541], v[543], v[547], v[456], v[549], v[369], v[551], v[285], v[553],
-                    v[198],
+                &mut v,
+                &[
+                    465, 466, 467, 468, 469, 484, 485, 14, 486, 487, 488, 489, 490, 491, 492, 493,
+                    494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509,
+                    510, 511, 512, 513, 514, 520, 521, 524, 526, 464, 527, 529, 530, 532, 533, 535,
+                    536, 538, 539, 541, 543, 547, 456, 549, 369, 551, 285, 553, 198,
                 ],
-                [
-                    s_bool[470],
-                    s_bool[472],
-                    s_bool[473],
-                    s_bool[481],
-                    s_bool[460],
-                    s_bool[516],
-                    s_bool[518],
-                    s_bool[519],
-                    s_bool[522],
-                    s_bool[525],
-                    s_bool[528],
-                    s_bool[531],
-                    s_bool[534],
-                    s_bool[537],
-                    s_bool[540],
-                    s_bool[542],
-                    s_bool[546],
-                    s_bool[373],
-                    s_bool[372],
-                    s_bool[548],
-                    s_bool[289],
-                    s_bool[288],
-                    s_bool[550],
-                    s_bool[202],
-                    s_bool[201],
-                    s_bool[552],
-                    s_bool[137],
-                    s_bool[136],
+                &mut s_bool,
+                &[
+                    470, 472, 473, 481, 460, 516, 518, 519, 522, 525, 528, 531, 534, 537, 540, 542,
+                    546, 373, 372, 548, 289, 288, 550, 202, 201, 552, 137, 136,
                 ],
-                [
-                    s_u128[463],
-                    s_u128[471],
-                    s_u128[474],
-                    s_u128[478],
-                    s_u128[479],
-                    s_u128[480],
-                    s_u128[482],
-                    s_u128[515],
-                    s_u128[517],
-                    s_u128[523],
-                ],
-                [
-                    s_i128[475],
-                    s_i128[476],
-                    s_i128[462],
-                    s_i128[477],
-                    s_i128[483],
-                ],
+                &mut s_u128,
+                &[463, 471, 474, 478, 479, 480, 482, 515, 517, 523],
+                &mut s_i128,
+                &[475, 476, 462, 477, 483],
             );
             s_bool[554] = s_bool[92] || s_bool[552];
             v[555] = if s_bool[91] { v[133] } else { v[553] };
@@ -6033,8 +3669,7 @@ pub fn OpC3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (v[8], v[9], v[10], v[11], v[12], v[13], v[14]) =
-                xh::h1411(b, st, [v[8], v[9], v[10], v[11], v[12], v[13], v[14]]);
+            xh::h1411(b, st, &mut v, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.zext(v[12], Width::new(64));
             st.branch(b, Target::Dynamic(v[15]), None);
             Ok(())
@@ -6044,7 +3679,7 @@ pub fn OpC3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (v[12],) = xh::h1412(b, st, [v[8], v[9], v[10], v[11], v[12], v[13], v[14]]);
+            xh::h1412(b, st, &mut v, &[8, 9, 10, 11, 12, 13, 14]);
             v[15] = b.zext(v[12], Width::new(64));
             st.branch(b, Target::Dynamic(v[15]), None);
             Ok(())
@@ -6072,13 +3707,16 @@ pub fn OpC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[9], s_u128[10], s_i128[11], s_i128[12], v[13]) = xh::h1532(
+            xh::h1532(
                 b,
                 st,
                 w,
-                [s_u128[9], s_u128[10]],
-                [s_i128[11], s_i128[12]],
-                [v[13]],
+                &mut s_u128,
+                &[9, 10],
+                &mut s_i128,
+                &[11, 12],
+                &mut v,
+                &[13],
             );
             s_bool[14] = s_i128[11] != (0i128);
             if s_bool[14] {
@@ -6098,13 +3736,7 @@ pub fn OpC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[9], s_u128[10], s_i128[11], s_u128[12], s_i128[13]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[9], s_u128[10], s_u128[12]],
-                [s_i128[11], s_i128[13]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[9, 10, 12], &mut s_i128, &[11, 13]);
             s_bool[14] = s_i128[11] != (0i128);
             if s_bool[14] {
                 return Err(LiftError::Undefined(ENC));
@@ -6137,13 +3769,16 @@ pub fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12]) = xh::h1532(
+            xh::h1532(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9]],
-                [s_i128[10], s_i128[11]],
-                [v[12]],
+                &mut s_u128,
+                &[8, 9],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12],
             );
             s_bool[13] = s_i128[10] != (0i128);
             if s_bool[13] {
@@ -6169,13 +3804,7 @@ pub fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             s_bool[13] = s_i128[10] != (0i128);
             if s_bool[13] {
                 return Err(LiftError::Undefined(ENC));
@@ -6196,13 +3825,16 @@ pub fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12]) = xh::h1532(
+            xh::h1532(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9]],
-                [s_i128[10], s_i128[11]],
-                [v[12]],
+                &mut s_u128,
+                &[8, 9],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12],
             );
             s_bool[13] = s_i128[10] != (0i128);
             if s_bool[13] {
@@ -6224,13 +3856,7 @@ pub fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             s_bool[13] = s_i128[10] != (0i128);
             if s_bool[13] {
                 return Err(LiftError::Undefined(ENC));
@@ -6265,8 +3891,7 @@ pub fn OpC9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             v[8] = st.gpr(b, 5, 32, false);
             st.set_gpr(b, 4, v[8], false, None);
-            (v[9], v[10], v[11], v[12], v[13], v[14], v[15]) =
-                xh::h1411(b, st, [v[9], v[10], v[11], v[12], v[13], v[14], v[15]]);
+            xh::h1411(b, st, &mut v, &[9, 10, 11, 12, 13, 14, 15]);
             st.set_gpr(b, 5, v[13], false, None);
             Ok(())
         }
@@ -6277,7 +3902,7 @@ pub fn OpC9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             v[8] = st.gpr(b, 5, 32, false);
             st.set_gpr(b, 4, v[8], false, None);
-            (v[13],) = xh::h1412(b, st, [v[9], v[10], v[11], v[12], v[13], v[14], v[15]]);
+            xh::h1412(b, st, &mut v, &[9, 10, 11, 12, 13, 14, 15]);
             st.set_gpr(b, 5, v[13], false, None);
             Ok(())
         }
@@ -6339,280 +3964,69 @@ pub fn OpD0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[9], s_u128[10], s_i128[11], s_i128[12], v[13], v[14], v[15], v[16], v[17],
-            ) = xh::h1137(
+            xh::h1137(
                 b,
                 st,
                 w,
-                [s_u128[9], s_u128[10]],
-                [s_i128[11], s_i128[12]],
-                [v[13], v[14], v[15], v[16], v[17]],
+                &mut s_u128,
+                &[9, 10],
+                &mut s_i128,
+                &[11, 12],
+                &mut v,
+                &[13, 14, 15, 16, 17],
             );
             v[18] = st.load(b, v[17], 8, None);
-            (
-                s_bool[19],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[28],
-                v[29],
-                v[30],
-                s_bool[36],
-                s_bool[37],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[46],
-                v[47],
-                v[48],
-                s_bool[55],
-                s_bool[56],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[67],
-                v[68],
-                v[69],
-                v[74],
-                s_bool[77],
-                s_bool[78],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[112],
-                s_bool[115],
-                s_bool[116],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[129],
-                v[130],
-                v[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[144],
-                v[145],
-                v[148],
-                v[149],
-                v[151],
-                v[152],
-                s_bool[159],
-                s_bool[160],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[188],
-                v[189],
-                v[190],
-                v[192],
-                v[193],
-                s_bool[199],
-                s_bool[200],
-                s_bool[201],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[229],
-                v[230],
-                v[233],
-                v[234],
-                v[236],
-                v[237],
-            ) = xh::h72(
+            xh::h72(
                 b,
                 st,
-                [
-                    s_bool[19],
-                    s_bool[35],
-                    s_bool[36],
-                    s_bool[37],
-                    s_bool[53],
-                    s_bool[54],
-                    s_bool[55],
-                    s_bool[56],
-                    s_bool[75],
-                    s_bool[76],
-                    s_bool[77],
-                    s_bool[78],
-                    s_bool[113],
-                    s_bool[114],
-                    s_bool[115],
-                    s_bool[116],
-                    s_bool[157],
-                    s_bool[158],
-                    s_bool[159],
-                    s_bool[160],
-                    s_bool[198],
-                    s_bool[199],
-                    s_bool[200],
-                    s_bool[201],
+                &mut s_bool,
+                &[
+                    19, 35, 36, 37, 53, 54, 55, 56, 75, 76, 77, 78, 113, 114, 115, 116, 157, 158,
+                    159, 160, 198, 199, 200, 201,
                 ],
-                [s_i128[11]],
-                [
-                    v[22], v[23], v[18], v[24], v[25], v[26], v[27], v[28], v[29], v[30], v[32],
-                    v[33], v[34], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48],
-                    v[50], v[51], v[52], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66],
-                    v[67], v[68], v[69], v[71], v[72], v[73], v[74], v[81], v[82], v[83], v[101],
-                    v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
-                    v[112], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131],
-                    v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141],
-                    v[142], v[143], v[144], v[145], v[146], v[148], v[149], v[151], v[152], v[153],
-                    v[154], v[155], v[156], v[167], v[168], v[169], v[170], v[171], v[172], v[173],
-                    v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183],
-                    v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[192], v[193], v[194],
-                    v[195], v[196], v[197], v[208], v[209], v[210], v[211], v[212], v[213], v[214],
-                    v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224],
-                    v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[233], v[234], v[236],
-                    v[237], v[238],
+                &mut s_i128,
+                &[11],
+                &mut v,
+                &[
+                    22, 23, 18, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 40, 41, 42, 43, 44, 45, 46,
+                    47, 48, 50, 51, 52, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 72, 73, 74,
+                    81, 82, 83, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 123,
+                    124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139,
+                    140, 141, 142, 143, 144, 145, 146, 148, 149, 151, 152, 153, 154, 155, 156, 167,
+                    168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183,
+                    184, 185, 186, 187, 188, 189, 190, 192, 193, 194, 195, 196, 197, 208, 209, 210,
+                    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226,
+                    227, 228, 229, 230, 231, 233, 234, 236, 237, 238,
                 ],
             );
-            (
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[285],
-                s_bool[288],
-                v[289],
-                s_bool[290],
-                v[291],
-                s_bool[292],
-                v[293],
-                s_bool[294],
-                v[295],
-                s_bool[296],
-                v[297],
-                s_bool[298],
-            ) = xh::h232(
+            xh::h232(
                 b,
                 st,
-                [
-                    v[239], v[240], v[241], v[252], v[18], v[253], v[254], v[255], v[256], v[257],
-                    v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267],
-                    v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277],
-                    v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[289], v[209],
-                    v[291], v[168], v[293], v[124], v[295], v[112], v[297], v[74],
+                &mut v,
+                &[
+                    239, 240, 241, 252, 18, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263,
+                    264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279,
+                    280, 281, 282, 283, 284, 285, 289, 209, 291, 168, 293, 124, 295, 112, 297, 74,
                 ],
-                [
-                    s_bool[201],
-                    s_bool[242],
-                    s_bool[200],
-                    s_bool[243],
-                    s_bool[199],
-                    s_bool[244],
-                    s_bool[245],
-                    s_bool[288],
-                    s_bool[290],
-                    s_bool[160],
-                    s_bool[159],
-                    s_bool[292],
-                    s_bool[116],
-                    s_bool[115],
-                    s_bool[294],
-                    s_bool[78],
-                    s_bool[77],
-                    s_bool[296],
-                    s_bool[56],
-                    s_bool[55],
-                    s_bool[298],
-                    s_bool[37],
+                &mut s_bool,
+                &[
+                    201, 242, 200, 243, 199, 244, 245, 288, 290, 160, 159, 292, 116, 115, 294, 78,
+                    77, 296, 56, 55, 298, 37,
                 ],
-                [s_i128[11]],
+                &mut s_i128,
+                &[11],
             );
             v[299] = if s_bool[36] { v[44] } else { v[297] };
             s_bool[300] = s_bool[19] || s_bool[298];
-            (v[301], v[302], v[303], v[304], v[305]) = xh::h1533(
+            xh::h1533(
                 b,
                 st,
-                [v[301], v[26], v[299], v[302], v[303], v[13], v[304], v[305]],
-                [s_bool[19], s_bool[300]],
-                [s_i128[12]],
+                &mut v,
+                &[301, 26, 299, 302, 303, 13, 304, 305],
+                &mut s_bool,
+                &[19, 300],
+                &mut s_i128,
+                &[12],
             );
             Ok(())
         }
@@ -6621,268 +4035,47 @@ pub fn OpD0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[9], s_u128[10], s_i128[11], s_u128[12], s_i128[13]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[9], s_u128[10], s_u128[12]],
-                [s_i128[11], s_i128[13]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[9, 10, 12], &mut s_i128, &[11, 13]);
             v[14] = st.gpr(b, (s_i128[13]) as u32, 8, true);
-            (
-                s_bool[15],
-                v[18],
-                v[19],
-                v[20],
-                v[21],
-                v[22],
-                v[24],
-                v[25],
-                v[26],
-                s_bool[32],
-                s_bool[33],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[42],
-                v[43],
-                v[44],
-                s_bool[51],
-                s_bool[52],
-                v[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[63],
-                v[64],
-                v[65],
-                v[70],
-                s_bool[73],
-                s_bool[74],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[108],
-                s_bool[111],
-                s_bool[112],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[129],
-                v[130],
-                v[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[140],
-                v[141],
-                v[144],
-                v[145],
-                v[147],
-                v[148],
-                s_bool[155],
-                s_bool[156],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[184],
-                v[185],
-                v[186],
-                v[188],
-                v[189],
-                s_bool[195],
-                s_bool[196],
-                s_bool[197],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[225],
-                v[226],
-                v[229],
-                v[230],
-                v[232],
-                v[233],
-            ) = xh::h72(
+            xh::h72(
                 b,
                 st,
-                [
-                    s_bool[15],
-                    s_bool[31],
-                    s_bool[32],
-                    s_bool[33],
-                    s_bool[49],
-                    s_bool[50],
-                    s_bool[51],
-                    s_bool[52],
-                    s_bool[71],
-                    s_bool[72],
-                    s_bool[73],
-                    s_bool[74],
-                    s_bool[109],
-                    s_bool[110],
-                    s_bool[111],
-                    s_bool[112],
-                    s_bool[153],
-                    s_bool[154],
-                    s_bool[155],
-                    s_bool[156],
-                    s_bool[194],
-                    s_bool[195],
-                    s_bool[196],
-                    s_bool[197],
+                &mut s_bool,
+                &[
+                    15, 31, 32, 33, 49, 50, 51, 52, 71, 72, 73, 74, 109, 110, 111, 112, 153, 154,
+                    155, 156, 194, 195, 196, 197,
                 ],
-                [s_i128[11]],
-                [
-                    v[18], v[19], v[14], v[20], v[21], v[22], v[23], v[24], v[25], v[26], v[28],
-                    v[29], v[30], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44],
-                    v[46], v[47], v[48], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62],
-                    v[63], v[64], v[65], v[67], v[68], v[69], v[70], v[77], v[78], v[79], v[97],
-                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
-                    v[108], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127],
-                    v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137],
-                    v[138], v[139], v[140], v[141], v[142], v[144], v[145], v[147], v[148], v[149],
-                    v[150], v[151], v[152], v[163], v[164], v[165], v[166], v[167], v[168], v[169],
-                    v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179],
-                    v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[188], v[189], v[190],
-                    v[191], v[192], v[193], v[204], v[205], v[206], v[207], v[208], v[209], v[210],
-                    v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219], v[220],
-                    v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[229], v[230], v[232],
-                    v[233], v[234],
+                &mut s_i128,
+                &[11],
+                &mut v,
+                &[
+                    18, 19, 14, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 36, 37, 38, 39, 40, 41, 42,
+                    43, 44, 46, 47, 48, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 67, 68, 69, 70,
+                    77, 78, 79, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 119, 120,
+                    121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136,
+                    137, 138, 139, 140, 141, 142, 144, 145, 147, 148, 149, 150, 151, 152, 163, 164,
+                    165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
+                    181, 182, 183, 184, 185, 186, 188, 189, 190, 191, 192, 193, 204, 205, 206, 207,
+                    208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
+                    224, 225, 226, 227, 229, 230, 232, 233, 234,
                 ],
             );
-            (
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[281],
-                s_bool[284],
-                v[285],
-                s_bool[286],
-                v[287],
-                s_bool[288],
-                v[289],
-                s_bool[290],
-                v[291],
-                s_bool[292],
-                v[293],
-                s_bool[294],
-            ) = xh::h232(
+            xh::h232(
                 b,
                 st,
-                [
-                    v[235], v[236], v[237], v[248], v[14], v[249], v[250], v[251], v[252], v[253],
-                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
-                    v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273],
-                    v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281], v[285], v[205],
-                    v[287], v[164], v[289], v[120], v[291], v[108], v[293], v[70],
+                &mut v,
+                &[
+                    235, 236, 237, 248, 14, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259,
+                    260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275,
+                    276, 277, 278, 279, 280, 281, 285, 205, 287, 164, 289, 120, 291, 108, 293, 70,
                 ],
-                [
-                    s_bool[197],
-                    s_bool[238],
-                    s_bool[196],
-                    s_bool[239],
-                    s_bool[195],
-                    s_bool[240],
-                    s_bool[241],
-                    s_bool[284],
-                    s_bool[286],
-                    s_bool[156],
-                    s_bool[155],
-                    s_bool[288],
-                    s_bool[112],
-                    s_bool[111],
-                    s_bool[290],
-                    s_bool[74],
-                    s_bool[73],
-                    s_bool[292],
-                    s_bool[52],
-                    s_bool[51],
-                    s_bool[294],
-                    s_bool[33],
+                &mut s_bool,
+                &[
+                    197, 238, 196, 239, 195, 240, 241, 284, 286, 156, 155, 288, 112, 111, 290, 74,
+                    73, 292, 52, 51, 294, 33,
                 ],
-                [s_i128[11]],
+                &mut s_i128,
+                &[11],
             );
             v[295] = if s_bool[32] { v[40] } else { v[293] };
             s_bool[296] = s_bool[15] || s_bool[294];
@@ -6902,16 +4095,6 @@ pub fn OpD0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
 pub fn OpD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    match word & 0x0001c000 {
-        0x00000000 | 0x00004000 | 0x00008000 | 0x0000c000 | 0x00010000 | 0x00014000
-        | 0x00018000 => OpD1_0(word, b, st),
-        0x0001c000 => OpD1_1(word, b, st),
-        _ => unreachable!(),
-    }
-}
-
-/// Part 0 of [`OpD1`].
-fn OpD1_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     let mut v = vec![relift_ir::Value(0); 309];
     let mut s_bool: Vec<bool> = vec![Default::default(); 304];
     let mut s_i128: Vec<i128> = vec![Default::default(); 13];
@@ -6925,349 +4108,67 @@ fn OpD1_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12], v[13], v[14], v[15], v[16],
-            ) = xh::h1137(
+            xh::h1137(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9]],
-                [s_i128[10], s_i128[11]],
-                [v[12], v[13], v[14], v[15], v[16]],
+                &mut s_u128,
+                &[8, 9],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12, 13, 14, 15, 16],
             );
             v[17] = st.load(b, v[16], 32, None);
-            (
-                s_bool[18],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[31],
-                v[32],
-                v[33],
-                s_bool[34],
-                s_bool[35],
-                s_bool[36],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[45],
-                v[46],
-                v[47],
-                v[49],
-                v[50],
-                v[51],
-                s_bool[52],
-                s_bool[53],
-                s_bool[54],
-                s_bool[55],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                s_bool[74],
-                s_bool[75],
-                s_bool[76],
-                s_bool[77],
-                v[80],
-                v[81],
-                v[82],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                s_bool[112],
-                s_bool[113],
-                s_bool[114],
-                s_bool[115],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[129],
-                v[130],
-                v[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[148],
-                v[149],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                s_bool[157],
-                s_bool[158],
-                s_bool[159],
-                s_bool[160],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[188],
-                v[189],
-                v[190],
-                v[191],
-                v[193],
-                v[194],
-                v[195],
-                v[196],
-                v[197],
-                v[198],
-                s_bool[199],
-                s_bool[200],
-                s_bool[201],
-                s_bool[202],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[235],
-                v[236],
-                v[238],
-                v[239],
-            ) = xh::h73(
+            xh::h73(
                 b,
                 st,
-                [
-                    s_bool[18],
-                    s_bool[34],
-                    s_bool[35],
-                    s_bool[36],
-                    s_bool[52],
-                    s_bool[53],
-                    s_bool[54],
-                    s_bool[55],
-                    s_bool[74],
-                    s_bool[75],
-                    s_bool[76],
-                    s_bool[77],
-                    s_bool[112],
-                    s_bool[113],
-                    s_bool[114],
-                    s_bool[115],
-                    s_bool[157],
-                    s_bool[158],
-                    s_bool[159],
-                    s_bool[160],
-                    s_bool[199],
-                    s_bool[200],
-                    s_bool[201],
-                    s_bool[202],
+                &mut s_bool,
+                &[
+                    18, 34, 35, 36, 52, 53, 54, 55, 74, 75, 76, 77, 112, 113, 114, 115, 157, 158,
+                    159, 160, 199, 200, 201, 202,
                 ],
-                [s_i128[10]],
-                [
-                    v[21], v[22], v[17], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[31],
-                    v[32], v[33], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
-                    v[49], v[50], v[51], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
-                    v[66], v[67], v[68], v[70], v[71], v[72], v[73], v[80], v[81], v[82], v[100],
-                    v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110],
-                    v[111], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130],
-                    v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140],
-                    v[141], v[142], v[143], v[144], v[145], v[146], v[148], v[149], v[151], v[152],
-                    v[153], v[154], v[155], v[156], v[167], v[168], v[169], v[170], v[171], v[172],
-                    v[173], v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182],
-                    v[183], v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[193],
-                    v[194], v[195], v[196], v[197], v[198], v[209], v[210], v[211], v[212], v[213],
-                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
-                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
-                    v[235], v[236], v[238], v[239],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    21, 22, 17, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 39, 40, 41, 42, 43, 44, 45,
+                    46, 47, 49, 50, 51, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73,
+                    80, 81, 82, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 122,
+                    123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138,
+                    139, 140, 141, 142, 143, 144, 145, 146, 148, 149, 151, 152, 153, 154, 155, 156,
+                    167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+                    183, 184, 185, 186, 187, 188, 189, 190, 191, 193, 194, 195, 196, 197, 198, 209,
+                    210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225,
+                    226, 227, 228, 229, 230, 231, 232, 233, 235, 236, 238, 239,
                 ],
             );
-            (
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                s_bool[244],
-                s_bool[245],
-                s_bool[246],
-                s_bool[247],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                s_bool[291],
-                v[292],
-                s_bool[293],
-                v[294],
-                s_bool[295],
-                v[296],
-                s_bool[297],
-            ) = xh::h233(
+            xh::h233(
                 b,
                 st,
-                [
-                    s_bool[202],
-                    s_bool[244],
-                    s_bool[201],
-                    s_bool[245],
-                    s_bool[200],
-                    s_bool[246],
-                    s_bool[247],
-                    s_bool[291],
-                    s_bool[293],
-                    s_bool[160],
-                    s_bool[159],
-                    s_bool[295],
-                    s_bool[115],
-                    s_bool[114],
-                    s_bool[297],
-                    s_bool[77],
+                &mut s_bool,
+                &[
+                    202, 244, 201, 245, 200, 246, 247, 291, 293, 160, 159, 295, 115, 114, 297, 77,
                 ],
-                [
-                    v[239], v[240], v[241], v[242], v[243], v[254], v[17], v[255], v[256], v[257],
-                    v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267],
-                    v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277],
-                    v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287],
-                    v[288], v[292], v[210], v[294], v[168], v[296], v[123],
+                &mut v,
+                &[
+                    239, 240, 241, 242, 243, 254, 17, 255, 256, 257, 258, 259, 260, 261, 262, 263,
+                    264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279,
+                    280, 281, 282, 283, 284, 285, 286, 287, 288, 292, 210, 294, 168, 296, 123,
                 ],
-                [s_i128[10]],
+                &mut s_i128,
+                &[10],
             );
             v[298] = if s_bool[76] { v[111] } else { v[296] };
-            (
-                s_bool[299],
-                v[300],
-                s_bool[301],
-                v[302],
-                s_bool[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-            ) = xh::h1099(
+            xh::h1099(
                 b,
                 st,
-                [
-                    s_bool[299],
-                    s_bool[55],
-                    s_bool[297],
-                    s_bool[54],
-                    s_bool[301],
-                    s_bool[36],
-                    s_bool[35],
-                    s_bool[303],
-                    s_bool[18],
-                ],
-                [
-                    v[300], v[73], v[298], v[302], v[43], v[304], v[25], v[305], v[306], v[12],
-                    v[307], v[308],
-                ],
-                [s_i128[11]],
+                &mut s_bool,
+                &[299, 55, 297, 54, 301, 36, 35, 303, 18],
+                &mut v,
+                &[300, 73, 298, 302, 43, 304, 25, 305, 306, 12, 307, 308],
+                &mut s_i128,
+                &[11],
             );
             if s_bool[303] {
                 st.store(b, v[308], v[304], None);
@@ -7279,342 +4180,56 @@ fn OpD1_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             v[13] = st.gpr(b, (s_i128[12]) as u32, 32, true);
-            (
-                s_bool[14],
-                v[17],
-                v[18],
-                v[19],
-                v[20],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[27],
-                v[28],
-                v[29],
-                s_bool[30],
-                s_bool[31],
-                s_bool[32],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[45],
-                v[46],
-                v[47],
-                s_bool[48],
-                s_bool[49],
-                s_bool[50],
-                s_bool[51],
-                v[54],
-                v[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                s_bool[70],
-                s_bool[71],
-                s_bool[72],
-                s_bool[73],
-                v[76],
-                v[77],
-                v[78],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                s_bool[108],
-                s_bool[109],
-                s_bool[110],
-                s_bool[111],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[129],
-                v[130],
-                v[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[144],
-                v[145],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                s_bool[153],
-                s_bool[154],
-                s_bool[155],
-                s_bool[156],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[189],
-                v[190],
-                v[191],
-                v[192],
-                v[193],
-                v[194],
-                s_bool[195],
-                s_bool[196],
-                s_bool[197],
-                s_bool[198],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[231],
-                v[232],
-                v[234],
-                v[235],
-            ) = xh::h73(
+            xh::h73(
                 b,
                 st,
-                [
-                    s_bool[14],
-                    s_bool[30],
-                    s_bool[31],
-                    s_bool[32],
-                    s_bool[48],
-                    s_bool[49],
-                    s_bool[50],
-                    s_bool[51],
-                    s_bool[70],
-                    s_bool[71],
-                    s_bool[72],
-                    s_bool[73],
-                    s_bool[108],
-                    s_bool[109],
-                    s_bool[110],
-                    s_bool[111],
-                    s_bool[153],
-                    s_bool[154],
-                    s_bool[155],
-                    s_bool[156],
-                    s_bool[195],
-                    s_bool[196],
-                    s_bool[197],
-                    s_bool[198],
+                &mut s_bool,
+                &[
+                    14, 30, 31, 32, 48, 49, 50, 51, 70, 71, 72, 73, 108, 109, 110, 111, 153, 154,
+                    155, 156, 195, 196, 197, 198,
                 ],
-                [s_i128[10]],
-                [
-                    v[17], v[18], v[13], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[27],
-                    v[28], v[29], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
-                    v[45], v[46], v[47], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-                    v[62], v[63], v[64], v[66], v[67], v[68], v[69], v[76], v[77], v[78], v[96],
-                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
-                    v[107], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
-                    v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
-                    v[137], v[138], v[139], v[140], v[141], v[142], v[144], v[145], v[147], v[148],
-                    v[149], v[150], v[151], v[152], v[163], v[164], v[165], v[166], v[167], v[168],
-                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
-                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[189],
-                    v[190], v[191], v[192], v[193], v[194], v[205], v[206], v[207], v[208], v[209],
-                    v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
-                    v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
-                    v[231], v[232], v[234], v[235],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    17, 18, 13, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 35, 36, 37, 38, 39, 40, 41,
+                    42, 43, 45, 46, 47, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 66, 67, 68, 69,
+                    76, 77, 78, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 118, 119,
+                    120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135,
+                    136, 137, 138, 139, 140, 141, 142, 144, 145, 147, 148, 149, 150, 151, 152, 163,
+                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179,
+                    180, 181, 182, 183, 184, 185, 186, 187, 189, 190, 191, 192, 193, 194, 205, 206,
+                    207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222,
+                    223, 224, 225, 226, 227, 228, 229, 231, 232, 234, 235,
                 ],
             );
-            (
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                s_bool[240],
-                s_bool[241],
-                s_bool[242],
-                s_bool[243],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                s_bool[287],
-                v[288],
-                s_bool[289],
-                v[290],
-                s_bool[291],
-                v[292],
-                s_bool[293],
-            ) = xh::h233(
+            xh::h233(
                 b,
                 st,
-                [
-                    s_bool[198],
-                    s_bool[240],
-                    s_bool[197],
-                    s_bool[241],
-                    s_bool[196],
-                    s_bool[242],
-                    s_bool[243],
-                    s_bool[287],
-                    s_bool[289],
-                    s_bool[156],
-                    s_bool[155],
-                    s_bool[291],
-                    s_bool[111],
-                    s_bool[110],
-                    s_bool[293],
-                    s_bool[73],
+                &mut s_bool,
+                &[
+                    198, 240, 197, 241, 196, 242, 243, 287, 289, 156, 155, 291, 111, 110, 293, 73,
                 ],
-                [
-                    v[235], v[236], v[237], v[238], v[239], v[250], v[13], v[251], v[252], v[253],
-                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
-                    v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273],
-                    v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281], v[282], v[283],
-                    v[284], v[288], v[206], v[290], v[164], v[292], v[119],
+                &mut v,
+                &[
+                    235, 236, 237, 238, 239, 250, 13, 251, 252, 253, 254, 255, 256, 257, 258, 259,
+                    260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275,
+                    276, 277, 278, 279, 280, 281, 282, 283, 284, 288, 206, 290, 164, 292, 119,
                 ],
-                [s_i128[10]],
+                &mut s_i128,
+                &[10],
             );
-            (
-                v[294],
-                s_bool[295],
-                v[296],
-                s_bool[297],
-                v[298],
-                s_bool[299],
-                v[300],
-            ) = xh::h1413(
+            xh::h1413(
                 b,
                 st,
-                [
-                    v[294], v[107], v[292], v[296], v[69], v[298], v[39], v[300], v[21],
-                ],
-                [
-                    s_bool[72],
-                    s_bool[295],
-                    s_bool[51],
-                    s_bool[293],
-                    s_bool[50],
-                    s_bool[297],
-                    s_bool[32],
-                    s_bool[31],
-                    s_bool[299],
-                    s_bool[14],
-                ],
-                [s_i128[12]],
+                &mut v,
+                &[294, 107, 292, 296, 69, 298, 39, 300, 21],
+                &mut s_bool,
+                &[72, 295, 51, 293, 50, 297, 32, 31, 299, 14],
+                &mut s_i128,
+                &[12],
             );
             Ok(())
         }
@@ -7623,606 +4238,128 @@ fn OpD1_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12], v[13], v[14], v[15], v[16],
-            ) = xh::h1137(
+            xh::h1137(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9]],
-                [s_i128[10], s_i128[11]],
-                [v[12], v[13], v[14], v[15], v[16]],
+                &mut s_u128,
+                &[8, 9],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12, 13, 14, 15, 16],
             );
             v[17] = st.load(b, v[16], 16, None);
-            (
-                s_bool[18],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[27],
-                v[28],
-                v[29],
-                s_bool[35],
-                s_bool[36],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[45],
-                v[46],
-                v[47],
-                s_bool[54],
-                s_bool[55],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[66],
-                v[67],
-                v[68],
-                v[73],
-                s_bool[76],
-                s_bool[77],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[111],
-                s_bool[114],
-                s_bool[115],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[129],
-                v[130],
-                v[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[144],
-                v[145],
-                v[148],
-                v[149],
-                v[151],
-                v[152],
-                s_bool[159],
-                s_bool[160],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[189],
-                v[190],
-                v[191],
-                v[193],
-                v[194],
-                s_bool[200],
-                s_bool[201],
-                s_bool[202],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[231],
-                v[232],
-                v[235],
-                v[236],
-                v[238],
-                v[239],
-            ) = xh::h74(
+            xh::h74(
                 b,
                 st,
-                [
-                    s_bool[18],
-                    s_bool[34],
-                    s_bool[35],
-                    s_bool[36],
-                    s_bool[52],
-                    s_bool[53],
-                    s_bool[54],
-                    s_bool[55],
-                    s_bool[74],
-                    s_bool[75],
-                    s_bool[76],
-                    s_bool[77],
-                    s_bool[112],
-                    s_bool[113],
-                    s_bool[114],
-                    s_bool[115],
-                    s_bool[157],
-                    s_bool[158],
-                    s_bool[159],
-                    s_bool[160],
-                    s_bool[199],
-                    s_bool[200],
-                    s_bool[201],
-                    s_bool[202],
+                &mut s_bool,
+                &[
+                    18, 34, 35, 36, 52, 53, 54, 55, 74, 75, 76, 77, 112, 113, 114, 115, 157, 158,
+                    159, 160, 199, 200, 201, 202,
                 ],
-                [s_i128[10]],
-                [
-                    v[21], v[22], v[17], v[23], v[24], v[25], v[26], v[27], v[28], v[29], v[31],
-                    v[32], v[33], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
-                    v[49], v[50], v[51], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
-                    v[66], v[67], v[68], v[70], v[71], v[72], v[73], v[80], v[81], v[82], v[100],
-                    v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110],
-                    v[111], v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130],
-                    v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140],
-                    v[141], v[142], v[143], v[144], v[145], v[146], v[148], v[149], v[151], v[152],
-                    v[153], v[154], v[155], v[156], v[167], v[168], v[169], v[170], v[171], v[172],
-                    v[173], v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182],
-                    v[183], v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[193],
-                    v[194], v[195], v[196], v[197], v[198], v[209], v[210], v[211], v[212], v[213],
-                    v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223],
-                    v[224], v[225], v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233],
-                    v[235], v[236], v[238], v[239],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    21, 22, 17, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 39, 40, 41, 42, 43, 44, 45,
+                    46, 47, 49, 50, 51, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73,
+                    80, 81, 82, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 122,
+                    123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138,
+                    139, 140, 141, 142, 143, 144, 145, 146, 148, 149, 151, 152, 153, 154, 155, 156,
+                    167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+                    183, 184, 185, 186, 187, 188, 189, 190, 191, 193, 194, 195, 196, 197, 198, 209,
+                    210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225,
+                    226, 227, 228, 229, 230, 231, 232, 233, 235, 236, 238, 239,
                 ],
             );
-            (
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[288],
-                s_bool[291],
-                v[292],
-                s_bool[293],
-                v[294],
-                s_bool[295],
-                v[296],
-                s_bool[297],
-            ) = xh::h234(
+            xh::h234(
                 b,
                 st,
-                [
-                    s_bool[202],
-                    s_bool[244],
-                    s_bool[201],
-                    s_bool[245],
-                    s_bool[200],
-                    s_bool[246],
-                    s_bool[247],
-                    s_bool[291],
-                    s_bool[293],
-                    s_bool[160],
-                    s_bool[159],
-                    s_bool[295],
-                    s_bool[115],
-                    s_bool[114],
-                    s_bool[297],
-                    s_bool[77],
+                &mut s_bool,
+                &[
+                    202, 244, 201, 245, 200, 246, 247, 291, 293, 160, 159, 295, 115, 114, 297, 77,
                 ],
-                [
-                    v[239], v[240], v[241], v[242], v[243], v[254], v[17], v[255], v[256], v[257],
-                    v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267],
-                    v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276], v[277],
-                    v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287],
-                    v[288], v[292], v[210], v[294], v[168], v[296], v[123],
+                &mut v,
+                &[
+                    239, 240, 241, 242, 243, 254, 17, 255, 256, 257, 258, 259, 260, 261, 262, 263,
+                    264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279,
+                    280, 281, 282, 283, 284, 285, 286, 287, 288, 292, 210, 294, 168, 296, 123,
                 ],
-                [s_i128[10]],
+                &mut s_i128,
+                &[10],
             );
             v[298] = if s_bool[76] { v[111] } else { v[296] };
-            (
-                s_bool[299],
-                v[300],
-                s_bool[301],
-                v[302],
-                s_bool[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-            ) = xh::h1099(
+            xh::h1099(
                 b,
                 st,
-                [
-                    s_bool[299],
-                    s_bool[55],
-                    s_bool[297],
-                    s_bool[54],
-                    s_bool[301],
-                    s_bool[36],
-                    s_bool[35],
-                    s_bool[303],
-                    s_bool[18],
-                ],
-                [
-                    v[300], v[73], v[298], v[302], v[43], v[304], v[25], v[305], v[306], v[12],
-                    v[307], v[308],
-                ],
-                [s_i128[11]],
+                &mut s_bool,
+                &[299, 55, 297, 54, 301, 36, 35, 303, 18],
+                &mut v,
+                &[300, 73, 298, 302, 43, 304, 25, 305, 306, 12, 307, 308],
+                &mut s_i128,
+                &[11],
             );
             if s_bool[303] {
                 st.store(b, v[308], v[304], None);
             }
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 1 of [`OpD1`].
-fn OpD1_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 309];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 304];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 13];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 12];
-    const ENC: Encoding = Encoding::OpD1;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0001c000 {
         0x0001c000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             v[13] = st.gpr(b, (s_i128[12]) as u32, 16, true);
-            (
-                s_bool[14],
-                v[17],
-                v[18],
-                v[19],
-                v[20],
-                v[21],
-                v[23],
-                v[24],
-                v[25],
-                s_bool[31],
-                s_bool[32],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[41],
-                v[42],
-                v[43],
-                s_bool[50],
-                s_bool[51],
-                v[54],
-                v[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[62],
-                v[63],
-                v[64],
-                v[69],
-                s_bool[72],
-                s_bool[73],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[107],
-                s_bool[110],
-                s_bool[111],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[129],
-                v[130],
-                v[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[140],
-                v[141],
-                v[144],
-                v[145],
-                v[147],
-                v[148],
-                s_bool[155],
-                s_bool[156],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[185],
-                v[186],
-                v[187],
-                v[189],
-                v[190],
-                s_bool[196],
-                s_bool[197],
-                s_bool[198],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[227],
-                v[228],
-                v[231],
-                v[232],
-                v[234],
-                v[235],
-            ) = xh::h74(
+            xh::h74(
                 b,
                 st,
-                [
-                    s_bool[14],
-                    s_bool[30],
-                    s_bool[31],
-                    s_bool[32],
-                    s_bool[48],
-                    s_bool[49],
-                    s_bool[50],
-                    s_bool[51],
-                    s_bool[70],
-                    s_bool[71],
-                    s_bool[72],
-                    s_bool[73],
-                    s_bool[108],
-                    s_bool[109],
-                    s_bool[110],
-                    s_bool[111],
-                    s_bool[153],
-                    s_bool[154],
-                    s_bool[155],
-                    s_bool[156],
-                    s_bool[195],
-                    s_bool[196],
-                    s_bool[197],
-                    s_bool[198],
+                &mut s_bool,
+                &[
+                    14, 30, 31, 32, 48, 49, 50, 51, 70, 71, 72, 73, 108, 109, 110, 111, 153, 154,
+                    155, 156, 195, 196, 197, 198,
                 ],
-                [s_i128[10]],
-                [
-                    v[17], v[18], v[13], v[19], v[20], v[21], v[22], v[23], v[24], v[25], v[27],
-                    v[28], v[29], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43],
-                    v[45], v[46], v[47], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-                    v[62], v[63], v[64], v[66], v[67], v[68], v[69], v[76], v[77], v[78], v[96],
-                    v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
-                    v[107], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
-                    v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
-                    v[137], v[138], v[139], v[140], v[141], v[142], v[144], v[145], v[147], v[148],
-                    v[149], v[150], v[151], v[152], v[163], v[164], v[165], v[166], v[167], v[168],
-                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
-                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[189],
-                    v[190], v[191], v[192], v[193], v[194], v[205], v[206], v[207], v[208], v[209],
-                    v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
-                    v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
-                    v[231], v[232], v[234], v[235],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    17, 18, 13, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 35, 36, 37, 38, 39, 40, 41,
+                    42, 43, 45, 46, 47, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 66, 67, 68, 69,
+                    76, 77, 78, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 118, 119,
+                    120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135,
+                    136, 137, 138, 139, 140, 141, 142, 144, 145, 147, 148, 149, 150, 151, 152, 163,
+                    164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179,
+                    180, 181, 182, 183, 184, 185, 186, 187, 189, 190, 191, 192, 193, 194, 205, 206,
+                    207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222,
+                    223, 224, 225, 226, 227, 228, 229, 231, 232, 234, 235,
                 ],
             );
-            (
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[284],
-                s_bool[287],
-                v[288],
-                s_bool[289],
-                v[290],
-                s_bool[291],
-                v[292],
-                s_bool[293],
-            ) = xh::h234(
+            xh::h234(
                 b,
                 st,
-                [
-                    s_bool[198],
-                    s_bool[240],
-                    s_bool[197],
-                    s_bool[241],
-                    s_bool[196],
-                    s_bool[242],
-                    s_bool[243],
-                    s_bool[287],
-                    s_bool[289],
-                    s_bool[156],
-                    s_bool[155],
-                    s_bool[291],
-                    s_bool[111],
-                    s_bool[110],
-                    s_bool[293],
-                    s_bool[73],
+                &mut s_bool,
+                &[
+                    198, 240, 197, 241, 196, 242, 243, 287, 289, 156, 155, 291, 111, 110, 293, 73,
                 ],
-                [
-                    v[235], v[236], v[237], v[238], v[239], v[250], v[13], v[251], v[252], v[253],
-                    v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263],
-                    v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273],
-                    v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281], v[282], v[283],
-                    v[284], v[288], v[206], v[290], v[164], v[292], v[119],
+                &mut v,
+                &[
+                    235, 236, 237, 238, 239, 250, 13, 251, 252, 253, 254, 255, 256, 257, 258, 259,
+                    260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275,
+                    276, 277, 278, 279, 280, 281, 282, 283, 284, 288, 206, 290, 164, 292, 119,
                 ],
-                [s_i128[10]],
+                &mut s_i128,
+                &[10],
             );
-            (
-                v[294],
-                s_bool[295],
-                v[296],
-                s_bool[297],
-                v[298],
-                s_bool[299],
-                v[300],
-            ) = xh::h1413(
+            xh::h1413(
                 b,
                 st,
-                [
-                    v[294], v[107], v[292], v[296], v[69], v[298], v[39], v[300], v[21],
-                ],
-                [
-                    s_bool[72],
-                    s_bool[295],
-                    s_bool[51],
-                    s_bool[293],
-                    s_bool[50],
-                    s_bool[297],
-                    s_bool[32],
-                    s_bool[31],
-                    s_bool[299],
-                    s_bool[14],
-                ],
-                [s_i128[12]],
+                &mut v,
+                &[294, 107, 292, 296, 69, 298, 39, 300, 21],
+                &mut s_bool,
+                &[72, 295, 51, 293, 50, 297, 32, 31, 299, 14],
+                &mut s_i128,
+                &[12],
             );
             Ok(())
         }
@@ -8249,572 +4386,83 @@ pub fn OpD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[9], s_u128[10], s_i128[11], s_i128[12], v[13], v[14], v[15], v[16], v[17],
-            ) = xh::h1138(
+            xh::h1138(
                 b,
                 st,
                 w,
-                [s_u128[9], s_u128[10]],
-                [s_i128[11], s_i128[12]],
-                [v[13], v[14], v[15], v[16], v[17]],
+                &mut s_u128,
+                &[9, 10],
+                &mut s_i128,
+                &[11, 12],
+                &mut v,
+                &[13, 14, 15, 16, 17],
             );
             v[18] = b.zext(v[17], Width::new(64));
             v[19] = st.load(b, v[18], 8, None);
-            (
-                s_bool[20],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                v[34],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[45],
-                v[46],
-                v[47],
-                v[48],
-                v[49],
-                v[53],
-                s_bool[55],
-                s_bool[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                v[74],
-                v[75],
-                v[76],
-                v[77],
-                v[78],
-                v[79],
-                v[80],
-                v[81],
-                v[82],
-                v[83],
-                v[84],
-                v[85],
-                v[89],
-                s_bool[92],
-                s_bool[93],
-                v[94],
-                v[95],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                v[113],
-                v[114],
-                v[115],
-                v[116],
-                v[117],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[132],
-                s_bool[135],
-                s_bool[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[188],
-                v[189],
-                v[190],
-                v[191],
-                v[195],
-                s_bool[198],
-                s_bool[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[274],
-                s_bool[277],
-                s_bool[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                v[349],
-                s_bool[352],
-                s_bool[353],
-                v[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[421],
-                v[422],
-                v[423],
-                v[424],
-                v[428],
-                s_bool[432],
-                v[433],
-                v[434],
-                v[435],
-                v[436],
-                v[437],
-                v[438],
-                v[439],
-                v[440],
-                v[441],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[456],
-                v[457],
-                v[458],
-                v[459],
-                v[460],
-                v[461],
-                v[462],
-                v[463],
-                v[464],
-                v[465],
-                v[466],
-                v[467],
-            ) = xh::h8(
+            xh::h8(
                 b,
                 st,
-                [
-                    s_bool[20],
-                    s_bool[54],
-                    s_bool[55],
-                    s_bool[56],
-                    s_bool[90],
-                    s_bool[91],
-                    s_bool[92],
-                    s_bool[93],
-                    s_bool[133],
-                    s_bool[134],
-                    s_bool[135],
-                    s_bool[136],
-                    s_bool[196],
-                    s_bool[197],
-                    s_bool[198],
-                    s_bool[199],
-                    s_bool[275],
-                    s_bool[276],
-                    s_bool[277],
-                    s_bool[278],
-                    s_bool[350],
-                    s_bool[351],
-                    s_bool[352],
-                    s_bool[353],
-                    s_bool[429],
-                    s_bool[430],
-                    s_bool[431],
-                    s_bool[432],
+                &mut s_bool,
+                &[
+                    20, 54, 55, 56, 90, 91, 92, 93, 133, 134, 135, 136, 196, 197, 198, 199, 275,
+                    276, 277, 278, 350, 351, 352, 353, 429, 430, 431, 432,
                 ],
-                [s_i128[11]],
-                [
-                    v[21], v[14], v[22], v[23], v[24], v[25], v[26], v[27], v[28], v[19], v[29],
-                    v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39], v[40],
-                    v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50], v[51],
-                    v[52], v[53], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65],
-                    v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
-                    v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
-                    v[88], v[89], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102],
-                    v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112],
-                    v[113], v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122],
-                    v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132],
-                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
-                    v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
-                    v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
-                    v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
-                    v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
-                    v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[200],
-                    v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209], v[210],
-                    v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219], v[220],
-                    v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229], v[230],
-                    v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239], v[240],
-                    v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249], v[250],
-                    v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259], v[260],
-                    v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270],
-                    v[271], v[272], v[273], v[274], v[279], v[280], v[281], v[282], v[283], v[284],
-                    v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294],
-                    v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304],
-                    v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313], v[314],
-                    v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323], v[324],
-                    v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334],
-                    v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343], v[344],
-                    v[345], v[346], v[347], v[348], v[349], v[354], v[355], v[356], v[357], v[358],
-                    v[359], v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367], v[368],
-                    v[369], v[370], v[371], v[372], v[373], v[374], v[375], v[376], v[377], v[378],
-                    v[379], v[380], v[381], v[382], v[383], v[384], v[385], v[386], v[387], v[388],
-                    v[389], v[390], v[391], v[392], v[393], v[394], v[395], v[396], v[397], v[398],
-                    v[399], v[400], v[401], v[402], v[403], v[404], v[405], v[406], v[407], v[408],
-                    v[409], v[410], v[411], v[412], v[413], v[414], v[415], v[416], v[417], v[418],
-                    v[419], v[420], v[421], v[422], v[423], v[424], v[425], v[426], v[427], v[428],
-                    v[433], v[434], v[435], v[436], v[437], v[438], v[439], v[440], v[441], v[442],
-                    v[443], v[444], v[445], v[446], v[447], v[448], v[449], v[450], v[451], v[452],
-                    v[453], v[454], v[455], v[456], v[457], v[458], v[459], v[460], v[461], v[462],
-                    v[463], v[464], v[465], v[466], v[467],
+                &mut s_i128,
+                &[11],
+                &mut v,
+                &[
+                    21, 14, 22, 23, 24, 25, 26, 27, 28, 19, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
+                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 57, 58, 59, 60, 61,
+                    62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+                    82, 83, 84, 85, 86, 87, 88, 89, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+                    104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119,
+                    120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 137, 138, 139,
+                    140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+                    156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171,
+                    172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187,
+                    188, 189, 190, 191, 192, 193, 194, 195, 200, 201, 202, 203, 204, 205, 206, 207,
+                    208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
+                    224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+                    240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
+                    256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271,
+                    272, 273, 274, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291,
+                    292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307,
+                    308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323,
+                    324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339,
+                    340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 354, 355, 356, 357, 358, 359,
+                    360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375,
+                    376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
+                    392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407,
+                    408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423,
+                    424, 425, 426, 427, 428, 433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443,
+                    444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459,
+                    460, 461, 462, 463, 464, 465, 466, 467,
                 ],
             );
-            (
-                v[468], v[469], v[470], v[471], v[472], v[473], v[474], v[475], v[476], v[477],
-                v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485], v[486], v[487],
-                v[488], v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497],
-                v[498], v[499], v[500], v[501], v[502], v[503],
-            ) = xh::h366(
+            xh::h366(
                 b,
                 st,
-                [
-                    v[468], v[469], v[466], v[470], v[471], v[472], v[473], v[474], v[475], v[476],
-                    v[477], v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485], v[486],
-                    v[487], v[436], v[488], v[489], v[490], v[491], v[492], v[493], v[494], v[495],
-                    v[496], v[437], v[497], v[498], v[438], v[499], v[500], v[439], v[501], v[502],
-                    v[440], v[503],
+                &mut v,
+                &[
+                    468, 469, 466, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482,
+                    483, 484, 485, 486, 487, 436, 488, 489, 490, 491, 492, 493, 494, 495, 496, 437,
+                    497, 498, 438, 499, 500, 439, 501, 502, 440, 503,
                 ],
-                [s_bool[432]],
+                &mut s_bool,
+                &[432],
             );
-            (
-                v[507],
-                s_bool[510],
-                v[511],
-                s_bool[512],
-                v[513],
-                s_bool[514],
-                v[515],
-                s_bool[516],
-                v[517],
-                s_bool[518],
-                v[519],
-                s_bool[522],
-                v[523],
-            ) = xh::h734(
+            xh::h734(
                 b,
                 st,
-                [
-                    v[504], v[494], v[503], v[441], v[505], v[506], v[442], v[507], v[466], v[19],
-                    v[511], v[428], v[513], v[349], v[515], v[274], v[517], v[195], v[519], v[132],
-                    v[521], v[89], v[523], v[53],
+                &mut v,
+                &[
+                    504, 494, 503, 441, 505, 506, 442, 507, 466, 19, 511, 428, 513, 349, 515, 274,
+                    517, 195, 519, 132, 521, 89, 523, 53,
                 ],
-                [
-                    s_bool[432],
-                    s_bool[510],
-                    s_bool[353],
-                    s_bool[352],
-                    s_bool[512],
-                    s_bool[278],
-                    s_bool[277],
-                    s_bool[514],
-                    s_bool[199],
-                    s_bool[198],
-                    s_bool[516],
-                    s_bool[136],
-                    s_bool[135],
-                    s_bool[518],
-                    s_bool[93],
-                    s_bool[92],
-                    s_bool[520],
-                    s_bool[56],
-                    s_bool[55],
-                    s_bool[522],
-                    s_bool[20],
+                &mut s_bool,
+                &[
+                    432, 510, 353, 352, 512, 278, 277, 514, 199, 198, 516, 136, 135, 518, 93, 92,
+                    520, 56, 55, 522, 20,
                 ],
             );
             v[524] = st.seg_base(b, (s_i128[12]) as u32);
@@ -8831,569 +4479,73 @@ pub fn OpD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[9], s_u128[10], s_i128[11], s_u128[12], s_i128[13]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[9], s_u128[10], s_u128[12]],
-                [s_i128[11], s_i128[13]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[9, 10, 12], &mut s_i128, &[11, 13]);
             v[14] = st.gpr(b, 1, 8, false);
             v[15] = st.gpr(b, (s_i128[13]) as u32, 8, true);
-            (
-                s_bool[16],
-                v[17],
-                v[18],
-                v[19],
-                v[20],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                v[34],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[45],
-                v[49],
-                s_bool[51],
-                s_bool[52],
-                v[53],
-                v[54],
-                v[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                v[74],
-                v[75],
-                v[76],
-                v[77],
-                v[78],
-                v[79],
-                v[80],
-                v[81],
-                v[85],
-                s_bool[88],
-                s_bool[89],
-                v[90],
-                v[91],
-                v[92],
-                v[93],
-                v[94],
-                v[95],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                v[113],
-                v[114],
-                v[115],
-                v[116],
-                v[117],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[128],
-                s_bool[131],
-                s_bool[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[191],
-                s_bool[194],
-                s_bool[195],
-                v[196],
-                v[197],
-                v[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[270],
-                s_bool[273],
-                s_bool[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[345],
-                s_bool[348],
-                s_bool[349],
-                v[350],
-                v[351],
-                v[352],
-                v[353],
-                v[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[424],
-                s_bool[428],
-                v[429],
-                v[430],
-                v[431],
-                v[432],
-                v[433],
-                v[434],
-                v[435],
-                v[436],
-                v[437],
-                v[438],
-                v[439],
-                v[440],
-                v[441],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[456],
-                v[457],
-                v[458],
-                v[459],
-                v[460],
-                v[461],
-                v[462],
-                v[463],
-            ) = xh::h8(
+            xh::h8(
                 b,
                 st,
-                [
-                    s_bool[16],
-                    s_bool[50],
-                    s_bool[51],
-                    s_bool[52],
-                    s_bool[86],
-                    s_bool[87],
-                    s_bool[88],
-                    s_bool[89],
-                    s_bool[129],
-                    s_bool[130],
-                    s_bool[131],
-                    s_bool[132],
-                    s_bool[192],
-                    s_bool[193],
-                    s_bool[194],
-                    s_bool[195],
-                    s_bool[271],
-                    s_bool[272],
-                    s_bool[273],
-                    s_bool[274],
-                    s_bool[346],
-                    s_bool[347],
-                    s_bool[348],
-                    s_bool[349],
-                    s_bool[425],
-                    s_bool[426],
-                    s_bool[427],
-                    s_bool[428],
+                &mut s_bool,
+                &[
+                    16, 50, 51, 52, 86, 87, 88, 89, 129, 130, 131, 132, 192, 193, 194, 195, 271,
+                    272, 273, 274, 346, 347, 348, 349, 425, 426, 427, 428,
                 ],
-                [s_i128[11]],
-                [
-                    v[17], v[14], v[18], v[19], v[20], v[21], v[22], v[23], v[24], v[15], v[25],
-                    v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36],
-                    v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47],
-                    v[48], v[49], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-                    v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72],
-                    v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
-                    v[84], v[85], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
-                    v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
-                    v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
-                    v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
-                    v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142],
-                    v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152],
-                    v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162],
-                    v[163], v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172],
-                    v[173], v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182],
-                    v[183], v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[196],
-                    v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
-                    v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216],
-                    v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225], v[226],
-                    v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
-                    v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
-                    v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256],
-                    v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266],
-                    v[267], v[268], v[269], v[270], v[275], v[276], v[277], v[278], v[279], v[280],
-                    v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289], v[290],
-                    v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299], v[300],
-                    v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[309], v[310],
-                    v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318], v[319], v[320],
-                    v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328], v[329], v[330],
-                    v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338], v[339], v[340],
-                    v[341], v[342], v[343], v[344], v[345], v[350], v[351], v[352], v[353], v[354],
-                    v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363], v[364],
-                    v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373], v[374],
-                    v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383], v[384],
-                    v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393], v[394],
-                    v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403], v[404],
-                    v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413], v[414],
-                    v[415], v[416], v[417], v[418], v[419], v[420], v[421], v[422], v[423], v[424],
-                    v[429], v[430], v[431], v[432], v[433], v[434], v[435], v[436], v[437], v[438],
-                    v[439], v[440], v[441], v[442], v[443], v[444], v[445], v[446], v[447], v[448],
-                    v[449], v[450], v[451], v[452], v[453], v[454], v[455], v[456], v[457], v[458],
-                    v[459], v[460], v[461], v[462], v[463],
+                &mut s_i128,
+                &[11],
+                &mut v,
+                &[
+                    17, 14, 18, 19, 20, 21, 22, 23, 24, 15, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+                    35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 53, 54, 55, 56, 57,
+                    58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
+                    78, 79, 80, 81, 82, 83, 84, 85, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
+                    101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
+                    117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 133, 134, 135, 136,
+                    137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152,
+                    153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168,
+                    169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184,
+                    185, 186, 187, 188, 189, 190, 191, 196, 197, 198, 199, 200, 201, 202, 203, 204,
+                    205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220,
+                    221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236,
+                    237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252,
+                    253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268,
+                    269, 270, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288,
+                    289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304,
+                    305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320,
+                    321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336,
+                    337, 338, 339, 340, 341, 342, 343, 344, 345, 350, 351, 352, 353, 354, 355, 356,
+                    357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372,
+                    373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388,
+                    389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404,
+                    405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420,
+                    421, 422, 423, 424, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440,
+                    441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456,
+                    457, 458, 459, 460, 461, 462, 463,
                 ],
             );
-            (
-                v[464], v[465], v[466], v[467], v[468], v[469], v[470], v[471], v[472], v[473],
-                v[474], v[475], v[476], v[477], v[478], v[479], v[480], v[481], v[482], v[483],
-                v[484], v[485], v[486], v[487], v[488], v[489], v[490], v[491], v[492], v[493],
-                v[494], v[495], v[496], v[497], v[498], v[499],
-            ) = xh::h366(
+            xh::h366(
                 b,
                 st,
-                [
-                    v[464], v[465], v[462], v[466], v[467], v[468], v[469], v[470], v[471], v[472],
-                    v[473], v[474], v[475], v[476], v[477], v[478], v[479], v[480], v[481], v[482],
-                    v[483], v[432], v[484], v[485], v[486], v[487], v[488], v[489], v[490], v[491],
-                    v[492], v[433], v[493], v[494], v[434], v[495], v[496], v[435], v[497], v[498],
-                    v[436], v[499],
+                &mut v,
+                &[
+                    464, 465, 462, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478,
+                    479, 480, 481, 482, 483, 432, 484, 485, 486, 487, 488, 489, 490, 491, 492, 433,
+                    493, 494, 434, 495, 496, 435, 497, 498, 436, 499,
                 ],
-                [s_bool[428]],
+                &mut s_bool,
+                &[428],
             );
-            (
-                v[503],
-                s_bool[506],
-                v[507],
-                s_bool[508],
-                v[509],
-                s_bool[510],
-                v[511],
-                s_bool[512],
-                v[513],
-                s_bool[514],
-                v[515],
-                s_bool[518],
-                v[519],
-            ) = xh::h734(
+            xh::h734(
                 b,
                 st,
-                [
-                    v[500], v[490], v[499], v[437], v[501], v[502], v[438], v[503], v[462], v[15],
-                    v[507], v[424], v[509], v[345], v[511], v[270], v[513], v[191], v[515], v[128],
-                    v[517], v[85], v[519], v[49],
+                &mut v,
+                &[
+                    500, 490, 499, 437, 501, 502, 438, 503, 462, 15, 507, 424, 509, 345, 511, 270,
+                    513, 191, 515, 128, 517, 85, 519, 49,
                 ],
-                [
-                    s_bool[428],
-                    s_bool[506],
-                    s_bool[349],
-                    s_bool[348],
-                    s_bool[508],
-                    s_bool[274],
-                    s_bool[273],
-                    s_bool[510],
-                    s_bool[195],
-                    s_bool[194],
-                    s_bool[512],
-                    s_bool[132],
-                    s_bool[131],
-                    s_bool[514],
-                    s_bool[89],
-                    s_bool[88],
-                    s_bool[516],
-                    s_bool[52],
-                    s_bool[51],
-                    s_bool[518],
-                    s_bool[16],
+                &mut s_bool,
+                &[
+                    428, 506, 349, 348, 508, 274, 273, 510, 195, 194, 512, 132, 131, 514, 89, 88,
+                    516, 52, 51, 518, 16,
                 ],
             );
             if s_bool[518] {
@@ -9411,17 +4563,6 @@ pub fn OpD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
 pub fn OpD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    match word & 0x0001c000 {
-        0x00000000 | 0x00004000 | 0x00008000 => OpD3_0(word, b, st),
-        0x0000c000 => OpD3_1(word, b, st),
-        0x00010000 | 0x00014000 | 0x00018000 => OpD3_2(word, b, st),
-        0x0001c000 => OpD3_3(word, b, st),
-        _ => unreachable!(),
-    }
-}
-
-/// Part 0 of [`OpD3`].
-fn OpD3_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     let mut v = vec![relift_ir::Value(0); 531];
     let mut s_bool: Vec<bool> = vec![Default::default(); 526];
     let mut s_i128: Vec<i128> = vec![Default::default(); 13];
@@ -9435,1297 +4576,151 @@ fn OpD3_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12], v[13], v[14], v[15], v[16],
-            ) = xh::h1138(
+            xh::h1138(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9]],
-                [s_i128[10], s_i128[11]],
-                [v[12], v[13], v[14], v[15], v[16]],
+                &mut s_u128,
+                &[8, 9],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12, 13, 14, 15, 16],
             );
             v[17] = b.zext(v[16], Width::new(64));
             v[18] = st.load(b, v[17], 32, None);
-            (
-                s_bool[19],
-                v[20],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                v[34],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[45],
-                v[46],
-                v[47],
-                v[48],
-                v[49],
-                v[50],
-                v[51],
-                v[52],
-                s_bool[53],
-                s_bool[54],
-                s_bool[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                v[74],
-                v[75],
-                v[76],
-                v[77],
-                v[78],
-                v[79],
-                v[80],
-                v[81],
-                v[82],
-                v[83],
-                v[84],
-                v[85],
-                v[86],
-                v[87],
-                v[88],
-                s_bool[89],
-                s_bool[90],
-                s_bool[91],
-                s_bool[92],
-                v[93],
-                v[94],
-                v[95],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                v[113],
-                v[114],
-                v[115],
-                v[116],
-                v[117],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[128],
-                v[129],
-                v[130],
-                v[131],
-                s_bool[132],
-                s_bool[133],
-                s_bool[134],
-                s_bool[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[188],
-                v[189],
-                v[190],
-                v[191],
-                v[192],
-                v[193],
-                v[194],
-                s_bool[195],
-                s_bool[196],
-                s_bool[197],
-                s_bool[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                s_bool[275],
-                s_bool[276],
-                s_bool[277],
-                s_bool[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                v[346],
-                v[347],
-                v[348],
-                v[349],
-                v[350],
-                s_bool[351],
-                s_bool[352],
-                s_bool[353],
-                s_bool[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[421],
-                v[422],
-                v[423],
-                v[424],
-                v[425],
-                v[426],
-                v[427],
-                v[428],
-                v[429],
-                v[430],
-                s_bool[431],
-                s_bool[432],
-                s_bool[433],
-                s_bool[434],
-                v[435],
-                v[436],
-                v[437],
-                v[438],
-                v[439],
-                v[440],
-                v[441],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[456],
-                v[457],
-                v[458],
-                v[459],
-                v[460],
-                v[461],
-                v[462],
-                v[463],
-                v[464],
-                v[465],
-                v[466],
-                v[467],
-            ) = xh::h9(
+            xh::h9(
                 b,
                 st,
-                [
-                    s_bool[19],
-                    s_bool[53],
-                    s_bool[54],
-                    s_bool[55],
-                    s_bool[89],
-                    s_bool[90],
-                    s_bool[91],
-                    s_bool[92],
-                    s_bool[132],
-                    s_bool[133],
-                    s_bool[134],
-                    s_bool[135],
-                    s_bool[195],
-                    s_bool[196],
-                    s_bool[197],
-                    s_bool[198],
-                    s_bool[275],
-                    s_bool[276],
-                    s_bool[277],
-                    s_bool[278],
-                    s_bool[351],
-                    s_bool[352],
-                    s_bool[353],
-                    s_bool[354],
-                    s_bool[431],
-                    s_bool[432],
-                    s_bool[433],
-                    s_bool[434],
+                &mut s_bool,
+                &[
+                    19, 53, 54, 55, 89, 90, 91, 92, 132, 133, 134, 135, 195, 196, 197, 198, 275,
+                    276, 277, 278, 351, 352, 353, 354, 431, 432, 433, 434,
                 ],
-                [s_i128[10]],
-                [
-                    v[20], v[13], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[18], v[28],
-                    v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39],
-                    v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50],
-                    v[51], v[52], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
-                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
-                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
-                    v[87], v[88], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101],
-                    v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
-                    v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121],
-                    v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131],
-                    v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
-                    v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
-                    v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
-                    v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175],
-                    v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185],
-                    v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[199],
-                    v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
-                    v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
-                    v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
-                    v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
-                    v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
-                    v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
-                    v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269],
-                    v[270], v[271], v[272], v[273], v[274], v[279], v[280], v[281], v[282], v[283],
-                    v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293],
-                    v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303],
-                    v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
-                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
-                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333],
-                    v[334], v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343],
-                    v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[355], v[356], v[357],
-                    v[358], v[359], v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367],
-                    v[368], v[369], v[370], v[371], v[372], v[373], v[374], v[375], v[376], v[377],
-                    v[378], v[379], v[380], v[381], v[382], v[383], v[384], v[385], v[386], v[387],
-                    v[388], v[389], v[390], v[391], v[392], v[393], v[394], v[395], v[396], v[397],
-                    v[398], v[399], v[400], v[401], v[402], v[403], v[404], v[405], v[406], v[407],
-                    v[408], v[409], v[410], v[411], v[412], v[413], v[414], v[415], v[416], v[417],
-                    v[418], v[419], v[420], v[421], v[422], v[423], v[424], v[425], v[426], v[427],
-                    v[428], v[429], v[430], v[435], v[436], v[437], v[438], v[439], v[440], v[441],
-                    v[442], v[443], v[444], v[445], v[446], v[447], v[448], v[449], v[450], v[451],
-                    v[452], v[453], v[454], v[455], v[456], v[457], v[458], v[459], v[460], v[461],
-                    v[462], v[463], v[464], v[465], v[466], v[467],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    20, 13, 21, 22, 23, 24, 25, 26, 27, 18, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+                    38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 60,
+                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+                    81, 82, 83, 84, 85, 86, 87, 88, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+                    104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119,
+                    120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 136, 137, 138, 139,
+                    140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+                    156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171,
+                    172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187,
+                    188, 189, 190, 191, 192, 193, 194, 199, 200, 201, 202, 203, 204, 205, 206, 207,
+                    208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
+                    224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+                    240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
+                    256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271,
+                    272, 273, 274, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291,
+                    292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307,
+                    308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323,
+                    324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339,
+                    340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 355, 356, 357, 358, 359,
+                    360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375,
+                    376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
+                    392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407,
+                    408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423,
+                    424, 425, 426, 427, 428, 429, 430, 435, 436, 437, 438, 439, 440, 441, 442, 443,
+                    444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459,
+                    460, 461, 462, 463, 464, 465, 466, 467,
                 ],
             );
-            (
-                v[468],
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                v[474],
-                v[475],
-                v[476],
-                v[477],
-                v[478],
-                v[479],
-                v[480],
-                v[481],
-                v[482],
-                v[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[507],
-                v[508],
-                v[509],
-                v[510],
-                s_bool[513],
-                v[514],
-                s_bool[515],
-                v[516],
-                s_bool[517],
-                v[518],
-                s_bool[519],
-                v[520],
-                s_bool[521],
-                v[522],
-                s_bool[523],
-                v[524],
-                s_bool[525],
-            ) = xh::h235(
+            xh::h235(
                 b,
                 st,
-                [
-                    v[468], v[467], v[463], v[469], v[470], v[471], v[472], v[473], v[474], v[475],
-                    v[476], v[477], v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485],
-                    v[486], v[487], v[488], v[489], v[490], v[438], v[491], v[492], v[493], v[494],
-                    v[495], v[496], v[497], v[498], v[499], v[439], v[500], v[501], v[440], v[502],
-                    v[503], v[441], v[504], v[505], v[442], v[506], v[507], v[443], v[508], v[509],
-                    v[444], v[510], v[18], v[514], v[430], v[516], v[350], v[518], v[274], v[520],
-                    v[194], v[522], v[131], v[524], v[88],
+                &mut v,
+                &[
+                    468, 467, 463, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481,
+                    482, 483, 484, 485, 486, 487, 488, 489, 490, 438, 491, 492, 493, 494, 495, 496,
+                    497, 498, 499, 439, 500, 501, 440, 502, 503, 441, 504, 505, 442, 506, 507, 443,
+                    508, 509, 444, 510, 18, 514, 430, 516, 350, 518, 274, 520, 194, 522, 131, 524,
+                    88,
                 ],
-                [
-                    s_bool[434],
-                    s_bool[513],
-                    s_bool[354],
-                    s_bool[353],
-                    s_bool[515],
-                    s_bool[278],
-                    s_bool[277],
-                    s_bool[517],
-                    s_bool[198],
-                    s_bool[197],
-                    s_bool[519],
-                    s_bool[135],
-                    s_bool[134],
-                    s_bool[521],
-                    s_bool[92],
-                    s_bool[91],
-                    s_bool[523],
-                    s_bool[55],
-                    s_bool[54],
-                    s_bool[525],
-                    s_bool[19],
+                &mut s_bool,
+                &[
+                    434, 513, 354, 353, 515, 278, 277, 517, 198, 197, 519, 135, 134, 521, 92, 91,
+                    523, 55, 54, 525, 19,
                 ],
             );
-            (v[526], v[527], v[528], v[529], v[530]) = xh::h1533(
+            xh::h1533(
                 b,
                 st,
-                [v[526], v[52], v[524], v[527], v[528], v[12], v[529], v[530]],
-                [s_bool[19], s_bool[525]],
-                [s_i128[11]],
+                &mut v,
+                &[526, 52, 524, 527, 528, 12, 529, 530],
+                &mut s_bool,
+                &[19, 525],
+                &mut s_i128,
+                &[11],
             );
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 1 of [`OpD3`].
-fn OpD3_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 531];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 526];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 13];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 12];
-    const ENC: Encoding = Encoding::OpD3;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0001c000 {
         0x0000c000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             v[13] = st.gpr(b, 1, 8, false);
             v[14] = st.gpr(b, (s_i128[12]) as u32, 32, true);
-            (
-                s_bool[15],
-                v[16],
-                v[17],
-                v[18],
-                v[19],
-                v[20],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                v[34],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[45],
-                v[46],
-                v[47],
-                v[48],
-                s_bool[49],
-                s_bool[50],
-                s_bool[51],
-                v[52],
-                v[53],
-                v[54],
-                v[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                v[74],
-                v[75],
-                v[76],
-                v[77],
-                v[78],
-                v[79],
-                v[80],
-                v[81],
-                v[82],
-                v[83],
-                v[84],
-                s_bool[85],
-                s_bool[86],
-                s_bool[87],
-                s_bool[88],
-                v[89],
-                v[90],
-                v[91],
-                v[92],
-                v[93],
-                v[94],
-                v[95],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                v[113],
-                v[114],
-                v[115],
-                v[116],
-                v[117],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                s_bool[128],
-                s_bool[129],
-                s_bool[130],
-                s_bool[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[188],
-                v[189],
-                v[190],
-                s_bool[191],
-                s_bool[192],
-                s_bool[193],
-                s_bool[194],
-                v[195],
-                v[196],
-                v[197],
-                v[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                s_bool[271],
-                s_bool[272],
-                s_bool[273],
-                s_bool[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                v[346],
-                s_bool[347],
-                s_bool[348],
-                s_bool[349],
-                s_bool[350],
-                v[351],
-                v[352],
-                v[353],
-                v[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[421],
-                v[422],
-                v[423],
-                v[424],
-                v[425],
-                v[426],
-                s_bool[427],
-                s_bool[428],
-                s_bool[429],
-                s_bool[430],
-                v[431],
-                v[432],
-                v[433],
-                v[434],
-                v[435],
-                v[436],
-                v[437],
-                v[438],
-                v[439],
-                v[440],
-                v[441],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[456],
-                v[457],
-                v[458],
-                v[459],
-                v[460],
-                v[461],
-                v[462],
-                v[463],
-            ) = xh::h9(
+            xh::h9(
                 b,
                 st,
-                [
-                    s_bool[15],
-                    s_bool[49],
-                    s_bool[50],
-                    s_bool[51],
-                    s_bool[85],
-                    s_bool[86],
-                    s_bool[87],
-                    s_bool[88],
-                    s_bool[128],
-                    s_bool[129],
-                    s_bool[130],
-                    s_bool[131],
-                    s_bool[191],
-                    s_bool[192],
-                    s_bool[193],
-                    s_bool[194],
-                    s_bool[271],
-                    s_bool[272],
-                    s_bool[273],
-                    s_bool[274],
-                    s_bool[347],
-                    s_bool[348],
-                    s_bool[349],
-                    s_bool[350],
-                    s_bool[427],
-                    s_bool[428],
-                    s_bool[429],
-                    s_bool[430],
+                &mut s_bool,
+                &[
+                    15, 49, 50, 51, 85, 86, 87, 88, 128, 129, 130, 131, 191, 192, 193, 194, 271,
+                    272, 273, 274, 347, 348, 349, 350, 427, 428, 429, 430,
                 ],
-                [s_i128[10]],
-                [
-                    v[16], v[13], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[14], v[24],
-                    v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
-                    v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
-                    v[47], v[48], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
-                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
-                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
-                    v[83], v[84], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
-                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
-                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
-                    v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127],
-                    v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141],
-                    v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151],
-                    v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161],
-                    v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171],
-                    v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181],
-                    v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[195],
-                    v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205],
-                    v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215],
-                    v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225],
-                    v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235],
-                    v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245],
-                    v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255],
-                    v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265],
-                    v[266], v[267], v[268], v[269], v[270], v[275], v[276], v[277], v[278], v[279],
-                    v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289],
-                    v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299],
-                    v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[309],
-                    v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318], v[319],
-                    v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328], v[329],
-                    v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338], v[339],
-                    v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[351], v[352], v[353],
-                    v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363],
-                    v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
-                    v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383],
-                    v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393],
-                    v[394], v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403],
-                    v[404], v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413],
-                    v[414], v[415], v[416], v[417], v[418], v[419], v[420], v[421], v[422], v[423],
-                    v[424], v[425], v[426], v[431], v[432], v[433], v[434], v[435], v[436], v[437],
-                    v[438], v[439], v[440], v[441], v[442], v[443], v[444], v[445], v[446], v[447],
-                    v[448], v[449], v[450], v[451], v[452], v[453], v[454], v[455], v[456], v[457],
-                    v[458], v[459], v[460], v[461], v[462], v[463],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    16, 13, 17, 18, 19, 20, 21, 22, 23, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+                    34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 52, 53, 54, 55, 56,
+                    57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
+                    77, 78, 79, 80, 81, 82, 83, 84, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 132, 133, 134, 135,
+                    136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151,
+                    152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167,
+                    168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183,
+                    184, 185, 186, 187, 188, 189, 190, 195, 196, 197, 198, 199, 200, 201, 202, 203,
+                    204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
+                    252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                    268, 269, 270, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287,
+                    288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303,
+                    304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319,
+                    320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335,
+                    336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 351, 352, 353, 354, 355,
+                    356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371,
+                    372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387,
+                    388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403,
+                    404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419,
+                    420, 421, 422, 423, 424, 425, 426, 431, 432, 433, 434, 435, 436, 437, 438, 439,
+                    440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455,
+                    456, 457, 458, 459, 460, 461, 462, 463,
                 ],
             );
-            (
-                v[464],
-                v[465],
-                v[466],
-                v[467],
-                v[468],
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                v[474],
-                v[475],
-                v[476],
-                v[477],
-                v[478],
-                v[479],
-                v[480],
-                v[481],
-                v[482],
-                v[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                s_bool[509],
-                v[510],
-                s_bool[511],
-                v[512],
-                s_bool[513],
-                v[514],
-                s_bool[515],
-                v[516],
-                s_bool[517],
-                v[518],
-                s_bool[519],
-                v[520],
-                s_bool[521],
-            ) = xh::h235(
+            xh::h235(
                 b,
                 st,
-                [
-                    v[464], v[463], v[459], v[465], v[466], v[467], v[468], v[469], v[470], v[471],
-                    v[472], v[473], v[474], v[475], v[476], v[477], v[478], v[479], v[480], v[481],
-                    v[482], v[483], v[484], v[485], v[486], v[434], v[487], v[488], v[489], v[490],
-                    v[491], v[492], v[493], v[494], v[495], v[435], v[496], v[497], v[436], v[498],
-                    v[499], v[437], v[500], v[501], v[438], v[502], v[503], v[439], v[504], v[505],
-                    v[440], v[506], v[14], v[510], v[426], v[512], v[346], v[514], v[270], v[516],
-                    v[190], v[518], v[127], v[520], v[84],
+                &mut v,
+                &[
+                    464, 463, 459, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477,
+                    478, 479, 480, 481, 482, 483, 484, 485, 486, 434, 487, 488, 489, 490, 491, 492,
+                    493, 494, 495, 435, 496, 497, 436, 498, 499, 437, 500, 501, 438, 502, 503, 439,
+                    504, 505, 440, 506, 14, 510, 426, 512, 346, 514, 270, 516, 190, 518, 127, 520,
+                    84,
                 ],
-                [
-                    s_bool[430],
-                    s_bool[509],
-                    s_bool[350],
-                    s_bool[349],
-                    s_bool[511],
-                    s_bool[274],
-                    s_bool[273],
-                    s_bool[513],
-                    s_bool[194],
-                    s_bool[193],
-                    s_bool[515],
-                    s_bool[131],
-                    s_bool[130],
-                    s_bool[517],
-                    s_bool[88],
-                    s_bool[87],
-                    s_bool[519],
-                    s_bool[51],
-                    s_bool[50],
-                    s_bool[521],
-                    s_bool[15],
+                &mut s_bool,
+                &[
+                    430, 509, 350, 349, 511, 274, 273, 513, 194, 193, 515, 131, 130, 517, 88, 87,
+                    519, 51, 50, 521, 15,
                 ],
             );
             v[522] = if s_bool[15] { v[48] } else { v[520] };
@@ -10734,1238 +4729,156 @@ fn OpD3_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 2 of [`OpD3`].
-fn OpD3_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 531];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 526];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 13];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 12];
-    const ENC: Encoding = Encoding::OpD3;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0001c000 {
         0x00010000 | 0x00014000 | 0x00018000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[8], s_u128[9], s_i128[10], s_i128[11], v[12], v[13], v[14], v[15], v[16],
-            ) = xh::h1138(
+            xh::h1138(
                 b,
                 st,
                 w,
-                [s_u128[8], s_u128[9]],
-                [s_i128[10], s_i128[11]],
-                [v[12], v[13], v[14], v[15], v[16]],
+                &mut s_u128,
+                &[8, 9],
+                &mut s_i128,
+                &[10, 11],
+                &mut v,
+                &[12, 13, 14, 15, 16],
             );
             v[17] = b.zext(v[16], Width::new(64));
             v[18] = st.load(b, v[17], 16, None);
-            (
-                s_bool[19],
-                v[20],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                v[34],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[45],
-                v[46],
-                v[47],
-                v[48],
-                v[52],
-                s_bool[54],
-                s_bool[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                v[74],
-                v[75],
-                v[76],
-                v[77],
-                v[78],
-                v[79],
-                v[80],
-                v[81],
-                v[82],
-                v[83],
-                v[84],
-                v[88],
-                s_bool[91],
-                s_bool[92],
-                v[93],
-                v[94],
-                v[95],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                v[113],
-                v[114],
-                v[115],
-                v[116],
-                v[117],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[124],
-                v[125],
-                v[126],
-                v[127],
-                v[131],
-                s_bool[134],
-                s_bool[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[188],
-                v[189],
-                v[190],
-                v[194],
-                s_bool[197],
-                s_bool[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[274],
-                s_bool[277],
-                s_bool[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                v[346],
-                v[350],
-                s_bool[353],
-                s_bool[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[421],
-                v[422],
-                v[423],
-                v[424],
-                v[425],
-                v[426],
-                v[430],
-                s_bool[434],
-                v[435],
-                v[436],
-                v[437],
-                v[438],
-                v[439],
-                v[440],
-                v[441],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[456],
-                v[457],
-                v[458],
-                v[459],
-                v[460],
-                v[461],
-                v[462],
-                v[463],
-                v[464],
-                v[465],
-                v[466],
-                v[467],
-            ) = xh::h10(
+            xh::h10(
                 b,
                 st,
-                [
-                    s_bool[19],
-                    s_bool[53],
-                    s_bool[54],
-                    s_bool[55],
-                    s_bool[89],
-                    s_bool[90],
-                    s_bool[91],
-                    s_bool[92],
-                    s_bool[132],
-                    s_bool[133],
-                    s_bool[134],
-                    s_bool[135],
-                    s_bool[195],
-                    s_bool[196],
-                    s_bool[197],
-                    s_bool[198],
-                    s_bool[275],
-                    s_bool[276],
-                    s_bool[277],
-                    s_bool[278],
-                    s_bool[351],
-                    s_bool[352],
-                    s_bool[353],
-                    s_bool[354],
-                    s_bool[431],
-                    s_bool[432],
-                    s_bool[433],
-                    s_bool[434],
+                &mut s_bool,
+                &[
+                    19, 53, 54, 55, 89, 90, 91, 92, 132, 133, 134, 135, 195, 196, 197, 198, 275,
+                    276, 277, 278, 351, 352, 353, 354, 431, 432, 433, 434,
                 ],
-                [s_i128[10]],
-                [
-                    v[20], v[13], v[21], v[22], v[23], v[24], v[25], v[26], v[27], v[18], v[28],
-                    v[29], v[30], v[31], v[32], v[33], v[34], v[35], v[36], v[37], v[38], v[39],
-                    v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50],
-                    v[51], v[52], v[56], v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64],
-                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
-                    v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
-                    v[87], v[88], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101],
-                    v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
-                    v[112], v[113], v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121],
-                    v[122], v[123], v[124], v[125], v[126], v[127], v[128], v[129], v[130], v[131],
-                    v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
-                    v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
-                    v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
-                    v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175],
-                    v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185],
-                    v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[199],
-                    v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208], v[209],
-                    v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217], v[218], v[219],
-                    v[220], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229],
-                    v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
-                    v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
-                    v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
-                    v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269],
-                    v[270], v[271], v[272], v[273], v[274], v[279], v[280], v[281], v[282], v[283],
-                    v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293],
-                    v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303],
-                    v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
-                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
-                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333],
-                    v[334], v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343],
-                    v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[355], v[356], v[357],
-                    v[358], v[359], v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367],
-                    v[368], v[369], v[370], v[371], v[372], v[373], v[374], v[375], v[376], v[377],
-                    v[378], v[379], v[380], v[381], v[382], v[383], v[384], v[385], v[386], v[387],
-                    v[388], v[389], v[390], v[391], v[392], v[393], v[394], v[395], v[396], v[397],
-                    v[398], v[399], v[400], v[401], v[402], v[403], v[404], v[405], v[406], v[407],
-                    v[408], v[409], v[410], v[411], v[412], v[413], v[414], v[415], v[416], v[417],
-                    v[418], v[419], v[420], v[421], v[422], v[423], v[424], v[425], v[426], v[427],
-                    v[428], v[429], v[430], v[435], v[436], v[437], v[438], v[439], v[440], v[441],
-                    v[442], v[443], v[444], v[445], v[446], v[447], v[448], v[449], v[450], v[451],
-                    v[452], v[453], v[454], v[455], v[456], v[457], v[458], v[459], v[460], v[461],
-                    v[462], v[463], v[464], v[465], v[466], v[467],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    20, 13, 21, 22, 23, 24, 25, 26, 27, 18, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+                    38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 60,
+                    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+                    81, 82, 83, 84, 85, 86, 87, 88, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+                    104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119,
+                    120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 136, 137, 138, 139,
+                    140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+                    156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171,
+                    172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187,
+                    188, 189, 190, 191, 192, 193, 194, 199, 200, 201, 202, 203, 204, 205, 206, 207,
+                    208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
+                    224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+                    240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
+                    256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271,
+                    272, 273, 274, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291,
+                    292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307,
+                    308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323,
+                    324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339,
+                    340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 355, 356, 357, 358, 359,
+                    360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375,
+                    376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
+                    392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407,
+                    408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423,
+                    424, 425, 426, 427, 428, 429, 430, 435, 436, 437, 438, 439, 440, 441, 442, 443,
+                    444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459,
+                    460, 461, 462, 463, 464, 465, 466, 467,
                 ],
             );
-            (
-                v[468],
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                v[474],
-                v[475],
-                v[476],
-                v[477],
-                v[478],
-                v[479],
-                v[480],
-                v[481],
-                v[482],
-                v[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[510],
-                s_bool[513],
-                v[514],
-                s_bool[515],
-                v[516],
-                s_bool[517],
-                v[518],
-                s_bool[519],
-                v[520],
-                s_bool[521],
-                v[522],
-                v[524],
-                s_bool[525],
-            ) = xh::h236(
+            xh::h236(
                 b,
                 st,
-                [
-                    v[468], v[467], v[463], v[469], v[470], v[471], v[472], v[473], v[474], v[475],
-                    v[476], v[477], v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485],
-                    v[486], v[487], v[488], v[489], v[490], v[438], v[491], v[492], v[493], v[494],
-                    v[495], v[496], v[497], v[498], v[499], v[439], v[500], v[501], v[440], v[502],
-                    v[503], v[441], v[504], v[505], v[442], v[506], v[507], v[443], v[508], v[509],
-                    v[444], v[510], v[18], v[514], v[430], v[516], v[350], v[518], v[274], v[520],
-                    v[194], v[522], v[131], v[524], v[88],
+                &mut v,
+                &[
+                    468, 467, 463, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481,
+                    482, 483, 484, 485, 486, 487, 488, 489, 490, 438, 491, 492, 493, 494, 495, 496,
+                    497, 498, 499, 439, 500, 501, 440, 502, 503, 441, 504, 505, 442, 506, 507, 443,
+                    508, 509, 444, 510, 18, 514, 430, 516, 350, 518, 274, 520, 194, 522, 131, 524,
+                    88,
                 ],
-                [
-                    s_bool[434],
-                    s_bool[513],
-                    s_bool[354],
-                    s_bool[353],
-                    s_bool[515],
-                    s_bool[278],
-                    s_bool[277],
-                    s_bool[517],
-                    s_bool[198],
-                    s_bool[197],
-                    s_bool[519],
-                    s_bool[135],
-                    s_bool[134],
-                    s_bool[521],
-                    s_bool[92],
-                    s_bool[91],
-                    s_bool[523],
-                    s_bool[55],
-                    s_bool[54],
-                    s_bool[525],
-                    s_bool[19],
+                &mut s_bool,
+                &[
+                    434, 513, 354, 353, 515, 278, 277, 517, 198, 197, 519, 135, 134, 521, 92, 91,
+                    523, 55, 54, 525, 19,
                 ],
             );
-            (v[526], v[527], v[528], v[529], v[530]) = xh::h1533(
+            xh::h1533(
                 b,
                 st,
-                [v[526], v[52], v[524], v[527], v[528], v[12], v[529], v[530]],
-                [s_bool[19], s_bool[525]],
-                [s_i128[11]],
+                &mut v,
+                &[526, 52, 524, 527, 528, 12, 529, 530],
+                &mut s_bool,
+                &[19, 525],
+                &mut s_i128,
+                &[11],
             );
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 3 of [`OpD3`].
-fn OpD3_3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 531];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 526];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 13];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 12];
-    const ENC: Encoding = Encoding::OpD3;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0001c000 {
         0x0001c000 => {
             s_bool[2] = (w & 0x100000) != 0;
             if s_bool[2] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_u128[8], s_u128[9], s_i128[10], s_u128[11], s_i128[12]) = xh::h1515(
-                b,
-                st,
-                w,
-                [s_u128[8], s_u128[9], s_u128[11]],
-                [s_i128[10], s_i128[12]],
-            );
+            xh::h1515(b, st, w, &mut s_u128, &[8, 9, 11], &mut s_i128, &[10, 12]);
             v[13] = st.gpr(b, 1, 8, false);
             v[14] = st.gpr(b, (s_i128[12]) as u32, 16, true);
-            (
-                s_bool[15],
-                v[16],
-                v[17],
-                v[18],
-                v[19],
-                v[20],
-                v[21],
-                v[22],
-                v[23],
-                v[24],
-                v[25],
-                v[26],
-                v[27],
-                v[28],
-                v[29],
-                v[30],
-                v[31],
-                v[32],
-                v[33],
-                v[34],
-                v[35],
-                v[36],
-                v[37],
-                v[38],
-                v[39],
-                v[40],
-                v[41],
-                v[42],
-                v[43],
-                v[44],
-                v[48],
-                s_bool[50],
-                s_bool[51],
-                v[52],
-                v[53],
-                v[54],
-                v[55],
-                v[56],
-                v[57],
-                v[58],
-                v[59],
-                v[60],
-                v[61],
-                v[62],
-                v[63],
-                v[64],
-                v[65],
-                v[66],
-                v[67],
-                v[68],
-                v[69],
-                v[70],
-                v[71],
-                v[72],
-                v[73],
-                v[74],
-                v[75],
-                v[76],
-                v[77],
-                v[78],
-                v[79],
-                v[80],
-                v[84],
-                s_bool[87],
-                s_bool[88],
-                v[89],
-                v[90],
-                v[91],
-                v[92],
-                v[93],
-                v[94],
-                v[95],
-                v[96],
-                v[97],
-                v[98],
-                v[99],
-                v[100],
-                v[101],
-                v[102],
-                v[103],
-                v[104],
-                v[105],
-                v[106],
-                v[107],
-                v[108],
-                v[109],
-                v[110],
-                v[111],
-                v[112],
-                v[113],
-                v[114],
-                v[115],
-                v[116],
-                v[117],
-                v[118],
-                v[119],
-                v[120],
-                v[121],
-                v[122],
-                v[123],
-                v[127],
-                s_bool[130],
-                s_bool[131],
-                v[132],
-                v[133],
-                v[134],
-                v[135],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[190],
-                s_bool[193],
-                s_bool[194],
-                v[195],
-                v[196],
-                v[197],
-                v[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[270],
-                s_bool[273],
-                s_bool[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[346],
-                s_bool[349],
-                s_bool[350],
-                v[351],
-                v[352],
-                v[353],
-                v[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[421],
-                v[422],
-                v[426],
-                s_bool[430],
-                v[431],
-                v[432],
-                v[433],
-                v[434],
-                v[435],
-                v[436],
-                v[437],
-                v[438],
-                v[439],
-                v[440],
-                v[441],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[456],
-                v[457],
-                v[458],
-                v[459],
-                v[460],
-                v[461],
-                v[462],
-                v[463],
-            ) = xh::h10(
+            xh::h10(
                 b,
                 st,
-                [
-                    s_bool[15],
-                    s_bool[49],
-                    s_bool[50],
-                    s_bool[51],
-                    s_bool[85],
-                    s_bool[86],
-                    s_bool[87],
-                    s_bool[88],
-                    s_bool[128],
-                    s_bool[129],
-                    s_bool[130],
-                    s_bool[131],
-                    s_bool[191],
-                    s_bool[192],
-                    s_bool[193],
-                    s_bool[194],
-                    s_bool[271],
-                    s_bool[272],
-                    s_bool[273],
-                    s_bool[274],
-                    s_bool[347],
-                    s_bool[348],
-                    s_bool[349],
-                    s_bool[350],
-                    s_bool[427],
-                    s_bool[428],
-                    s_bool[429],
-                    s_bool[430],
+                &mut s_bool,
+                &[
+                    15, 49, 50, 51, 85, 86, 87, 88, 128, 129, 130, 131, 191, 192, 193, 194, 271,
+                    272, 273, 274, 347, 348, 349, 350, 427, 428, 429, 430,
                 ],
-                [s_i128[10]],
-                [
-                    v[16], v[13], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[14], v[24],
-                    v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34], v[35],
-                    v[36], v[37], v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
-                    v[47], v[48], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
-                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
-                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82],
-                    v[83], v[84], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97],
-                    v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107],
-                    v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117],
-                    v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127],
-                    v[132], v[133], v[134], v[135], v[136], v[137], v[138], v[139], v[140], v[141],
-                    v[142], v[143], v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151],
-                    v[152], v[153], v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161],
-                    v[162], v[163], v[164], v[165], v[166], v[167], v[168], v[169], v[170], v[171],
-                    v[172], v[173], v[174], v[175], v[176], v[177], v[178], v[179], v[180], v[181],
-                    v[182], v[183], v[184], v[185], v[186], v[187], v[188], v[189], v[190], v[195],
-                    v[196], v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205],
-                    v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215],
-                    v[216], v[217], v[218], v[219], v[220], v[221], v[222], v[223], v[224], v[225],
-                    v[226], v[227], v[228], v[229], v[230], v[231], v[232], v[233], v[234], v[235],
-                    v[236], v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245],
-                    v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255],
-                    v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265],
-                    v[266], v[267], v[268], v[269], v[270], v[275], v[276], v[277], v[278], v[279],
-                    v[280], v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289],
-                    v[290], v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299],
-                    v[300], v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[309],
-                    v[310], v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318], v[319],
-                    v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328], v[329],
-                    v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338], v[339],
-                    v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[351], v[352], v[353],
-                    v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363],
-                    v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
-                    v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383],
-                    v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393],
-                    v[394], v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403],
-                    v[404], v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413],
-                    v[414], v[415], v[416], v[417], v[418], v[419], v[420], v[421], v[422], v[423],
-                    v[424], v[425], v[426], v[431], v[432], v[433], v[434], v[435], v[436], v[437],
-                    v[438], v[439], v[440], v[441], v[442], v[443], v[444], v[445], v[446], v[447],
-                    v[448], v[449], v[450], v[451], v[452], v[453], v[454], v[455], v[456], v[457],
-                    v[458], v[459], v[460], v[461], v[462], v[463],
+                &mut s_i128,
+                &[10],
+                &mut v,
+                &[
+                    16, 13, 17, 18, 19, 20, 21, 22, 23, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+                    34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 52, 53, 54, 55, 56,
+                    57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
+                    77, 78, 79, 80, 81, 82, 83, 84, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 132, 133, 134, 135,
+                    136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151,
+                    152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167,
+                    168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183,
+                    184, 185, 186, 187, 188, 189, 190, 195, 196, 197, 198, 199, 200, 201, 202, 203,
+                    204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+                    220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235,
+                    236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
+                    252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267,
+                    268, 269, 270, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287,
+                    288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303,
+                    304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319,
+                    320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335,
+                    336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 351, 352, 353, 354, 355,
+                    356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371,
+                    372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387,
+                    388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403,
+                    404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419,
+                    420, 421, 422, 423, 424, 425, 426, 431, 432, 433, 434, 435, 436, 437, 438, 439,
+                    440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455,
+                    456, 457, 458, 459, 460, 461, 462, 463,
                 ],
             );
-            (
-                v[464],
-                v[465],
-                v[466],
-                v[467],
-                v[468],
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                v[474],
-                v[475],
-                v[476],
-                v[477],
-                v[478],
-                v[479],
-                v[480],
-                v[481],
-                v[482],
-                v[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[506],
-                s_bool[509],
-                v[510],
-                s_bool[511],
-                v[512],
-                s_bool[513],
-                v[514],
-                s_bool[515],
-                v[516],
-                s_bool[517],
-                v[518],
-                v[520],
-                s_bool[521],
-            ) = xh::h236(
+            xh::h236(
                 b,
                 st,
-                [
-                    v[464], v[463], v[459], v[465], v[466], v[467], v[468], v[469], v[470], v[471],
-                    v[472], v[473], v[474], v[475], v[476], v[477], v[478], v[479], v[480], v[481],
-                    v[482], v[483], v[484], v[485], v[486], v[434], v[487], v[488], v[489], v[490],
-                    v[491], v[492], v[493], v[494], v[495], v[435], v[496], v[497], v[436], v[498],
-                    v[499], v[437], v[500], v[501], v[438], v[502], v[503], v[439], v[504], v[505],
-                    v[440], v[506], v[14], v[510], v[426], v[512], v[346], v[514], v[270], v[516],
-                    v[190], v[518], v[127], v[520], v[84],
+                &mut v,
+                &[
+                    464, 463, 459, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477,
+                    478, 479, 480, 481, 482, 483, 484, 485, 486, 434, 487, 488, 489, 490, 491, 492,
+                    493, 494, 495, 435, 496, 497, 436, 498, 499, 437, 500, 501, 438, 502, 503, 439,
+                    504, 505, 440, 506, 14, 510, 426, 512, 346, 514, 270, 516, 190, 518, 127, 520,
+                    84,
                 ],
-                [
-                    s_bool[430],
-                    s_bool[509],
-                    s_bool[350],
-                    s_bool[349],
-                    s_bool[511],
-                    s_bool[274],
-                    s_bool[273],
-                    s_bool[513],
-                    s_bool[194],
-                    s_bool[193],
-                    s_bool[515],
-                    s_bool[131],
-                    s_bool[130],
-                    s_bool[517],
-                    s_bool[88],
-                    s_bool[87],
-                    s_bool[519],
-                    s_bool[51],
-                    s_bool[50],
-                    s_bool[521],
-                    s_bool[15],
+                &mut s_bool,
+                &[
+                    430, 509, 350, 349, 511, 274, 273, 513, 194, 193, 515, 131, 130, 517, 88, 87,
+                    519, 51, 50, 521, 15,
                 ],
             );
             v[522] = if s_bool[15] { v[48] } else { v[520] };
@@ -12012,13 +4925,11 @@ pub fn OpD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     v[22] = b.concat(v[17], v[21]);
     st.set_gpr(b, 0, v[22], false, None);
     v[23] = st.gpr(b, 0, 8, false);
-    (v[35],) = xh::h915(
+    xh::h915(
         b,
         st,
-        [
-            v[24], v[23], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
-            v[35],
-        ],
+        &mut v,
+        &[24, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35],
     );
     v[36] = b.extract(v[35], 1, Width::new(1));
     v[37] = b.extract(v[35], 0, Width::new(1));
@@ -12069,13 +4980,11 @@ pub fn OpD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
     v[22] = b.konst(Width::new(8), 0x0);
     v[23] = b.concat(v[22], v[21]);
     st.set_gpr(b, 0, v[23], false, None);
-    (v[35],) = xh::h915(
+    xh::h915(
         b,
         st,
-        [
-            v[24], v[21], v[25], v[26], v[27], v[28], v[29], v[30], v[31], v[32], v[33], v[34],
-            v[35],
-        ],
+        &mut v,
+        &[24, 21, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35],
     );
     v[36] = b.extract(v[35], 1, Width::new(1));
     v[37] = b.extract(v[35], 0, Width::new(1));
@@ -12143,36 +5052,24 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             st.fault(b, 16u8, Some(v[33]));
             s_u128[35] = (s_u128[9] >> 3) & 0x7;
             s_i128[36] = s_u128[35] as i128;
-            (
-                v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50],
-                v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61], v[62],
-                v[63], v[64], v[65], v[66], v[67], v[68], v[70], v[71], v[72], v[73], v[74], v[75],
-                v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87],
-                v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99],
-                v[100], v[101], v[102], v[103],
-            ) = xh::h237(
+            xh::h237(
                 b,
                 st,
-                [
-                    v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49],
-                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
-                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[70], v[71], v[72],
-                    v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83],
-                    v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
-                    v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
+                &mut v,
+                &[
+                    39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+                    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+                    100, 101, 102, 103,
                 ],
             );
-            (
-                v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
-                v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
-            ) = xh::h648(
+            xh::h648(
                 b,
                 st,
-                [
-                    v[104], v[76], v[103], v[105], v[77], v[102], v[106], v[107], v[108], v[109],
-                    v[110], v[111], v[112], v[113], v[114], v[52], v[115], v[78], v[116], v[79],
-                    v[117], v[80], v[118], v[81], v[119], v[82], v[120], v[83], v[121], v[84],
-                    v[122], v[123],
+                &mut v,
+                &[
+                    104, 76, 103, 105, 77, 102, 106, 107, 108, 109, 110, 111, 112, 113, 114, 52,
+                    115, 78, 116, 79, 117, 80, 118, 81, 119, 82, 120, 83, 121, 84, 122, 123,
                 ],
             );
             v[124] = b.select(v[52], v[122], v[123]);
@@ -12189,537 +5086,58 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &[v[131], v[126]],
                 None,
             );
-            (
-                v[134],
-                v[136],
-                v[137],
-                v[138],
-                v[139],
-                v[140],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[179],
-                v[181],
-                v[182],
-                v[183],
-                v[184],
-                v[185],
-                v[186],
-                v[187],
-                v[188],
-                v[189],
-                v[190],
-                v[191],
-                v[192],
-                v[193],
-                v[194],
-                v[195],
-                v[196],
-                v[197],
-                v[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                s_bool[221],
-                s_bool[222],
-                s_bool[223],
-                v[225],
-                v[226],
-                v[227],
-                v[228],
-                v[229],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[321],
-                v[322],
-                v[323],
-                v[324],
-                v[325],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                v[346],
-                v[347],
-                v[348],
-                v[349],
-                v[350],
-                v[351],
-                v[352],
-                v[353],
-                v[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[437],
-                v[438],
-                v[439],
-                v[440],
-                v[441],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[460],
-                v[462],
-                v[463],
-                v[464],
-                v[465],
-                v[466],
-                v[467],
-                v[468],
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                v[474],
-                v[475],
-                v[476],
-                v[477],
-                v[478],
-                v[479],
-                v[480],
-                v[481],
-                v[482],
-                v[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[506],
-                v[508],
-                v[509],
-                v[510],
-                v[511],
-                v[512],
-                v[513],
-                v[514],
-                v[515],
-                v[516],
-                v[517],
-                v[518],
-                v[519],
-                v[520],
-                v[521],
-                v[522],
-                v[523],
-                v[524],
-                v[525],
-                v[526],
-                v[527],
-                v[528],
-                v[529],
-                v[530],
-                v[531],
-                v[532],
-                v[533],
-                v[534],
-                v[535],
-                v[536],
-                v[537],
-                v[538],
-                v[539],
-                v[540],
-                v[541],
-                v[542],
-                v[543],
-                v[544],
-                v[545],
-                v[546],
-                v[547],
-                v[552],
-                v[554],
-                v[555],
-                v[556],
-                v[557],
-                v[558],
-                v[559],
-                v[560],
-                v[561],
-                v[562],
-                v[563],
-                v[564],
-                v[565],
-                v[566],
-                v[567],
-                v[568],
-                v[569],
-                v[570],
-                v[571],
-                v[572],
-                v[573],
-                v[574],
-                v[575],
-                v[576],
-                v[577],
-                v[578],
-                v[579],
-                v[580],
-                v[581],
-                v[582],
-                v[583],
-                v[584],
-                v[585],
-                v[586],
-                v[587],
-                v[588],
-                v[589],
-                v[590],
-                v[591],
-                v[592],
-                v[593],
-                s_bool[594],
-                s_bool[595],
-                s_bool[597],
-                v[598],
-                v[600],
-                v[601],
-                v[602],
-                v[603],
-                v[604],
-                v[605],
-                v[606],
-                v[607],
-                v[608],
-                v[609],
-                v[610],
-                v[611],
-                v[612],
-                v[613],
-                v[614],
-                v[615],
-                v[616],
-                v[617],
-                v[618],
-                v[619],
-                v[620],
-                v[621],
-                v[622],
-            ) = xh::h11(
+            xh::h11(
                 b,
                 st,
-                [
-                    s_bool[133],
-                    s_bool[176],
-                    s_bool[177],
-                    s_bool[178],
-                    s_bool[221],
-                    s_bool[222],
-                    s_bool[223],
-                    s_bool[224],
-                    s_bool[317],
-                    s_bool[318],
-                    s_bool[319],
-                    s_bool[320],
-                    s_bool[456],
-                    s_bool[457],
-                    s_bool[458],
-                    s_bool[459],
-                    s_bool[502],
-                    s_bool[503],
-                    s_bool[504],
-                    s_bool[505],
-                    s_bool[548],
-                    s_bool[549],
-                    s_bool[550],
-                    s_bool[551],
-                    s_bool[594],
-                    s_bool[595],
-                    s_bool[596],
-                    s_bool[597],
+                &mut s_bool,
+                &[
+                    133, 176, 177, 178, 221, 222, 223, 224, 317, 318, 319, 320, 456, 457, 458, 459,
+                    502, 503, 504, 505, 548, 549, 550, 551, 594, 595, 596, 597,
                 ],
-                [s_i128[36]],
-                [
-                    v[134], v[126], v[132], v[136], v[137], v[124], v[138], v[139], v[140], v[141],
-                    v[142], v[143], v[144], v[145], v[146], v[147], v[114], v[148], v[149], v[150],
-                    v[115], v[151], v[152], v[153], v[116], v[154], v[155], v[156], v[117], v[157],
-                    v[158], v[159], v[118], v[160], v[161], v[162], v[119], v[163], v[164], v[165],
-                    v[120], v[166], v[167], v[168], v[121], v[169], v[170], v[171], v[172], v[173],
-                    v[174], v[175], v[179], v[181], v[182], v[183], v[184], v[185], v[186], v[187],
-                    v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196], v[197],
-                    v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207],
-                    v[208], v[209], v[210], v[211], v[212], v[213], v[214], v[215], v[216], v[217],
-                    v[218], v[219], v[220], v[225], v[226], v[227], v[228], v[229], v[230], v[231],
-                    v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239], v[240], v[241],
-                    v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249], v[250], v[251],
-                    v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261],
-                    v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271],
-                    v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281],
-                    v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289], v[290], v[291],
-                    v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301],
-                    v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[311], v[312], v[313],
-                    v[314], v[315], v[316], v[321], v[322], v[323], v[324], v[325], v[326], v[327],
-                    v[328], v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337],
-                    v[338], v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347],
-                    v[348], v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357],
-                    v[358], v[359], v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367],
-                    v[368], v[369], v[370], v[371], v[372], v[373], v[374], v[375], v[376], v[377],
-                    v[378], v[379], v[380], v[381], v[382], v[383], v[384], v[385], v[386], v[387],
-                    v[388], v[389], v[390], v[391], v[392], v[393], v[394], v[395], v[396], v[397],
-                    v[398], v[399], v[400], v[401], v[402], v[403], v[404], v[407], v[408], v[409],
-                    v[410], v[411], v[412], v[413], v[414], v[415], v[437], v[438], v[439], v[440],
-                    v[441], v[442], v[443], v[444], v[445], v[446], v[447], v[448], v[449], v[450],
-                    v[451], v[452], v[453], v[454], v[455], v[460], v[462], v[463], v[464], v[465],
-                    v[466], v[467], v[468], v[469], v[470], v[471], v[472], v[473], v[474], v[475],
-                    v[476], v[477], v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485],
-                    v[486], v[487], v[488], v[489], v[490], v[491], v[492], v[493], v[494], v[495],
-                    v[496], v[497], v[498], v[499], v[500], v[501], v[506], v[508], v[509], v[510],
-                    v[511], v[512], v[513], v[514], v[515], v[516], v[517], v[518], v[519], v[520],
-                    v[521], v[522], v[523], v[524], v[525], v[526], v[527], v[528], v[529], v[530],
-                    v[531], v[532], v[533], v[534], v[535], v[536], v[537], v[538], v[539], v[540],
-                    v[541], v[542], v[543], v[544], v[545], v[546], v[547], v[552], v[554], v[555],
-                    v[556], v[557], v[558], v[559], v[560], v[561], v[562], v[563], v[564], v[565],
-                    v[566], v[567], v[568], v[569], v[570], v[571], v[572], v[573], v[574], v[575],
-                    v[576], v[577], v[578], v[579], v[580], v[581], v[582], v[583], v[584], v[585],
-                    v[586], v[587], v[588], v[589], v[590], v[591], v[592], v[593], v[598], v[600],
-                    v[601], v[602], v[603], v[604], v[605], v[606], v[607], v[608], v[609], v[610],
-                    v[611], v[612], v[613], v[614], v[615], v[616], v[617], v[618], v[619], v[620],
-                    v[621], v[622],
+                &mut s_i128,
+                &[36],
+                &mut v,
+                &[
+                    134, 126, 132, 136, 137, 124, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
+                    114, 148, 149, 150, 115, 151, 152, 153, 116, 154, 155, 156, 117, 157, 158, 159,
+                    118, 160, 161, 162, 119, 163, 164, 165, 120, 166, 167, 168, 121, 169, 170, 171,
+                    172, 173, 174, 175, 179, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191,
+                    192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207,
+                    208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 225, 226, 227,
+                    228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
+                    244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259,
+                    260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275,
+                    276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291,
+                    292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307,
+                    308, 311, 312, 313, 314, 315, 316, 321, 322, 323, 324, 325, 326, 327, 328, 329,
+                    330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345,
+                    346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361,
+                    362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377,
+                    378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393,
+                    394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 407, 408, 409, 410, 411,
+                    412, 413, 414, 415, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448,
+                    449, 450, 451, 452, 453, 454, 455, 460, 462, 463, 464, 465, 466, 467, 468, 469,
+                    470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485,
+                    486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501,
+                    506, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521, 522,
+                    523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537, 538,
+                    539, 540, 541, 542, 543, 544, 545, 546, 547, 552, 554, 555, 556, 557, 558, 559,
+                    560, 561, 562, 563, 564, 565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575,
+                    576, 577, 578, 579, 580, 581, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591,
+                    592, 593, 598, 600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612,
+                    613, 614, 615, 616, 617, 618, 619, 620, 621, 622,
                 ],
             );
-            (
-                v[623], v[624], v[625], v[626], v[627], v[628], v[629], v[630], v[631], v[632],
-                v[633], v[634], v[635], v[636], v[637], v[638],
-            ) = xh::h666(
+            xh::h666(
                 b,
                 st,
-                [
-                    v[623], v[622], v[601], v[118], v[624], v[625], v[608], v[626], v[119], v[627],
-                    v[628], v[629], v[120], v[630], v[631], v[632], v[121], v[633], v[634], v[635],
-                    v[636], v[637], v[638],
+                &mut v,
+                &[
+                    623, 622, 601, 118, 624, 625, 608, 626, 119, 627, 628, 629, 120, 630, 631, 632,
+                    121, 633, 634, 635, 636, 637, 638,
                 ],
-                [s_bool[597]],
+                &mut s_bool,
+                &[597],
             );
             v[639] = b.bin(BinOp::And, v[638], v[637]);
             if s_bool[597] {
@@ -12729,35 +5147,31 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[719] = st.x87_c1(b);
             v[720] = st.get(b, regs::FSW);
             v[721] = b.extract(v[720], 10, Width::new(6));
-            (
-                v[722], v[723], v[724], v[731], v[732], v[733], v[734], v[735], v[736], v[737],
-            ) = xh::h901(
+            xh::h901(
                 b,
                 st,
                 pc,
-                [
-                    v[722], v[721], v[719], v[723], v[720], v[724], v[718], v[731], v[732], v[733],
-                    v[734], v[735], v[736], v[737],
+                &mut v,
+                &[
+                    722, 721, 719, 723, 720, 724, 718, 731, 732, 733, 734, 735, 736, 737,
                 ],
-                [s_u128[730]],
+                &mut s_u128,
+                &[730],
             );
             s_u128[738] = (0x0u128 << 8) | s_u128[9];
-            (v[739], v[740], v[742], v[744], v[746], v[748], v[750]) = xh::h876(
+            xh::h876(
                 b,
                 st,
-                [
-                    v[739], v[740], v[19], v[742], v[736], v[737], v[744], v[735], v[746], v[734],
-                    v[748], v[733], v[750], v[732],
+                &mut v,
+                &[
+                    739, 740, 19, 742, 736, 737, 744, 735, 746, 734, 748, 733, 750, 732,
                 ],
-                [s_u128[738]],
-                [
-                    s_bool[741],
-                    s_bool[743],
-                    s_bool[745],
-                    s_bool[747],
-                    s_bool[749],
-                ],
-                [s_i128[18]],
+                &mut s_u128,
+                &[738],
+                &mut s_bool,
+                &[741, 743, 745, 747, 749],
+                &mut s_i128,
+                &[18],
             );
             st.set(b, regs::FDS, v[750], None);
             v[751] = b.konst(Width::new(1), 0x0);
@@ -12771,46 +5185,43 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             st.used(1);
             s_u128[9] = (w >> 8) & 0xff;
-            (s_i128[36], s_i128[38], s_bool[39]) = xh::h1191(
+            xh::h1191(
                 b,
                 st,
-                [v[30], v[31], v[32], v[33]],
-                [s_u128[35], s_u128[9], s_u128[37]],
-                [s_i128[36], s_i128[38]],
-                [s_bool[39]],
+                &mut v,
+                &[30, 31, 32, 33],
+                &mut s_u128,
+                &[35, 9, 37],
+                &mut s_i128,
+                &[36, 38],
+                &mut s_bool,
+                &[39],
             );
-            (
-                v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[125], v[127],
-                v[141], v[169], v[187],
-            ) = xh::h94(
+            xh::h94(
                 b,
                 st,
-                [
-                    v[40], v[41], v[42], v[43], v[44], v[45], v[46], v[47], v[48], v[49], v[50],
-                    v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-                    v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[71], v[72], v[73],
-                    v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84],
-                    v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
-                    v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
-                    v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
-                    v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125],
-                    v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135],
-                    v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
-                    v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
-                    v[156], v[157], v[158], v[159], v[163], v[164], v[165], v[166], v[167], v[168],
-                    v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
-                    v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187],
+                &mut v,
+                &[
+                    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+                    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131,
+                    132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147,
+                    148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 163, 164, 165, 166,
+                    167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+                    183, 184, 185, 186, 187,
                 ],
-                [s_bool[39]],
-                [s_i128[38]],
+                &mut s_bool,
+                &[39],
+                &mut s_i128,
+                &[38],
             );
-            (v[190], v[192], v[193]) = xh::h1524(
+            xh::h1524(
                 b,
                 st,
-                [
-                    v[188], v[189], v[169], v[190], v[115], v[187], v[191], v[192], v[141], v[125],
-                    v[193],
-                ],
+                &mut v,
+                &[188, 189, 169, 190, 115, 187, 191, 192, 141, 125, 193],
             );
             v[194] = b.select(v[141], v[193], v[190]);
             v[195] = if s_bool[39] {
@@ -12823,19 +5234,17 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[208], v[211], v[214], v[217], v[220], v[223], v[226], v[229], v[233],
-            ) = xh::h316(
+            xh::h316(
                 b,
                 st,
-                [
-                    v[197], v[198], v[192], v[195], v[199], v[200], v[201], v[202], v[203], v[204],
-                    v[205], v[206], v[207], v[208], v[115], v[209], v[210], v[211], v[116], v[212],
-                    v[213], v[214], v[117], v[215], v[216], v[217], v[118], v[218], v[219], v[220],
-                    v[119], v[221], v[222], v[223], v[120], v[224], v[225], v[226], v[121], v[227],
-                    v[228], v[229], v[122], v[230], v[231], v[232], v[233],
+                &mut v,
+                &[
+                    197, 198, 192, 195, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 115, 209,
+                    210, 211, 116, 212, 213, 214, 117, 215, 216, 217, 118, 218, 219, 220, 119, 221,
+                    222, 223, 120, 224, 225, 226, 121, 227, 228, 229, 122, 230, 231, 232, 233,
                 ],
-                [s_bool[39]],
+                &mut s_bool,
+                &[39],
             );
             v[234] = b.not(v[233]);
             v[235] = st.get(b, regs::FTW);
@@ -12844,284 +5253,150 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 st.set(b, regs::FTW, v[236], None);
             }
             s_bool[237] = !s_bool[39];
-            (
-                s_bool[238],
-                v[392],
-                s_bool[439],
-                v[593],
-                s_bool[689],
-                s_bool[690],
-                s_bool[691],
-                v[705],
-                v[729],
-                v[730],
-                v[731],
-            ) = xh::h2(
+            xh::h2(
                 b,
                 st,
-                [
-                    s_bool[238],
-                    s_bool[239],
-                    s_bool[237],
-                    s_bool[437],
-                    s_bool[438],
-                    s_bool[439],
-                    s_bool[440],
-                    s_bool[688],
-                    s_bool[689],
-                    s_bool[690],
-                    s_bool[691],
-                ],
-                [s_i128[36], s_i128[38]],
-                [
-                    v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
-                    v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
-                    v[260], v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269],
-                    v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279], v[280],
-                    v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289], v[290],
-                    v[291], v[292], v[293], v[294], v[295], v[296], v[297], v[298], v[299], v[300],
-                    v[301], v[302], v[303], v[304], v[305], v[306], v[307], v[308], v[309], v[310],
-                    v[311], v[312], v[313], v[314], v[315], v[316], v[317], v[318], v[319], v[320],
-                    v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328], v[329], v[330],
-                    v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338], v[339], v[340],
-                    v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348], v[349], v[350],
-                    v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358], v[359], v[363],
-                    v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373],
-                    v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383],
-                    v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393],
-                    v[394], v[395], v[397], v[398], v[399], v[400], v[401], v[402], v[403], v[404],
-                    v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413], v[414],
-                    v[415], v[416], v[417], v[418], v[419], v[420], v[421], v[422], v[423], v[424],
-                    v[425], v[426], v[427], v[428], v[429], v[430], v[431], v[432], v[433], v[434],
-                    v[435], v[436], v[441], v[442], v[443], v[444], v[445], v[446], v[447], v[448],
-                    v[449], v[450], v[451], v[452], v[453], v[454], v[455], v[456], v[457], v[458],
-                    v[459], v[460], v[461], v[462], v[463], v[464], v[465], v[466], v[467], v[468],
-                    v[469], v[470], v[472], v[473], v[474], v[475], v[476], v[477], v[478], v[479],
-                    v[480], v[481], v[482], v[483], v[484], v[485], v[486], v[487], v[488], v[489],
-                    v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497], v[498], v[499],
-                    v[500], v[501], v[502], v[503], v[504], v[505], v[506], v[507], v[508], v[509],
-                    v[510], v[511], v[512], v[513], v[514], v[515], v[516], v[517], v[518], v[519],
-                    v[520], v[521], v[522], v[523], v[524], v[525], v[526], v[527], v[528], v[529],
-                    v[530], v[531], v[532], v[533], v[534], v[535], v[536], v[537], v[538], v[539],
-                    v[540], v[541], v[542], v[543], v[544], v[545], v[546], v[547], v[548], v[549],
-                    v[550], v[551], v[552], v[553], v[554], v[555], v[556], v[557], v[558], v[559],
-                    v[560], v[564], v[565], v[566], v[567], v[568], v[569], v[570], v[571], v[572],
-                    v[573], v[574], v[575], v[576], v[577], v[578], v[579], v[580], v[581], v[582],
-                    v[583], v[584], v[585], v[586], v[587], v[588], v[589], v[590], v[591], v[592],
-                    v[593], v[594], v[595], v[596], v[597], v[598], v[599], v[600], v[601], v[602],
-                    v[603], v[604], v[605], v[606], v[607], v[608], v[609], v[610], v[611], v[612],
-                    v[613], v[614], v[615], v[616], v[617], v[618], v[619], v[620], v[621], v[622],
-                    v[623], v[624], v[625], v[626], v[627], v[628], v[629], v[630], v[631], v[632],
-                    v[633], v[634], v[635], v[636], v[637], v[638], v[639], v[640], v[641], v[642],
-                    v[643], v[644], v[645], v[646], v[647], v[648], v[649], v[650], v[651], v[652],
-                    v[653], v[654], v[655], v[656], v[657], v[658], v[659], v[660], v[661], v[662],
-                    v[663], v[664], v[665], v[666], v[667], v[668], v[669], v[670], v[671], v[672],
-                    v[673], v[674], v[675], v[676], v[677], v[678], v[679], v[682], v[683], v[684],
-                    v[685], v[686], v[687], v[692], v[693], v[694], v[695], v[696], v[697], v[698],
-                    v[699], v[700], v[701], v[702], v[703], v[704], v[705], v[706], v[707], v[708],
-                    v[709], v[710], v[711], v[712], v[713], v[714], v[715], v[716], v[717], v[718],
-                    v[719], v[720], v[721], v[723], v[724], v[725], v[726], v[727], v[728], v[729],
-                    v[730], v[731],
+                &mut s_bool,
+                &[238, 239, 237, 437, 438, 439, 440, 688, 689, 690, 691],
+                &mut s_i128,
+                &[36, 38],
+                &mut v,
+                &[
+                    240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
+                    256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 271, 272,
+                    273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288,
+                    289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304,
+                    305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320,
+                    321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336,
+                    337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352,
+                    353, 354, 355, 356, 357, 358, 359, 363, 364, 365, 366, 367, 368, 369, 370, 371,
+                    372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387,
+                    388, 389, 390, 391, 392, 393, 394, 395, 397, 398, 399, 400, 401, 402, 403, 404,
+                    405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420,
+                    421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436,
+                    441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456,
+                    457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 472, 473,
+                    474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489,
+                    490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505,
+                    506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521,
+                    522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537,
+                    538, 539, 540, 541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 553,
+                    554, 555, 556, 557, 558, 559, 560, 564, 565, 566, 567, 568, 569, 570, 571, 572,
+                    573, 574, 575, 576, 577, 578, 579, 580, 581, 582, 583, 584, 585, 586, 587, 588,
+                    589, 590, 591, 592, 593, 594, 595, 596, 597, 598, 599, 600, 601, 602, 603, 604,
+                    605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620,
+                    621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 632, 633, 634, 635, 636,
+                    637, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652,
+                    653, 654, 655, 656, 657, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668,
+                    669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 682, 683, 684, 685, 686,
+                    687, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 706,
+                    707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 719, 720, 721, 723,
+                    724, 725, 726, 727, 728, 729, 730, 731,
                 ],
             );
-            (
-                v[844],
-                s_bool[984],
-                v[1138],
-                s_bool[1184],
-                s_bool[1185],
-                s_bool[1186],
-                v[1200],
-                v[1224],
-                v[1225],
-                v[1226],
-                v[1227],
-                v[1228],
-                v[1229],
-                v[1230],
-                v[1231],
-                v[1232],
-                v[1247],
-            ) = xh::h3(
+            xh::h3(
                 b,
                 st,
-                [
-                    v[732], v[733], v[734], v[735], v[736], v[737], v[738], v[739], v[729], v[740],
-                    v[741], v[742], v[743], v[744], v[745], v[746], v[747], v[748], v[749], v[750],
-                    v[751], v[752], v[753], v[754], v[755], v[731], v[756], v[757], v[758], v[730],
-                    v[759], v[760], v[761], v[762], v[763], v[764], v[765], v[766], v[767], v[705],
-                    v[768], v[769], v[770], v[771], v[772], v[773], v[774], v[775], v[776], v[777],
-                    v[778], v[779], v[780], v[781], v[782], v[783], v[784], v[785], v[786], v[787],
-                    v[788], v[789], v[790], v[791], v[792], v[793], v[794], v[795], v[796], v[797],
-                    v[798], v[799], v[800], v[801], v[802], v[803], v[804], v[805], v[806], v[807],
-                    v[808], v[809], v[810], v[811], v[815], v[816], v[817], v[818], v[819], v[820],
-                    v[821], v[822], v[823], v[824], v[825], v[826], v[827], v[828], v[829], v[830],
-                    v[831], v[832], v[833], v[834], v[835], v[836], v[837], v[838], v[839], v[840],
-                    v[841], v[842], v[843], v[844], v[845], v[846], v[847], v[848], v[849], v[850],
-                    v[851], v[852], v[853], v[854], v[855], v[856], v[857], v[858], v[859], v[860],
-                    v[861], v[862], v[863], v[864], v[865], v[866], v[867], v[868], v[869], v[870],
-                    v[871], v[872], v[873], v[874], v[875], v[876], v[877], v[878], v[879], v[880],
-                    v[881], v[882], v[883], v[884], v[885], v[886], v[887], v[888], v[889], v[890],
-                    v[891], v[892], v[893], v[894], v[895], v[896], v[897], v[898], v[899], v[900],
-                    v[901], v[902], v[903], v[904], v[905], v[906], v[907], v[908], v[909], v[910],
-                    v[911], v[912], v[913], v[914], v[915], v[916], v[917], v[918], v[919], v[920],
-                    v[921], v[922], v[923], v[924], v[925], v[926], v[927], v[928], v[929], v[930],
-                    v[933], v[934], v[935], v[936], v[937], v[938], v[939], v[940], v[941], v[963],
-                    v[964], v[965], v[966], v[967], v[968], v[969], v[970], v[971], v[972], v[973],
-                    v[974], v[975], v[976], v[977], v[978], v[979], v[980], v[981], v[986], v[987],
-                    v[988], v[989], v[990], v[991], v[992], v[993], v[994], v[995], v[996], v[997],
-                    v[998], v[999], v[1000], v[1001], v[1002], v[1003], v[1004], v[1005], v[1006],
-                    v[1007], v[1008], v[1009], v[1010], v[1011], v[1012], v[1013], v[1014],
-                    v[1015], v[1017], v[1018], v[1019], v[1020], v[1021], v[1022], v[1023],
-                    v[1024], v[1025], v[1026], v[1027], v[1028], v[1029], v[1030], v[1031],
-                    v[1032], v[1033], v[1034], v[1035], v[1036], v[1037], v[1038], v[1039],
-                    v[1040], v[1041], v[1042], v[1043], v[1044], v[1045], v[1046], v[1047],
-                    v[1048], v[1049], v[1050], v[1051], v[1052], v[1053], v[1054], v[1055],
-                    v[1056], v[1057], v[1058], v[1059], v[1060], v[1061], v[1062], v[1063],
-                    v[1064], v[1065], v[1066], v[1067], v[1068], v[1069], v[1070], v[1071],
-                    v[1072], v[1073], v[1074], v[1075], v[1076], v[1077], v[1078], v[1079],
-                    v[1080], v[1081], v[1082], v[1083], v[1084], v[1085], v[1086], v[1087],
-                    v[1088], v[1089], v[1090], v[1091], v[1092], v[1093], v[1094], v[1095],
-                    v[1096], v[1097], v[1098], v[1099], v[1100], v[1101], v[1102], v[1103],
-                    v[1104], v[1105], v[1109], v[1110], v[1111], v[1112], v[1113], v[1114],
-                    v[1115], v[1116], v[1117], v[1118], v[1119], v[1120], v[1121], v[1122],
-                    v[1123], v[1124], v[1125], v[1126], v[1127], v[1128], v[1129], v[1130],
-                    v[1131], v[1132], v[1133], v[1134], v[1135], v[1136], v[1137], v[1138],
-                    v[1139], v[1140], v[1141], v[1143], v[1144], v[1145], v[1146], v[1147],
-                    v[1148], v[1149], v[1150], v[1151], v[1152], v[1153], v[1154], v[1155],
-                    v[1156], v[1157], v[1158], v[1159], v[1160], v[1161], v[1162], v[1163],
-                    v[1164], v[1165], v[1166], v[1167], v[1168], v[1169], v[1170], v[1171],
-                    v[1172], v[1173], v[1174], v[1175], v[1176], v[1177], v[1178], v[1179],
-                    v[1180], v[1181], v[1182], v[1187], v[1188], v[1189], v[1190], v[1191],
-                    v[1192], v[1193], v[1194], v[1195], v[1196], v[1197], v[1198], v[1199],
-                    v[1200], v[1201], v[1202], v[1203], v[1204], v[1205], v[1206], v[1207],
-                    v[1208], v[1209], v[1210], v[1211], v[1212], v[1213], v[1214], v[1215],
-                    v[1216], v[1218], v[1219], v[1220], v[1221], v[1222], v[1223], v[1224],
-                    v[1225], v[1226], v[1227], v[1228], v[1229], v[1230], v[1231], v[1232],
-                    v[1233], v[1234], v[1235], v[1236], v[1237], v[1238], v[1239], v[1240],
-                    v[1241], v[1242], v[1243], v[1244], v[1245], v[1246], v[1247],
+                &mut v,
+                &[
+                    732, 733, 734, 735, 736, 737, 738, 739, 729, 740, 741, 742, 743, 744, 745, 746,
+                    747, 748, 749, 750, 751, 752, 753, 754, 755, 731, 756, 757, 758, 730, 759, 760,
+                    761, 762, 763, 764, 765, 766, 767, 705, 768, 769, 770, 771, 772, 773, 774, 775,
+                    776, 777, 778, 779, 780, 781, 782, 783, 784, 785, 786, 787, 788, 789, 790, 791,
+                    792, 793, 794, 795, 796, 797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 807,
+                    808, 809, 810, 811, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826,
+                    827, 828, 829, 830, 831, 832, 833, 834, 835, 836, 837, 838, 839, 840, 841, 842,
+                    843, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854, 855, 856, 857, 858,
+                    859, 860, 861, 862, 863, 864, 865, 866, 867, 868, 869, 870, 871, 872, 873, 874,
+                    875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890,
+                    891, 892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904, 905, 906,
+                    907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917, 918, 919, 920, 921, 922,
+                    923, 924, 925, 926, 927, 928, 929, 930, 933, 934, 935, 936, 937, 938, 939, 940,
+                    941, 963, 964, 965, 966, 967, 968, 969, 970, 971, 972, 973, 974, 975, 976, 977,
+                    978, 979, 980, 981, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997,
+                    998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010,
+                    1011, 1012, 1013, 1014, 1015, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024,
+                    1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037,
+                    1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050,
+                    1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063,
+                    1064, 1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076,
+                    1077, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1088, 1089,
+                    1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099, 1100, 1101, 1102,
+                    1103, 1104, 1105, 1109, 1110, 1111, 1112, 1113, 1114, 1115, 1116, 1117, 1118,
+                    1119, 1120, 1121, 1122, 1123, 1124, 1125, 1126, 1127, 1128, 1129, 1130, 1131,
+                    1132, 1133, 1134, 1135, 1136, 1137, 1138, 1139, 1140, 1141, 1143, 1144, 1145,
+                    1146, 1147, 1148, 1149, 1150, 1151, 1152, 1153, 1154, 1155, 1156, 1157, 1158,
+                    1159, 1160, 1161, 1162, 1163, 1164, 1165, 1166, 1167, 1168, 1169, 1170, 1171,
+                    1172, 1173, 1174, 1175, 1176, 1177, 1178, 1179, 1180, 1181, 1182, 1187, 1188,
+                    1189, 1190, 1191, 1192, 1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201,
+                    1202, 1203, 1204, 1205, 1206, 1207, 1208, 1209, 1210, 1211, 1212, 1213, 1214,
+                    1215, 1216, 1218, 1219, 1220, 1221, 1222, 1223, 1224, 1225, 1226, 1227, 1228,
+                    1229, 1230, 1231, 1232, 1233, 1234, 1235, 1236, 1237, 1238, 1239, 1240, 1241,
+                    1242, 1243, 1244, 1245, 1246, 1247,
                 ],
-                [s_i128[38], s_i128[36]],
-                [
-                    s_bool[691],
-                    s_bool[982],
-                    s_bool[690],
-                    s_bool[983],
-                    s_bool[689],
-                    s_bool[984],
-                    s_bool[985],
-                    s_bool[1183],
-                    s_bool[1184],
-                    s_bool[1185],
-                    s_bool[1186],
-                ],
+                &mut s_i128,
+                &[38, 36],
+                &mut s_bool,
+                &[691, 982, 690, 983, 689, 984, 985, 1183, 1184, 1185, 1186],
             );
-            (
-                v[1339],
-                s_bool[1386],
-                v[1540],
-                s_bool[1588],
-                v[1664],
-                v[1665],
-                v[1666],
-                v[1667],
-                v[1668],
-                v[1669],
-                v[1670],
-                v[1671],
-                v[1674],
-                v[1676],
-                v[1690],
-                v[1718],
-                v[1733],
-                v[1734],
-            ) = xh::h4(
+            xh::h4(
                 b,
                 st,
-                [
-                    v[1248], v[1249], v[1224], v[1250], v[1226], v[1247], v[1251], v[1252],
-                    v[1253], v[1225], v[1254], v[1255], v[1256], v[1257], v[1258], v[1259],
-                    v[1260], v[1261], v[1262], v[1200], v[1263], v[1264], v[1227], v[1265],
-                    v[1228], v[1266], v[1229], v[1267], v[1230], v[1268], v[1231], v[1269],
-                    v[1232], v[1270], v[1271], v[1272], v[1273], v[1274], v[1275], v[1276],
-                    v[1277], v[1278], v[1279], v[1280], v[1281], v[1282], v[1283], v[1284],
-                    v[1285], v[1286], v[1287], v[1288], v[1289], v[1290], v[1291], v[1292],
-                    v[1293], v[1294], v[1295], v[1296], v[1297], v[1298], v[1299], v[1300],
-                    v[1301], v[1302], v[1303], v[1304], v[1305], v[1306], v[1310], v[1311],
-                    v[1312], v[1313], v[1314], v[1315], v[1316], v[1317], v[1318], v[1319],
-                    v[1320], v[1321], v[1322], v[1323], v[1324], v[1325], v[1326], v[1327],
-                    v[1328], v[1329], v[1330], v[1331], v[1332], v[1333], v[1334], v[1335],
-                    v[1336], v[1337], v[1338], v[1339], v[1340], v[1341], v[1342], v[1344],
-                    v[1345], v[1346], v[1347], v[1348], v[1349], v[1350], v[1351], v[1352],
-                    v[1353], v[1354], v[1355], v[1356], v[1357], v[1358], v[1359], v[1360],
-                    v[1361], v[1362], v[1363], v[1364], v[1365], v[1366], v[1367], v[1368],
-                    v[1369], v[1370], v[1371], v[1372], v[1373], v[1374], v[1375], v[1376],
-                    v[1377], v[1378], v[1379], v[1380], v[1381], v[1382], v[1383], v[1388],
-                    v[1389], v[1390], v[1391], v[1392], v[1393], v[1394], v[1395], v[1396],
-                    v[1397], v[1398], v[1399], v[1400], v[1401], v[1402], v[1403], v[1404],
-                    v[1405], v[1406], v[1407], v[1408], v[1409], v[1410], v[1411], v[1412],
-                    v[1413], v[1414], v[1415], v[1416], v[1417], v[1419], v[1420], v[1421],
-                    v[1422], v[1423], v[1424], v[1425], v[1426], v[1427], v[1428], v[1429],
-                    v[1430], v[1431], v[1432], v[1433], v[1434], v[1435], v[1436], v[1437],
-                    v[1438], v[1439], v[1440], v[1441], v[1442], v[1443], v[1444], v[1445],
-                    v[1446], v[1447], v[1448], v[1449], v[1450], v[1451], v[1452], v[1453],
-                    v[1454], v[1455], v[1456], v[1457], v[1458], v[1459], v[1460], v[1461],
-                    v[1462], v[1463], v[1464], v[1465], v[1466], v[1467], v[1468], v[1469],
-                    v[1470], v[1471], v[1472], v[1473], v[1474], v[1475], v[1476], v[1477],
-                    v[1478], v[1479], v[1480], v[1481], v[1482], v[1483], v[1484], v[1485],
-                    v[1486], v[1487], v[1488], v[1489], v[1490], v[1491], v[1492], v[1493],
-                    v[1494], v[1495], v[1496], v[1497], v[1498], v[1499], v[1500], v[1501],
-                    v[1502], v[1503], v[1504], v[1505], v[1506], v[1507], v[1511], v[1512],
-                    v[1513], v[1514], v[1515], v[1516], v[1517], v[1518], v[1519], v[1520],
-                    v[1521], v[1522], v[1523], v[1524], v[1525], v[1526], v[1527], v[1528],
-                    v[1529], v[1530], v[1531], v[1532], v[1533], v[1534], v[1535], v[1536],
-                    v[1537], v[1538], v[1539], v[1540], v[1541], v[1542], v[1543], v[1545],
-                    v[1546], v[1547], v[1548], v[1549], v[1550], v[1551], v[1552], v[1553],
-                    v[1554], v[1555], v[1556], v[1557], v[1558], v[1559], v[1560], v[1561],
-                    v[1562], v[1563], v[1564], v[1565], v[1566], v[1567], v[1568], v[1569],
-                    v[1570], v[1571], v[1572], v[1573], v[1574], v[1575], v[1576], v[1577],
-                    v[1578], v[1579], v[1580], v[1581], v[1582], v[1583], v[1584], v[1589],
-                    v[1590], v[1591], v[1592], v[1593], v[1594], v[1595], v[1596], v[1597],
-                    v[1598], v[1599], v[1600], v[1601], v[1602], v[1603], v[1604], v[1605],
-                    v[1606], v[1607], v[1608], v[1609], v[1610], v[1611], v[1612], v[1613],
-                    v[1614], v[1615], v[1616], v[1617], v[1618], v[1620], v[1621], v[1622],
-                    v[1623], v[1624], v[1625], v[1626], v[1627], v[1628], v[1629], v[1630],
-                    v[1631], v[1632], v[1633], v[1634], v[1635], v[1636], v[1637], v[1638],
-                    v[1639], v[1640], v[1641], v[1642], v[1643], v[1644], v[1645], v[1646],
-                    v[1647], v[1648], v[1649], v[1650], v[1651], v[1652], v[1653], v[1654],
-                    v[1655], v[1656], v[1657], v[1658], v[1659], v[1660], v[1661], v[1662],
-                    v[1663], v[1664], v[1665], v[1666], v[1667], v[1668], v[1669], v[1670],
-                    v[1671], v[1672], v[1673], v[1674], v[1675], v[1676], v[1677], v[1678],
-                    v[1679], v[1680], v[1681], v[1682], v[1683], v[1684], v[1685], v[1686],
-                    v[1687], v[1688], v[1689], v[1690], v[1691], v[1692], v[1693], v[1694],
-                    v[1695], v[1696], v[1697], v[1698], v[1699], v[1700], v[1701], v[1702],
-                    v[1703], v[1704], v[1705], v[1706], v[1707], v[1708], v[1712], v[1713],
-                    v[1714], v[1715], v[1716], v[1717], v[1718], v[1719], v[1720], v[1721],
-                    v[1722], v[1723], v[1724], v[1725], v[1726], v[1727], v[1728], v[1729],
-                    v[1730], v[1731], v[1732], v[1733], v[1734],
+                &mut v,
+                &[
+                    1248, 1249, 1224, 1250, 1226, 1247, 1251, 1252, 1253, 1225, 1254, 1255, 1256,
+                    1257, 1258, 1259, 1260, 1261, 1262, 1200, 1263, 1264, 1227, 1265, 1228, 1266,
+                    1229, 1267, 1230, 1268, 1231, 1269, 1232, 1270, 1271, 1272, 1273, 1274, 1275,
+                    1276, 1277, 1278, 1279, 1280, 1281, 1282, 1283, 1284, 1285, 1286, 1287, 1288,
+                    1289, 1290, 1291, 1292, 1293, 1294, 1295, 1296, 1297, 1298, 1299, 1300, 1301,
+                    1302, 1303, 1304, 1305, 1306, 1310, 1311, 1312, 1313, 1314, 1315, 1316, 1317,
+                    1318, 1319, 1320, 1321, 1322, 1323, 1324, 1325, 1326, 1327, 1328, 1329, 1330,
+                    1331, 1332, 1333, 1334, 1335, 1336, 1337, 1338, 1339, 1340, 1341, 1342, 1344,
+                    1345, 1346, 1347, 1348, 1349, 1350, 1351, 1352, 1353, 1354, 1355, 1356, 1357,
+                    1358, 1359, 1360, 1361, 1362, 1363, 1364, 1365, 1366, 1367, 1368, 1369, 1370,
+                    1371, 1372, 1373, 1374, 1375, 1376, 1377, 1378, 1379, 1380, 1381, 1382, 1383,
+                    1388, 1389, 1390, 1391, 1392, 1393, 1394, 1395, 1396, 1397, 1398, 1399, 1400,
+                    1401, 1402, 1403, 1404, 1405, 1406, 1407, 1408, 1409, 1410, 1411, 1412, 1413,
+                    1414, 1415, 1416, 1417, 1419, 1420, 1421, 1422, 1423, 1424, 1425, 1426, 1427,
+                    1428, 1429, 1430, 1431, 1432, 1433, 1434, 1435, 1436, 1437, 1438, 1439, 1440,
+                    1441, 1442, 1443, 1444, 1445, 1446, 1447, 1448, 1449, 1450, 1451, 1452, 1453,
+                    1454, 1455, 1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463, 1464, 1465, 1466,
+                    1467, 1468, 1469, 1470, 1471, 1472, 1473, 1474, 1475, 1476, 1477, 1478, 1479,
+                    1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489, 1490, 1491, 1492,
+                    1493, 1494, 1495, 1496, 1497, 1498, 1499, 1500, 1501, 1502, 1503, 1504, 1505,
+                    1506, 1507, 1511, 1512, 1513, 1514, 1515, 1516, 1517, 1518, 1519, 1520, 1521,
+                    1522, 1523, 1524, 1525, 1526, 1527, 1528, 1529, 1530, 1531, 1532, 1533, 1534,
+                    1535, 1536, 1537, 1538, 1539, 1540, 1541, 1542, 1543, 1545, 1546, 1547, 1548,
+                    1549, 1550, 1551, 1552, 1553, 1554, 1555, 1556, 1557, 1558, 1559, 1560, 1561,
+                    1562, 1563, 1564, 1565, 1566, 1567, 1568, 1569, 1570, 1571, 1572, 1573, 1574,
+                    1575, 1576, 1577, 1578, 1579, 1580, 1581, 1582, 1583, 1584, 1589, 1590, 1591,
+                    1592, 1593, 1594, 1595, 1596, 1597, 1598, 1599, 1600, 1601, 1602, 1603, 1604,
+                    1605, 1606, 1607, 1608, 1609, 1610, 1611, 1612, 1613, 1614, 1615, 1616, 1617,
+                    1618, 1620, 1621, 1622, 1623, 1624, 1625, 1626, 1627, 1628, 1629, 1630, 1631,
+                    1632, 1633, 1634, 1635, 1636, 1637, 1638, 1639, 1640, 1641, 1642, 1643, 1644,
+                    1645, 1646, 1647, 1648, 1649, 1650, 1651, 1652, 1653, 1654, 1655, 1656, 1657,
+                    1658, 1659, 1660, 1661, 1662, 1663, 1664, 1665, 1666, 1667, 1668, 1669, 1670,
+                    1671, 1672, 1673, 1674, 1675, 1676, 1677, 1678, 1679, 1680, 1681, 1682, 1683,
+                    1684, 1685, 1686, 1687, 1688, 1689, 1690, 1691, 1692, 1693, 1694, 1695, 1696,
+                    1697, 1698, 1699, 1700, 1701, 1702, 1703, 1704, 1705, 1706, 1707, 1708, 1712,
+                    1713, 1714, 1715, 1716, 1717, 1718, 1719, 1720, 1721, 1722, 1723, 1724, 1725,
+                    1726, 1727, 1728, 1729, 1730, 1731, 1732, 1733, 1734,
                 ],
-                [
-                    s_bool[1186],
-                    s_bool[1384],
-                    s_bool[1185],
-                    s_bool[1385],
-                    s_bool[1184],
-                    s_bool[1386],
-                    s_bool[1387],
-                    s_bool[1585],
-                    s_bool[1586],
-                    s_bool[1587],
-                    s_bool[1588],
+                &mut s_bool,
+                &[
+                    1186, 1384, 1185, 1385, 1184, 1386, 1387, 1585, 1586, 1587, 1588,
                 ],
-                [s_i128[36], s_i128[38]],
+                &mut s_i128,
+                &[36, 38],
             );
             v[1735] = b.cmp(CmpOp::Eq, v[1718], v[1734]);
-            (v[1741], v[1743]) = xh::h1351(
+            xh::h1351(
                 b,
                 st,
-                [
-                    v[1736], v[1735], v[1665], v[1733], v[1737], v[1738], v[1718], v[1739],
-                    v[1664], v[1740], v[1741], v[1690], v[1674], v[1742], v[1743],
+                &mut v,
+                &[
+                    1736, 1735, 1665, 1733, 1737, 1738, 1718, 1739, 1664, 1740, 1741, 1690, 1674,
+                    1742, 1743,
                 ],
             );
             v[1744] = if s_bool[1588] {
@@ -13134,20 +5409,18 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[1757], v[1760], v[1763], v[1766], v[1769], v[1772], v[1775], v[1778], v[1782],
-            ) = xh::h316(
+            xh::h316(
                 b,
                 st,
-                [
-                    v[1746], v[1747], v[1741], v[1744], v[1748], v[1749], v[1750], v[1751],
-                    v[1752], v[1753], v[1754], v[1755], v[1756], v[1757], v[1664], v[1758],
-                    v[1759], v[1760], v[1665], v[1761], v[1762], v[1763], v[1666], v[1764],
-                    v[1765], v[1766], v[1667], v[1767], v[1768], v[1769], v[1668], v[1770],
-                    v[1771], v[1772], v[1669], v[1773], v[1774], v[1775], v[1670], v[1776],
-                    v[1777], v[1778], v[1671], v[1779], v[1780], v[1781], v[1782],
+                &mut v,
+                &[
+                    1746, 1747, 1741, 1744, 1748, 1749, 1750, 1751, 1752, 1753, 1754, 1755, 1756,
+                    1757, 1664, 1758, 1759, 1760, 1665, 1761, 1762, 1763, 1666, 1764, 1765, 1766,
+                    1667, 1767, 1768, 1769, 1668, 1770, 1771, 1772, 1669, 1773, 1774, 1775, 1670,
+                    1776, 1777, 1778, 1671, 1779, 1780, 1781, 1782,
                 ],
-                [s_bool[1588]],
+                &mut s_bool,
+                &[1588],
             );
             v[1783] = b.not(v[1782]);
             v[1784] = st.get(b, regs::FTW);
@@ -13166,14 +5439,14 @@ pub fn OpD8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[1872] = st.x87_c1(b);
             v[1873] = st.get(b, regs::FSW);
             v[1874] = b.extract(v[1873], 10, Width::new(6));
-            (v[1886],) = xh::h1389(
+            xh::h1389(
                 b,
                 st,
                 pc,
-                [
-                    v[1875], v[1874], v[1872], v[1876], v[1873], v[1877], v[1871], v[1884], v[1886],
-                ],
-                [s_u128[1883]],
+                &mut v,
+                &[1875, 1874, 1872, 1876, 1873, 1877, 1871, 1884, 1886],
+                &mut s_u128,
+                &[1883],
             );
             st.set(b, regs::FCS, v[1886], None);
             s_u128[1891] = (0x0u128 << 8) | s_u128[9];
@@ -13220,52 +5493,48 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_u128[9] = (w >> 8) & 0xff;
             s_i128[18] = st.ea_seg();
             v[19] = st.ea(b);
-            (
-                s_u128[20], s_i128[21], s_i128[22], s_u128[23], s_bool[24], s_bool[25], s_bool[27],
-                s_bool[28], s_bool[29], s_bool[30], s_bool[31], s_bool[32], s_bool[33], s_bool[34],
-                s_bool[35], s_bool[36], s_bool[37], s_bool[38], s_bool[39], s_bool[40],
-            ) = xh::h735(
+            xh::h735(
                 b,
                 st,
-                [s_u128[20], s_u128[9], s_u128[23]],
-                [s_i128[21], s_i128[22]],
-                [
-                    s_bool[24], s_bool[25], s_bool[27], s_bool[28], s_bool[29], s_bool[30],
-                    s_bool[31], s_bool[32], s_bool[33], s_bool[34], s_bool[35], s_bool[36],
-                    s_bool[37], s_bool[38], s_bool[39], s_bool[40],
+                &mut s_u128,
+                &[20, 9, 23],
+                &mut s_i128,
+                &[21, 22],
+                &mut s_bool,
+                &[
+                    24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
                 ],
             );
             if s_bool[40] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[42], s_bool[43], s_u128[44], s_i128[45], s_bool[46], s_bool[47], s_bool[48],
-                v[49], v[50], v[51], v[52], s_u128[55], s_i128[56],
-            ) = xh::h916(
+            xh::h916(
                 b,
                 st,
-                [s_u128[42], s_u128[9], s_u128[44], s_u128[55]],
-                [s_bool[43], s_bool[46], s_bool[47], s_bool[48]],
-                [s_i128[45], s_i128[56]],
-                [v[49], v[50], v[51], v[52]],
+                &mut s_u128,
+                &[42, 9, 44, 55],
+                &mut s_bool,
+                &[43, 46, 47, 48],
+                &mut s_i128,
+                &[45, 56],
+                &mut v,
+                &[49, 50, 51, 52],
             );
-            (s_bool[59], v[60], v[61], v[62], v[63], v[64]) = xh::h1565(
+            xh::h1565(
                 b,
                 st,
-                [s_bool[59]],
-                [s_i128[56], s_i128[18]],
-                [v[60], v[61], v[19], v[62], v[63], v[64]],
+                &mut s_bool,
+                &[59],
+                &mut s_i128,
+                &[56, 18],
+                &mut v,
+                &[60, 61, 19, 62, 63, 64],
             );
-            (
-                v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[76],
-                v[77], v[78],
-            ) = xh::h917(
+            xh::h917(
                 b,
                 st,
-                [
-                    v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75],
-                    v[76], v[77], v[78],
-                ],
+                &mut v,
+                &[65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78],
             );
             v[80] = b.konst(Width::new(80), 0x0);
             v[81] = b.konst(Width::new(80), 0xffffc000000000000000);
@@ -13280,68 +5549,34 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
-                v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106],
-                v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116],
-                v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126],
-                v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
-                v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
-                v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
-                v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
-                v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
-                v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
-                v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194], v[195], v[196],
-                v[197], v[198], v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206],
-                v[207], v[208], v[209], v[210], v[211], v[212], v[213], v[214],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
-                    v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
-                    v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
-                    v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
-                    v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
-                    v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144],
-                    v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154],
-                    v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164],
-                    v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174],
-                    v[175], v[176], v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184],
-                    v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194],
-                    v[195], v[196], v[197], v[198], v[199], v[83], v[200], v[201], v[202], v[203],
-                    v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212], v[213],
-                    v[214],
+                &mut v,
+                &[
+                    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
+                    103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118,
+                    119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134,
+                    135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150,
+                    151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166,
+                    167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+                    183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198,
+                    199, 83, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213,
+                    214,
                 ],
-                [s_bool[59]],
+                &mut s_bool,
+                &[59],
             );
-            (
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                v[226],
-                v[227],
-                v[236],
-                v[237],
-                v[238],
-                s_bool[239],
-            ) = xh::h736(
+            xh::h736(
                 b,
                 st,
-                [
-                    v[215], v[216], v[182], v[217], v[83], v[195], v[175], v[218], v[219], v[220],
-                    v[196], v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[236], v[237],
-                    v[238], v[98],
+                &mut v,
+                &[
+                    215, 216, 182, 217, 83, 195, 175, 218, 219, 220, 196, 221, 222, 223, 224, 225,
+                    226, 227, 236, 237, 238, 98,
                 ],
-                [s_bool[59], s_bool[239]],
+                &mut s_bool,
+                &[59, 239],
             );
             s_bool[240] = s_i128[56] == (1i128);
             s_bool[241] = s_bool[239] && s_bool[240];
@@ -13352,174 +5587,102 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_bool[243] = s_bool[239] && s_bool[242];
             s_bool[244] = s_i128[56] == (2i128);
             s_bool[245] = s_bool[243] && s_bool[244];
-            (
-                v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255],
-                v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265],
-                v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275],
-                v[277], v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286],
-                v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296],
-                v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306],
-                v[307], v[308], v[309], v[310],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255],
-                    v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265],
-                    v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275],
-                    v[277], v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286],
-                    v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296],
-                    v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306],
-                    v[307], v[308], v[309], v[310],
+                &mut v,
+                &[
+                    246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261,
+                    262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 277, 278,
+                    279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294,
+                    295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310,
                 ],
-                [s_bool[245]],
+                &mut s_bool,
+                &[245],
             );
-            (
-                v[311], v[312], v[329], v[330], v[331], v[332], v[333], v[334],
-            ) = xh::h1414(
+            xh::h1414(
                 b,
                 st,
-                [
-                    v[311], v[283], v[310], v[312], v[284], v[309], v[329], v[330], v[331], v[259],
-                    v[332], v[333], v[334],
+                &mut v,
+                &[
+                    311, 283, 310, 312, 284, 309, 329, 330, 331, 259, 332, 333, 334,
                 ],
-                [s_bool[245]],
+                &mut s_bool,
+                &[245],
             );
-            (v[335], v[336], v[337], v[338], s_bool[340], s_bool[341]) = xh::h1372(
+            xh::h1372(
                 b,
                 st,
-                [v[335], v[336], v[19], v[337], v[338], v[334]],
-                [s_i128[18], s_i128[56]],
-                [
-                    s_bool[245],
-                    s_bool[339],
-                    s_bool[244],
-                    s_bool[340],
-                    s_bool[243],
-                    s_bool[341],
-                ],
+                &mut v,
+                &[335, 336, 19, 337, 338, 334],
+                &mut s_i128,
+                &[18, 56],
+                &mut s_bool,
+                &[245, 339, 244, 340, 243, 341],
             );
             s_bool[342] = s_bool[340] && s_bool[341];
-            (
-                v[343], v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352],
-                v[353], v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362],
-                v[363], v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372],
-                v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383],
-                v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393],
-                v[394], v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403],
-                v[404], v[405], v[406], v[407],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[343], v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352],
-                    v[353], v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362],
-                    v[363], v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372],
-                    v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383],
-                    v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393],
-                    v[394], v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403],
-                    v[404], v[405], v[406], v[407],
+                &mut v,
+                &[
+                    343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358,
+                    359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 374, 375,
+                    376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
+                    392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407,
                 ],
-                [s_bool[342]],
+                &mut s_bool,
+                &[342],
             );
-            (
-                v[408], v[409], v[426], v[427], v[428], v[429], v[430], v[431],
-            ) = xh::h1414(
+            xh::h1414(
                 b,
                 st,
-                [
-                    v[408], v[380], v[407], v[409], v[381], v[406], v[426], v[427], v[428], v[356],
-                    v[429], v[430], v[431],
+                &mut v,
+                &[
+                    408, 380, 407, 409, 381, 406, 426, 427, 428, 356, 429, 430, 431,
                 ],
-                [s_bool[342]],
+                &mut s_bool,
+                &[342],
             );
-            (
-                v[432],
-                v[433],
-                v[434],
-                v[435],
-                v[436],
-                v[437],
-                v[438],
-                v[460],
-                v[461],
-                v[462],
-                v[463],
-                v[464],
-                v[465],
-                v[466],
-                v[467],
-                v[468],
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                v[474],
-                v[475],
-                v[476],
-                v[477],
-                v[478],
-                s_bool[479],
-            ) = xh::h456(
+            xh::h456(
                 b,
                 st,
-                [
-                    v[432], v[433], v[19], v[434], v[435], v[431], v[436], v[437], v[438], v[460],
-                    v[461], v[462], v[463], v[464], v[465], v[466], v[467], v[468], v[469], v[470],
-                    v[471], v[472], v[473], v[474], v[475], v[476], v[477], v[478],
+                &mut v,
+                &[
+                    432, 433, 19, 434, 435, 431, 436, 437, 438, 460, 461, 462, 463, 464, 465, 466,
+                    467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478,
                 ],
-                [s_i128[18]],
-                [s_bool[342], s_bool[479], s_bool[341]],
+                &mut s_i128,
+                &[18],
+                &mut s_bool,
+                &[342, 479, 341],
             );
-            (
-                s_bool[480],
-                s_bool[481],
-                s_bool[482],
-                s_bool[487],
-                s_bool[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-            ) = xh::h1192(
+            xh::h1192(
                 b,
                 st,
-                [
-                    s_bool[480],
-                    s_bool[340],
-                    s_bool[479],
-                    s_bool[481],
-                    s_bool[482],
-                    s_bool[6],
-                    s_bool[487],
-                    s_bool[488],
-                ],
-                [s_i128[56], s_i128[486], s_i128[18]],
-                [v[489], v[490], v[19], v[491], v[492]],
+                &mut s_bool,
+                &[480, 340, 479, 481, 482, 6, 487, 488],
+                &mut s_i128,
+                &[56, 486, 18],
+                &mut v,
+                &[489, 490, 19, 491, 492],
             );
             v[493] = if s_bool[488] {
                 st.load(b, v[492], 112, None)
             } else {
                 b.konst(Width::new(112), 0)
             };
-            (
-                v[494], v[495], v[496], v[497], v[498], v[499], v[500], v[501], v[502], v[503],
-                v[504], v[505], v[506], v[508], v[509], v[510], v[511], v[512], v[513], v[514],
-                v[515], v[516], v[517], v[518], v[519], v[520], v[521], v[522], v[523], v[524],
-                v[525], v[526], v[527], v[529], v[530], v[531], v[532], v[533], v[534], v[535],
-                v[536],
-            ) = xh::h367(
+            xh::h367(
                 b,
                 st,
-                [
-                    v[494], v[493], v[495], v[496], v[497], v[498], v[499], v[500], v[501], v[502],
-                    v[503], v[504], v[505], v[506], v[508], v[509], v[510], v[511], v[512], v[513],
-                    v[514], v[515], v[516], v[517], v[518], v[519], v[520], v[521], v[522], v[523],
-                    v[524], v[525], v[526], v[527], v[529], v[530], v[531], v[532], v[533], v[534],
-                    v[535], v[536],
+                &mut v,
+                &[
+                    494, 493, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 508, 509,
+                    510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521, 522, 523, 524, 525,
+                    526, 527, 529, 530, 531, 532, 533, 534, 535, 536,
                 ],
-                [s_bool[488]],
+                &mut s_bool,
+                &[488],
             );
             if s_bool[488] {
                 st.set(b, regs::FSW, v[536], None);
@@ -13537,11 +5700,13 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[488] {
                 st.unmeasured("OpD9/x87_load_env16#0")?;
             }
-            (v[541], v[542], v[543], v[544], v[545], v[546]) = xh::h1415(
+            xh::h1415(
                 b,
                 st,
-                [v[541], v[542], v[493], v[543], v[544], v[545], v[546]],
-                [s_bool[488]],
+                &mut v,
+                &[541, 542, 493, 543, 544, 545, 546],
+                &mut s_bool,
+                &[488],
             );
             if s_bool[488] {
                 st.unmeasured("OpD9/x87_load_env16:x87_fop")?;
@@ -13553,11 +5718,13 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[488] {
                 st.unmeasured("OpD9/x87_load_env16#1")?;
             }
-            (v[548], v[549], v[550], v[551], v[552], v[553]) = xh::h1416(
+            xh::h1416(
                 b,
                 st,
-                [v[548], v[549], v[493], v[550], v[551], v[552], v[553]],
-                [s_bool[488]],
+                &mut v,
+                &[548, 549, 493, 550, 551, 552, 553],
+                &mut s_bool,
+                &[488],
             );
             s_bool[554] = !s_bool[487];
             s_bool[555] = s_bool[482] && s_bool[554];
@@ -13583,60 +5750,41 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(96), 0)
             };
-            (
-                v[564], v[565], v[566], v[567], v[568], v[569], v[570], v[571], v[572], v[573],
-                v[574], v[575], v[576], v[578], v[579], v[580], v[581], v[582], v[583], v[584],
-                v[585], v[586], v[587], v[588], v[589], v[590], v[591], v[592], v[593], v[594],
-                v[595], v[596], v[597], v[599], v[600], v[601], v[602], v[603], v[604], v[605],
-                v[606],
-            ) = xh::h368(
+            xh::h368(
                 b,
                 st,
-                [
-                    v[564], v[561], v[565], v[566], v[567], v[568], v[569], v[570], v[571], v[572],
-                    v[573], v[574], v[575], v[576], v[578], v[579], v[580], v[581], v[582], v[583],
-                    v[584], v[585], v[586], v[587], v[588], v[589], v[590], v[591], v[592], v[593],
-                    v[594], v[595], v[596], v[597], v[599], v[600], v[601], v[602], v[603], v[604],
-                    v[605], v[606],
+                &mut v,
+                &[
+                    564, 561, 565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575, 576, 578, 579,
+                    580, 581, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592, 593, 594, 595,
+                    596, 597, 599, 600, 601, 602, 603, 604, 605, 606,
                 ],
-                [s_bool[555]],
+                &mut s_bool,
+                &[555],
             );
-            (
-                v[607], v[608], v[609], v[610], v[611], v[612], v[613], v[614], v[615], v[616],
-                v[617], v[618], v[619],
-            ) = xh::h737(
+            xh::h737(
                 b,
                 st,
-                [s_bool[555]],
-                [
-                    v[606], v[607], v[608], v[609], v[601], v[610], v[561], v[611], v[612], v[613],
-                    v[614], v[563], v[615], v[616], v[617], v[618], v[619],
+                &mut s_bool,
+                &[555],
+                &mut v,
+                &[
+                    606, 607, 608, 609, 601, 610, 561, 611, 612, 613, 614, 563, 615, 616, 617, 618,
+                    619,
                 ],
             );
             if s_bool[555] {
                 st.set(b, regs::FDS, v[619], None);
             }
-            (
-                s_bool[621],
-                s_bool[622],
-                s_bool[623],
-                v[624],
-                v[625],
-                v[626],
-                v[627],
-            ) = xh::h1417(
+            xh::h1417(
                 b,
                 st,
-                [
-                    s_bool[620],
-                    s_bool[481],
-                    s_bool[621],
-                    s_bool[480],
-                    s_bool[622],
-                    s_bool[623],
-                ],
-                [s_i128[56], s_i128[18]],
-                [v[624], v[625], v[19], v[626], v[627]],
+                &mut s_bool,
+                &[620, 481, 621, 480, 622, 623],
+                &mut s_i128,
+                &[56, 18],
+                &mut v,
+                &[624, 625, 19, 626, 627],
             );
             v[628] = if s_bool[623] {
                 st.load(b, v[627], 16, None)
@@ -13650,17 +5798,16 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[623] {
                 st.set(b, regs::FCW, v[632], None);
             }
-            (
-                v[633], v[634], v[635], v[636], v[637], v[638], v[639], v[640], v[642], v[643],
-                v[644], v[645], v[646], v[647], v[648], v[649], v[650], v[651], v[652],
-            ) = xh::h675(
+            xh::h675(
                 b,
                 st,
-                [
-                    v[633], v[634], v[635], v[636], v[637], v[638], v[639], v[640], v[642], v[643],
-                    v[644], v[645], v[646], v[647], v[648], v[649], v[650], v[651], v[652],
+                &mut v,
+                &[
+                    633, 634, 635, 636, 637, 638, 639, 640, 642, 643, 644, 645, 646, 647, 648, 649,
+                    650, 651, 652,
                 ],
-                [s_bool[623]],
+                &mut s_bool,
+                &[623],
             );
             if s_bool[623] {
                 st.set(b, regs::FSW, v[652], None);
@@ -13684,87 +5831,46 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 b.zext(x, Width::new(64))
             };
             v[668] = b.extract(v[667], 0, Width::new(16));
-            (
-                v[669], v[670], v[671], v[672], v[673], v[674], v[675], v[676], v[677], v[678],
-                v[679], v[680], v[681], v[682], v[683], v[684], v[685], v[686], v[687], v[688],
-                v[690], v[691], v[695], v[696], v[697], v[700], v[701], v[705], v[706], v[707],
-                v[711], v[712], v[713], v[714], v[715], v[716], v[717], v[718], v[719], v[720],
-                v[722], v[724], v[725], v[726], v[727], v[728], v[729], v[730], v[732], v[733],
-                v[734], v[735], v[736], v[737], v[738], v[739], v[740], v[741], v[742], v[743],
-                v[744], v[745], v[746], v[747], v[748], v[749], v[751], v[752], v[756], v[757],
-                v[758], v[761], v[762], v[766], v[767], v[768], v[772], v[773], v[774], v[775],
-                v[776], v[777], v[778], v[779], v[780], v[781], v[783], v[784], v[785], v[786],
-                v[787], v[788], v[789], v[790], v[791], v[792], v[793], v[794], v[796], v[797],
-                v[801], v[802], v[803], v[806], v[807], v[811], v[812], v[813], v[817], v[818],
-                v[819], v[820], v[821], v[824], v[825], v[826], v[828], v[829], v[830], v[831],
-                v[832], v[833], v[834], v[835], v[836], v[837], v[838], v[839], v[841], v[842],
-                v[846], v[847], v[848], v[851], v[852], v[857], v[858], v[862], v[863], v[864],
-                v[865], v[866], v[867], v[868], v[869], v[870], v[871], v[873], v[874], v[875],
-                v[876], v[877], v[878], v[879], v[880], v[881], v[882], v[883], v[884], v[886],
-                v[887], v[891], v[892], v[893], v[896], v[897], v[901], v[902], v[903], v[907],
-                v[908], v[909], v[910], v[911], v[912], v[913], v[914], v[915], v[916], v[918],
-                v[919], v[920], v[921], v[922], v[923], v[924], v[925], v[926], v[927], v[928],
-                v[929], v[931], v[932], v[936], v[937], v[938], v[941], v[942], v[946], v[947],
-                v[948], v[952], v[953], v[954], v[955], v[956], v[957], v[958], v[959], v[960],
-                v[961], v[963], v[964], v[965], v[966], v[967], v[968], v[969], v[970], v[971],
-                v[972], v[973], v[974], v[976], v[977],
-            ) = xh::h75(
+            xh::h75(
                 b,
                 st,
-                [
-                    v[669], v[670], v[671], v[672], v[673], v[674], v[675], v[676], v[677], v[678],
-                    v[679], v[680], v[681], v[682], v[683], v[684], v[685], v[686], v[687], v[688],
-                    v[690], v[691], v[695], v[696], v[697], v[700], v[701], v[705], v[706], v[707],
-                    v[711], v[712], v[713], v[714], v[715], v[716], v[717], v[718], v[719], v[720],
-                    v[722], v[724], v[725], v[726], v[727], v[728], v[729], v[730], v[732], v[733],
-                    v[734], v[735], v[736], v[737], v[738], v[739], v[740], v[741], v[742], v[743],
-                    v[744], v[745], v[746], v[747], v[748], v[749], v[751], v[752], v[756], v[757],
-                    v[758], v[761], v[762], v[766], v[767], v[768], v[772], v[773], v[774], v[775],
-                    v[776], v[777], v[778], v[779], v[780], v[781], v[783], v[784], v[785], v[786],
-                    v[787], v[788], v[789], v[790], v[791], v[792], v[793], v[794], v[796], v[797],
-                    v[801], v[802], v[803], v[806], v[807], v[811], v[812], v[813], v[817], v[818],
-                    v[819], v[820], v[821], v[822], v[823], v[824], v[825], v[826], v[828], v[829],
-                    v[830], v[831], v[832], v[833], v[834], v[835], v[836], v[837], v[838], v[839],
-                    v[841], v[842], v[846], v[847], v[848], v[851], v[852], v[856], v[857], v[858],
-                    v[862], v[863], v[864], v[865], v[866], v[867], v[868], v[869], v[870], v[871],
-                    v[873], v[874], v[875], v[876], v[877], v[878], v[879], v[880], v[881], v[882],
-                    v[883], v[884], v[886], v[887], v[891], v[892], v[893], v[896], v[897], v[901],
-                    v[902], v[903], v[907], v[908], v[909], v[910], v[911], v[912], v[913], v[914],
-                    v[915], v[916], v[918], v[919], v[920], v[921], v[922], v[923], v[924], v[925],
-                    v[926], v[927], v[928], v[929], v[931], v[932], v[936], v[937], v[938], v[941],
-                    v[942], v[946], v[947], v[948], v[952], v[953], v[954], v[955], v[956], v[957],
-                    v[958], v[959], v[960], v[961], v[963], v[964], v[965], v[966], v[967], v[968],
-                    v[969], v[970], v[971], v[972], v[973], v[974], v[976], v[977],
+                &mut v,
+                &[
+                    669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684,
+                    685, 686, 687, 688, 690, 691, 695, 696, 697, 700, 701, 705, 706, 707, 711, 712,
+                    713, 714, 715, 716, 717, 718, 719, 720, 722, 724, 725, 726, 727, 728, 729, 730,
+                    732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744, 745, 746, 747,
+                    748, 749, 751, 752, 756, 757, 758, 761, 762, 766, 767, 768, 772, 773, 774, 775,
+                    776, 777, 778, 779, 780, 781, 783, 784, 785, 786, 787, 788, 789, 790, 791, 792,
+                    793, 794, 796, 797, 801, 802, 803, 806, 807, 811, 812, 813, 817, 818, 819, 820,
+                    821, 822, 823, 824, 825, 826, 828, 829, 830, 831, 832, 833, 834, 835, 836, 837,
+                    838, 839, 841, 842, 846, 847, 848, 851, 852, 856, 857, 858, 862, 863, 864, 865,
+                    866, 867, 868, 869, 870, 871, 873, 874, 875, 876, 877, 878, 879, 880, 881, 882,
+                    883, 884, 886, 887, 891, 892, 893, 896, 897, 901, 902, 903, 907, 908, 909, 910,
+                    911, 912, 913, 914, 915, 916, 918, 919, 920, 921, 922, 923, 924, 925, 926, 927,
+                    928, 929, 931, 932, 936, 937, 938, 941, 942, 946, 947, 948, 952, 953, 954, 955,
+                    956, 957, 958, 959, 960, 961, 963, 964, 965, 966, 967, 968, 969, 970, 971, 972,
+                    973, 974, 976, 977,
                 ],
             );
-            (
-                v[981], v[982], v[983], v[986], v[987], v[991], v[992], v[993], v[997], v[998],
-                v[999], v[1000], v[1001], v[1002], v[1003], v[1004], v[1005], v[1006], v[1008],
-                v[1009], v[1010], v[1011], v[1012], v[1013], v[1014], v[1015], v[1016], v[1017],
-                v[1018], v[1019], v[1021], v[1022], v[1026], v[1027], v[1028], v[1031], v[1032],
-                v[1036], v[1037], v[1038], v[1042], v[1043], v[1044], v[1045], v[1046],
-            ) = xh::h369(
+            xh::h369(
                 b,
                 st,
-                [
-                    v[981], v[982], v[983], v[977], v[986], v[987], v[971], v[991], v[972], v[992],
-                    v[993], v[997], v[998], v[999], v[1000], v[1001], v[1002], v[974], v[1003],
-                    v[1004], v[1005], v[1006], v[970], v[1008], v[968], v[963], v[1009], v[1010],
-                    v[1011], v[1012], v[1013], v[1014], v[1015], v[1016], v[738], v[1017], v[1018],
-                    v[1019], v[1021], v[1022], v[1026], v[1027], v[1028], v[1031], v[1032],
-                    v[1036], v[1037], v[1038], v[1042], v[1043], v[1044], v[1045], v[1046],
+                &mut v,
+                &[
+                    981, 982, 983, 977, 986, 987, 971, 991, 972, 992, 993, 997, 998, 999, 1000,
+                    1001, 1002, 974, 1003, 1004, 1005, 1006, 970, 1008, 968, 963, 1009, 1010, 1011,
+                    1012, 1013, 1014, 1015, 1016, 738, 1017, 1018, 1019, 1021, 1022, 1026, 1027,
+                    1028, 1031, 1032, 1036, 1037, 1038, 1042, 1043, 1044, 1045, 1046,
                 ],
             );
-            (
-                v[1047], v[1048], v[1049], v[1050], v[1051], v[1053], v[1054], v[1055], v[1056],
-                v[1057], v[1058], v[1059], v[1060], v[1061],
-            ) = xh::h918(
+            xh::h918(
                 b,
                 st,
-                [
-                    v[1047], v[1019], v[1028], v[1046], v[1048], v[1049], v[1050], v[1051],
-                    v[1015], v[1053], v[1013], v[1008], v[1054], v[1055], v[1056], v[1057],
-                    v[1058], v[668], v[1059], v[666], v[1060], v[665], v[1061], v[663],
+                &mut v,
+                &[
+                    1047, 1019, 1028, 1046, 1048, 1049, 1050, 1051, 1015, 1053, 1013, 1008, 1054,
+                    1055, 1056, 1057, 1058, 668, 1059, 666, 1060, 665, 1061, 663,
                 ],
             );
             v[1062] = st.seg_base(b, (s_i128[18]) as u32);
@@ -13788,84 +5894,41 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             v[1072] = st.undefined(b, 16);
             v[1073] = b.concat(v[1070], v[1071]);
-            (
-                v[1074], v[1075], v[1076], v[1077], v[1078], v[1079], v[1080], v[1081], v[1082],
-                v[1083], v[1084], v[1085], v[1086], v[1087], v[1088], v[1089], v[1090], v[1091],
-                v[1092], v[1093], v[1095], v[1096], v[1100], v[1101], v[1102], v[1105], v[1106],
-                v[1110], v[1111], v[1112], v[1116], v[1117], v[1118], v[1119], v[1120], v[1121],
-                v[1122], v[1123], v[1124], v[1125], v[1127], v[1129], v[1130], v[1131], v[1132],
-                v[1133], v[1134], v[1135], v[1137], v[1138], v[1139], v[1140], v[1141], v[1142],
-                v[1143], v[1144], v[1145], v[1146], v[1147], v[1148], v[1149], v[1150], v[1151],
-                v[1152], v[1153], v[1154], v[1156], v[1157], v[1161], v[1162], v[1163], v[1166],
-                v[1167], v[1171], v[1172], v[1173], v[1177], v[1178], v[1179], v[1180], v[1181],
-                v[1182], v[1183], v[1184], v[1185], v[1186], v[1188], v[1189], v[1190], v[1191],
-                v[1192], v[1193], v[1194], v[1195], v[1196], v[1197], v[1198], v[1199], v[1201],
-                v[1202], v[1206], v[1207], v[1208], v[1211], v[1212], v[1216], v[1217], v[1218],
-                v[1222], v[1223], v[1224], v[1225], v[1226], v[1229], v[1230], v[1231], v[1233],
-                v[1234], v[1235], v[1236], v[1237], v[1238], v[1239], v[1240], v[1241], v[1242],
-                v[1243], v[1244], v[1246], v[1247], v[1251], v[1252], v[1253], v[1256], v[1257],
-                v[1262], v[1263], v[1267], v[1268], v[1269], v[1270], v[1271], v[1272], v[1273],
-                v[1274], v[1275], v[1276], v[1278], v[1279], v[1280], v[1281], v[1282], v[1283],
-                v[1284], v[1285], v[1286], v[1287], v[1288], v[1289], v[1291], v[1292], v[1296],
-                v[1297], v[1298], v[1301], v[1302], v[1306], v[1307], v[1308], v[1312], v[1313],
-                v[1314], v[1315], v[1316], v[1317], v[1318], v[1319], v[1320], v[1321], v[1323],
-                v[1324], v[1325], v[1326], v[1327], v[1328], v[1329], v[1330], v[1331], v[1332],
-                v[1333], v[1334], v[1336], v[1337], v[1341], v[1342], v[1343], v[1346], v[1347],
-                v[1351], v[1352], v[1353], v[1357], v[1358], v[1359], v[1360], v[1361], v[1362],
-                v[1363], v[1364], v[1365], v[1366], v[1368], v[1369], v[1370], v[1371], v[1372],
-                v[1373], v[1374], v[1375], v[1376], v[1377], v[1378], v[1379], v[1381], v[1382],
-            ) = xh::h75(
+            xh::h75(
                 b,
                 st,
-                [
-                    v[1074], v[1075], v[1076], v[1077], v[1078], v[1079], v[1080], v[1081],
-                    v[1082], v[1083], v[1084], v[1085], v[1086], v[1087], v[1088], v[1089],
-                    v[1090], v[1091], v[1092], v[1093], v[1095], v[1096], v[1100], v[1101],
-                    v[1102], v[1105], v[1106], v[1110], v[1111], v[1112], v[1116], v[1117],
-                    v[1118], v[1119], v[1120], v[1121], v[1122], v[1123], v[1124], v[1125],
-                    v[1127], v[1129], v[1130], v[1131], v[1132], v[1133], v[1134], v[1135],
-                    v[1137], v[1138], v[1139], v[1140], v[1141], v[1142], v[1143], v[1144],
-                    v[1145], v[1146], v[1147], v[1148], v[1149], v[1150], v[1151], v[1152],
-                    v[1153], v[1154], v[1156], v[1157], v[1161], v[1162], v[1163], v[1166],
-                    v[1167], v[1171], v[1172], v[1173], v[1177], v[1178], v[1179], v[1180],
-                    v[1181], v[1182], v[1183], v[1184], v[1185], v[1186], v[1188], v[1189],
-                    v[1190], v[1191], v[1192], v[1193], v[1194], v[1195], v[1196], v[1197],
-                    v[1198], v[1199], v[1201], v[1202], v[1206], v[1207], v[1208], v[1211],
-                    v[1212], v[1216], v[1217], v[1218], v[1222], v[1223], v[1224], v[1225],
-                    v[1226], v[1227], v[1228], v[1229], v[1230], v[1231], v[1233], v[1234],
-                    v[1235], v[1236], v[1237], v[1238], v[1239], v[1240], v[1241], v[1242],
-                    v[1243], v[1244], v[1246], v[1247], v[1251], v[1252], v[1253], v[1256],
-                    v[1257], v[1261], v[1262], v[1263], v[1267], v[1268], v[1269], v[1270],
-                    v[1271], v[1272], v[1273], v[1274], v[1275], v[1276], v[1278], v[1279],
-                    v[1280], v[1281], v[1282], v[1283], v[1284], v[1285], v[1286], v[1287],
-                    v[1288], v[1289], v[1291], v[1292], v[1296], v[1297], v[1298], v[1301],
-                    v[1302], v[1306], v[1307], v[1308], v[1312], v[1313], v[1314], v[1315],
-                    v[1316], v[1317], v[1318], v[1319], v[1320], v[1321], v[1323], v[1324],
-                    v[1325], v[1326], v[1327], v[1328], v[1329], v[1330], v[1331], v[1332],
-                    v[1333], v[1334], v[1336], v[1337], v[1341], v[1342], v[1343], v[1346],
-                    v[1347], v[1351], v[1352], v[1353], v[1357], v[1358], v[1359], v[1360],
-                    v[1361], v[1362], v[1363], v[1364], v[1365], v[1366], v[1368], v[1369],
-                    v[1370], v[1371], v[1372], v[1373], v[1374], v[1375], v[1376], v[1377],
-                    v[1378], v[1379], v[1381], v[1382],
+                &mut v,
+                &[
+                    1074, 1075, 1076, 1077, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086,
+                    1087, 1088, 1089, 1090, 1091, 1092, 1093, 1095, 1096, 1100, 1101, 1102, 1105,
+                    1106, 1110, 1111, 1112, 1116, 1117, 1118, 1119, 1120, 1121, 1122, 1123, 1124,
+                    1125, 1127, 1129, 1130, 1131, 1132, 1133, 1134, 1135, 1137, 1138, 1139, 1140,
+                    1141, 1142, 1143, 1144, 1145, 1146, 1147, 1148, 1149, 1150, 1151, 1152, 1153,
+                    1154, 1156, 1157, 1161, 1162, 1163, 1166, 1167, 1171, 1172, 1173, 1177, 1178,
+                    1179, 1180, 1181, 1182, 1183, 1184, 1185, 1186, 1188, 1189, 1190, 1191, 1192,
+                    1193, 1194, 1195, 1196, 1197, 1198, 1199, 1201, 1202, 1206, 1207, 1208, 1211,
+                    1212, 1216, 1217, 1218, 1222, 1223, 1224, 1225, 1226, 1227, 1228, 1229, 1230,
+                    1231, 1233, 1234, 1235, 1236, 1237, 1238, 1239, 1240, 1241, 1242, 1243, 1244,
+                    1246, 1247, 1251, 1252, 1253, 1256, 1257, 1261, 1262, 1263, 1267, 1268, 1269,
+                    1270, 1271, 1272, 1273, 1274, 1275, 1276, 1278, 1279, 1280, 1281, 1282, 1283,
+                    1284, 1285, 1286, 1287, 1288, 1289, 1291, 1292, 1296, 1297, 1298, 1301, 1302,
+                    1306, 1307, 1308, 1312, 1313, 1314, 1315, 1316, 1317, 1318, 1319, 1320, 1321,
+                    1323, 1324, 1325, 1326, 1327, 1328, 1329, 1330, 1331, 1332, 1333, 1334, 1336,
+                    1337, 1341, 1342, 1343, 1346, 1347, 1351, 1352, 1353, 1357, 1358, 1359, 1360,
+                    1361, 1362, 1363, 1364, 1365, 1366, 1368, 1369, 1370, 1371, 1372, 1373, 1374,
+                    1375, 1376, 1377, 1378, 1379, 1381, 1382,
                 ],
             );
-            (
-                v[1386], v[1387], v[1388], v[1391], v[1392], v[1396], v[1397], v[1398], v[1402],
-                v[1403], v[1404], v[1405], v[1406], v[1407], v[1408], v[1409], v[1410], v[1411],
-                v[1413], v[1414], v[1415], v[1416], v[1417], v[1418], v[1419], v[1420], v[1421],
-                v[1422], v[1423], v[1424], v[1426], v[1427], v[1431], v[1432], v[1433], v[1436],
-                v[1437], v[1441], v[1442], v[1443], v[1447], v[1448], v[1449], v[1450], v[1451],
-            ) = xh::h369(
+            xh::h369(
                 b,
                 st,
-                [
-                    v[1386], v[1387], v[1388], v[1382], v[1391], v[1392], v[1376], v[1396],
-                    v[1377], v[1397], v[1398], v[1402], v[1403], v[1404], v[1405], v[1406],
-                    v[1407], v[1379], v[1408], v[1409], v[1410], v[1411], v[1375], v[1413],
-                    v[1373], v[1368], v[1414], v[1415], v[1416], v[1417], v[1418], v[1419],
-                    v[1420], v[1421], v[1143], v[1422], v[1423], v[1424], v[1426], v[1427],
-                    v[1431], v[1432], v[1433], v[1436], v[1437], v[1441], v[1442], v[1443],
-                    v[1447], v[1448], v[1449], v[1450], v[1451],
+                &mut v,
+                &[
+                    1386, 1387, 1388, 1382, 1391, 1392, 1376, 1396, 1377, 1397, 1398, 1402, 1403,
+                    1404, 1405, 1406, 1407, 1379, 1408, 1409, 1410, 1411, 1375, 1413, 1373, 1368,
+                    1414, 1415, 1416, 1417, 1418, 1419, 1420, 1421, 1143, 1422, 1423, 1424, 1426,
+                    1427, 1431, 1432, 1433, 1436, 1437, 1441, 1442, 1443, 1447, 1448, 1449, 1450,
+                    1451,
                 ],
             );
             v[1452] = b.select(v[1424], v[1433], v[1451]);
@@ -13878,17 +5941,13 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[1067] {
                 st.unmeasured("OpD9/x87_save_env#2")?;
             }
-            (
-                v[1460], v[1461], v[1462], v[1463], v[1464], v[1465], v[1466], v[1467], v[1468],
-                v[1469], v[1470], v[1471], v[1472], v[1473], v[1474], v[1475], v[1476], v[1477],
-                v[1478], v[1479],
-            ) = xh::h738(
+            xh::h738(
                 b,
                 st,
-                [
-                    v[1460], v[1461], v[1458], v[1459], v[1462], v[1463], v[1464], v[1465],
-                    v[1466], v[1467], v[1468], v[1469], v[1470], v[1471], v[1472], v[1473],
-                    v[1474], v[1475], v[1476], v[1477], v[1478], v[1479],
+                &mut v,
+                &[
+                    1460, 1461, 1458, 1459, 1462, 1463, 1464, 1465, 1466, 1467, 1468, 1469, 1470,
+                    1471, 1472, 1473, 1474, 1475, 1476, 1477, 1478, 1479,
                 ],
             );
             v[1480] = b.extract(v[1474], 0, Width::new(16));
@@ -13953,19 +6012,16 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[656] {
                 st.set(b, regs::FCW, v[1507], None);
             }
-            (
-                v[1508], v[1509], v[1510], v[1511], v[1512], v[1513], v[1514], v[1515], v[1517],
-                v[1518], v[1519], v[1520], v[1521], v[1522], v[1523], v[1524], v[1525], v[1526],
-                v[1527],
-            ) = xh::h675(
+            xh::h675(
                 b,
                 st,
-                [
-                    v[1508], v[1509], v[1510], v[1511], v[1512], v[1513], v[1514], v[1515],
-                    v[1517], v[1518], v[1519], v[1520], v[1521], v[1522], v[1523], v[1524],
-                    v[1525], v[1526], v[1527],
+                &mut v,
+                &[
+                    1508, 1509, 1510, 1511, 1512, 1513, 1514, 1515, 1517, 1518, 1519, 1520, 1521,
+                    1522, 1523, 1524, 1525, 1526, 1527,
                 ],
-                [s_bool[656]],
+                &mut s_bool,
+                &[656],
             );
             if s_bool[656] {
                 st.set(b, regs::FSW, v[1527], None);
@@ -13975,94 +6031,60 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_bool[1530] = s_i128[56] == (7i128);
             s_bool[1531] = s_bool[1529] && s_bool[1530];
             v[1532] = st.get(b, regs::FCW);
-            (v[1533], v[1534], v[1535], v[1536], v[1599], v[1609]) = xh::h1418(
+            xh::h1418(
                 b,
                 st,
-                [
-                    v[1533], v[1534], v[19], v[1535], v[1536], v[1532], v[1598], v[1599], v[428],
-                    v[1609], v[331],
-                ],
-                [s_i128[18]],
-                [s_bool[1531], s_bool[341], s_bool[244]],
+                &mut v,
+                &[1533, 1534, 19, 1535, 1536, 1532, 1598, 1599, 428, 1609, 331],
+                &mut s_i128,
+                &[18],
+                &mut s_bool,
+                &[1531, 341, 244],
             );
             v[1627] = b.konst(Width::new(1), 0);
             v[1628] = if s_bool[240] { v[1627] } else { v[1609] };
             v[1638] = if s_bool[59] { v[238] } else { v[1628] };
-            (
-                v[1701],
-                v[1702],
-                v[1703],
-                v[1704],
-                v[1705],
-                v[1706],
-                v[1707],
-                v[1708],
-                v[1709],
-                s_bool[1735],
-            ) = xh::h508(
+            xh::h508(
                 b,
                 st,
-                [
-                    s_u128[1640],
-                    s_u128[9],
-                    s_u128[1642],
-                    s_u128[1729],
-                    s_u128[1731],
+                &mut s_u128,
+                &[1640, 9, 1642, 1729, 1731],
+                &mut s_i128,
+                &[1641, 1732],
+                &mut s_bool,
+                &[
+                    1643, 1691, 1693, 1694, 1695, 1696, 1697, 1698, 1699, 1700, 1730, 1733, 1734,
+                    1735,
                 ],
-                [s_i128[1641], s_i128[1732]],
-                [
-                    s_bool[1643],
-                    s_bool[1691],
-                    s_bool[1693],
-                    s_bool[1694],
-                    s_bool[1695],
-                    s_bool[1696],
-                    s_bool[1697],
-                    s_bool[1698],
-                    s_bool[1699],
-                    s_bool[1700],
-                    s_bool[1730],
-                    s_bool[1733],
-                    s_bool[1734],
-                    s_bool[1735],
-                ],
-                [
-                    v[1701], v[1702], v[1638], v[1703], v[1704], v[1705], v[1706], v[1707],
-                    v[1708], v[1709],
-                ],
+                &mut v,
+                &[1701, 1702, 1638, 1703, 1704, 1705, 1706, 1707, 1708, 1709],
             );
-            (
-                v[1737], v[1738], v[1739], v[1740], v[1741], v[1742], v[1743],
-            ) = xh::h1139(
+            xh::h1139(
                 b,
                 st,
                 pc,
-                [s_u128[1736]],
-                [
-                    v[1737], v[1738], v[1739], v[1740], v[1741], v[1742], v[1743],
-                ],
-                [s_bool[1735]],
+                &mut s_u128,
+                &[1736],
+                &mut v,
+                &[1737, 1738, 1739, 1740, 1741, 1742, 1743],
+                &mut s_bool,
+                &[1735],
             );
             s_u128[1744] = (0x1u128 << 8) | s_u128[9];
-            (
-                v[1745], v[1746], v[1748], v[1750], v[1752], v[1754], v[1756],
-            ) = xh::h877(
+            xh::h877(
                 b,
                 st,
-                [
-                    v[1745], v[1746], v[19], v[1748], v[1742], v[1743], v[1750], v[1741], v[1752],
-                    v[1740], v[1754], v[1739], v[1756], v[1738],
+                &mut v,
+                &[
+                    1745, 1746, 19, 1748, 1742, 1743, 1750, 1741, 1752, 1740, 1754, 1739, 1756,
+                    1738,
                 ],
-                [s_u128[1744]],
-                [
-                    s_bool[1735],
-                    s_bool[1747],
-                    s_bool[1749],
-                    s_bool[1751],
-                    s_bool[1753],
-                    s_bool[1755],
-                ],
-                [s_i128[18]],
+                &mut s_u128,
+                &[1744],
+                &mut s_bool,
+                &[1735, 1747, 1749, 1751, 1753, 1755],
+                &mut s_i128,
+                &[18],
             );
             if s_bool[1735] {
                 st.set(b, regs::FDS, v[1756], None);
@@ -14092,34 +6114,32 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             st.used(1);
             s_u128[9] = (w >> 8) & 0xff;
-            (
-                s_u128[20], s_i128[21], s_i128[22], s_u128[23], s_bool[24], s_bool[25], s_bool[27],
-                s_bool[28], s_bool[29], s_bool[30], s_bool[31], s_bool[32], s_bool[33], s_bool[34],
-                s_bool[35], s_bool[36], s_bool[37], s_bool[38], s_bool[39], s_bool[40],
-            ) = xh::h735(
+            xh::h735(
                 b,
                 st,
-                [s_u128[20], s_u128[9], s_u128[23]],
-                [s_i128[21], s_i128[22]],
-                [
-                    s_bool[24], s_bool[25], s_bool[27], s_bool[28], s_bool[29], s_bool[30],
-                    s_bool[31], s_bool[32], s_bool[33], s_bool[34], s_bool[35], s_bool[36],
-                    s_bool[37], s_bool[38], s_bool[39], s_bool[40],
+                &mut s_u128,
+                &[20, 9, 23],
+                &mut s_i128,
+                &[21, 22],
+                &mut s_bool,
+                &[
+                    24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
                 ],
             );
             if s_bool[40] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_u128[42], s_bool[43], s_u128[44], s_i128[45], s_bool[46], s_bool[47], s_bool[48],
-                v[49], v[50], v[51], v[52], s_u128[55], s_i128[56],
-            ) = xh::h916(
+            xh::h916(
                 b,
                 st,
-                [s_u128[42], s_u128[9], s_u128[44], s_u128[55]],
-                [s_bool[43], s_bool[46], s_bool[47], s_bool[48]],
-                [s_i128[45], s_i128[56]],
-                [v[49], v[50], v[51], v[52]],
+                &mut s_u128,
+                &[42, 9, 44, 55],
+                &mut s_bool,
+                &[43, 46, 47, 48],
+                &mut s_i128,
+                &[45, 56],
+                &mut v,
+                &[49, 50, 51, 52],
             );
             s_u128[57] = (s_u128[9] >> 0) & 0x7;
             s_i128[58] = s_u128[57] as i128;
@@ -14130,56 +6150,51 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[63] = b.extract(v[62], 11, Width::new(3));
             v[64] = b.zext(v[63], Width::W128);
             v[65] = b.konst(Width::new(128), (s_i128[58]) as u128);
-            (v[74], v[92]) = xh::h509(
+            xh::h509(
                 b,
                 st,
-                [
-                    v[66], v[64], v[65], v[67], v[68], v[69], v[70], v[71], v[61], v[72], v[73],
-                    v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84],
-                    v[85], v[86], v[87], v[88], v[89], v[90], v[92],
+                &mut v,
+                &[
+                    66, 64, 65, 67, 68, 69, 70, 71, 61, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82,
+                    83, 84, 85, 86, 87, 88, 89, 90, 92,
                 ],
-                [s_bool[60]],
+                &mut s_bool,
+                &[60],
             );
             v[93] = b.extract(v[92], 11, Width::new(3));
             v[94] = b.zext(v[93], Width::W128);
             v[95] = b.konst(Width::new(128), (s_i128[58]) as u128);
-            (
-                v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[124],
-                v[125],
-            ) = xh::h460(
+            xh::h460(
                 b,
                 st,
-                [
-                    v[96], v[94], v[95], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
-                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
-                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
-                    v[124], v[125],
+                &mut v,
+                &[
+                    96, 94, 95, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110,
+                    111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125,
                 ],
             );
-            (
-                v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[146], v[148],
-                v[163], v[168], v[169],
-            ) = xh::h370(
+            xh::h370(
                 b,
                 st,
-                [
-                    v[126], v[98], v[125], v[127], v[99], v[124], v[128], v[129], v[130], v[131],
-                    v[132], v[133], v[134], v[135], v[136], v[74], v[137], v[100], v[138], v[101],
-                    v[139], v[102], v[140], v[103], v[141], v[104], v[142], v[105], v[143], v[106],
-                    v[144], v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153],
-                    v[154], v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163],
-                    v[164], v[165], v[166], v[167], v[168], v[169],
+                &mut v,
+                &[
+                    126, 98, 125, 127, 99, 124, 128, 129, 130, 131, 132, 133, 134, 135, 136, 74,
+                    137, 100, 138, 101, 139, 102, 140, 103, 141, 104, 142, 105, 143, 106, 144, 145,
+                    146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161,
+                    162, 163, 164, 165, 166, 167, 168, 169,
                 ],
-                [s_bool[60]],
+                &mut s_bool,
+                &[60],
             );
             xh::h919(
                 b,
                 st,
-                [
-                    v[170], v[171], v[169], v[172], v[168], v[173], v[163], v[174], v[146], v[175],
-                    v[176], v[177], v[178], v[179], v[180], v[181],
+                &mut v,
+                &[
+                    170, 171, 169, 172, 168, 173, 163, 174, 146, 175, 176, 177, 178, 179, 180, 181,
                 ],
-                [s_bool[60]],
+                &mut s_bool,
+                &[60],
             );
             if s_bool[60] {
                 st.fp_units |= 2;
@@ -14197,16 +6212,16 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[194] = b.concat(v[193], v[191]);
             v[195] = b.extract(v[192], 0, Width::new(11));
             v[196] = b.concat(v[194], v[195]);
-            (v[232],) = xh::h354(
+            xh::h354(
                 b,
                 st,
-                [s_bool[60]],
-                [
-                    v[196], v[163], v[197], v[198], v[190], v[199], v[200], v[136], v[201], v[202],
-                    v[203], v[204], v[137], v[205], v[206], v[207], v[208], v[138], v[209], v[210],
-                    v[211], v[212], v[139], v[213], v[214], v[215], v[216], v[140], v[217], v[218],
-                    v[219], v[220], v[141], v[221], v[222], v[223], v[224], v[142], v[225], v[226],
-                    v[227], v[228], v[143], v[229], v[230], v[231], v[232],
+                &mut s_bool,
+                &[60],
+                &mut v,
+                &[
+                    196, 163, 197, 198, 190, 199, 200, 136, 201, 202, 203, 204, 137, 205, 206, 207,
+                    208, 138, 209, 210, 211, 212, 139, 213, 214, 215, 216, 140, 217, 218, 219, 220,
+                    141, 221, 222, 223, 224, 142, 225, 226, 227, 228, 143, 229, 230, 231, 232,
                 ],
             );
             v[233] = b.not(v[232]);
@@ -14216,25 +6231,25 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 st.set(b, regs::FTW, v[235], Some(v[163]));
             }
             v[236] = b.not(v[163]);
-            (v[243], v[273]) = xh::h355(
+            xh::h355(
                 b,
                 st,
-                [
-                    v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
-                    v[247], v[248], v[249], v[236], v[250], v[251], v[252], v[148], v[136], v[253],
-                    v[254], v[255], v[137], v[256], v[257], v[258], v[138], v[259], v[260], v[261],
-                    v[139], v[262], v[263], v[264], v[140], v[265], v[266], v[267], v[141], v[268],
-                    v[269], v[270], v[142], v[271], v[272], v[273], v[143],
+                &mut v,
+                &[
+                    237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 236, 250, 251,
+                    252, 148, 136, 253, 254, 255, 137, 256, 257, 258, 138, 259, 260, 261, 139, 262,
+                    263, 264, 140, 265, 266, 267, 141, 268, 269, 270, 142, 271, 272, 273, 143,
                 ],
-                [s_bool[60]],
+                &mut s_bool,
+                &[60],
             );
-            (v[280],) = xh::h1419(
+            xh::h1419(
                 b,
                 st,
-                [s_bool[60]],
-                [
-                    v[273], v[236], v[274], v[275], v[243], v[276], v[277], v[278], v[279], v[280],
-                ],
+                &mut s_bool,
+                &[60],
+                &mut v,
+                &[273, 236, 274, 275, 243, 276, 277, 278, 279, 280],
             );
             if s_bool[60] {
                 st.set(b, regs::FTW, v[280], Some(v[236]));
@@ -14244,74 +6259,45 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_bool[291] = !s_bool[60];
             s_bool[292] = s_i128[56] == (1i128);
             s_bool[293] = s_bool[291] && s_bool[292];
-            (
-                v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303],
-                v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
-                v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
-                v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334],
-                v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343], v[344],
-                v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352], v[353], v[354],
-                v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363], v[364],
-                v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373], v[374],
-                v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383], v[384],
-                v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393], v[394],
-                v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403], v[404],
-                v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413], v[417],
-                v[418], v[419], v[420], v[421], v[422], v[423], v[424], v[425], v[426], v[427],
-                v[428], v[429], v[430], v[431], v[432], v[433], v[434], v[435], v[436], v[437],
-                v[438], v[439], v[440], v[441], v[442], v[443], v[444], v[445], v[446], v[447],
-                v[448], v[449], v[450], v[451], v[452], v[453], v[454], v[455], v[456], v[457],
-                v[458], v[459], v[460], v[461], v[462], v[463], v[464], v[465], v[466], v[467],
-                v[468], v[469], v[470], v[471], v[472], v[473], v[474], v[475], v[476], v[477],
-                v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485], v[486], v[487],
-                v[488], v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497],
-                v[498], v[499], v[500], v[501], v[502], v[503], v[504], v[505],
-            ) = xh::h71(
+            xh::h71(
                 b,
                 st,
-                [
-                    v[294], v[295], v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303],
-                    v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
-                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
-                    v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333], v[334],
-                    v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343], v[344],
-                    v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352], v[353], v[354],
-                    v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362], v[363], v[364],
-                    v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373], v[374],
-                    v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382], v[383], v[384],
-                    v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392], v[393], v[394],
-                    v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403], v[404],
-                    v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413], v[417],
-                    v[418], v[419], v[420], v[421], v[422], v[423], v[424], v[425], v[426], v[427],
-                    v[428], v[429], v[430], v[431], v[432], v[433], v[434], v[435], v[436], v[437],
-                    v[438], v[439], v[440], v[441], v[442], v[443], v[444], v[445], v[446], v[447],
-                    v[448], v[449], v[450], v[451], v[452], v[453], v[454], v[455], v[456], v[457],
-                    v[458], v[459], v[460], v[461], v[462], v[463], v[464], v[465], v[466], v[467],
-                    v[468], v[469], v[470], v[471], v[472], v[473], v[474], v[475], v[476], v[477],
-                    v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485], v[486], v[487],
-                    v[488], v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497],
-                    v[498], v[499], v[500], v[501], v[502], v[503], v[504], v[505],
+                &mut v,
+                &[
+                    294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309,
+                    310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 325, 326,
+                    327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342,
+                    343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358,
+                    359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374,
+                    375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390,
+                    391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406,
+                    407, 408, 409, 410, 411, 412, 413, 417, 418, 419, 420, 421, 422, 423, 424, 425,
+                    426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440, 441,
+                    442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457,
+                    458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473,
+                    474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489,
+                    490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505,
                 ],
-                [s_bool[293]],
-                [s_i128[58]],
+                &mut s_bool,
+                &[293],
+                &mut s_i128,
+                &[58],
             );
             if s_bool[293] {
                 st.set(b, regs::st(3), v[505], None);
             }
             v[506] = b.konst(Width::new(128), 4u128);
             v[507] = b.cmp(CmpOp::Eq, v[493], v[506]);
-            (
-                v[508], v[509], v[510], v[511], v[512], v[513], v[514], v[515], v[516], v[517],
-                v[518], v[519], v[520], v[521], v[522], v[523],
-            ) = xh::h666(
+            xh::h666(
                 b,
                 st,
-                [
-                    v[508], v[507], v[381], v[470], v[509], v[510], v[493], v[511], v[473], v[512],
-                    v[513], v[514], v[476], v[515], v[516], v[517], v[479], v[518], v[519], v[520],
-                    v[521], v[522], v[523],
+                &mut v,
+                &[
+                    508, 507, 381, 470, 509, 510, 493, 511, 473, 512, 513, 514, 476, 515, 516, 517,
+                    479, 518, 519, 520, 521, 522, 523,
                 ],
-                [s_bool[293]],
+                &mut s_bool,
+                &[293],
             );
             v[524] = b.bin(BinOp::And, v[523], v[522]);
             if s_bool[293] {
@@ -14331,12 +6317,11 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_bool[534] = s_bool[526] && s_bool[533];
             s_bool[535] = s_i128[56] == (3i128);
             s_bool[536] = s_bool[534] && s_bool[535];
-            (v[537], v[546]) = xh::h1193(
+            xh::h1193(
                 b,
                 st,
-                [
-                    v[537], v[538], v[539], v[540], v[541], v[542], v[543], v[544], v[545], v[546],
-                ],
+                &mut v,
+                &[537, 538, 539, 540, 541, 542, 543, 544, 545, 546],
             );
             v[547] = b.bin(BinOp::LShr, v[537], v[546]);
             v[548] = b.extract(v[547], 0, Width::new(2));
@@ -14346,17 +6331,13 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[552] = b.extract(v[551], 11, Width::new(3));
             v[553] = b.zext(v[552], Width::W128);
             v[554] = b.konst(Width::new(128), 0u128);
-            (
-                v[557], v[558], v[559], v[560], v[561], v[562], v[563], v[564], v[565], v[583],
-                v[584],
-            ) = xh::h460(
+            xh::h460(
                 b,
                 st,
-                [
-                    v[555], v[553], v[554], v[556], v[557], v[558], v[559], v[560], v[561], v[562],
-                    v[563], v[564], v[565], v[566], v[567], v[568], v[569], v[570], v[571], v[572],
-                    v[573], v[574], v[575], v[576], v[577], v[578], v[579], v[580], v[581], v[582],
-                    v[583], v[584],
+                &mut v,
+                &[
+                    555, 553, 554, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566, 567, 568,
+                    569, 570, 571, 572, 573, 574, 575, 576, 577, 578, 579, 580, 581, 582, 583, 584,
                 ],
             );
             v[585] = b.cmp(CmpOp::Eq, v[557], v[584]);
@@ -14413,76 +6394,58 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[615] = b.konst(Width::new(128), 7u128);
             v[616] = b.cmp(CmpOp::Eq, v[593], v[615]);
             v[617] = b.select(v[616], v[586], v[565]);
-            (v[624],) = xh::h1419(
+            xh::h1419(
                 b,
                 st,
-                [s_bool[536]],
-                [
-                    v[617], v[550], v[618], v[619], v[593], v[620], v[621], v[622], v[623], v[624],
-                ],
+                &mut s_bool,
+                &[536],
+                &mut v,
+                &[617, 550, 618, 619, 593, 620, 621, 622, 623, 624],
             );
             if s_bool[536] {
                 st.set(b, regs::FTW, v[624], Some(v[550]));
             }
-            (
-                v[642], v[643], v[644], v[666], v[667], v[668], v[669], v[670], v[671], v[672],
-                v[673], v[674], v[675], v[676], v[677], v[678], v[679], v[680], v[681],
-            ) = xh::h667(
+            xh::h667(
                 b,
                 st,
-                [
-                    v[642], v[643], v[644], v[666], v[667], v[668], v[669], v[670], v[671], v[672],
-                    v[673], v[674], v[675], v[676], v[677], v[678], v[679], v[680], v[681],
+                &mut v,
+                &[
+                    642, 643, 644, 666, 667, 668, 669, 670, 671, 672, 673, 674, 675, 676, 677, 678,
+                    679, 680, 681,
                 ],
-                [s_bool[536]],
+                &mut s_bool,
+                &[536],
             );
-            (s_bool[686],) = xh::h1525(
+            xh::h1525(
                 b,
                 st,
-                [v[682], v[681], v[679], v[683], v[680], v[684]],
-                [
-                    s_bool[536],
-                    s_bool[685],
-                    s_bool[535],
-                    s_bool[686],
-                    s_bool[534],
-                ],
+                &mut v,
+                &[682, 681, 679, 683, 680, 684],
+                &mut s_bool,
+                &[536, 685, 535, 686, 534],
             );
             s_bool[687] = s_i128[59] == (224i128);
             s_bool[688] = s_bool[686] && s_bool[687];
-            (
-                v[689], v[690], v[691], v[692], v[693], v[694], v[695], v[696], v[697], v[698],
-                v[699], v[700], v[701], v[702], v[703], v[704], v[705], v[706], v[707], v[708],
-                v[709], v[710], v[711], v[712], v[713], v[714], v[715], v[716], v[717], v[718],
-                v[720], v[721], v[722], v[723], v[724], v[725], v[726], v[727], v[728], v[729],
-                v[730], v[731], v[732], v[733], v[734], v[735], v[736], v[737], v[738], v[739],
-                v[740], v[741], v[742], v[743], v[744], v[745], v[746], v[747], v[748], v[749],
-                v[750], v[751], v[752], v[753],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[689], v[690], v[691], v[692], v[693], v[694], v[695], v[696], v[697], v[698],
-                    v[699], v[700], v[701], v[702], v[703], v[704], v[705], v[706], v[707], v[708],
-                    v[709], v[710], v[711], v[712], v[713], v[714], v[715], v[716], v[717], v[718],
-                    v[720], v[721], v[722], v[723], v[724], v[725], v[726], v[727], v[728], v[729],
-                    v[730], v[731], v[732], v[733], v[734], v[735], v[736], v[737], v[738], v[739],
-                    v[740], v[741], v[742], v[743], v[744], v[745], v[746], v[747], v[748], v[749],
-                    v[750], v[751], v[752], v[753],
+                &mut v,
+                &[
+                    689, 690, 691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704,
+                    705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 720, 721,
+                    722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737,
+                    738, 739, 740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753,
                 ],
-                [s_bool[688]],
+                &mut s_bool,
+                &[688],
             );
-            (
-                v[754], v[755], v[756], v[757], v[758], v[759], v[760], v[761], v[762], v[763],
-                v[764], v[765], v[766], v[767], v[768], v[769], v[770], v[771], v[772], v[773],
-            ) = xh::h648(
+            xh::h648(
                 b,
                 st,
-                [
-                    v[754], v[726], v[753], v[755], v[727], v[752], v[756], v[757], v[758], v[759],
-                    v[760], v[761], v[762], v[763], v[764], v[702], v[765], v[728], v[766], v[729],
-                    v[767], v[730], v[768], v[731], v[769], v[732], v[770], v[733], v[771], v[734],
-                    v[772], v[773],
+                &mut v,
+                &[
+                    754, 726, 753, 755, 727, 752, 756, 757, 758, 759, 760, 761, 762, 763, 764, 702,
+                    765, 728, 766, 729, 767, 730, 768, 731, 769, 732, 770, 733, 771, 734, 772, 773,
                 ],
             );
             v[774] = b.select(v[702], v[772], v[773]);
@@ -14492,66 +6455,41 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[778] = b.not(v[777]);
             v[779] = b.extract(v[776], 0, Width::new(79));
             v[780] = b.concat(v[778], v[779]);
-            (v[783], v[786], v[787]) = xh::h1529(
+            xh::h1529(b, st, &mut v, &[782, 783, 774, 780, 784, 785, 786, 787]);
+            xh::h314(
                 b,
                 st,
-                [
-                    v[782], v[783], v[774], v[780], v[784], v[785], v[786], v[787],
+                &mut v,
+                &[
+                    788, 786, 787, 789, 790, 791, 792, 793, 783, 764, 794, 795, 796, 765, 797, 798,
+                    799, 766, 800, 801, 802, 767, 803, 804, 805, 768, 806, 807, 808, 769, 809, 810,
+                    811, 770, 812, 813, 814, 771, 815, 816, 817, 818, 819, 820, 821,
                 ],
-            );
-            (s_bool[823],) = xh::h314(
-                b,
-                st,
-                [
-                    v[788], v[786], v[787], v[789], v[790], v[791], v[792], v[793], v[783], v[764],
-                    v[794], v[795], v[796], v[765], v[797], v[798], v[799], v[766], v[800], v[801],
-                    v[802], v[767], v[803], v[804], v[805], v[768], v[806], v[807], v[808], v[769],
-                    v[809], v[810], v[811], v[770], v[812], v[813], v[814], v[771], v[815], v[816],
-                    v[817], v[818], v[819], v[820], v[821],
-                ],
-                [
-                    s_bool[688],
-                    s_bool[822],
-                    s_bool[687],
-                    s_bool[823],
-                    s_bool[686],
-                ],
+                &mut s_bool,
+                &[688, 822, 687, 823, 686],
             );
             s_bool[824] = s_i128[59] == (225i128);
             s_bool[825] = s_bool[823] && s_bool[824];
-            (
-                v[826], v[827], v[828], v[829], v[830], v[831], v[832], v[833], v[834], v[835],
-                v[836], v[837], v[838], v[839], v[840], v[841], v[842], v[843], v[844], v[845],
-                v[846], v[847], v[848], v[849], v[850], v[851], v[852], v[853], v[854], v[855],
-                v[857], v[858], v[859], v[860], v[861], v[862], v[863], v[864], v[865], v[866],
-                v[867], v[868], v[869], v[870], v[871], v[872], v[873], v[874], v[875], v[876],
-                v[877], v[878], v[879], v[880], v[881], v[882], v[883], v[884], v[885], v[886],
-                v[887], v[888], v[889], v[890],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[826], v[827], v[828], v[829], v[830], v[831], v[832], v[833], v[834], v[835],
-                    v[836], v[837], v[838], v[839], v[840], v[841], v[842], v[843], v[844], v[845],
-                    v[846], v[847], v[848], v[849], v[850], v[851], v[852], v[853], v[854], v[855],
-                    v[857], v[858], v[859], v[860], v[861], v[862], v[863], v[864], v[865], v[866],
-                    v[867], v[868], v[869], v[870], v[871], v[872], v[873], v[874], v[875], v[876],
-                    v[877], v[878], v[879], v[880], v[881], v[882], v[883], v[884], v[885], v[886],
-                    v[887], v[888], v[889], v[890],
+                &mut v,
+                &[
+                    826, 827, 828, 829, 830, 831, 832, 833, 834, 835, 836, 837, 838, 839, 840, 841,
+                    842, 843, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854, 855, 857, 858,
+                    859, 860, 861, 862, 863, 864, 865, 866, 867, 868, 869, 870, 871, 872, 873, 874,
+                    875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890,
                 ],
-                [s_bool[825]],
+                &mut s_bool,
+                &[825],
             );
-            (
-                v[891], v[892], v[893], v[894], v[895], v[896], v[897], v[898], v[899], v[900],
-                v[901], v[902], v[903], v[904], v[905], v[906], v[907], v[908], v[909], v[910],
-            ) = xh::h648(
+            xh::h648(
                 b,
                 st,
-                [
-                    v[891], v[863], v[890], v[892], v[864], v[889], v[893], v[894], v[895], v[896],
-                    v[897], v[898], v[899], v[900], v[901], v[839], v[902], v[865], v[903], v[866],
-                    v[904], v[867], v[905], v[868], v[906], v[869], v[907], v[870], v[908], v[871],
-                    v[909], v[910],
+                &mut v,
+                &[
+                    891, 863, 890, 892, 864, 889, 893, 894, 895, 896, 897, 898, 899, 900, 901, 839,
+                    902, 865, 903, 866, 904, 867, 905, 868, 906, 869, 907, 870, 908, 871, 909, 910,
                 ],
             );
             v[911] = b.select(v[839], v[909], v[910]);
@@ -14560,62 +6498,41 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[914] = b.extract(v[913], 0, Width::new(79));
             v[915] = b.konst(Width::new(1), 0x0);
             v[916] = b.concat(v[915], v[914]);
-            (v[919], v[922], v[923]) = xh::h1529(
+            xh::h1529(b, st, &mut v, &[918, 919, 911, 916, 920, 921, 922, 923]);
+            xh::h314(
                 b,
                 st,
-                [
-                    v[918], v[919], v[911], v[916], v[920], v[921], v[922], v[923],
+                &mut v,
+                &[
+                    924, 922, 923, 925, 926, 927, 928, 929, 919, 901, 930, 931, 932, 902, 933, 934,
+                    935, 903, 936, 937, 938, 904, 939, 940, 941, 905, 942, 943, 944, 906, 945, 946,
+                    947, 907, 948, 949, 950, 908, 951, 952, 953, 954, 955, 956, 957,
                 ],
-            );
-            (s_bool[959],) = xh::h314(
-                b,
-                st,
-                [
-                    v[924], v[922], v[923], v[925], v[926], v[927], v[928], v[929], v[919], v[901],
-                    v[930], v[931], v[932], v[902], v[933], v[934], v[935], v[903], v[936], v[937],
-                    v[938], v[904], v[939], v[940], v[941], v[905], v[942], v[943], v[944], v[906],
-                    v[945], v[946], v[947], v[907], v[948], v[949], v[950], v[908], v[951], v[952],
-                    v[953], v[954], v[955], v[956], v[957],
-                ],
-                [
-                    s_bool[825],
-                    s_bool[958],
-                    s_bool[824],
-                    s_bool[959],
-                    s_bool[823],
-                ],
+                &mut s_bool,
+                &[825, 958, 824, 959, 823],
             );
             s_bool[960] = s_i128[59] == (228i128);
             s_bool[961] = s_bool[959] && s_bool[960];
-            (
-                v[962], v[963], v[964], v[965], v[966], v[967], v[968], v[969], v[970], v[971],
-                v[972], v[973], v[974], v[975], v[976], v[977], v[978], v[979], v[980], v[981],
-                v[982], v[983], v[984], v[985], v[986], v[987], v[988], v[989], v[990], v[991],
-                v[993], v[994], v[995], v[996], v[997], v[998], v[999], v[1000], v[1001], v[1002],
-                v[1003], v[1004], v[1005], v[1006], v[1007], v[1008], v[1009], v[1010], v[1011],
-                v[1012], v[1013], v[1014], v[1015], v[1016], v[1017], v[1018], v[1019], v[1020],
-                v[1021], v[1022], v[1023], v[1024], v[1025], v[1026],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[962], v[963], v[964], v[965], v[966], v[967], v[968], v[969], v[970], v[971],
-                    v[972], v[973], v[974], v[975], v[976], v[977], v[978], v[979], v[980], v[981],
-                    v[982], v[983], v[984], v[985], v[986], v[987], v[988], v[989], v[990], v[991],
-                    v[993], v[994], v[995], v[996], v[997], v[998], v[999], v[1000], v[1001],
-                    v[1002], v[1003], v[1004], v[1005], v[1006], v[1007], v[1008], v[1009],
-                    v[1010], v[1011], v[1012], v[1013], v[1014], v[1015], v[1016], v[1017],
-                    v[1018], v[1019], v[1020], v[1021], v[1022], v[1023], v[1024], v[1025],
-                    v[1026],
+                &mut v,
+                &[
+                    962, 963, 964, 965, 966, 967, 968, 969, 970, 971, 972, 973, 974, 975, 976, 977,
+                    978, 979, 980, 981, 982, 983, 984, 985, 986, 987, 988, 989, 990, 991, 993, 994,
+                    995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008,
+                    1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021,
+                    1022, 1023, 1024, 1025, 1026,
                 ],
-                [s_bool[961]],
+                &mut s_bool,
+                &[961],
             );
-            (v[1027], v[1028], v[1045], v[1046], v[1047], v[1048]) = xh::h1521(
+            xh::h1521(
                 b,
                 st,
-                [
-                    v[1027], v[999], v[1026], v[1028], v[1000], v[1025], v[1045], v[1046], v[1047],
-                    v[975], v[1048],
+                &mut v,
+                &[
+                    1027, 999, 1026, 1028, 1000, 1025, 1045, 1046, 1047, 975, 1048,
                 ],
             );
             v[1049] = b.select(v[975], v[1048], v[1028]);
@@ -14641,22 +6558,22 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1060] = b.cmp(CmpOp::Eq, v[1052], v[1059]);
             v[1061] = b.extract(v[1058], 15, Width::new(1));
             v[1062] = b.konst(Width::new(1), 0x0);
-            (v[1075], v[1076]) = xh::h878(
+            xh::h878(
                 b,
                 st,
-                [
-                    v[1063], v[1061], v[1062], v[1064], v[1058], v[1065], v[1066], v[1067],
-                    v[1068], v[1069], v[1070], v[1071], v[1072], v[1073], v[1074], v[1075],
-                    v[1076], v[1060],
+                &mut v,
+                &[
+                    1063, 1061, 1062, 1064, 1058, 1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072,
+                    1073, 1074, 1075, 1076, 1060,
                 ],
             );
-            (v[1078], v[1079], v[1094], v[1096]) = xh::h739(
+            xh::h739(
                 b,
                 st,
-                [
-                    v[1077], v[1078], v[1052], v[1079], v[1076], v[1080], v[1058], v[1081],
-                    v[1082], v[1083], v[1084], v[1085], v[1086], v[1087], v[1088], v[1089],
-                    v[1090], v[1091], v[1092], v[1093], v[1094], v[1095], v[1096],
+                &mut v,
+                &[
+                    1077, 1078, 1052, 1079, 1076, 1080, 1058, 1081, 1082, 1083, 1084, 1085, 1086,
+                    1087, 1088, 1089, 1090, 1091, 1092, 1093, 1094, 1095, 1096,
                 ],
             );
             v[1097] = b.konst(Width::new(128), 2u128);
@@ -14664,26 +6581,26 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1099] = b.and(v[1096], v[1098]);
             v[1100] = b.extract(v[1058], 15, Width::new(1));
             v[1101] = b.konst(Width::new(1), 0x1);
-            (v[1114], v[1115]) = xh::h878(
+            xh::h878(
                 b,
                 st,
-                [
-                    v[1102], v[1100], v[1101], v[1103], v[1058], v[1104], v[1105], v[1106],
-                    v[1107], v[1108], v[1109], v[1110], v[1111], v[1112], v[1113], v[1114],
-                    v[1115], v[1098],
+                &mut v,
+                &[
+                    1102, 1100, 1101, 1103, 1058, 1104, 1105, 1106, 1107, 1108, 1109, 1110, 1111,
+                    1112, 1113, 1114, 1115, 1098,
                 ],
             );
             v[1116] = b.and(v[1096], v[1115]);
             v[1117] = b.konst(Width::new(128), 3u128);
             v[1118] = b.cmp(CmpOp::Eq, v[1052], v[1117]);
-            (v[1139], v[1140]) = xh::h719(
+            xh::h719(
                 b,
                 st,
-                [
-                    v[1119], v[1116], v[1118], v[1120], v[1058], v[1121], v[1122], v[1123],
-                    v[1124], v[1125], v[1126], v[1127], v[1128], v[1129], v[1130], v[1131],
-                    v[1132], v[1133], v[1134], v[1137], v[1098], v[1114], v[1138], v[1099],
-                    v[1139], v[1078], v[1094], v[1140], v[1079],
+                &mut v,
+                &[
+                    1119, 1116, 1118, 1120, 1058, 1121, 1122, 1123, 1124, 1125, 1126, 1127, 1128,
+                    1129, 1130, 1131, 1132, 1133, 1134, 1137, 1098, 1114, 1138, 1099, 1139, 1078,
+                    1094, 1140, 1079,
                 ],
             );
             v[1141] = b.select(v[1060], v[1075], v[1139]);
@@ -14699,17 +6616,14 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1148] = b.extract(v[1147], 11, Width::new(3));
             v[1149] = b.zext(v[1148], Width::W128);
             v[1150] = b.konst(Width::new(128), 0u128);
-            (
-                v[1153], v[1154], v[1155], v[1156], v[1157], v[1158], v[1159], v[1160], v[1161],
-                v[1179], v[1180],
-            ) = xh::h460(
+            xh::h460(
                 b,
                 st,
-                [
-                    v[1151], v[1149], v[1150], v[1152], v[1153], v[1154], v[1155], v[1156],
-                    v[1157], v[1158], v[1159], v[1160], v[1161], v[1162], v[1163], v[1164],
-                    v[1165], v[1166], v[1167], v[1168], v[1169], v[1170], v[1171], v[1172],
-                    v[1173], v[1174], v[1175], v[1176], v[1177], v[1178], v[1179], v[1180],
+                &mut v,
+                &[
+                    1151, 1149, 1150, 1152, 1153, 1154, 1155, 1156, 1157, 1158, 1159, 1160, 1161,
+                    1162, 1163, 1164, 1165, 1166, 1167, 1168, 1169, 1170, 1171, 1172, 1173, 1174,
+                    1175, 1176, 1177, 1178, 1179, 1180,
                 ],
             );
             v[1181] = b.cmp(CmpOp::Eq, v[1153], v[1180]);
@@ -14720,24 +6634,23 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1186] = b.concat(v[1185], v[1184]);
             v[1187] = b.extract(v[1183], 0, Width::new(9));
             v[1188] = b.concat(v[1186], v[1187]);
-            (v[1189], v[1198]) = xh::h1193(
+            xh::h1193(
                 b,
                 st,
-                [
-                    v[1189], v[1190], v[1191], v[1192], v[1193], v[1194], v[1195], v[1196],
-                    v[1197], v[1198],
-                ],
+                &mut v,
+                &[1189, 1190, 1191, 1192, 1193, 1194, 1195, 1196, 1197, 1198],
             );
             v[1199] = b.bin(BinOp::LShr, v[1189], v[1198]);
             v[1200] = b.extract(v[1199], 0, Width::new(2));
             v[1201] = b.konst(Width::new(2), 0x3);
             v[1202] = b.cmp(CmpOp::Eq, v[1200], v[1201]);
-            (v[1215], v[1216]) = xh::h920(
+            xh::h920(
                 b,
                 st,
-                [
-                    v[1203], v[1188], v[1204], v[1205], v[1206], v[1207], v[1208], v[1209],
-                    v[1210], v[1211], v[1212], v[1213], v[1214], v[1215], v[1216],
+                &mut v,
+                &[
+                    1203, 1188, 1204, 1205, 1206, 1207, 1208, 1209, 1210, 1211, 1212, 1213, 1214,
+                    1215, 1216,
                 ],
             );
             v[1217] = b.concat(v[1215], v[1216]);
@@ -14777,32 +6690,33 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1269] = b.and(v[1218], v[1268]);
             v[1270] = b.extract(v[1188], 15, Width::new(1));
             v[1271] = b.konst(Width::new(1), 0x0);
-            (v[1284], v[1285]) = xh::h878(
+            xh::h878(
                 b,
                 st,
-                [
-                    v[1272], v[1270], v[1271], v[1273], v[1188], v[1274], v[1275], v[1276],
-                    v[1277], v[1278], v[1279], v[1280], v[1281], v[1282], v[1283], v[1284],
-                    v[1285], v[1268],
+                &mut v,
+                &[
+                    1272, 1270, 1271, 1273, 1188, 1274, 1275, 1276, 1277, 1278, 1279, 1280, 1281,
+                    1282, 1283, 1284, 1285, 1268,
                 ],
             );
             v[1286] = b.and(v[1218], v[1285]);
-            (v[1288], v[1289], v[1304], v[1306]) = xh::h739(
+            xh::h739(
                 b,
                 st,
-                [
-                    v[1287], v[1288], v[1266], v[1289], v[1286], v[1290], v[1188], v[1291],
-                    v[1292], v[1293], v[1294], v[1295], v[1296], v[1297], v[1298], v[1299],
-                    v[1300], v[1301], v[1302], v[1303], v[1304], v[1305], v[1306],
+                &mut v,
+                &[
+                    1287, 1288, 1266, 1289, 1286, 1290, 1188, 1291, 1292, 1293, 1294, 1295, 1296,
+                    1297, 1298, 1299, 1300, 1301, 1302, 1303, 1304, 1305, 1306,
                 ],
             );
             v[1307] = b.konst(Width::new(128), 2u128);
-            (v[1308], v[1309], v[1314], v[1317]) = xh::h1194(
+            xh::h1194(
                 b,
                 st,
-                [
-                    v[1308], v[1266], v[1307], v[1309], v[1306], v[1310], v[1188], v[1311],
-                    v[1312], v[1313], v[1314], v[1315], v[1316], v[1317],
+                &mut v,
+                &[
+                    1308, 1266, 1307, 1309, 1306, 1310, 1188, 1311, 1312, 1313, 1314, 1315, 1316,
+                    1317,
                 ],
             );
             v[1318] = b.extract(v[1314], 0, Width::new(10));
@@ -14815,12 +6729,13 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1325] = b.not(v[1308]);
             v[1326] = b.and(v[1306], v[1325]);
             v[1327] = b.konst(Width::new(128), 3u128);
-            (v[1328], v[1329], v[1334], v[1337]) = xh::h1194(
+            xh::h1194(
                 b,
                 st,
-                [
-                    v[1328], v[1266], v[1327], v[1329], v[1326], v[1330], v[1188], v[1331],
-                    v[1332], v[1333], v[1334], v[1335], v[1336], v[1337],
+                &mut v,
+                &[
+                    1328, 1266, 1327, 1329, 1326, 1330, 1188, 1331, 1332, 1333, 1334, 1335, 1336,
+                    1337,
                 ],
             );
             v[1338] = b.extract(v[1334], 0, Width::new(10));
@@ -14837,25 +6752,26 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1349] = b.and(v[1346], v[1348]);
             v[1350] = b.extract(v[1188], 15, Width::new(1));
             v[1351] = b.konst(Width::new(1), 0x1);
-            (v[1364], v[1365]) = xh::h878(
+            xh::h878(
                 b,
                 st,
-                [
-                    v[1352], v[1350], v[1351], v[1353], v[1188], v[1354], v[1355], v[1356],
-                    v[1357], v[1358], v[1359], v[1360], v[1361], v[1362], v[1363], v[1364],
-                    v[1365], v[1348],
+                &mut v,
+                &[
+                    1352, 1350, 1351, 1353, 1188, 1354, 1355, 1356, 1357, 1358, 1359, 1360, 1361,
+                    1362, 1363, 1364, 1365, 1348,
                 ],
             );
             v[1366] = b.and(v[1346], v[1365]);
             v[1367] = b.konst(Width::new(128), 5u128);
             v[1368] = b.cmp(CmpOp::Eq, v[1266], v[1367]);
             v[1369] = b.and(v[1366], v[1368]);
-            (v[1382], v[1383]) = xh::h920(
+            xh::h920(
                 b,
                 st,
-                [
-                    v[1370], v[1188], v[1371], v[1372], v[1373], v[1374], v[1375], v[1376],
-                    v[1377], v[1378], v[1379], v[1380], v[1381], v[1382], v[1383],
+                &mut v,
+                &[
+                    1370, 1188, 1371, 1372, 1373, 1374, 1375, 1376, 1377, 1378, 1379, 1380, 1381,
+                    1382, 1383,
                 ],
             );
             v[1384] = b.concat(v[1382], v[1383]);
@@ -14899,37 +6815,33 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_bool[1421] = !s_bool[1145];
             s_bool[1422] = s_bool[1144] && s_bool[1421];
             s_bool[1423] = s_i128[59] == (232i128);
-            (s_bool[1424], v[1439], v[1510]) = xh::h172(
+            xh::h172(
                 b,
                 st,
-                [s_bool[1424], s_bool[1422], s_bool[1423]],
-                [
-                    v[1425], v[1426], v[1427], v[1428], v[1429], v[1430], v[1431], v[1432],
-                    v[1433], v[1434], v[1435], v[1436], v[1437], v[1438], v[1439], v[1440],
-                    v[1441], v[1442], v[1443], v[1444], v[1445], v[1446], v[1447], v[1448],
-                    v[1449], v[1450], v[1451], v[1452], v[1453], v[1454], v[1455], v[1456],
-                    v[1457], v[1458], v[1459], v[1460], v[1461], v[1462], v[1463], v[1464],
-                    v[1465], v[1466], v[1467], v[1468], v[1469], v[1470], v[1471], v[1472],
-                    v[1473], v[1474], v[1475], v[1476], v[1477], v[1478], v[1479], v[1480],
-                    v[1481], v[1482], v[1483], v[1484], v[1485], v[1486], v[1487], v[1488],
-                    v[1489], v[1490], v[1491], v[1492], v[1493], v[1494], v[1495], v[1496],
-                    v[1497], v[1498], v[1499], v[1500], v[1501], v[1502], v[1503], v[1504],
-                    v[1505], v[1506], v[1507], v[1508], v[1509], v[1510],
+                &mut s_bool,
+                &[1424, 1422, 1423],
+                &mut v,
+                &[
+                    1425, 1426, 1427, 1428, 1429, 1430, 1431, 1432, 1433, 1434, 1435, 1436, 1437,
+                    1438, 1439, 1440, 1441, 1442, 1443, 1444, 1445, 1446, 1447, 1448, 1449, 1450,
+                    1451, 1452, 1453, 1454, 1455, 1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463,
+                    1464, 1465, 1466, 1467, 1468, 1469, 1470, 1471, 1472, 1473, 1474, 1475, 1476,
+                    1477, 1478, 1479, 1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489,
+                    1490, 1491, 1492, 1493, 1494, 1495, 1496, 1497, 1498, 1499, 1500, 1501, 1502,
+                    1503, 1504, 1505, 1506, 1507, 1508, 1509, 1510,
                 ],
             );
-            (
-                v[1516], v[1523], v[1530], v[1531], v[1532], v[1533], v[1534], v[1535], v[1536],
-                v[1537], v[1538],
-            ) = xh::h510(
+            xh::h510(
                 b,
                 st,
-                [
-                    v[1511], v[1512], v[1510], v[1513], v[1514], v[1515], v[1439], v[1516],
-                    v[1517], v[1518], v[1519], v[1520], v[1521], v[1522], v[1523], v[1524],
-                    v[1525], v[1526], v[1527], v[1528], v[1529], v[1530], v[1531], v[1532],
-                    v[1533], v[1534], v[1535], v[1536], v[1537], v[1538],
+                &mut v,
+                &[
+                    1511, 1512, 1510, 1513, 1514, 1515, 1439, 1516, 1517, 1518, 1519, 1520, 1521,
+                    1522, 1523, 1524, 1525, 1526, 1527, 1528, 1529, 1530, 1531, 1532, 1533, 1534,
+                    1535, 1536, 1537, 1538,
                 ],
-                [s_bool[1424]],
+                &mut s_bool,
+                &[1424],
             );
             v[1539] = b.cmp(CmpOp::Eq, v[1523], v[1538]);
             v[1540] = b.konst(Width::new(80), 0x3fff8000000000000000);
@@ -14982,15 +6894,16 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1566] = b.konst(Width::new(128), 7u128);
             v[1567] = b.cmp(CmpOp::Eq, v[1523], v[1566]);
             v[1568] = b.konst(Width::new(80), 0x3fff8000000000000000);
-            (v[1587], s_bool[1588]) = xh::h921(
+            xh::h921(
                 b,
                 st,
-                [
-                    v[1569], v[1567], v[1568], v[1537], v[1516], v[1570], v[1571], v[1523],
-                    v[1572], v[1573], v[1574], v[1575], v[1576], v[1585], v[1586], v[1587],
-                    v[1439],
+                &mut v,
+                &[
+                    1569, 1567, 1568, 1537, 1516, 1570, 1571, 1523, 1572, 1573, 1574, 1575, 1576,
+                    1585, 1586, 1587, 1439,
                 ],
-                [s_bool[1424], s_bool[1588], s_bool[1423]],
+                &mut s_bool,
+                &[1424, 1588, 1423],
             );
             s_bool[1589] = s_bool[1422] && s_bool[1588];
             s_bool[1590] = s_i128[59] == (233i128);
@@ -15002,416 +6915,242 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[1599] = b.konst(Width::new(80), 0x4000d49a784bcd1b8aff);
             v[1600] = b.konst(Width::new(80), 0x4000d49a784bcd1b8afe);
             v[1601] = b.select(v[1595], v[1599], v[1600]);
-            (
-                v[1602], v[1603], v[1604], v[1605], v[1606], v[1607], v[1608], v[1609], v[1610],
-                v[1611], v[1612], v[1613], v[1614], v[1615], v[1616], v[1617], v[1618], v[1619],
-                v[1620], v[1621], v[1622], v[1623], v[1624], v[1625], v[1626], v[1627], v[1628],
-                v[1629], v[1630], v[1631], v[1632], v[1633], v[1634], v[1635], v[1636], v[1637],
-                v[1638], v[1639], v[1640], v[1641], v[1642], v[1643], v[1644], v[1645], v[1646],
-                v[1647], v[1648], v[1649], v[1650], v[1651], v[1652], v[1653], v[1654], v[1655],
-                v[1656], v[1657], v[1658], v[1659], v[1660], v[1661], v[1662], v[1663], v[1664],
-                v[1665], v[1666], v[1667], v[1668], v[1669], v[1670], v[1671], v[1672], v[1673],
-                v[1674], v[1675], v[1676], v[1677], v[1678], v[1679], v[1680], v[1681], v[1682],
-                v[1683], v[1684], v[1685], v[1686], v[1687], v[1688], v[1689], v[1690], v[1691],
-                v[1692], v[1693], v[1694], v[1695], v[1696], v[1697], v[1698], v[1699], v[1700],
-                v[1701], v[1702], v[1703], v[1704], v[1705], v[1706], v[1707], v[1708], v[1709],
-                v[1710], v[1711], v[1712], v[1713], v[1714], v[1715], v[1716], v[1717], v[1718],
-                v[1719], v[1720], v[1721], v[1722], v[1723], v[1724], v[1725], v[1726], v[1727],
-                v[1728], v[1729], v[1730], v[1731], v[1732],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[1602], v[1603], v[1604], v[1605], v[1606], v[1607], v[1608], v[1609],
-                    v[1610], v[1611], v[1612], v[1613], v[1614], v[1615], v[1616], v[1617],
-                    v[1618], v[1619], v[1620], v[1621], v[1622], v[1623], v[1624], v[1625],
-                    v[1626], v[1627], v[1628], v[1629], v[1630], v[1631], v[1632], v[1633],
-                    v[1634], v[1635], v[1636], v[1637], v[1638], v[1639], v[1640], v[1641],
-                    v[1642], v[1643], v[1644], v[1645], v[1646], v[1647], v[1648], v[1649],
-                    v[1650], v[1651], v[1652], v[1653], v[1654], v[1655], v[1656], v[1657],
-                    v[1658], v[1659], v[1660], v[1661], v[1662], v[1663], v[1664], v[1665],
-                    v[1666], v[1667], v[1668], v[1669], v[1670], v[1671], v[1672], v[1673],
-                    v[1674], v[1675], v[1676], v[1677], v[1678], v[1679], v[1680], v[1681],
-                    v[1682], v[1683], v[1684], v[1685], v[1686], v[1687], v[1688], v[1689],
-                    v[1690], v[1691], v[1692], v[1693], v[1694], v[1695], v[1696], v[1697],
-                    v[1698], v[1699], v[1700], v[1701], v[1702], v[1703], v[1704], v[1705],
-                    v[1706], v[1707], v[1708], v[1709], v[1710], v[1711], v[1712], v[1713],
-                    v[1714], v[1715], v[1716], v[1717], v[1601], v[1718], v[1719], v[1720],
-                    v[1721], v[1722], v[1723], v[1724], v[1725], v[1726], v[1727], v[1728],
-                    v[1729], v[1730], v[1731], v[1732],
+                &mut v,
+                &[
+                    1602, 1603, 1604, 1605, 1606, 1607, 1608, 1609, 1610, 1611, 1612, 1613, 1614,
+                    1615, 1616, 1617, 1618, 1619, 1620, 1621, 1622, 1623, 1624, 1625, 1626, 1627,
+                    1628, 1629, 1630, 1631, 1632, 1633, 1634, 1635, 1636, 1637, 1638, 1639, 1640,
+                    1641, 1642, 1643, 1644, 1645, 1646, 1647, 1648, 1649, 1650, 1651, 1652, 1653,
+                    1654, 1655, 1656, 1657, 1658, 1659, 1660, 1661, 1662, 1663, 1664, 1665, 1666,
+                    1667, 1668, 1669, 1670, 1671, 1672, 1673, 1674, 1675, 1676, 1677, 1678, 1679,
+                    1680, 1681, 1682, 1683, 1684, 1685, 1686, 1687, 1688, 1689, 1690, 1691, 1692,
+                    1693, 1694, 1695, 1696, 1697, 1698, 1699, 1700, 1701, 1702, 1703, 1704, 1705,
+                    1706, 1707, 1708, 1709, 1710, 1711, 1712, 1713, 1714, 1715, 1716, 1717, 1601,
+                    1718, 1719, 1720, 1721, 1722, 1723, 1724, 1725, 1726, 1727, 1728, 1729, 1730,
+                    1731, 1732,
                 ],
-                [s_bool[1591]],
+                &mut s_bool,
+                &[1591],
             );
-            (
-                v[1733],
-                v[1734],
-                v[1735],
-                v[1736],
-                v[1737],
-                v[1738],
-                v[1739],
-                v[1740],
-                v[1741],
-                v[1742],
-                v[1754],
-                v[1755],
-                v[1756],
-                s_bool[1757],
-            ) = xh::h660(
+            xh::h660(
                 b,
                 st,
-                [
-                    v[1733], v[1734], v[1700], v[1735], v[1601], v[1713], v[1693], v[1736],
-                    v[1737], v[1738], v[1714], v[1739], v[1740], v[1741], v[1742], v[1743],
-                    v[1744], v[1745], v[1754], v[1755], v[1756], v[1616],
+                &mut v,
+                &[
+                    1733, 1734, 1700, 1735, 1601, 1713, 1693, 1736, 1737, 1738, 1714, 1739, 1740,
+                    1741, 1742, 1743, 1744, 1745, 1754, 1755, 1756, 1616,
                 ],
-                [s_bool[1591], s_bool[1757], s_bool[1590]],
+                &mut s_bool,
+                &[1591, 1757, 1590],
             );
             s_bool[1758] = s_bool[1589] && s_bool[1757];
             s_bool[1759] = s_i128[59] == (234i128);
-            (s_bool[1760], v[1767]) = xh::h1373(
+            xh::h1373(
                 b,
                 st,
-                [s_bool[1760], s_bool[1758], s_bool[1759]],
-                [
-                    v[1761], v[1762], v[1763], v[1764], v[1765], v[1766], v[1767],
-                ],
+                &mut s_bool,
+                &[1760, 1758, 1759],
+                &mut v,
+                &[1761, 1762, 1763, 1764, 1765, 1766, 1767],
             );
             v[1769] = b.konst(Width::new(80), 0x3fffb8aa3b295c17f0bc);
             v[1770] = b.konst(Width::new(80), 0x3fffb8aa3b295c17f0bb);
             v[1771] = b.select(v[1767], v[1769], v[1770]);
-            (
-                v[1772], v[1773], v[1774], v[1775], v[1776], v[1777], v[1778], v[1779], v[1780],
-                v[1781], v[1782], v[1783], v[1784], v[1785], v[1786], v[1787], v[1788], v[1789],
-                v[1790], v[1791], v[1792], v[1793], v[1794], v[1795], v[1796], v[1797], v[1798],
-                v[1799], v[1800], v[1801], v[1802], v[1803], v[1804], v[1805], v[1806], v[1807],
-                v[1808], v[1809], v[1810], v[1811], v[1812], v[1813], v[1814], v[1815], v[1816],
-                v[1817], v[1818], v[1819], v[1820], v[1821], v[1822], v[1823], v[1824], v[1825],
-                v[1826], v[1827], v[1828], v[1829], v[1830], v[1831], v[1832], v[1833], v[1834],
-                v[1835], v[1836], v[1837], v[1838], v[1839], v[1840], v[1841], v[1842], v[1843],
-                v[1844], v[1845], v[1846], v[1847], v[1848], v[1849], v[1850], v[1851], v[1852],
-                v[1853], v[1854], v[1855], v[1856], v[1857], v[1858], v[1859], v[1860], v[1861],
-                v[1862], v[1863], v[1864], v[1865], v[1866], v[1867], v[1868], v[1869], v[1870],
-                v[1871], v[1872], v[1873], v[1874], v[1875], v[1876], v[1877], v[1878], v[1879],
-                v[1880], v[1881], v[1882], v[1883], v[1884], v[1885], v[1886], v[1887], v[1888],
-                v[1889], v[1890], v[1891], v[1892], v[1893], v[1894], v[1895], v[1896], v[1897],
-                v[1898], v[1899], v[1900], v[1901], v[1902],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[1772], v[1773], v[1774], v[1775], v[1776], v[1777], v[1778], v[1779],
-                    v[1780], v[1781], v[1782], v[1783], v[1784], v[1785], v[1786], v[1787],
-                    v[1788], v[1789], v[1790], v[1791], v[1792], v[1793], v[1794], v[1795],
-                    v[1796], v[1797], v[1798], v[1799], v[1800], v[1801], v[1802], v[1803],
-                    v[1804], v[1805], v[1806], v[1807], v[1808], v[1809], v[1810], v[1811],
-                    v[1812], v[1813], v[1814], v[1815], v[1816], v[1817], v[1818], v[1819],
-                    v[1820], v[1821], v[1822], v[1823], v[1824], v[1825], v[1826], v[1827],
-                    v[1828], v[1829], v[1830], v[1831], v[1832], v[1833], v[1834], v[1835],
-                    v[1836], v[1837], v[1838], v[1839], v[1840], v[1841], v[1842], v[1843],
-                    v[1844], v[1845], v[1846], v[1847], v[1848], v[1849], v[1850], v[1851],
-                    v[1852], v[1853], v[1854], v[1855], v[1856], v[1857], v[1858], v[1859],
-                    v[1860], v[1861], v[1862], v[1863], v[1864], v[1865], v[1866], v[1867],
-                    v[1868], v[1869], v[1870], v[1871], v[1872], v[1873], v[1874], v[1875],
-                    v[1876], v[1877], v[1878], v[1879], v[1880], v[1881], v[1882], v[1883],
-                    v[1884], v[1885], v[1886], v[1887], v[1771], v[1888], v[1889], v[1890],
-                    v[1891], v[1892], v[1893], v[1894], v[1895], v[1896], v[1897], v[1898],
-                    v[1899], v[1900], v[1901], v[1902],
+                &mut v,
+                &[
+                    1772, 1773, 1774, 1775, 1776, 1777, 1778, 1779, 1780, 1781, 1782, 1783, 1784,
+                    1785, 1786, 1787, 1788, 1789, 1790, 1791, 1792, 1793, 1794, 1795, 1796, 1797,
+                    1798, 1799, 1800, 1801, 1802, 1803, 1804, 1805, 1806, 1807, 1808, 1809, 1810,
+                    1811, 1812, 1813, 1814, 1815, 1816, 1817, 1818, 1819, 1820, 1821, 1822, 1823,
+                    1824, 1825, 1826, 1827, 1828, 1829, 1830, 1831, 1832, 1833, 1834, 1835, 1836,
+                    1837, 1838, 1839, 1840, 1841, 1842, 1843, 1844, 1845, 1846, 1847, 1848, 1849,
+                    1850, 1851, 1852, 1853, 1854, 1855, 1856, 1857, 1858, 1859, 1860, 1861, 1862,
+                    1863, 1864, 1865, 1866, 1867, 1868, 1869, 1870, 1871, 1872, 1873, 1874, 1875,
+                    1876, 1877, 1878, 1879, 1880, 1881, 1882, 1883, 1884, 1885, 1886, 1887, 1771,
+                    1888, 1889, 1890, 1891, 1892, 1893, 1894, 1895, 1896, 1897, 1898, 1899, 1900,
+                    1901, 1902,
                 ],
-                [s_bool[1760]],
+                &mut s_bool,
+                &[1760],
             );
-            (
-                v[1903],
-                v[1904],
-                v[1905],
-                v[1906],
-                v[1907],
-                v[1908],
-                v[1909],
-                v[1910],
-                v[1911],
-                v[1912],
-                v[1924],
-                v[1925],
-                v[1926],
-                s_bool[1927],
-            ) = xh::h660(
+            xh::h660(
                 b,
                 st,
-                [
-                    v[1903], v[1904], v[1870], v[1905], v[1771], v[1883], v[1863], v[1906],
-                    v[1907], v[1908], v[1884], v[1909], v[1910], v[1911], v[1912], v[1913],
-                    v[1914], v[1915], v[1924], v[1925], v[1926], v[1786],
+                &mut v,
+                &[
+                    1903, 1904, 1870, 1905, 1771, 1883, 1863, 1906, 1907, 1908, 1884, 1909, 1910,
+                    1911, 1912, 1913, 1914, 1915, 1924, 1925, 1926, 1786,
                 ],
-                [s_bool[1760], s_bool[1927], s_bool[1759]],
+                &mut s_bool,
+                &[1760, 1927, 1759],
             );
             s_bool[1928] = s_bool[1758] && s_bool[1927];
             s_bool[1929] = s_i128[59] == (235i128);
-            (s_bool[1930], v[1937]) = xh::h1373(
+            xh::h1373(
                 b,
                 st,
-                [s_bool[1930], s_bool[1928], s_bool[1929]],
-                [
-                    v[1931], v[1932], v[1933], v[1934], v[1935], v[1936], v[1937],
-                ],
+                &mut s_bool,
+                &[1930, 1928, 1929],
+                &mut v,
+                &[1931, 1932, 1933, 1934, 1935, 1936, 1937],
             );
             v[1939] = b.konst(Width::new(80), 0x4000c90fdaa22168c235);
             v[1940] = b.konst(Width::new(80), 0x4000c90fdaa22168c234);
             v[1941] = b.select(v[1937], v[1939], v[1940]);
-            (
-                v[1942], v[1943], v[1944], v[1945], v[1946], v[1947], v[1948], v[1949], v[1950],
-                v[1951], v[1952], v[1953], v[1954], v[1955], v[1956], v[1957], v[1958], v[1959],
-                v[1960], v[1961], v[1962], v[1963], v[1964], v[1965], v[1966], v[1967], v[1968],
-                v[1969], v[1970], v[1971], v[1972], v[1973], v[1974], v[1975], v[1976], v[1977],
-                v[1978], v[1979], v[1980], v[1981], v[1982], v[1983], v[1984], v[1985], v[1986],
-                v[1987], v[1988], v[1989], v[1990], v[1991], v[1992], v[1993], v[1994], v[1995],
-                v[1996], v[1997], v[1998], v[1999], v[2000], v[2001], v[2002], v[2003], v[2004],
-                v[2005], v[2006], v[2007], v[2008], v[2009], v[2010], v[2011], v[2012], v[2013],
-                v[2014], v[2015], v[2016], v[2017], v[2018], v[2019], v[2020], v[2021], v[2022],
-                v[2023], v[2024], v[2025], v[2026], v[2027], v[2028], v[2029], v[2030], v[2031],
-                v[2032], v[2033], v[2034], v[2035], v[2036], v[2037], v[2038], v[2039], v[2040],
-                v[2041], v[2042], v[2043], v[2044], v[2045], v[2046], v[2047], v[2048], v[2049],
-                v[2050], v[2051], v[2052], v[2053], v[2054], v[2055], v[2056], v[2057], v[2058],
-                v[2059], v[2060], v[2061], v[2062], v[2063], v[2064], v[2065], v[2066], v[2067],
-                v[2068], v[2069], v[2070], v[2071], v[2072],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[1942], v[1943], v[1944], v[1945], v[1946], v[1947], v[1948], v[1949],
-                    v[1950], v[1951], v[1952], v[1953], v[1954], v[1955], v[1956], v[1957],
-                    v[1958], v[1959], v[1960], v[1961], v[1962], v[1963], v[1964], v[1965],
-                    v[1966], v[1967], v[1968], v[1969], v[1970], v[1971], v[1972], v[1973],
-                    v[1974], v[1975], v[1976], v[1977], v[1978], v[1979], v[1980], v[1981],
-                    v[1982], v[1983], v[1984], v[1985], v[1986], v[1987], v[1988], v[1989],
-                    v[1990], v[1991], v[1992], v[1993], v[1994], v[1995], v[1996], v[1997],
-                    v[1998], v[1999], v[2000], v[2001], v[2002], v[2003], v[2004], v[2005],
-                    v[2006], v[2007], v[2008], v[2009], v[2010], v[2011], v[2012], v[2013],
-                    v[2014], v[2015], v[2016], v[2017], v[2018], v[2019], v[2020], v[2021],
-                    v[2022], v[2023], v[2024], v[2025], v[2026], v[2027], v[2028], v[2029],
-                    v[2030], v[2031], v[2032], v[2033], v[2034], v[2035], v[2036], v[2037],
-                    v[2038], v[2039], v[2040], v[2041], v[2042], v[2043], v[2044], v[2045],
-                    v[2046], v[2047], v[2048], v[2049], v[2050], v[2051], v[2052], v[2053],
-                    v[2054], v[2055], v[2056], v[2057], v[1941], v[2058], v[2059], v[2060],
-                    v[2061], v[2062], v[2063], v[2064], v[2065], v[2066], v[2067], v[2068],
-                    v[2069], v[2070], v[2071], v[2072],
+                &mut v,
+                &[
+                    1942, 1943, 1944, 1945, 1946, 1947, 1948, 1949, 1950, 1951, 1952, 1953, 1954,
+                    1955, 1956, 1957, 1958, 1959, 1960, 1961, 1962, 1963, 1964, 1965, 1966, 1967,
+                    1968, 1969, 1970, 1971, 1972, 1973, 1974, 1975, 1976, 1977, 1978, 1979, 1980,
+                    1981, 1982, 1983, 1984, 1985, 1986, 1987, 1988, 1989, 1990, 1991, 1992, 1993,
+                    1994, 1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2003, 2004, 2005, 2006,
+                    2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019,
+                    2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032,
+                    2033, 2034, 2035, 2036, 2037, 2038, 2039, 2040, 2041, 2042, 2043, 2044, 2045,
+                    2046, 2047, 2048, 2049, 2050, 2051, 2052, 2053, 2054, 2055, 2056, 2057, 1941,
+                    2058, 2059, 2060, 2061, 2062, 2063, 2064, 2065, 2066, 2067, 2068, 2069, 2070,
+                    2071, 2072,
                 ],
-                [s_bool[1930]],
+                &mut s_bool,
+                &[1930],
             );
-            (
-                v[2073],
-                v[2074],
-                v[2075],
-                v[2076],
-                v[2077],
-                v[2078],
-                v[2079],
-                v[2080],
-                v[2081],
-                v[2082],
-                v[2094],
-                v[2095],
-                v[2096],
-                s_bool[2097],
-            ) = xh::h660(
+            xh::h660(
                 b,
                 st,
-                [
-                    v[2073], v[2074], v[2040], v[2075], v[1941], v[2053], v[2033], v[2076],
-                    v[2077], v[2078], v[2054], v[2079], v[2080], v[2081], v[2082], v[2083],
-                    v[2084], v[2085], v[2094], v[2095], v[2096], v[1956],
+                &mut v,
+                &[
+                    2073, 2074, 2040, 2075, 1941, 2053, 2033, 2076, 2077, 2078, 2054, 2079, 2080,
+                    2081, 2082, 2083, 2084, 2085, 2094, 2095, 2096, 1956,
                 ],
-                [s_bool[1930], s_bool[2097], s_bool[1929]],
+                &mut s_bool,
+                &[1930, 2097, 1929],
             );
             s_bool[2098] = s_bool[1928] && s_bool[2097];
             s_bool[2099] = s_i128[59] == (236i128);
-            (s_bool[2100], v[2107]) = xh::h1373(
+            xh::h1373(
                 b,
                 st,
-                [s_bool[2100], s_bool[2098], s_bool[2099]],
-                [
-                    v[2101], v[2102], v[2103], v[2104], v[2105], v[2106], v[2107],
-                ],
+                &mut s_bool,
+                &[2100, 2098, 2099],
+                &mut v,
+                &[2101, 2102, 2103, 2104, 2105, 2106, 2107],
             );
             v[2109] = b.konst(Width::new(80), 0x3ffd9a209a84fbcff799);
             v[2110] = b.konst(Width::new(80), 0x3ffd9a209a84fbcff798);
             v[2111] = b.select(v[2107], v[2109], v[2110]);
-            (
-                v[2112], v[2113], v[2114], v[2115], v[2116], v[2117], v[2118], v[2119], v[2120],
-                v[2121], v[2122], v[2123], v[2124], v[2125], v[2126], v[2127], v[2128], v[2129],
-                v[2130], v[2131], v[2132], v[2133], v[2134], v[2135], v[2136], v[2137], v[2138],
-                v[2139], v[2140], v[2141], v[2142], v[2143], v[2144], v[2145], v[2146], v[2147],
-                v[2148], v[2149], v[2150], v[2151], v[2152], v[2153], v[2154], v[2155], v[2156],
-                v[2157], v[2158], v[2159], v[2160], v[2161], v[2162], v[2163], v[2164], v[2165],
-                v[2166], v[2167], v[2168], v[2169], v[2170], v[2171], v[2172], v[2173], v[2174],
-                v[2175], v[2176], v[2177], v[2178], v[2179], v[2180], v[2181], v[2182], v[2183],
-                v[2184], v[2185], v[2186], v[2187], v[2188], v[2189], v[2190], v[2191], v[2192],
-                v[2193], v[2194], v[2195], v[2196], v[2197], v[2198], v[2199], v[2200], v[2201],
-                v[2202], v[2203], v[2204], v[2205], v[2206], v[2207], v[2208], v[2209], v[2210],
-                v[2211], v[2212], v[2213], v[2214], v[2215], v[2216], v[2217], v[2218], v[2219],
-                v[2220], v[2221], v[2222], v[2223], v[2224], v[2225], v[2226], v[2227], v[2228],
-                v[2229], v[2230], v[2231], v[2232], v[2233], v[2234], v[2235], v[2236], v[2237],
-                v[2238], v[2239], v[2240], v[2241], v[2242],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[2112], v[2113], v[2114], v[2115], v[2116], v[2117], v[2118], v[2119],
-                    v[2120], v[2121], v[2122], v[2123], v[2124], v[2125], v[2126], v[2127],
-                    v[2128], v[2129], v[2130], v[2131], v[2132], v[2133], v[2134], v[2135],
-                    v[2136], v[2137], v[2138], v[2139], v[2140], v[2141], v[2142], v[2143],
-                    v[2144], v[2145], v[2146], v[2147], v[2148], v[2149], v[2150], v[2151],
-                    v[2152], v[2153], v[2154], v[2155], v[2156], v[2157], v[2158], v[2159],
-                    v[2160], v[2161], v[2162], v[2163], v[2164], v[2165], v[2166], v[2167],
-                    v[2168], v[2169], v[2170], v[2171], v[2172], v[2173], v[2174], v[2175],
-                    v[2176], v[2177], v[2178], v[2179], v[2180], v[2181], v[2182], v[2183],
-                    v[2184], v[2185], v[2186], v[2187], v[2188], v[2189], v[2190], v[2191],
-                    v[2192], v[2193], v[2194], v[2195], v[2196], v[2197], v[2198], v[2199],
-                    v[2200], v[2201], v[2202], v[2203], v[2204], v[2205], v[2206], v[2207],
-                    v[2208], v[2209], v[2210], v[2211], v[2212], v[2213], v[2214], v[2215],
-                    v[2216], v[2217], v[2218], v[2219], v[2220], v[2221], v[2222], v[2223],
-                    v[2224], v[2225], v[2226], v[2227], v[2111], v[2228], v[2229], v[2230],
-                    v[2231], v[2232], v[2233], v[2234], v[2235], v[2236], v[2237], v[2238],
-                    v[2239], v[2240], v[2241], v[2242],
+                &mut v,
+                &[
+                    2112, 2113, 2114, 2115, 2116, 2117, 2118, 2119, 2120, 2121, 2122, 2123, 2124,
+                    2125, 2126, 2127, 2128, 2129, 2130, 2131, 2132, 2133, 2134, 2135, 2136, 2137,
+                    2138, 2139, 2140, 2141, 2142, 2143, 2144, 2145, 2146, 2147, 2148, 2149, 2150,
+                    2151, 2152, 2153, 2154, 2155, 2156, 2157, 2158, 2159, 2160, 2161, 2162, 2163,
+                    2164, 2165, 2166, 2167, 2168, 2169, 2170, 2171, 2172, 2173, 2174, 2175, 2176,
+                    2177, 2178, 2179, 2180, 2181, 2182, 2183, 2184, 2185, 2186, 2187, 2188, 2189,
+                    2190, 2191, 2192, 2193, 2194, 2195, 2196, 2197, 2198, 2199, 2200, 2201, 2202,
+                    2203, 2204, 2205, 2206, 2207, 2208, 2209, 2210, 2211, 2212, 2213, 2214, 2215,
+                    2216, 2217, 2218, 2219, 2220, 2221, 2222, 2223, 2224, 2225, 2226, 2227, 2111,
+                    2228, 2229, 2230, 2231, 2232, 2233, 2234, 2235, 2236, 2237, 2238, 2239, 2240,
+                    2241, 2242,
                 ],
-                [s_bool[2100]],
+                &mut s_bool,
+                &[2100],
             );
-            (
-                v[2243],
-                v[2244],
-                v[2245],
-                v[2246],
-                v[2247],
-                v[2248],
-                v[2249],
-                v[2250],
-                v[2251],
-                v[2252],
-                v[2264],
-                v[2265],
-                v[2266],
-                s_bool[2267],
-            ) = xh::h660(
+            xh::h660(
                 b,
                 st,
-                [
-                    v[2243], v[2244], v[2210], v[2245], v[2111], v[2223], v[2203], v[2246],
-                    v[2247], v[2248], v[2224], v[2249], v[2250], v[2251], v[2252], v[2253],
-                    v[2254], v[2255], v[2264], v[2265], v[2266], v[2126],
+                &mut v,
+                &[
+                    2243, 2244, 2210, 2245, 2111, 2223, 2203, 2246, 2247, 2248, 2224, 2249, 2250,
+                    2251, 2252, 2253, 2254, 2255, 2264, 2265, 2266, 2126,
                 ],
-                [s_bool[2100], s_bool[2267], s_bool[2099]],
+                &mut s_bool,
+                &[2100, 2267, 2099],
             );
             s_bool[2268] = s_bool[2098] && s_bool[2267];
             s_bool[2269] = s_i128[59] == (237i128);
-            (s_bool[2270], v[2277]) = xh::h1373(
+            xh::h1373(
                 b,
                 st,
-                [s_bool[2270], s_bool[2268], s_bool[2269]],
-                [
-                    v[2271], v[2272], v[2273], v[2274], v[2275], v[2276], v[2277],
-                ],
+                &mut s_bool,
+                &[2270, 2268, 2269],
+                &mut v,
+                &[2271, 2272, 2273, 2274, 2275, 2276, 2277],
             );
             v[2279] = b.konst(Width::new(80), 0x3ffeb17217f7d1cf79ac);
             v[2280] = b.konst(Width::new(80), 0x3ffeb17217f7d1cf79ab);
             v[2281] = b.select(v[2277], v[2279], v[2280]);
-            (
-                v[2282], v[2283], v[2284], v[2285], v[2286], v[2287], v[2288], v[2289], v[2290],
-                v[2291], v[2292], v[2293], v[2294], v[2295], v[2296], v[2297], v[2298], v[2299],
-                v[2300], v[2301], v[2302], v[2303], v[2304], v[2305], v[2306], v[2307], v[2308],
-                v[2309], v[2310], v[2311], v[2312], v[2313], v[2314], v[2315], v[2316], v[2317],
-                v[2318], v[2319], v[2320], v[2321], v[2322], v[2323], v[2324], v[2325], v[2326],
-                v[2327], v[2328], v[2329], v[2330], v[2331], v[2332], v[2333], v[2334], v[2335],
-                v[2336], v[2337], v[2338], v[2339], v[2340], v[2341], v[2342], v[2343], v[2344],
-                v[2345], v[2346], v[2347], v[2348], v[2349], v[2350], v[2351], v[2352], v[2353],
-                v[2354], v[2355], v[2356], v[2357], v[2358], v[2359], v[2360], v[2361], v[2362],
-                v[2363], v[2364], v[2365], v[2366], v[2367], v[2368], v[2369], v[2370], v[2371],
-                v[2372], v[2373], v[2374], v[2375], v[2376], v[2377], v[2378], v[2379], v[2380],
-                v[2381], v[2382], v[2383], v[2384], v[2385], v[2386], v[2387], v[2388], v[2389],
-                v[2390], v[2391], v[2392], v[2393], v[2394], v[2395], v[2396], v[2397], v[2398],
-                v[2399], v[2400], v[2401], v[2402], v[2403], v[2404], v[2405], v[2406], v[2407],
-                v[2408], v[2409], v[2410], v[2411], v[2412],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[2282], v[2283], v[2284], v[2285], v[2286], v[2287], v[2288], v[2289],
-                    v[2290], v[2291], v[2292], v[2293], v[2294], v[2295], v[2296], v[2297],
-                    v[2298], v[2299], v[2300], v[2301], v[2302], v[2303], v[2304], v[2305],
-                    v[2306], v[2307], v[2308], v[2309], v[2310], v[2311], v[2312], v[2313],
-                    v[2314], v[2315], v[2316], v[2317], v[2318], v[2319], v[2320], v[2321],
-                    v[2322], v[2323], v[2324], v[2325], v[2326], v[2327], v[2328], v[2329],
-                    v[2330], v[2331], v[2332], v[2333], v[2334], v[2335], v[2336], v[2337],
-                    v[2338], v[2339], v[2340], v[2341], v[2342], v[2343], v[2344], v[2345],
-                    v[2346], v[2347], v[2348], v[2349], v[2350], v[2351], v[2352], v[2353],
-                    v[2354], v[2355], v[2356], v[2357], v[2358], v[2359], v[2360], v[2361],
-                    v[2362], v[2363], v[2364], v[2365], v[2366], v[2367], v[2368], v[2369],
-                    v[2370], v[2371], v[2372], v[2373], v[2374], v[2375], v[2376], v[2377],
-                    v[2378], v[2379], v[2380], v[2381], v[2382], v[2383], v[2384], v[2385],
-                    v[2386], v[2387], v[2388], v[2389], v[2390], v[2391], v[2392], v[2393],
-                    v[2394], v[2395], v[2396], v[2397], v[2281], v[2398], v[2399], v[2400],
-                    v[2401], v[2402], v[2403], v[2404], v[2405], v[2406], v[2407], v[2408],
-                    v[2409], v[2410], v[2411], v[2412],
+                &mut v,
+                &[
+                    2282, 2283, 2284, 2285, 2286, 2287, 2288, 2289, 2290, 2291, 2292, 2293, 2294,
+                    2295, 2296, 2297, 2298, 2299, 2300, 2301, 2302, 2303, 2304, 2305, 2306, 2307,
+                    2308, 2309, 2310, 2311, 2312, 2313, 2314, 2315, 2316, 2317, 2318, 2319, 2320,
+                    2321, 2322, 2323, 2324, 2325, 2326, 2327, 2328, 2329, 2330, 2331, 2332, 2333,
+                    2334, 2335, 2336, 2337, 2338, 2339, 2340, 2341, 2342, 2343, 2344, 2345, 2346,
+                    2347, 2348, 2349, 2350, 2351, 2352, 2353, 2354, 2355, 2356, 2357, 2358, 2359,
+                    2360, 2361, 2362, 2363, 2364, 2365, 2366, 2367, 2368, 2369, 2370, 2371, 2372,
+                    2373, 2374, 2375, 2376, 2377, 2378, 2379, 2380, 2381, 2382, 2383, 2384, 2385,
+                    2386, 2387, 2388, 2389, 2390, 2391, 2392, 2393, 2394, 2395, 2396, 2397, 2281,
+                    2398, 2399, 2400, 2401, 2402, 2403, 2404, 2405, 2406, 2407, 2408, 2409, 2410,
+                    2411, 2412,
                 ],
-                [s_bool[2270]],
+                &mut s_bool,
+                &[2270],
             );
-            (
-                v[2413],
-                v[2414],
-                v[2415],
-                v[2416],
-                v[2417],
-                v[2418],
-                v[2419],
-                v[2420],
-                v[2421],
-                v[2422],
-                v[2434],
-                v[2435],
-                v[2436],
-                s_bool[2437],
-            ) = xh::h660(
+            xh::h660(
                 b,
                 st,
-                [
-                    v[2413], v[2414], v[2380], v[2415], v[2281], v[2393], v[2373], v[2416],
-                    v[2417], v[2418], v[2394], v[2419], v[2420], v[2421], v[2422], v[2423],
-                    v[2424], v[2425], v[2434], v[2435], v[2436], v[2296],
+                &mut v,
+                &[
+                    2413, 2414, 2380, 2415, 2281, 2393, 2373, 2416, 2417, 2418, 2394, 2419, 2420,
+                    2421, 2422, 2423, 2424, 2425, 2434, 2435, 2436, 2296,
                 ],
-                [s_bool[2270], s_bool[2437], s_bool[2269]],
+                &mut s_bool,
+                &[2270, 2437, 2269],
             );
             s_bool[2438] = s_bool[2268] && s_bool[2437];
             s_bool[2439] = s_i128[59] == (238i128);
-            (s_bool[2440], v[2455], v[2526]) = xh::h172(
+            xh::h172(
                 b,
                 st,
-                [s_bool[2440], s_bool[2438], s_bool[2439]],
-                [
-                    v[2441], v[2442], v[2443], v[2444], v[2445], v[2446], v[2447], v[2448],
-                    v[2449], v[2450], v[2451], v[2452], v[2453], v[2454], v[2455], v[2456],
-                    v[2457], v[2458], v[2459], v[2460], v[2461], v[2462], v[2463], v[2464],
-                    v[2465], v[2466], v[2467], v[2468], v[2469], v[2470], v[2471], v[2472],
-                    v[2473], v[2474], v[2475], v[2476], v[2477], v[2478], v[2479], v[2480],
-                    v[2481], v[2482], v[2483], v[2484], v[2485], v[2486], v[2487], v[2488],
-                    v[2489], v[2490], v[2491], v[2492], v[2493], v[2494], v[2495], v[2496],
-                    v[2497], v[2498], v[2499], v[2500], v[2501], v[2502], v[2503], v[2504],
-                    v[2505], v[2506], v[2507], v[2508], v[2509], v[2510], v[2511], v[2512],
-                    v[2513], v[2514], v[2515], v[2516], v[2517], v[2518], v[2519], v[2520],
-                    v[2521], v[2522], v[2523], v[2524], v[2525], v[2526],
+                &mut s_bool,
+                &[2440, 2438, 2439],
+                &mut v,
+                &[
+                    2441, 2442, 2443, 2444, 2445, 2446, 2447, 2448, 2449, 2450, 2451, 2452, 2453,
+                    2454, 2455, 2456, 2457, 2458, 2459, 2460, 2461, 2462, 2463, 2464, 2465, 2466,
+                    2467, 2468, 2469, 2470, 2471, 2472, 2473, 2474, 2475, 2476, 2477, 2478, 2479,
+                    2480, 2481, 2482, 2483, 2484, 2485, 2486, 2487, 2488, 2489, 2490, 2491, 2492,
+                    2493, 2494, 2495, 2496, 2497, 2498, 2499, 2500, 2501, 2502, 2503, 2504, 2505,
+                    2506, 2507, 2508, 2509, 2510, 2511, 2512, 2513, 2514, 2515, 2516, 2517, 2518,
+                    2519, 2520, 2521, 2522, 2523, 2524, 2525, 2526,
                 ],
             );
-            (
-                v[2532], v[2539], v[2546], v[2547], v[2548], v[2549], v[2550], v[2551], v[2552],
-                v[2553], v[2554],
-            ) = xh::h510(
+            xh::h510(
                 b,
                 st,
-                [
-                    v[2527], v[2528], v[2526], v[2529], v[2530], v[2531], v[2455], v[2532],
-                    v[2533], v[2534], v[2535], v[2536], v[2537], v[2538], v[2539], v[2540],
-                    v[2541], v[2542], v[2543], v[2544], v[2545], v[2546], v[2547], v[2548],
-                    v[2549], v[2550], v[2551], v[2552], v[2553], v[2554],
+                &mut v,
+                &[
+                    2527, 2528, 2526, 2529, 2530, 2531, 2455, 2532, 2533, 2534, 2535, 2536, 2537,
+                    2538, 2539, 2540, 2541, 2542, 2543, 2544, 2545, 2546, 2547, 2548, 2549, 2550,
+                    2551, 2552, 2553, 2554,
                 ],
-                [s_bool[2440]],
+                &mut s_bool,
+                &[2440],
             );
             v[2555] = b.cmp(CmpOp::Eq, v[2539], v[2554]);
             v[2556] = b.konst(Width::new(80), 0x0);
@@ -15464,55 +7203,42 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[2582] = b.konst(Width::new(128), 7u128);
             v[2583] = b.cmp(CmpOp::Eq, v[2539], v[2582]);
             v[2584] = b.konst(Width::new(80), 0x0);
-            (v[2603], s_bool[2604]) = xh::h921(
+            xh::h921(
                 b,
                 st,
-                [
-                    v[2585], v[2583], v[2584], v[2553], v[2532], v[2586], v[2587], v[2539],
-                    v[2588], v[2589], v[2590], v[2591], v[2592], v[2601], v[2602], v[2603],
-                    v[2455],
+                &mut v,
+                &[
+                    2585, 2583, 2584, 2553, 2532, 2586, 2587, 2539, 2588, 2589, 2590, 2591, 2592,
+                    2601, 2602, 2603, 2455,
                 ],
-                [s_bool[2440], s_bool[2604], s_bool[2439]],
+                &mut s_bool,
+                &[2440, 2604, 2439],
             );
             s_bool[2605] = s_bool[2438] && s_bool[2604];
             s_bool[2606] = s_i128[59] == (240i128);
             s_bool[2607] = s_bool[2605] && s_bool[2606];
-            (
-                v[2608], v[2609], v[2610], v[2611], v[2612], v[2613], v[2614], v[2615], v[2616],
-                v[2617], v[2618], v[2619], v[2620], v[2621], v[2622], v[2623], v[2624], v[2625],
-                v[2626], v[2627], v[2628], v[2629], v[2630], v[2631], v[2632], v[2633], v[2634],
-                v[2635], v[2636], v[2637], v[2639], v[2640], v[2641], v[2642], v[2643], v[2644],
-                v[2645], v[2646], v[2647], v[2648], v[2649], v[2650], v[2651], v[2652], v[2653],
-                v[2654], v[2655], v[2656], v[2657], v[2658], v[2659], v[2660], v[2661], v[2662],
-                v[2663], v[2664], v[2665], v[2666], v[2667], v[2668], v[2669], v[2670], v[2671],
-                v[2672],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[2608], v[2609], v[2610], v[2611], v[2612], v[2613], v[2614], v[2615],
-                    v[2616], v[2617], v[2618], v[2619], v[2620], v[2621], v[2622], v[2623],
-                    v[2624], v[2625], v[2626], v[2627], v[2628], v[2629], v[2630], v[2631],
-                    v[2632], v[2633], v[2634], v[2635], v[2636], v[2637], v[2639], v[2640],
-                    v[2641], v[2642], v[2643], v[2644], v[2645], v[2646], v[2647], v[2648],
-                    v[2649], v[2650], v[2651], v[2652], v[2653], v[2654], v[2655], v[2656],
-                    v[2657], v[2658], v[2659], v[2660], v[2661], v[2662], v[2663], v[2664],
-                    v[2665], v[2666], v[2667], v[2668], v[2669], v[2670], v[2671], v[2672],
+                &mut v,
+                &[
+                    2608, 2609, 2610, 2611, 2612, 2613, 2614, 2615, 2616, 2617, 2618, 2619, 2620,
+                    2621, 2622, 2623, 2624, 2625, 2626, 2627, 2628, 2629, 2630, 2631, 2632, 2633,
+                    2634, 2635, 2636, 2637, 2639, 2640, 2641, 2642, 2643, 2644, 2645, 2646, 2647,
+                    2648, 2649, 2650, 2651, 2652, 2653, 2654, 2655, 2656, 2657, 2658, 2659, 2660,
+                    2661, 2662, 2663, 2664, 2665, 2666, 2667, 2668, 2669, 2670, 2671, 2672,
                 ],
-                [s_bool[2607]],
+                &mut s_bool,
+                &[2607],
             );
-            (
-                v[2673], v[2674], v[2675], v[2676], v[2677], v[2678], v[2679], v[2680], v[2681],
-                v[2682], v[2683], v[2684], v[2685], v[2686], v[2687], v[2688], v[2689], v[2690],
-                v[2691], v[2692],
-            ) = xh::h648(
+            xh::h648(
                 b,
                 st,
-                [
-                    v[2673], v[2645], v[2672], v[2674], v[2646], v[2671], v[2675], v[2676],
-                    v[2677], v[2678], v[2679], v[2680], v[2681], v[2682], v[2683], v[2621],
-                    v[2684], v[2647], v[2685], v[2648], v[2686], v[2649], v[2687], v[2650],
-                    v[2688], v[2651], v[2689], v[2652], v[2690], v[2653], v[2691], v[2692],
+                &mut v,
+                &[
+                    2673, 2645, 2672, 2674, 2646, 2671, 2675, 2676, 2677, 2678, 2679, 2680, 2681,
+                    2682, 2683, 2621, 2684, 2647, 2685, 2648, 2686, 2649, 2687, 2650, 2688, 2651,
+                    2689, 2652, 2690, 2653, 2691, 2692,
                 ],
             );
             v[2693] = b.select(v[2621], v[2691], v[2692]);
@@ -15523,80 +7249,53 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (v[2699], v[2702], v[2703]) = xh::h1529(
+            xh::h1529(
                 b,
                 st,
-                [
-                    v[2698], v[2699], v[2693], v[2696], v[2700], v[2701], v[2702], v[2703],
-                ],
+                &mut v,
+                &[2698, 2699, 2693, 2696, 2700, 2701, 2702, 2703],
             );
-            (s_bool[2739],) = xh::h314(
+            xh::h314(
                 b,
                 st,
-                [
-                    v[2704], v[2702], v[2703], v[2705], v[2706], v[2707], v[2708], v[2709],
-                    v[2699], v[2683], v[2710], v[2711], v[2712], v[2684], v[2713], v[2714],
-                    v[2715], v[2685], v[2716], v[2717], v[2718], v[2686], v[2719], v[2720],
-                    v[2721], v[2687], v[2722], v[2723], v[2724], v[2688], v[2725], v[2726],
-                    v[2727], v[2689], v[2728], v[2729], v[2730], v[2690], v[2731], v[2732],
-                    v[2733], v[2734], v[2735], v[2736], v[2737],
+                &mut v,
+                &[
+                    2704, 2702, 2703, 2705, 2706, 2707, 2708, 2709, 2699, 2683, 2710, 2711, 2712,
+                    2684, 2713, 2714, 2715, 2685, 2716, 2717, 2718, 2686, 2719, 2720, 2721, 2687,
+                    2722, 2723, 2724, 2688, 2725, 2726, 2727, 2689, 2728, 2729, 2730, 2690, 2731,
+                    2732, 2733, 2734, 2735, 2736, 2737,
                 ],
-                [
-                    s_bool[2607],
-                    s_bool[2738],
-                    s_bool[2606],
-                    s_bool[2739],
-                    s_bool[2605],
-                ],
+                &mut s_bool,
+                &[2607, 2738, 2606, 2739, 2605],
             );
             s_bool[2740] = s_i128[59] == (241i128);
-            (
-                s_bool[2741],
-                v[2817],
-                v[2818],
-                v[2819],
-                v[2820],
-                v[2821],
-                v[2822],
-                v[2823],
-                v[2824],
-                v[2827],
-                v[2829],
-                v[2843],
-                v[2871],
-                v[2886],
-                v[2888],
-            ) = xh::h106(
+            xh::h106(
                 b,
                 st,
-                [s_bool[2741], s_bool[2739], s_bool[2740]],
-                [
-                    v[2742], v[2743], v[2744], v[2745], v[2746], v[2747], v[2748], v[2749],
-                    v[2750], v[2751], v[2752], v[2753], v[2754], v[2755], v[2756], v[2757],
-                    v[2758], v[2759], v[2760], v[2761], v[2762], v[2763], v[2764], v[2765],
-                    v[2766], v[2767], v[2768], v[2769], v[2770], v[2771], v[2773], v[2774],
-                    v[2775], v[2776], v[2777], v[2778], v[2779], v[2780], v[2781], v[2782],
-                    v[2783], v[2784], v[2785], v[2786], v[2787], v[2788], v[2789], v[2790],
-                    v[2791], v[2792], v[2793], v[2794], v[2795], v[2796], v[2797], v[2798],
-                    v[2799], v[2800], v[2801], v[2802], v[2803], v[2804], v[2805], v[2806],
-                    v[2807], v[2808], v[2809], v[2810], v[2811], v[2812], v[2813], v[2814],
-                    v[2815], v[2816], v[2817], v[2818], v[2819], v[2820], v[2821], v[2822],
-                    v[2823], v[2824], v[2825], v[2826], v[2827], v[2828], v[2829], v[2830],
-                    v[2831], v[2832], v[2833], v[2834], v[2835], v[2836], v[2837], v[2838],
-                    v[2839], v[2840], v[2841], v[2842], v[2843], v[2844], v[2845], v[2846],
-                    v[2847], v[2848], v[2849], v[2850], v[2851], v[2852], v[2853], v[2854],
-                    v[2855], v[2856], v[2857], v[2858], v[2859], v[2860], v[2861], v[2865],
-                    v[2866], v[2867], v[2868], v[2869], v[2870], v[2871], v[2872], v[2873],
-                    v[2874], v[2875], v[2876], v[2877], v[2878], v[2879], v[2880], v[2881],
-                    v[2882], v[2883], v[2884], v[2885], v[2886], v[2887], v[2888],
+                &mut s_bool,
+                &[2741, 2739, 2740],
+                &mut v,
+                &[
+                    2742, 2743, 2744, 2745, 2746, 2747, 2748, 2749, 2750, 2751, 2752, 2753, 2754,
+                    2755, 2756, 2757, 2758, 2759, 2760, 2761, 2762, 2763, 2764, 2765, 2766, 2767,
+                    2768, 2769, 2770, 2771, 2773, 2774, 2775, 2776, 2777, 2778, 2779, 2780, 2781,
+                    2782, 2783, 2784, 2785, 2786, 2787, 2788, 2789, 2790, 2791, 2792, 2793, 2794,
+                    2795, 2796, 2797, 2798, 2799, 2800, 2801, 2802, 2803, 2804, 2805, 2806, 2807,
+                    2808, 2809, 2810, 2811, 2812, 2813, 2814, 2815, 2816, 2817, 2818, 2819, 2820,
+                    2821, 2822, 2823, 2824, 2825, 2826, 2827, 2828, 2829, 2830, 2831, 2832, 2833,
+                    2834, 2835, 2836, 2837, 2838, 2839, 2840, 2841, 2842, 2843, 2844, 2845, 2846,
+                    2847, 2848, 2849, 2850, 2851, 2852, 2853, 2854, 2855, 2856, 2857, 2858, 2859,
+                    2860, 2861, 2865, 2866, 2867, 2868, 2869, 2870, 2871, 2872, 2873, 2874, 2875,
+                    2876, 2877, 2878, 2879, 2880, 2881, 2882, 2883, 2884, 2885, 2886, 2887, 2888,
                 ],
             );
-            (v[2894], v[2896]) = xh::h1351(
+            xh::h1351(
                 b,
                 st,
-                [
-                    v[2889], v[2888], v[2818], v[2886], v[2890], v[2891], v[2871], v[2892],
-                    v[2817], v[2893], v[2894], v[2843], v[2827], v[2895], v[2896],
+                &mut v,
+                &[
+                    2889, 2888, 2818, 2886, 2890, 2891, 2871, 2892, 2817, 2893, 2894, 2843, 2827,
+                    2895, 2896,
                 ],
             );
             v[2897] = if s_bool[2741] {
@@ -15609,98 +7308,67 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (v[2976], v[2977]) = xh::h230(
+            xh::h230(
                 b,
                 st,
-                [
-                    v[2898], v[2899], v[2900], v[2922], v[2923], v[2924], v[2925], v[2926],
-                    v[2927], v[2928], v[2929], v[2930], v[2931], v[2932], v[2933], v[2934],
-                    v[2935], v[2936], v[2937], v[2938], v[2939], v[2940], v[2942], v[2943],
-                    v[2894], v[2897], v[2944], v[2945], v[2946], v[2947], v[2948], v[2949],
-                    v[2950], v[2951], v[2952], v[2953], v[2817], v[2954], v[2955], v[2956],
-                    v[2818], v[2957], v[2958], v[2959], v[2819], v[2960], v[2961], v[2962],
-                    v[2820], v[2963], v[2964], v[2965], v[2821], v[2966], v[2967], v[2968],
-                    v[2822], v[2969], v[2970], v[2971], v[2823], v[2972], v[2973], v[2974],
-                    v[2824], v[2975], v[2976], v[2977],
+                &mut v,
+                &[
+                    2898, 2899, 2900, 2922, 2923, 2924, 2925, 2926, 2927, 2928, 2929, 2930, 2931,
+                    2932, 2933, 2934, 2935, 2936, 2937, 2938, 2939, 2940, 2942, 2943, 2894, 2897,
+                    2944, 2945, 2946, 2947, 2948, 2949, 2950, 2951, 2952, 2953, 2817, 2954, 2955,
+                    2956, 2818, 2957, 2958, 2959, 2819, 2960, 2961, 2962, 2820, 2963, 2964, 2965,
+                    2821, 2966, 2967, 2968, 2822, 2969, 2970, 2971, 2823, 2972, 2973, 2974, 2824,
+                    2975, 2976, 2977,
                 ],
-                [s_bool[2741]],
+                &mut s_bool,
+                &[2741],
             );
-            (s_bool[2982],) = xh::h1566(
+            xh::h1566(
                 b,
                 st,
-                [v[2978], v[2977], v[2976], v[2979], v[2980], v[2981]],
-                [s_bool[2741], s_bool[2982], s_bool[2740]],
+                &mut v,
+                &[2978, 2977, 2976, 2979, 2980, 2981],
+                &mut s_bool,
+                &[2741, 2982, 2740],
             );
             s_bool[2983] = s_bool[2739] && s_bool[2982];
             s_bool[2984] = s_i128[59] == (242i128);
-            (
-                s_bool[2985],
-                v[3061],
-                v[3062],
-                v[3063],
-                v[3064],
-                v[3065],
-                v[3066],
-                v[3067],
-                v[3068],
-                v[3073],
-                v[3117],
-                v[3138],
-                v[3139],
-                v[3153],
-                v[3157],
-                v[3161],
-                v[3165],
-                v[3169],
-                v[3173],
-                v[3177],
-                v[3181],
-                v[3195],
-                v[3201],
-            ) = xh::h76(
+            xh::h76(
                 b,
                 st,
-                [s_bool[2985], s_bool[2983], s_bool[2984]],
-                [
-                    v[2986], v[2987], v[2988], v[2989], v[2990], v[2991], v[2992], v[2993],
-                    v[2994], v[2995], v[2996], v[2997], v[2998], v[2999], v[3000], v[3001],
-                    v[3002], v[3003], v[3004], v[3005], v[3006], v[3007], v[3008], v[3009],
-                    v[3010], v[3011], v[3012], v[3013], v[3014], v[3015], v[3017], v[3018],
-                    v[3019], v[3020], v[3021], v[3022], v[3023], v[3024], v[3025], v[3026],
-                    v[3027], v[3028], v[3029], v[3030], v[3031], v[3032], v[3033], v[3034],
-                    v[3035], v[3036], v[3037], v[3038], v[3039], v[3040], v[3041], v[3042],
-                    v[3043], v[3044], v[3045], v[3046], v[3047], v[3048], v[3049], v[3050],
-                    v[3051], v[3052], v[3053], v[3054], v[3055], v[3056], v[3057], v[3058],
-                    v[3059], v[3060], v[3061], v[3062], v[3063], v[3064], v[3065], v[3066],
-                    v[3067], v[3068], v[3069], v[3070], v[3071], v[3072], v[3073], v[3074],
-                    v[3075], v[3076], v[3077], v[3078], v[3079], v[3080], v[3081], v[3082],
-                    v[3083], v[3084], v[3085], v[3086], v[3087], v[3088], v[3089], v[3090],
-                    v[3091], v[3092], v[3093], v[3094], v[3095], v[3096], v[3097], v[3098],
-                    v[3099], v[3100], v[3101], v[3102], v[3103], v[3104], v[3105], v[3106],
-                    v[3107], v[3108], v[3109], v[3110], v[3111], v[3112], v[3116], v[3117],
-                    v[3118], v[3119], v[3120], v[3121], v[3122], v[3123], v[3124], v[3125],
-                    v[3126], v[3127], v[3128], v[3129], v[3130], v[3131], v[3132], v[3133],
-                    v[3134], v[3135], v[3136], v[3138], v[3139], v[3143], v[3144], v[3145],
-                    v[3146], v[3147], v[3148], v[3149], v[3150], v[3151], v[3152], v[3153],
-                    v[3154], v[3155], v[3156], v[3157], v[3158], v[3159], v[3160], v[3161],
-                    v[3162], v[3163], v[3164], v[3165], v[3166], v[3167], v[3168], v[3169],
-                    v[3170], v[3171], v[3172], v[3173], v[3174], v[3175], v[3176], v[3177],
-                    v[3178], v[3179], v[3180], v[3181], v[3182], v[3183], v[3184], v[3185],
-                    v[3186], v[3187], v[3188], v[3189], v[3190], v[3191], v[3192], v[3193],
-                    v[3194], v[3195], v[3196], v[3197], v[3198], v[3199], v[3200], v[3201],
+                &mut s_bool,
+                &[2985, 2983, 2984],
+                &mut v,
+                &[
+                    2986, 2987, 2988, 2989, 2990, 2991, 2992, 2993, 2994, 2995, 2996, 2997, 2998,
+                    2999, 3000, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3009, 3010, 3011,
+                    3012, 3013, 3014, 3015, 3017, 3018, 3019, 3020, 3021, 3022, 3023, 3024, 3025,
+                    3026, 3027, 3028, 3029, 3030, 3031, 3032, 3033, 3034, 3035, 3036, 3037, 3038,
+                    3039, 3040, 3041, 3042, 3043, 3044, 3045, 3046, 3047, 3048, 3049, 3050, 3051,
+                    3052, 3053, 3054, 3055, 3056, 3057, 3058, 3059, 3060, 3061, 3062, 3063, 3064,
+                    3065, 3066, 3067, 3068, 3069, 3070, 3071, 3072, 3073, 3074, 3075, 3076, 3077,
+                    3078, 3079, 3080, 3081, 3082, 3083, 3084, 3085, 3086, 3087, 3088, 3089, 3090,
+                    3091, 3092, 3093, 3094, 3095, 3096, 3097, 3098, 3099, 3100, 3101, 3102, 3103,
+                    3104, 3105, 3106, 3107, 3108, 3109, 3110, 3111, 3112, 3116, 3117, 3118, 3119,
+                    3120, 3121, 3122, 3123, 3124, 3125, 3126, 3127, 3128, 3129, 3130, 3131, 3132,
+                    3133, 3134, 3135, 3136, 3138, 3139, 3143, 3144, 3145, 3146, 3147, 3148, 3149,
+                    3150, 3151, 3152, 3153, 3154, 3155, 3156, 3157, 3158, 3159, 3160, 3161, 3162,
+                    3163, 3164, 3165, 3166, 3167, 3168, 3169, 3170, 3171, 3172, 3173, 3174, 3175,
+                    3176, 3177, 3178, 3179, 3180, 3181, 3182, 3183, 3184, 3185, 3186, 3187, 3188,
+                    3189, 3190, 3191, 3192, 3193, 3194, 3195, 3196, 3197, 3198, 3199, 3200, 3201,
                 ],
             );
-            (v[3237],) = xh::h354(
+            xh::h354(
                 b,
                 st,
-                [s_bool[2985]],
-                [
-                    v[3201], v[3139], v[3202], v[3203], v[3195], v[3204], v[3205], v[3153],
-                    v[3206], v[3207], v[3208], v[3209], v[3157], v[3210], v[3211], v[3212],
-                    v[3213], v[3161], v[3214], v[3215], v[3216], v[3217], v[3165], v[3218],
-                    v[3219], v[3220], v[3221], v[3169], v[3222], v[3223], v[3224], v[3225],
-                    v[3173], v[3226], v[3227], v[3228], v[3229], v[3177], v[3230], v[3231],
-                    v[3232], v[3233], v[3181], v[3234], v[3235], v[3236], v[3237],
+                &mut s_bool,
+                &[2985],
+                &mut v,
+                &[
+                    3201, 3139, 3202, 3203, 3195, 3204, 3205, 3153, 3206, 3207, 3208, 3209, 3157,
+                    3210, 3211, 3212, 3213, 3161, 3214, 3215, 3216, 3217, 3165, 3218, 3219, 3220,
+                    3221, 3169, 3222, 3223, 3224, 3225, 3173, 3226, 3227, 3228, 3229, 3177, 3230,
+                    3231, 3232, 3233, 3181, 3234, 3235, 3236, 3237,
                 ],
             );
             v[3238] = b.not(v[3237]);
@@ -15721,20 +7389,18 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[3258], v[3261], v[3264], v[3267], v[3270], v[3273], v[3276], v[3279], v[3283],
-            ) = xh::h335(
+            xh::h335(
                 b,
                 st,
-                [
-                    v[3247], v[3248], v[3117], v[3243], v[3249], v[3250], v[3251], v[3252],
-                    v[3253], v[3254], v[3255], v[3256], v[3257], v[3258], v[3061], v[3242],
-                    v[3259], v[3260], v[3261], v[3062], v[3262], v[3263], v[3264], v[3063],
-                    v[3265], v[3266], v[3267], v[3064], v[3268], v[3269], v[3270], v[3065],
-                    v[3271], v[3272], v[3273], v[3066], v[3274], v[3275], v[3276], v[3067],
-                    v[3277], v[3278], v[3279], v[3068], v[3280], v[3281], v[3282], v[3283],
+                &mut v,
+                &[
+                    3247, 3248, 3117, 3243, 3249, 3250, 3251, 3252, 3253, 3254, 3255, 3256, 3257,
+                    3258, 3061, 3242, 3259, 3260, 3261, 3062, 3262, 3263, 3264, 3063, 3265, 3266,
+                    3267, 3064, 3268, 3269, 3270, 3065, 3271, 3272, 3273, 3066, 3274, 3275, 3276,
+                    3067, 3277, 3278, 3279, 3068, 3280, 3281, 3282, 3283,
                 ],
-                [s_bool[2985]],
+                &mut s_bool,
+                &[2985],
             );
             v[3284] = b.not(v[3283]);
             v[3285] = st.get(b, regs::FTW);
@@ -15752,77 +7418,56 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[3294] = b.and(v[3290], v[3293]);
             v[3298] = b.konst(Width::new(80), 0x3fff8000000000000000);
             v[3299] = b.select(v[3294], v[3243], v[3298]);
-            (v[3306], v[3336]) = xh::h355(
+            xh::h355(
                 b,
                 st,
-                [
-                    v[3300], v[3301], v[3302], v[3303], v[3304], v[3305], v[3306], v[3307],
-                    v[3308], v[3309], v[3310], v[3311], v[3312], v[3242], v[3313], v[3314],
-                    v[3315], v[3299], v[3258], v[3316], v[3317], v[3318], v[3261], v[3319],
-                    v[3320], v[3321], v[3264], v[3322], v[3323], v[3324], v[3267], v[3325],
-                    v[3326], v[3327], v[3270], v[3328], v[3329], v[3330], v[3273], v[3331],
-                    v[3332], v[3333], v[3276], v[3334], v[3335], v[3336], v[3279],
+                &mut v,
+                &[
+                    3300, 3301, 3302, 3303, 3304, 3305, 3306, 3307, 3308, 3309, 3310, 3311, 3312,
+                    3242, 3313, 3314, 3315, 3299, 3258, 3316, 3317, 3318, 3261, 3319, 3320, 3321,
+                    3264, 3322, 3323, 3324, 3267, 3325, 3326, 3327, 3270, 3328, 3329, 3330, 3273,
+                    3331, 3332, 3333, 3276, 3334, 3335, 3336, 3279,
                 ],
-                [s_bool[2985]],
+                &mut s_bool,
+                &[2985],
             );
-            (s_bool[3361],) = xh::h1195(
+            xh::h1195(
                 b,
                 st,
-                [s_bool[2985], s_bool[3361], s_bool[2984]],
-                [
-                    v[3336], v[3242], v[3337], v[3338], v[3306], v[3339], v[3340], v[3341],
-                    v[3342], v[3343],
-                ],
+                &mut s_bool,
+                &[2985, 3361, 2984],
+                &mut v,
+                &[3336, 3242, 3337, 3338, 3306, 3339, 3340, 3341, 3342, 3343],
             );
             s_bool[3362] = s_bool[2983] && s_bool[3361];
             s_bool[3363] = s_i128[59] == (243i128);
-            (
-                s_bool[3364],
-                v[3440],
-                v[3441],
-                v[3442],
-                v[3443],
-                v[3444],
-                v[3445],
-                v[3446],
-                v[3447],
-                v[3450],
-                v[3452],
-                v[3466],
-                v[3494],
-                v[3509],
-                v[3511],
-            ) = xh::h106(
+            xh::h106(
                 b,
                 st,
-                [s_bool[3364], s_bool[3362], s_bool[3363]],
-                [
-                    v[3365], v[3366], v[3367], v[3368], v[3369], v[3370], v[3371], v[3372],
-                    v[3373], v[3374], v[3375], v[3376], v[3377], v[3378], v[3379], v[3380],
-                    v[3381], v[3382], v[3383], v[3384], v[3385], v[3386], v[3387], v[3388],
-                    v[3389], v[3390], v[3391], v[3392], v[3393], v[3394], v[3396], v[3397],
-                    v[3398], v[3399], v[3400], v[3401], v[3402], v[3403], v[3404], v[3405],
-                    v[3406], v[3407], v[3408], v[3409], v[3410], v[3411], v[3412], v[3413],
-                    v[3414], v[3415], v[3416], v[3417], v[3418], v[3419], v[3420], v[3421],
-                    v[3422], v[3423], v[3424], v[3425], v[3426], v[3427], v[3428], v[3429],
-                    v[3430], v[3431], v[3432], v[3433], v[3434], v[3435], v[3436], v[3437],
-                    v[3438], v[3439], v[3440], v[3441], v[3442], v[3443], v[3444], v[3445],
-                    v[3446], v[3447], v[3448], v[3449], v[3450], v[3451], v[3452], v[3453],
-                    v[3454], v[3455], v[3456], v[3457], v[3458], v[3459], v[3460], v[3461],
-                    v[3462], v[3463], v[3464], v[3465], v[3466], v[3467], v[3468], v[3469],
-                    v[3470], v[3471], v[3472], v[3473], v[3474], v[3475], v[3476], v[3477],
-                    v[3478], v[3479], v[3480], v[3481], v[3482], v[3483], v[3484], v[3488],
-                    v[3489], v[3490], v[3491], v[3492], v[3493], v[3494], v[3495], v[3496],
-                    v[3497], v[3498], v[3499], v[3500], v[3501], v[3502], v[3503], v[3504],
-                    v[3505], v[3506], v[3507], v[3508], v[3509], v[3510], v[3511],
+                &mut s_bool,
+                &[3364, 3362, 3363],
+                &mut v,
+                &[
+                    3365, 3366, 3367, 3368, 3369, 3370, 3371, 3372, 3373, 3374, 3375, 3376, 3377,
+                    3378, 3379, 3380, 3381, 3382, 3383, 3384, 3385, 3386, 3387, 3388, 3389, 3390,
+                    3391, 3392, 3393, 3394, 3396, 3397, 3398, 3399, 3400, 3401, 3402, 3403, 3404,
+                    3405, 3406, 3407, 3408, 3409, 3410, 3411, 3412, 3413, 3414, 3415, 3416, 3417,
+                    3418, 3419, 3420, 3421, 3422, 3423, 3424, 3425, 3426, 3427, 3428, 3429, 3430,
+                    3431, 3432, 3433, 3434, 3435, 3436, 3437, 3438, 3439, 3440, 3441, 3442, 3443,
+                    3444, 3445, 3446, 3447, 3448, 3449, 3450, 3451, 3452, 3453, 3454, 3455, 3456,
+                    3457, 3458, 3459, 3460, 3461, 3462, 3463, 3464, 3465, 3466, 3467, 3468, 3469,
+                    3470, 3471, 3472, 3473, 3474, 3475, 3476, 3477, 3478, 3479, 3480, 3481, 3482,
+                    3483, 3484, 3488, 3489, 3490, 3491, 3492, 3493, 3494, 3495, 3496, 3497, 3498,
+                    3499, 3500, 3501, 3502, 3503, 3504, 3505, 3506, 3507, 3508, 3509, 3510, 3511,
                 ],
             );
-            (v[3517], v[3519]) = xh::h1351(
+            xh::h1351(
                 b,
                 st,
-                [
-                    v[3512], v[3511], v[3441], v[3509], v[3513], v[3514], v[3494], v[3515],
-                    v[3440], v[3516], v[3517], v[3466], v[3450], v[3518], v[3519],
+                &mut v,
+                &[
+                    3512, 3511, 3441, 3509, 3513, 3514, 3494, 3515, 3440, 3516, 3517, 3466, 3450,
+                    3518, 3519,
                 ],
             );
             v[3520] = if s_bool[3364] {
@@ -15835,80 +7480,70 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (v[3599], v[3600]) = xh::h230(
+            xh::h230(
                 b,
                 st,
-                [
-                    v[3521], v[3522], v[3523], v[3545], v[3546], v[3547], v[3548], v[3549],
-                    v[3550], v[3551], v[3552], v[3553], v[3554], v[3555], v[3556], v[3557],
-                    v[3558], v[3559], v[3560], v[3561], v[3562], v[3563], v[3565], v[3566],
-                    v[3517], v[3520], v[3567], v[3568], v[3569], v[3570], v[3571], v[3572],
-                    v[3573], v[3574], v[3575], v[3576], v[3440], v[3577], v[3578], v[3579],
-                    v[3441], v[3580], v[3581], v[3582], v[3442], v[3583], v[3584], v[3585],
-                    v[3443], v[3586], v[3587], v[3588], v[3444], v[3589], v[3590], v[3591],
-                    v[3445], v[3592], v[3593], v[3594], v[3446], v[3595], v[3596], v[3597],
-                    v[3447], v[3598], v[3599], v[3600],
+                &mut v,
+                &[
+                    3521, 3522, 3523, 3545, 3546, 3547, 3548, 3549, 3550, 3551, 3552, 3553, 3554,
+                    3555, 3556, 3557, 3558, 3559, 3560, 3561, 3562, 3563, 3565, 3566, 3517, 3520,
+                    3567, 3568, 3569, 3570, 3571, 3572, 3573, 3574, 3575, 3576, 3440, 3577, 3578,
+                    3579, 3441, 3580, 3581, 3582, 3442, 3583, 3584, 3585, 3443, 3586, 3587, 3588,
+                    3444, 3589, 3590, 3591, 3445, 3592, 3593, 3594, 3446, 3595, 3596, 3597, 3447,
+                    3598, 3599, 3600,
                 ],
-                [s_bool[3364]],
+                &mut s_bool,
+                &[3364],
             );
-            (s_bool[3605],) = xh::h1566(
+            xh::h1566(
                 b,
                 st,
-                [v[3601], v[3600], v[3599], v[3602], v[3603], v[3604]],
-                [s_bool[3364], s_bool[3605], s_bool[3363]],
+                &mut v,
+                &[3601, 3600, 3599, 3602, 3603, 3604],
+                &mut s_bool,
+                &[3364, 3605, 3363],
             );
             s_bool[3606] = s_bool[3362] && s_bool[3605];
             s_bool[3607] = s_i128[59] == (244i128);
             s_bool[3608] = s_bool[3606] && s_bool[3607];
-            (
-                v[3609], v[3610], v[3611], v[3612], v[3613], v[3614], v[3615], v[3616], v[3617],
-                v[3618], v[3619], v[3620], v[3621], v[3622], v[3623], v[3624], v[3625], v[3626],
-                v[3627], v[3628], v[3629], v[3630], v[3631], v[3632], v[3633], v[3634], v[3635],
-                v[3636], v[3637], v[3638], v[3640], v[3641], v[3642], v[3643], v[3644], v[3645],
-                v[3646], v[3647], v[3648], v[3649], v[3650], v[3651], v[3652], v[3653], v[3654],
-                v[3655], v[3656], v[3657], v[3658], v[3659], v[3660], v[3661], v[3662], v[3663],
-                v[3664], v[3665], v[3666], v[3667], v[3668], v[3669], v[3670], v[3671], v[3672],
-                v[3673],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[3609], v[3610], v[3611], v[3612], v[3613], v[3614], v[3615], v[3616],
-                    v[3617], v[3618], v[3619], v[3620], v[3621], v[3622], v[3623], v[3624],
-                    v[3625], v[3626], v[3627], v[3628], v[3629], v[3630], v[3631], v[3632],
-                    v[3633], v[3634], v[3635], v[3636], v[3637], v[3638], v[3640], v[3641],
-                    v[3642], v[3643], v[3644], v[3645], v[3646], v[3647], v[3648], v[3649],
-                    v[3650], v[3651], v[3652], v[3653], v[3654], v[3655], v[3656], v[3657],
-                    v[3658], v[3659], v[3660], v[3661], v[3662], v[3663], v[3664], v[3665],
-                    v[3666], v[3667], v[3668], v[3669], v[3670], v[3671], v[3672], v[3673],
+                &mut v,
+                &[
+                    3609, 3610, 3611, 3612, 3613, 3614, 3615, 3616, 3617, 3618, 3619, 3620, 3621,
+                    3622, 3623, 3624, 3625, 3626, 3627, 3628, 3629, 3630, 3631, 3632, 3633, 3634,
+                    3635, 3636, 3637, 3638, 3640, 3641, 3642, 3643, 3644, 3645, 3646, 3647, 3648,
+                    3649, 3650, 3651, 3652, 3653, 3654, 3655, 3656, 3657, 3658, 3659, 3660, 3661,
+                    3662, 3663, 3664, 3665, 3666, 3667, 3668, 3669, 3670, 3671, 3672, 3673,
                 ],
-                [s_bool[3608]],
+                &mut s_bool,
+                &[3608],
             );
-            (
-                v[3684], v[3685], v[3686], v[3687], v[3688], v[3689], v[3690], v[3691], v[3694],
-                v[3696], v[3711], v[3716], v[3717],
-            ) = xh::h370(
+            xh::h370(
                 b,
                 st,
-                [
-                    v[3674], v[3646], v[3673], v[3675], v[3647], v[3672], v[3676], v[3677],
-                    v[3678], v[3679], v[3680], v[3681], v[3682], v[3683], v[3684], v[3622],
-                    v[3685], v[3648], v[3686], v[3649], v[3687], v[3650], v[3688], v[3651],
-                    v[3689], v[3652], v[3690], v[3653], v[3691], v[3654], v[3692], v[3693],
-                    v[3694], v[3695], v[3696], v[3697], v[3698], v[3699], v[3700], v[3701],
-                    v[3702], v[3703], v[3704], v[3705], v[3706], v[3707], v[3708], v[3709],
-                    v[3710], v[3711], v[3712], v[3713], v[3714], v[3715], v[3716], v[3717],
+                &mut v,
+                &[
+                    3674, 3646, 3673, 3675, 3647, 3672, 3676, 3677, 3678, 3679, 3680, 3681, 3682,
+                    3683, 3684, 3622, 3685, 3648, 3686, 3649, 3687, 3650, 3688, 3651, 3689, 3652,
+                    3690, 3653, 3691, 3654, 3692, 3693, 3694, 3695, 3696, 3697, 3698, 3699, 3700,
+                    3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710, 3711, 3712, 3713,
+                    3714, 3715, 3716, 3717,
                 ],
-                [s_bool[3608]],
+                &mut s_bool,
+                &[3608],
             );
             xh::h919(
                 b,
                 st,
-                [
-                    v[3718], v[3719], v[3717], v[3720], v[3716], v[3721], v[3711], v[3722],
-                    v[3694], v[3723], v[3724], v[3725], v[3726], v[3727], v[3728], v[3729],
+                &mut v,
+                &[
+                    3718, 3719, 3717, 3720, 3716, 3721, 3711, 3722, 3694, 3723, 3724, 3725, 3726,
+                    3727, 3728, 3729,
                 ],
-                [s_bool[3608]],
+                &mut s_bool,
+                &[3608],
             );
             if s_bool[3608] {
                 st.fp_units |= 2;
@@ -15928,20 +7563,18 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             };
             v[3737] = b.konst(Width::new(80), 0xffffc000000000000000);
             v[3738] = b.select(v[3734], v[3737], v[3736]);
-            (
-                v[3751], v[3754], v[3757], v[3760], v[3763], v[3766], v[3769], v[3772], v[3776],
-            ) = xh::h316(
+            xh::h316(
                 b,
                 st,
-                [
-                    v[3740], v[3741], v[3734], v[3738], v[3742], v[3743], v[3744], v[3745],
-                    v[3746], v[3747], v[3748], v[3749], v[3750], v[3751], v[3684], v[3752],
-                    v[3753], v[3754], v[3685], v[3755], v[3756], v[3757], v[3686], v[3758],
-                    v[3759], v[3760], v[3687], v[3761], v[3762], v[3763], v[3688], v[3764],
-                    v[3765], v[3766], v[3689], v[3767], v[3768], v[3769], v[3690], v[3770],
-                    v[3771], v[3772], v[3691], v[3773], v[3774], v[3775], v[3776],
+                &mut v,
+                &[
+                    3740, 3741, 3734, 3738, 3742, 3743, 3744, 3745, 3746, 3747, 3748, 3749, 3750,
+                    3751, 3684, 3752, 3753, 3754, 3685, 3755, 3756, 3757, 3686, 3758, 3759, 3760,
+                    3687, 3761, 3762, 3763, 3688, 3764, 3765, 3766, 3689, 3767, 3768, 3769, 3690,
+                    3770, 3771, 3772, 3691, 3773, 3774, 3775, 3776,
                 ],
-                [s_bool[3608]],
+                &mut s_bool,
+                &[3608],
             );
             v[3777] = b.not(v[3776]);
             v[3778] = st.get(b, regs::FTW);
@@ -15962,82 +7595,76 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             };
             v[3782] = b.konst(Width::new(80), 0xffffc000000000000000);
             v[3783] = b.select(v[3734], v[3782], v[3781]);
-            (v[3790],) = xh::h922(
+            xh::h922(
                 b,
                 st,
-                [
-                    v[3784], v[3785], v[3786], v[3787], v[3788], v[3789], v[3790], v[3791],
-                    v[3792], v[3793], v[3794], v[3795], v[3796],
+                &mut v,
+                &[
+                    3784, 3785, 3786, 3787, 3788, 3789, 3790, 3791, 3792, 3793, 3794, 3795, 3796,
                 ],
-                [s_bool[3608]],
+                &mut s_bool,
+                &[3608],
             );
-            (
-                v[3797], v[3798], v[3799], v[3800], v[3801], v[3802], v[3803], v[3804], v[3805],
-                v[3806], v[3807], v[3808], v[3809], v[3810], v[3811], v[3812], v[3813], v[3814],
-                v[3815], v[3816], v[3817], v[3818], v[3819],
-            ) = xh::h438(
+            xh::h438(
                 b,
                 st,
-                [
-                    v[3797], v[3798], v[3790], v[3799], v[3783], v[3751], v[3800], v[3801],
-                    v[3802], v[3754], v[3803], v[3804], v[3805], v[3757], v[3806], v[3807],
-                    v[3808], v[3760], v[3809], v[3810], v[3811], v[3763], v[3812], v[3813],
-                    v[3814], v[3766], v[3815], v[3816], v[3817], v[3769], v[3818], v[3819],
+                &mut v,
+                &[
+                    3797, 3798, 3790, 3799, 3783, 3751, 3800, 3801, 3802, 3754, 3803, 3804, 3805,
+                    3757, 3806, 3807, 3808, 3760, 3809, 3810, 3811, 3763, 3812, 3813, 3814, 3766,
+                    3815, 3816, 3817, 3769, 3818, 3819,
                 ],
-                [s_bool[3608]],
+                &mut s_bool,
+                &[3608],
             );
             xh::h1196(
                 b,
                 st,
-                [
-                    v[3820], v[3819], v[3783], v[3772], v[3821], v[3822], v[3790], v[3823],
-                    v[3824], v[3825], v[3826], v[3827],
+                &mut v,
+                &[
+                    3820, 3819, 3783, 3772, 3821, 3822, 3790, 3823, 3824, 3825, 3826, 3827,
                 ],
-                [s_bool[3608]],
+                &mut s_bool,
+                &[3608],
             );
             s_bool[3828] = !s_bool[3607];
             s_bool[3829] = s_bool[3606] && s_bool[3828];
             s_bool[3830] = s_i128[59] == (245i128);
-            (s_bool[3831],) = xh::h1420(
+            xh::h1420(
                 b,
                 st,
-                [s_bool[3831], s_bool[3829], s_bool[3830]],
-                [v[3832], v[3833], v[3834], v[3835], v[3836], v[3837]],
+                &mut s_bool,
+                &[3831, 3829, 3830],
+                &mut v,
+                &[3832, 3833, 3834, 3835, 3836, 3837],
             );
-            (
-                v[3913], v[3914], v[3915], v[3916], v[3917], v[3918], v[3919], v[3920], v[3923],
-                v[3925], v[3939], v[3967], v[3985],
-            ) = xh::h98(
+            xh::h98(
                 b,
                 st,
-                [
-                    v[3838], v[3839], v[3840], v[3841], v[3842], v[3843], v[3844], v[3845],
-                    v[3846], v[3847], v[3848], v[3849], v[3850], v[3851], v[3852], v[3853],
-                    v[3854], v[3855], v[3856], v[3857], v[3858], v[3859], v[3860], v[3861],
-                    v[3862], v[3863], v[3864], v[3865], v[3866], v[3867], v[3869], v[3870],
-                    v[3871], v[3872], v[3873], v[3874], v[3875], v[3876], v[3877], v[3878],
-                    v[3879], v[3880], v[3881], v[3882], v[3883], v[3884], v[3885], v[3886],
-                    v[3887], v[3888], v[3889], v[3890], v[3891], v[3892], v[3893], v[3894],
-                    v[3895], v[3896], v[3897], v[3898], v[3899], v[3900], v[3901], v[3902],
-                    v[3903], v[3904], v[3905], v[3906], v[3907], v[3908], v[3909], v[3910],
-                    v[3911], v[3912], v[3913], v[3914], v[3915], v[3916], v[3917], v[3918],
-                    v[3919], v[3920], v[3921], v[3922], v[3923], v[3924], v[3925], v[3926],
-                    v[3927], v[3928], v[3929], v[3930], v[3931], v[3932], v[3933], v[3934],
-                    v[3935], v[3936], v[3937], v[3938], v[3939], v[3940], v[3941], v[3942],
-                    v[3943], v[3944], v[3945], v[3946], v[3947], v[3948], v[3949], v[3950],
-                    v[3951], v[3952], v[3953], v[3954], v[3955], v[3956], v[3957], v[3961],
-                    v[3962], v[3963], v[3964], v[3965], v[3966], v[3967], v[3968], v[3969],
-                    v[3970], v[3971], v[3972], v[3973], v[3974], v[3975], v[3976], v[3977],
-                    v[3978], v[3979], v[3980], v[3981], v[3982], v[3983], v[3984], v[3985],
+                &mut v,
+                &[
+                    3838, 3839, 3840, 3841, 3842, 3843, 3844, 3845, 3846, 3847, 3848, 3849, 3850,
+                    3851, 3852, 3853, 3854, 3855, 3856, 3857, 3858, 3859, 3860, 3861, 3862, 3863,
+                    3864, 3865, 3866, 3867, 3869, 3870, 3871, 3872, 3873, 3874, 3875, 3876, 3877,
+                    3878, 3879, 3880, 3881, 3882, 3883, 3884, 3885, 3886, 3887, 3888, 3889, 3890,
+                    3891, 3892, 3893, 3894, 3895, 3896, 3897, 3898, 3899, 3900, 3901, 3902, 3903,
+                    3904, 3905, 3906, 3907, 3908, 3909, 3910, 3911, 3912, 3913, 3914, 3915, 3916,
+                    3917, 3918, 3919, 3920, 3921, 3922, 3923, 3924, 3925, 3926, 3927, 3928, 3929,
+                    3930, 3931, 3932, 3933, 3934, 3935, 3936, 3937, 3938, 3939, 3940, 3941, 3942,
+                    3943, 3944, 3945, 3946, 3947, 3948, 3949, 3950, 3951, 3952, 3953, 3954, 3955,
+                    3956, 3957, 3961, 3962, 3963, 3964, 3965, 3966, 3967, 3968, 3969, 3970, 3971,
+                    3972, 3973, 3974, 3975, 3976, 3977, 3978, 3979, 3980, 3981, 3982, 3983, 3984,
+                    3985,
                 ],
-                [s_bool[3831]],
+                &mut s_bool,
+                &[3831],
             );
-            (v[3988], v[3990], v[3991]) = xh::h1524(
+            xh::h1524(
                 b,
                 st,
-                [
-                    v[3986], v[3987], v[3967], v[3988], v[3913], v[3985], v[3989], v[3990],
-                    v[3939], v[3923], v[3991],
+                &mut v,
+                &[
+                    3986, 3987, 3967, 3988, 3913, 3985, 3989, 3990, 3939, 3923, 3991,
                 ],
             );
             v[3992] = b.select(v[3939], v[3991], v[3988]);
@@ -16051,48 +7678,43 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(84), 0)
             };
-            (v[4050], v[4051]) = xh::h238(
+            xh::h238(
                 b,
                 st,
-                [
-                    v[3994], v[3993], v[3996], v[3997], v[3990], v[3998], v[3999], v[4000],
-                    v[4001], v[4002], v[4003], v[4004], v[4005], v[4006], v[4007], v[3913],
-                    v[4008], v[4009], v[4010], v[3914], v[4011], v[4012], v[4013], v[3915],
-                    v[4014], v[4015], v[4016], v[3916], v[4017], v[4018], v[4019], v[3917],
-                    v[4020], v[4021], v[4022], v[3918], v[4023], v[4024], v[4025], v[3919],
-                    v[4026], v[4027], v[4028], v[3920], v[4029], v[4030], v[4031], v[4032],
-                    v[4033], v[4034], v[4035], v[4036], v[4037], v[4038], v[4039], v[4040],
-                    v[4041], v[4042], v[4043], v[4044], v[4045], v[4046], v[4047], v[4048],
-                    v[4049], v[4050], v[4051],
+                &mut v,
+                &[
+                    3994, 3993, 3996, 3997, 3990, 3998, 3999, 4000, 4001, 4002, 4003, 4004, 4005,
+                    4006, 4007, 3913, 4008, 4009, 4010, 3914, 4011, 4012, 4013, 3915, 4014, 4015,
+                    4016, 3916, 4017, 4018, 4019, 3917, 4020, 4021, 4022, 3918, 4023, 4024, 4025,
+                    3919, 4026, 4027, 4028, 3920, 4029, 4030, 4031, 4032, 4033, 4034, 4035, 4036,
+                    4037, 4038, 4039, 4040, 4041, 4042, 4043, 4044, 4045, 4046, 4047, 4048, 4049,
+                    4050, 4051,
                 ],
-                [s_bool[3831]],
+                &mut s_bool,
+                &[3831],
             );
-            (s_bool[4070],) = xh::h740(
+            xh::h740(
                 b,
                 st,
-                [
-                    v[4052], v[4053], v[4051], v[4054], v[4050], v[4055], v[4056], v[3993],
-                    v[4057], v[4058], v[4059], v[4060], v[4061], v[4062], v[4063], v[4064],
-                    v[4065], v[4066], v[4067],
+                &mut v,
+                &[
+                    4052, 4053, 4051, 4054, 4050, 4055, 4056, 3993, 4057, 4058, 4059, 4060, 4061,
+                    4062, 4063, 4064, 4065, 4066, 4067,
                 ],
-                [
-                    s_bool[3831],
-                    s_bool[4069],
-                    s_bool[3830],
-                    s_bool[4070],
-                    s_bool[3829],
-                ],
+                &mut s_bool,
+                &[3831, 4069, 3830, 4070, 3829],
             );
             s_bool[4071] = s_i128[59] == (246i128);
             s_bool[4072] = s_bool[4070] && s_bool[4071];
-            (v[4079],) = xh::h922(
+            xh::h922(
                 b,
                 st,
-                [
-                    v[4073], v[4074], v[4075], v[4076], v[4077], v[4078], v[4079], v[4080],
-                    v[4081], v[4082], v[4083], v[4084], v[4085],
+                &mut v,
+                &[
+                    4073, 4074, 4075, 4076, 4077, 4078, 4079, 4080, 4081, 4082, 4083, 4084, 4085,
                 ],
-                [s_bool[4072]],
+                &mut s_bool,
+                &[4072],
             );
             s_bool[4086] = !s_bool[4071];
             s_bool[4087] = s_bool[4070] && s_bool[4086];
@@ -16101,55 +7723,51 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             xh::h923(
                 b,
                 st,
-                [
-                    v[4090], v[4091], v[4092], v[4093], v[4094], v[4095], v[4096], v[4097],
-                    v[4098], v[4099], v[4100], v[4101], v[4102],
+                &mut v,
+                &[
+                    4090, 4091, 4092, 4093, 4094, 4095, 4096, 4097, 4098, 4099, 4100, 4101, 4102,
                 ],
-                [s_bool[4089]],
+                &mut s_bool,
+                &[4089],
             );
             s_bool[4103] = !s_bool[4088];
             s_bool[4104] = s_bool[4087] && s_bool[4103];
             s_bool[4105] = s_i128[59] == (248i128);
-            (s_bool[4106],) = xh::h1420(
+            xh::h1420(
                 b,
                 st,
-                [s_bool[4106], s_bool[4104], s_bool[4105]],
-                [v[4107], v[4108], v[4109], v[4110], v[4111], v[4112]],
+                &mut s_bool,
+                &[4106, 4104, 4105],
+                &mut v,
+                &[4107, 4108, 4109, 4110, 4111, 4112],
             );
-            (
-                v[4188], v[4189], v[4190], v[4191], v[4192], v[4193], v[4194], v[4195], v[4198],
-                v[4200], v[4214], v[4242], v[4260],
-            ) = xh::h98(
+            xh::h98(
                 b,
                 st,
-                [
-                    v[4113], v[4114], v[4115], v[4116], v[4117], v[4118], v[4119], v[4120],
-                    v[4121], v[4122], v[4123], v[4124], v[4125], v[4126], v[4127], v[4128],
-                    v[4129], v[4130], v[4131], v[4132], v[4133], v[4134], v[4135], v[4136],
-                    v[4137], v[4138], v[4139], v[4140], v[4141], v[4142], v[4144], v[4145],
-                    v[4146], v[4147], v[4148], v[4149], v[4150], v[4151], v[4152], v[4153],
-                    v[4154], v[4155], v[4156], v[4157], v[4158], v[4159], v[4160], v[4161],
-                    v[4162], v[4163], v[4164], v[4165], v[4166], v[4167], v[4168], v[4169],
-                    v[4170], v[4171], v[4172], v[4173], v[4174], v[4175], v[4176], v[4177],
-                    v[4178], v[4179], v[4180], v[4181], v[4182], v[4183], v[4184], v[4185],
-                    v[4186], v[4187], v[4188], v[4189], v[4190], v[4191], v[4192], v[4193],
-                    v[4194], v[4195], v[4196], v[4197], v[4198], v[4199], v[4200], v[4201],
-                    v[4202], v[4203], v[4204], v[4205], v[4206], v[4207], v[4208], v[4209],
-                    v[4210], v[4211], v[4212], v[4213], v[4214], v[4215], v[4216], v[4217],
-                    v[4218], v[4219], v[4220], v[4221], v[4222], v[4223], v[4224], v[4225],
-                    v[4226], v[4227], v[4228], v[4229], v[4230], v[4231], v[4232], v[4236],
-                    v[4237], v[4238], v[4239], v[4240], v[4241], v[4242], v[4243], v[4244],
-                    v[4245], v[4246], v[4247], v[4248], v[4249], v[4250], v[4251], v[4252],
-                    v[4253], v[4254], v[4255], v[4256], v[4257], v[4258], v[4259], v[4260],
+                &mut v,
+                &[
+                    4113, 4114, 4115, 4116, 4117, 4118, 4119, 4120, 4121, 4122, 4123, 4124, 4125,
+                    4126, 4127, 4128, 4129, 4130, 4131, 4132, 4133, 4134, 4135, 4136, 4137, 4138,
+                    4139, 4140, 4141, 4142, 4144, 4145, 4146, 4147, 4148, 4149, 4150, 4151, 4152,
+                    4153, 4154, 4155, 4156, 4157, 4158, 4159, 4160, 4161, 4162, 4163, 4164, 4165,
+                    4166, 4167, 4168, 4169, 4170, 4171, 4172, 4173, 4174, 4175, 4176, 4177, 4178,
+                    4179, 4180, 4181, 4182, 4183, 4184, 4185, 4186, 4187, 4188, 4189, 4190, 4191,
+                    4192, 4193, 4194, 4195, 4196, 4197, 4198, 4199, 4200, 4201, 4202, 4203, 4204,
+                    4205, 4206, 4207, 4208, 4209, 4210, 4211, 4212, 4213, 4214, 4215, 4216, 4217,
+                    4218, 4219, 4220, 4221, 4222, 4223, 4224, 4225, 4226, 4227, 4228, 4229, 4230,
+                    4231, 4232, 4236, 4237, 4238, 4239, 4240, 4241, 4242, 4243, 4244, 4245, 4246,
+                    4247, 4248, 4249, 4250, 4251, 4252, 4253, 4254, 4255, 4256, 4257, 4258, 4259,
+                    4260,
                 ],
-                [s_bool[4106]],
+                &mut s_bool,
+                &[4106],
             );
-            (v[4263], v[4265], v[4266]) = xh::h1524(
+            xh::h1524(
                 b,
                 st,
-                [
-                    v[4261], v[4262], v[4242], v[4263], v[4188], v[4260], v[4264], v[4265],
-                    v[4214], v[4198], v[4266],
+                &mut v,
+                &[
+                    4261, 4262, 4242, 4263, 4188, 4260, 4264, 4265, 4214, 4198, 4266,
                 ],
             );
             v[4267] = b.select(v[4214], v[4266], v[4263]);
@@ -16163,86 +7781,60 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(84), 0)
             };
-            (v[4325], v[4326]) = xh::h238(
+            xh::h238(
                 b,
                 st,
-                [
-                    v[4269], v[4268], v[4271], v[4272], v[4265], v[4273], v[4274], v[4275],
-                    v[4276], v[4277], v[4278], v[4279], v[4280], v[4281], v[4282], v[4188],
-                    v[4283], v[4284], v[4285], v[4189], v[4286], v[4287], v[4288], v[4190],
-                    v[4289], v[4290], v[4291], v[4191], v[4292], v[4293], v[4294], v[4192],
-                    v[4295], v[4296], v[4297], v[4193], v[4298], v[4299], v[4300], v[4194],
-                    v[4301], v[4302], v[4303], v[4195], v[4304], v[4305], v[4306], v[4307],
-                    v[4308], v[4309], v[4310], v[4311], v[4312], v[4313], v[4314], v[4315],
-                    v[4316], v[4317], v[4318], v[4319], v[4320], v[4321], v[4322], v[4323],
-                    v[4324], v[4325], v[4326],
+                &mut v,
+                &[
+                    4269, 4268, 4271, 4272, 4265, 4273, 4274, 4275, 4276, 4277, 4278, 4279, 4280,
+                    4281, 4282, 4188, 4283, 4284, 4285, 4189, 4286, 4287, 4288, 4190, 4289, 4290,
+                    4291, 4191, 4292, 4293, 4294, 4192, 4295, 4296, 4297, 4193, 4298, 4299, 4300,
+                    4194, 4301, 4302, 4303, 4195, 4304, 4305, 4306, 4307, 4308, 4309, 4310, 4311,
+                    4312, 4313, 4314, 4315, 4316, 4317, 4318, 4319, 4320, 4321, 4322, 4323, 4324,
+                    4325, 4326,
                 ],
-                [s_bool[4106]],
+                &mut s_bool,
+                &[4106],
             );
-            (s_bool[4345],) = xh::h740(
+            xh::h740(
                 b,
                 st,
-                [
-                    v[4327], v[4328], v[4326], v[4329], v[4325], v[4330], v[4331], v[4268],
-                    v[4332], v[4333], v[4334], v[4335], v[4336], v[4337], v[4338], v[4339],
-                    v[4340], v[4341], v[4342],
+                &mut v,
+                &[
+                    4327, 4328, 4326, 4329, 4325, 4330, 4331, 4268, 4332, 4333, 4334, 4335, 4336,
+                    4337, 4338, 4339, 4340, 4341, 4342,
                 ],
-                [
-                    s_bool[4106],
-                    s_bool[4344],
-                    s_bool[4105],
-                    s_bool[4345],
-                    s_bool[4104],
-                ],
+                &mut s_bool,
+                &[4106, 4344, 4105, 4345, 4104],
             );
             s_bool[4346] = s_i128[59] == (249i128);
-            (
-                s_bool[4347],
-                v[4423],
-                v[4424],
-                v[4425],
-                v[4426],
-                v[4427],
-                v[4428],
-                v[4429],
-                v[4430],
-                v[4433],
-                v[4435],
-                v[4449],
-                v[4477],
-                v[4492],
-                v[4494],
-            ) = xh::h106(
+            xh::h106(
                 b,
                 st,
-                [s_bool[4347], s_bool[4345], s_bool[4346]],
-                [
-                    v[4348], v[4349], v[4350], v[4351], v[4352], v[4353], v[4354], v[4355],
-                    v[4356], v[4357], v[4358], v[4359], v[4360], v[4361], v[4362], v[4363],
-                    v[4364], v[4365], v[4366], v[4367], v[4368], v[4369], v[4370], v[4371],
-                    v[4372], v[4373], v[4374], v[4375], v[4376], v[4377], v[4379], v[4380],
-                    v[4381], v[4382], v[4383], v[4384], v[4385], v[4386], v[4387], v[4388],
-                    v[4389], v[4390], v[4391], v[4392], v[4393], v[4394], v[4395], v[4396],
-                    v[4397], v[4398], v[4399], v[4400], v[4401], v[4402], v[4403], v[4404],
-                    v[4405], v[4406], v[4407], v[4408], v[4409], v[4410], v[4411], v[4412],
-                    v[4413], v[4414], v[4415], v[4416], v[4417], v[4418], v[4419], v[4420],
-                    v[4421], v[4422], v[4423], v[4424], v[4425], v[4426], v[4427], v[4428],
-                    v[4429], v[4430], v[4431], v[4432], v[4433], v[4434], v[4435], v[4436],
-                    v[4437], v[4438], v[4439], v[4440], v[4441], v[4442], v[4443], v[4444],
-                    v[4445], v[4446], v[4447], v[4448], v[4449], v[4450], v[4451], v[4452],
-                    v[4453], v[4454], v[4455], v[4456], v[4457], v[4458], v[4459], v[4460],
-                    v[4461], v[4462], v[4463], v[4464], v[4465], v[4466], v[4467], v[4471],
-                    v[4472], v[4473], v[4474], v[4475], v[4476], v[4477], v[4478], v[4479],
-                    v[4480], v[4481], v[4482], v[4483], v[4484], v[4485], v[4486], v[4487],
-                    v[4488], v[4489], v[4490], v[4491], v[4492], v[4493], v[4494],
+                &mut s_bool,
+                &[4347, 4345, 4346],
+                &mut v,
+                &[
+                    4348, 4349, 4350, 4351, 4352, 4353, 4354, 4355, 4356, 4357, 4358, 4359, 4360,
+                    4361, 4362, 4363, 4364, 4365, 4366, 4367, 4368, 4369, 4370, 4371, 4372, 4373,
+                    4374, 4375, 4376, 4377, 4379, 4380, 4381, 4382, 4383, 4384, 4385, 4386, 4387,
+                    4388, 4389, 4390, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 4399, 4400,
+                    4401, 4402, 4403, 4404, 4405, 4406, 4407, 4408, 4409, 4410, 4411, 4412, 4413,
+                    4414, 4415, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4426,
+                    4427, 4428, 4429, 4430, 4431, 4432, 4433, 4434, 4435, 4436, 4437, 4438, 4439,
+                    4440, 4441, 4442, 4443, 4444, 4445, 4446, 4447, 4448, 4449, 4450, 4451, 4452,
+                    4453, 4454, 4455, 4456, 4457, 4458, 4459, 4460, 4461, 4462, 4463, 4464, 4465,
+                    4466, 4467, 4471, 4472, 4473, 4474, 4475, 4476, 4477, 4478, 4479, 4480, 4481,
+                    4482, 4483, 4484, 4485, 4486, 4487, 4488, 4489, 4490, 4491, 4492, 4493, 4494,
                 ],
             );
-            (v[4500], v[4502]) = xh::h1351(
+            xh::h1351(
                 b,
                 st,
-                [
-                    v[4495], v[4494], v[4424], v[4492], v[4496], v[4497], v[4477], v[4498],
-                    v[4423], v[4499], v[4500], v[4449], v[4433], v[4501], v[4502],
+                &mut v,
+                &[
+                    4495, 4494, 4424, 4492, 4496, 4497, 4477, 4498, 4423, 4499, 4500, 4449, 4433,
+                    4501, 4502,
                 ],
             );
             v[4503] = if s_bool[4347] {
@@ -16255,67 +7847,54 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (v[4582], v[4583]) = xh::h230(
+            xh::h230(
                 b,
                 st,
-                [
-                    v[4504], v[4505], v[4506], v[4528], v[4529], v[4530], v[4531], v[4532],
-                    v[4533], v[4534], v[4535], v[4536], v[4537], v[4538], v[4539], v[4540],
-                    v[4541], v[4542], v[4543], v[4544], v[4545], v[4546], v[4548], v[4549],
-                    v[4500], v[4503], v[4550], v[4551], v[4552], v[4553], v[4554], v[4555],
-                    v[4556], v[4557], v[4558], v[4559], v[4423], v[4560], v[4561], v[4562],
-                    v[4424], v[4563], v[4564], v[4565], v[4425], v[4566], v[4567], v[4568],
-                    v[4426], v[4569], v[4570], v[4571], v[4427], v[4572], v[4573], v[4574],
-                    v[4428], v[4575], v[4576], v[4577], v[4429], v[4578], v[4579], v[4580],
-                    v[4430], v[4581], v[4582], v[4583],
+                &mut v,
+                &[
+                    4504, 4505, 4506, 4528, 4529, 4530, 4531, 4532, 4533, 4534, 4535, 4536, 4537,
+                    4538, 4539, 4540, 4541, 4542, 4543, 4544, 4545, 4546, 4548, 4549, 4500, 4503,
+                    4550, 4551, 4552, 4553, 4554, 4555, 4556, 4557, 4558, 4559, 4423, 4560, 4561,
+                    4562, 4424, 4563, 4564, 4565, 4425, 4566, 4567, 4568, 4426, 4569, 4570, 4571,
+                    4427, 4572, 4573, 4574, 4428, 4575, 4576, 4577, 4429, 4578, 4579, 4580, 4430,
+                    4581, 4582, 4583,
                 ],
-                [s_bool[4347]],
+                &mut s_bool,
+                &[4347],
             );
-            (s_bool[4588],) = xh::h1566(
+            xh::h1566(
                 b,
                 st,
-                [v[4584], v[4583], v[4582], v[4585], v[4586], v[4587]],
-                [s_bool[4347], s_bool[4588], s_bool[4346]],
+                &mut v,
+                &[4584, 4583, 4582, 4585, 4586, 4587],
+                &mut s_bool,
+                &[4347, 4588, 4346],
             );
             s_bool[4589] = s_bool[4345] && s_bool[4588];
             s_bool[4590] = s_i128[59] == (250i128);
             s_bool[4591] = s_bool[4589] && s_bool[4590];
-            (
-                v[4592], v[4593], v[4594], v[4595], v[4596], v[4597], v[4598], v[4599], v[4600],
-                v[4601], v[4602], v[4603], v[4604], v[4605], v[4606], v[4607], v[4608], v[4609],
-                v[4610], v[4611], v[4612], v[4613], v[4614], v[4615], v[4616], v[4617], v[4618],
-                v[4619], v[4620], v[4621], v[4623], v[4624], v[4625], v[4626], v[4627], v[4628],
-                v[4629], v[4630], v[4631], v[4632], v[4633], v[4634], v[4635], v[4636], v[4637],
-                v[4638], v[4639], v[4640], v[4641], v[4642], v[4643], v[4644], v[4645], v[4646],
-                v[4647], v[4648], v[4649], v[4650], v[4651], v[4652], v[4653], v[4654], v[4655],
-                v[4656],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[4592], v[4593], v[4594], v[4595], v[4596], v[4597], v[4598], v[4599],
-                    v[4600], v[4601], v[4602], v[4603], v[4604], v[4605], v[4606], v[4607],
-                    v[4608], v[4609], v[4610], v[4611], v[4612], v[4613], v[4614], v[4615],
-                    v[4616], v[4617], v[4618], v[4619], v[4620], v[4621], v[4623], v[4624],
-                    v[4625], v[4626], v[4627], v[4628], v[4629], v[4630], v[4631], v[4632],
-                    v[4633], v[4634], v[4635], v[4636], v[4637], v[4638], v[4639], v[4640],
-                    v[4641], v[4642], v[4643], v[4644], v[4645], v[4646], v[4647], v[4648],
-                    v[4649], v[4650], v[4651], v[4652], v[4653], v[4654], v[4655], v[4656],
+                &mut v,
+                &[
+                    4592, 4593, 4594, 4595, 4596, 4597, 4598, 4599, 4600, 4601, 4602, 4603, 4604,
+                    4605, 4606, 4607, 4608, 4609, 4610, 4611, 4612, 4613, 4614, 4615, 4616, 4617,
+                    4618, 4619, 4620, 4621, 4623, 4624, 4625, 4626, 4627, 4628, 4629, 4630, 4631,
+                    4632, 4633, 4634, 4635, 4636, 4637, 4638, 4639, 4640, 4641, 4642, 4643, 4644,
+                    4645, 4646, 4647, 4648, 4649, 4650, 4651, 4652, 4653, 4654, 4655, 4656,
                 ],
-                [s_bool[4591]],
+                &mut s_bool,
+                &[4591],
             );
-            (
-                v[4657], v[4658], v[4659], v[4660], v[4661], v[4662], v[4663], v[4664], v[4665],
-                v[4666], v[4667], v[4668], v[4669], v[4670], v[4671], v[4672], v[4673], v[4674],
-                v[4675], v[4676],
-            ) = xh::h648(
+            xh::h648(
                 b,
                 st,
-                [
-                    v[4657], v[4629], v[4656], v[4658], v[4630], v[4655], v[4659], v[4660],
-                    v[4661], v[4662], v[4663], v[4664], v[4665], v[4666], v[4667], v[4605],
-                    v[4668], v[4631], v[4669], v[4632], v[4670], v[4633], v[4671], v[4634],
-                    v[4672], v[4635], v[4673], v[4636], v[4674], v[4637], v[4675], v[4676],
+                &mut v,
+                &[
+                    4657, 4629, 4656, 4658, 4630, 4655, 4659, 4660, 4661, 4662, 4663, 4664, 4665,
+                    4666, 4667, 4605, 4668, 4631, 4669, 4632, 4670, 4633, 4671, 4634, 4672, 4635,
+                    4673, 4636, 4674, 4637, 4675, 4676,
                 ],
             );
             v[4677] = b.select(v[4605], v[4675], v[4676]);
@@ -16326,101 +7905,62 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (v[4683], v[4686], v[4687]) = xh::h1529(
+            xh::h1529(
                 b,
                 st,
-                [
-                    v[4682], v[4683], v[4677], v[4680], v[4684], v[4685], v[4686], v[4687],
-                ],
+                &mut v,
+                &[4682, 4683, 4677, 4680, 4684, 4685, 4686, 4687],
             );
-            (s_bool[4723],) = xh::h314(
+            xh::h314(
                 b,
                 st,
-                [
-                    v[4688], v[4686], v[4687], v[4689], v[4690], v[4691], v[4692], v[4693],
-                    v[4683], v[4667], v[4694], v[4695], v[4696], v[4668], v[4697], v[4698],
-                    v[4699], v[4669], v[4700], v[4701], v[4702], v[4670], v[4703], v[4704],
-                    v[4705], v[4671], v[4706], v[4707], v[4708], v[4672], v[4709], v[4710],
-                    v[4711], v[4673], v[4712], v[4713], v[4714], v[4674], v[4715], v[4716],
-                    v[4717], v[4718], v[4719], v[4720], v[4721],
+                &mut v,
+                &[
+                    4688, 4686, 4687, 4689, 4690, 4691, 4692, 4693, 4683, 4667, 4694, 4695, 4696,
+                    4668, 4697, 4698, 4699, 4669, 4700, 4701, 4702, 4670, 4703, 4704, 4705, 4671,
+                    4706, 4707, 4708, 4672, 4709, 4710, 4711, 4673, 4712, 4713, 4714, 4674, 4715,
+                    4716, 4717, 4718, 4719, 4720, 4721,
                 ],
-                [
-                    s_bool[4591],
-                    s_bool[4722],
-                    s_bool[4590],
-                    s_bool[4723],
-                    s_bool[4589],
-                ],
+                &mut s_bool,
+                &[4591, 4722, 4590, 4723, 4589],
             );
             s_bool[4724] = s_i128[59] == (251i128);
-            (
-                s_bool[4725],
-                v[4801],
-                v[4802],
-                v[4803],
-                v[4804],
-                v[4805],
-                v[4806],
-                v[4807],
-                v[4808],
-                v[4813],
-                v[4857],
-                v[4878],
-                v[4879],
-                v[4893],
-                v[4897],
-                v[4901],
-                v[4905],
-                v[4909],
-                v[4913],
-                v[4917],
-                v[4921],
-                v[4935],
-                v[4941],
-            ) = xh::h76(
+            xh::h76(
                 b,
                 st,
-                [s_bool[4725], s_bool[4723], s_bool[4724]],
-                [
-                    v[4726], v[4727], v[4728], v[4729], v[4730], v[4731], v[4732], v[4733],
-                    v[4734], v[4735], v[4736], v[4737], v[4738], v[4739], v[4740], v[4741],
-                    v[4742], v[4743], v[4744], v[4745], v[4746], v[4747], v[4748], v[4749],
-                    v[4750], v[4751], v[4752], v[4753], v[4754], v[4755], v[4757], v[4758],
-                    v[4759], v[4760], v[4761], v[4762], v[4763], v[4764], v[4765], v[4766],
-                    v[4767], v[4768], v[4769], v[4770], v[4771], v[4772], v[4773], v[4774],
-                    v[4775], v[4776], v[4777], v[4778], v[4779], v[4780], v[4781], v[4782],
-                    v[4783], v[4784], v[4785], v[4786], v[4787], v[4788], v[4789], v[4790],
-                    v[4791], v[4792], v[4793], v[4794], v[4795], v[4796], v[4797], v[4798],
-                    v[4799], v[4800], v[4801], v[4802], v[4803], v[4804], v[4805], v[4806],
-                    v[4807], v[4808], v[4809], v[4810], v[4811], v[4812], v[4813], v[4814],
-                    v[4815], v[4816], v[4817], v[4818], v[4819], v[4820], v[4821], v[4822],
-                    v[4823], v[4824], v[4825], v[4826], v[4827], v[4828], v[4829], v[4830],
-                    v[4831], v[4832], v[4833], v[4834], v[4835], v[4836], v[4837], v[4838],
-                    v[4839], v[4840], v[4841], v[4842], v[4843], v[4844], v[4845], v[4846],
-                    v[4847], v[4848], v[4849], v[4850], v[4851], v[4852], v[4856], v[4857],
-                    v[4858], v[4859], v[4860], v[4861], v[4862], v[4863], v[4864], v[4865],
-                    v[4866], v[4867], v[4868], v[4869], v[4870], v[4871], v[4872], v[4873],
-                    v[4874], v[4875], v[4876], v[4878], v[4879], v[4883], v[4884], v[4885],
-                    v[4886], v[4887], v[4888], v[4889], v[4890], v[4891], v[4892], v[4893],
-                    v[4894], v[4895], v[4896], v[4897], v[4898], v[4899], v[4900], v[4901],
-                    v[4902], v[4903], v[4904], v[4905], v[4906], v[4907], v[4908], v[4909],
-                    v[4910], v[4911], v[4912], v[4913], v[4914], v[4915], v[4916], v[4917],
-                    v[4918], v[4919], v[4920], v[4921], v[4922], v[4923], v[4924], v[4925],
-                    v[4926], v[4927], v[4928], v[4929], v[4930], v[4931], v[4932], v[4933],
-                    v[4934], v[4935], v[4936], v[4937], v[4938], v[4939], v[4940], v[4941],
+                &mut s_bool,
+                &[4725, 4723, 4724],
+                &mut v,
+                &[
+                    4726, 4727, 4728, 4729, 4730, 4731, 4732, 4733, 4734, 4735, 4736, 4737, 4738,
+                    4739, 4740, 4741, 4742, 4743, 4744, 4745, 4746, 4747, 4748, 4749, 4750, 4751,
+                    4752, 4753, 4754, 4755, 4757, 4758, 4759, 4760, 4761, 4762, 4763, 4764, 4765,
+                    4766, 4767, 4768, 4769, 4770, 4771, 4772, 4773, 4774, 4775, 4776, 4777, 4778,
+                    4779, 4780, 4781, 4782, 4783, 4784, 4785, 4786, 4787, 4788, 4789, 4790, 4791,
+                    4792, 4793, 4794, 4795, 4796, 4797, 4798, 4799, 4800, 4801, 4802, 4803, 4804,
+                    4805, 4806, 4807, 4808, 4809, 4810, 4811, 4812, 4813, 4814, 4815, 4816, 4817,
+                    4818, 4819, 4820, 4821, 4822, 4823, 4824, 4825, 4826, 4827, 4828, 4829, 4830,
+                    4831, 4832, 4833, 4834, 4835, 4836, 4837, 4838, 4839, 4840, 4841, 4842, 4843,
+                    4844, 4845, 4846, 4847, 4848, 4849, 4850, 4851, 4852, 4856, 4857, 4858, 4859,
+                    4860, 4861, 4862, 4863, 4864, 4865, 4866, 4867, 4868, 4869, 4870, 4871, 4872,
+                    4873, 4874, 4875, 4876, 4878, 4879, 4883, 4884, 4885, 4886, 4887, 4888, 4889,
+                    4890, 4891, 4892, 4893, 4894, 4895, 4896, 4897, 4898, 4899, 4900, 4901, 4902,
+                    4903, 4904, 4905, 4906, 4907, 4908, 4909, 4910, 4911, 4912, 4913, 4914, 4915,
+                    4916, 4917, 4918, 4919, 4920, 4921, 4922, 4923, 4924, 4925, 4926, 4927, 4928,
+                    4929, 4930, 4931, 4932, 4933, 4934, 4935, 4936, 4937, 4938, 4939, 4940, 4941,
                 ],
             );
-            (v[4977],) = xh::h354(
+            xh::h354(
                 b,
                 st,
-                [s_bool[4725]],
-                [
-                    v[4941], v[4879], v[4942], v[4943], v[4935], v[4944], v[4945], v[4893],
-                    v[4946], v[4947], v[4948], v[4949], v[4897], v[4950], v[4951], v[4952],
-                    v[4953], v[4901], v[4954], v[4955], v[4956], v[4957], v[4905], v[4958],
-                    v[4959], v[4960], v[4961], v[4909], v[4962], v[4963], v[4964], v[4965],
-                    v[4913], v[4966], v[4967], v[4968], v[4969], v[4917], v[4970], v[4971],
-                    v[4972], v[4973], v[4921], v[4974], v[4975], v[4976], v[4977],
+                &mut s_bool,
+                &[4725],
+                &mut v,
+                &[
+                    4941, 4879, 4942, 4943, 4935, 4944, 4945, 4893, 4946, 4947, 4948, 4949, 4897,
+                    4950, 4951, 4952, 4953, 4901, 4954, 4955, 4956, 4957, 4905, 4958, 4959, 4960,
+                    4961, 4909, 4962, 4963, 4964, 4965, 4913, 4966, 4967, 4968, 4969, 4917, 4970,
+                    4971, 4972, 4973, 4921, 4974, 4975, 4976, 4977,
                 ],
             );
             v[4978] = b.not(v[4977]);
@@ -16451,20 +7991,18 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[4999], v[5002], v[5005], v[5008], v[5011], v[5014], v[5017], v[5020], v[5024],
-            ) = xh::h335(
+            xh::h335(
                 b,
                 st,
-                [
-                    v[4988], v[4989], v[4857], v[4984], v[4990], v[4991], v[4992], v[4993],
-                    v[4994], v[4995], v[4996], v[4997], v[4998], v[4999], v[4801], v[4982],
-                    v[5000], v[5001], v[5002], v[4802], v[5003], v[5004], v[5005], v[4803],
-                    v[5006], v[5007], v[5008], v[4804], v[5009], v[5010], v[5011], v[4805],
-                    v[5012], v[5013], v[5014], v[4806], v[5015], v[5016], v[5017], v[4807],
-                    v[5018], v[5019], v[5020], v[4808], v[5021], v[5022], v[5023], v[5024],
+                &mut v,
+                &[
+                    4988, 4989, 4857, 4984, 4990, 4991, 4992, 4993, 4994, 4995, 4996, 4997, 4998,
+                    4999, 4801, 4982, 5000, 5001, 5002, 4802, 5003, 5004, 5005, 4803, 5006, 5007,
+                    5008, 4804, 5009, 5010, 5011, 4805, 5012, 5013, 5014, 4806, 5015, 5016, 5017,
+                    4807, 5018, 5019, 5020, 4808, 5021, 5022, 5023, 5024,
                 ],
-                [s_bool[4725]],
+                &mut s_bool,
+                &[4725],
             );
             v[5025] = b.not(v[5024]);
             v[5026] = st.get(b, regs::FTW);
@@ -16472,67 +8010,52 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             if s_bool[4725] {
                 st.set(b, regs::FTW, v[5027], Some(v[4982]));
             }
-            (v[5034], v[5064]) = xh::h355(
+            xh::h355(
                 b,
                 st,
-                [
-                    v[5028], v[5029], v[5030], v[5031], v[5032], v[5033], v[5034], v[5035],
-                    v[5036], v[5037], v[5038], v[5039], v[5040], v[4982], v[5041], v[5042],
-                    v[5043], v[4983], v[4999], v[5044], v[5045], v[5046], v[5002], v[5047],
-                    v[5048], v[5049], v[5005], v[5050], v[5051], v[5052], v[5008], v[5053],
-                    v[5054], v[5055], v[5011], v[5056], v[5057], v[5058], v[5014], v[5059],
-                    v[5060], v[5061], v[5017], v[5062], v[5063], v[5064], v[5020],
+                &mut v,
+                &[
+                    5028, 5029, 5030, 5031, 5032, 5033, 5034, 5035, 5036, 5037, 5038, 5039, 5040,
+                    4982, 5041, 5042, 5043, 4983, 4999, 5044, 5045, 5046, 5002, 5047, 5048, 5049,
+                    5005, 5050, 5051, 5052, 5008, 5053, 5054, 5055, 5011, 5056, 5057, 5058, 5014,
+                    5059, 5060, 5061, 5017, 5062, 5063, 5064, 5020,
                 ],
-                [s_bool[4725]],
+                &mut s_bool,
+                &[4725],
             );
-            (s_bool[5089],) = xh::h1195(
+            xh::h1195(
                 b,
                 st,
-                [s_bool[4725], s_bool[5089], s_bool[4724]],
-                [
-                    v[5064], v[4982], v[5065], v[5066], v[5034], v[5067], v[5068], v[5069],
-                    v[5070], v[5071],
-                ],
+                &mut s_bool,
+                &[4725, 5089, 4724],
+                &mut v,
+                &[5064, 4982, 5065, 5066, 5034, 5067, 5068, 5069, 5070, 5071],
             );
             s_bool[5090] = s_bool[4723] && s_bool[5089];
             s_bool[5091] = s_i128[59] == (252i128);
             s_bool[5092] = s_bool[5090] && s_bool[5091];
-            (
-                v[5093], v[5094], v[5095], v[5096], v[5097], v[5098], v[5099], v[5100], v[5101],
-                v[5102], v[5103], v[5104], v[5105], v[5106], v[5107], v[5108], v[5109], v[5110],
-                v[5111], v[5112], v[5113], v[5114], v[5115], v[5116], v[5117], v[5118], v[5119],
-                v[5120], v[5121], v[5122], v[5124], v[5125], v[5126], v[5127], v[5128], v[5129],
-                v[5130], v[5131], v[5132], v[5133], v[5134], v[5135], v[5136], v[5137], v[5138],
-                v[5139], v[5140], v[5141], v[5142], v[5143], v[5144], v[5145], v[5146], v[5147],
-                v[5148], v[5149], v[5150], v[5151], v[5152], v[5153], v[5154], v[5155], v[5156],
-                v[5157],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[5093], v[5094], v[5095], v[5096], v[5097], v[5098], v[5099], v[5100],
-                    v[5101], v[5102], v[5103], v[5104], v[5105], v[5106], v[5107], v[5108],
-                    v[5109], v[5110], v[5111], v[5112], v[5113], v[5114], v[5115], v[5116],
-                    v[5117], v[5118], v[5119], v[5120], v[5121], v[5122], v[5124], v[5125],
-                    v[5126], v[5127], v[5128], v[5129], v[5130], v[5131], v[5132], v[5133],
-                    v[5134], v[5135], v[5136], v[5137], v[5138], v[5139], v[5140], v[5141],
-                    v[5142], v[5143], v[5144], v[5145], v[5146], v[5147], v[5148], v[5149],
-                    v[5150], v[5151], v[5152], v[5153], v[5154], v[5155], v[5156], v[5157],
+                &mut v,
+                &[
+                    5093, 5094, 5095, 5096, 5097, 5098, 5099, 5100, 5101, 5102, 5103, 5104, 5105,
+                    5106, 5107, 5108, 5109, 5110, 5111, 5112, 5113, 5114, 5115, 5116, 5117, 5118,
+                    5119, 5120, 5121, 5122, 5124, 5125, 5126, 5127, 5128, 5129, 5130, 5131, 5132,
+                    5133, 5134, 5135, 5136, 5137, 5138, 5139, 5140, 5141, 5142, 5143, 5144, 5145,
+                    5146, 5147, 5148, 5149, 5150, 5151, 5152, 5153, 5154, 5155, 5156, 5157,
                 ],
-                [s_bool[5092]],
+                &mut s_bool,
+                &[5092],
             );
-            (
-                v[5158], v[5159], v[5160], v[5161], v[5162], v[5163], v[5164], v[5165], v[5166],
-                v[5167], v[5168], v[5169], v[5170], v[5171], v[5172], v[5173], v[5174], v[5175],
-                v[5176], v[5177],
-            ) = xh::h648(
+            xh::h648(
                 b,
                 st,
-                [
-                    v[5158], v[5130], v[5157], v[5159], v[5131], v[5156], v[5160], v[5161],
-                    v[5162], v[5163], v[5164], v[5165], v[5166], v[5167], v[5168], v[5106],
-                    v[5169], v[5132], v[5170], v[5133], v[5171], v[5134], v[5172], v[5135],
-                    v[5173], v[5136], v[5174], v[5137], v[5175], v[5138], v[5176], v[5177],
+                &mut v,
+                &[
+                    5158, 5130, 5157, 5159, 5131, 5156, 5160, 5161, 5162, 5163, 5164, 5165, 5166,
+                    5167, 5168, 5106, 5169, 5132, 5170, 5133, 5171, 5134, 5172, 5135, 5173, 5136,
+                    5174, 5137, 5175, 5138, 5176, 5177,
                 ],
             );
             v[5178] = b.select(v[5106], v[5176], v[5177]);
@@ -16543,68 +8066,54 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (v[5184], v[5187], v[5188]) = xh::h1529(
+            xh::h1529(
                 b,
                 st,
-                [
-                    v[5183], v[5184], v[5178], v[5181], v[5185], v[5186], v[5187], v[5188],
-                ],
+                &mut v,
+                &[5183, 5184, 5178, 5181, 5185, 5186, 5187, 5188],
             );
-            (s_bool[5224],) = xh::h314(
+            xh::h314(
                 b,
                 st,
-                [
-                    v[5189], v[5187], v[5188], v[5190], v[5191], v[5192], v[5193], v[5194],
-                    v[5184], v[5168], v[5195], v[5196], v[5197], v[5169], v[5198], v[5199],
-                    v[5200], v[5170], v[5201], v[5202], v[5203], v[5171], v[5204], v[5205],
-                    v[5206], v[5172], v[5207], v[5208], v[5209], v[5173], v[5210], v[5211],
-                    v[5212], v[5174], v[5213], v[5214], v[5215], v[5175], v[5216], v[5217],
-                    v[5218], v[5219], v[5220], v[5221], v[5222],
+                &mut v,
+                &[
+                    5189, 5187, 5188, 5190, 5191, 5192, 5193, 5194, 5184, 5168, 5195, 5196, 5197,
+                    5169, 5198, 5199, 5200, 5170, 5201, 5202, 5203, 5171, 5204, 5205, 5206, 5172,
+                    5207, 5208, 5209, 5173, 5210, 5211, 5212, 5174, 5213, 5214, 5215, 5175, 5216,
+                    5217, 5218, 5219, 5220, 5221, 5222,
                 ],
-                [
-                    s_bool[5092],
-                    s_bool[5223],
-                    s_bool[5091],
-                    s_bool[5224],
-                    s_bool[5090],
-                ],
+                &mut s_bool,
+                &[5092, 5223, 5091, 5224, 5090],
             );
             s_bool[5225] = s_i128[59] == (253i128);
             s_bool[5226] = s_bool[5224] && s_bool[5225];
-            (
-                v[5302], v[5303], v[5304], v[5305], v[5306], v[5307], v[5308], v[5309], v[5312],
-                v[5314], v[5328], v[5356], v[5374],
-            ) = xh::h98(
+            xh::h98(
                 b,
                 st,
-                [
-                    v[5227], v[5228], v[5229], v[5230], v[5231], v[5232], v[5233], v[5234],
-                    v[5235], v[5236], v[5237], v[5238], v[5239], v[5240], v[5241], v[5242],
-                    v[5243], v[5244], v[5245], v[5246], v[5247], v[5248], v[5249], v[5250],
-                    v[5251], v[5252], v[5253], v[5254], v[5255], v[5256], v[5258], v[5259],
-                    v[5260], v[5261], v[5262], v[5263], v[5264], v[5265], v[5266], v[5267],
-                    v[5268], v[5269], v[5270], v[5271], v[5272], v[5273], v[5274], v[5275],
-                    v[5276], v[5277], v[5278], v[5279], v[5280], v[5281], v[5282], v[5283],
-                    v[5284], v[5285], v[5286], v[5287], v[5288], v[5289], v[5290], v[5291],
-                    v[5292], v[5293], v[5294], v[5295], v[5296], v[5297], v[5298], v[5299],
-                    v[5300], v[5301], v[5302], v[5303], v[5304], v[5305], v[5306], v[5307],
-                    v[5308], v[5309], v[5310], v[5311], v[5312], v[5313], v[5314], v[5315],
-                    v[5316], v[5317], v[5318], v[5319], v[5320], v[5321], v[5322], v[5323],
-                    v[5324], v[5325], v[5326], v[5327], v[5328], v[5329], v[5330], v[5331],
-                    v[5332], v[5333], v[5334], v[5335], v[5336], v[5337], v[5338], v[5339],
-                    v[5340], v[5341], v[5342], v[5343], v[5344], v[5345], v[5346], v[5350],
-                    v[5351], v[5352], v[5353], v[5354], v[5355], v[5356], v[5357], v[5358],
-                    v[5359], v[5360], v[5361], v[5362], v[5363], v[5364], v[5365], v[5366],
-                    v[5367], v[5368], v[5369], v[5370], v[5371], v[5372], v[5373], v[5374],
+                &mut v,
+                &[
+                    5227, 5228, 5229, 5230, 5231, 5232, 5233, 5234, 5235, 5236, 5237, 5238, 5239,
+                    5240, 5241, 5242, 5243, 5244, 5245, 5246, 5247, 5248, 5249, 5250, 5251, 5252,
+                    5253, 5254, 5255, 5256, 5258, 5259, 5260, 5261, 5262, 5263, 5264, 5265, 5266,
+                    5267, 5268, 5269, 5270, 5271, 5272, 5273, 5274, 5275, 5276, 5277, 5278, 5279,
+                    5280, 5281, 5282, 5283, 5284, 5285, 5286, 5287, 5288, 5289, 5290, 5291, 5292,
+                    5293, 5294, 5295, 5296, 5297, 5298, 5299, 5300, 5301, 5302, 5303, 5304, 5305,
+                    5306, 5307, 5308, 5309, 5310, 5311, 5312, 5313, 5314, 5315, 5316, 5317, 5318,
+                    5319, 5320, 5321, 5322, 5323, 5324, 5325, 5326, 5327, 5328, 5329, 5330, 5331,
+                    5332, 5333, 5334, 5335, 5336, 5337, 5338, 5339, 5340, 5341, 5342, 5343, 5344,
+                    5345, 5346, 5350, 5351, 5352, 5353, 5354, 5355, 5356, 5357, 5358, 5359, 5360,
+                    5361, 5362, 5363, 5364, 5365, 5366, 5367, 5368, 5369, 5370, 5371, 5372, 5373,
+                    5374,
                 ],
-                [s_bool[5226]],
+                &mut s_bool,
+                &[5226],
             );
-            (v[5377], v[5379], v[5380]) = xh::h1524(
+            xh::h1524(
                 b,
                 st,
-                [
-                    v[5375], v[5376], v[5356], v[5377], v[5302], v[5374], v[5378], v[5379],
-                    v[5328], v[5312], v[5380],
+                &mut v,
+                &[
+                    5375, 5376, 5356, 5377, 5302, 5374, 5378, 5379, 5328, 5312, 5380,
                 ],
             );
             v[5381] = b.select(v[5328], v[5380], v[5377]);
@@ -16618,74 +8127,53 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (v[5385], v[5388], v[5389]) = xh::h1529(
+            xh::h1529(
                 b,
                 st,
-                [
-                    v[5384], v[5385], v[5379], v[5382], v[5386], v[5387], v[5388], v[5389],
-                ],
+                &mut v,
+                &[5384, 5385, 5379, 5382, 5386, 5387, 5388, 5389],
             );
-            (s_bool[5425],) = xh::h314(
+            xh::h314(
                 b,
                 st,
-                [
-                    v[5390], v[5388], v[5389], v[5391], v[5392], v[5393], v[5394], v[5395],
-                    v[5385], v[5302], v[5396], v[5397], v[5398], v[5303], v[5399], v[5400],
-                    v[5401], v[5304], v[5402], v[5403], v[5404], v[5305], v[5405], v[5406],
-                    v[5407], v[5306], v[5408], v[5409], v[5410], v[5307], v[5411], v[5412],
-                    v[5413], v[5308], v[5414], v[5415], v[5416], v[5309], v[5417], v[5418],
-                    v[5419], v[5420], v[5421], v[5422], v[5423],
+                &mut v,
+                &[
+                    5390, 5388, 5389, 5391, 5392, 5393, 5394, 5395, 5385, 5302, 5396, 5397, 5398,
+                    5303, 5399, 5400, 5401, 5304, 5402, 5403, 5404, 5305, 5405, 5406, 5407, 5306,
+                    5408, 5409, 5410, 5307, 5411, 5412, 5413, 5308, 5414, 5415, 5416, 5309, 5417,
+                    5418, 5419, 5420, 5421, 5422, 5423,
                 ],
-                [
-                    s_bool[5226],
-                    s_bool[5424],
-                    s_bool[5225],
-                    s_bool[5425],
-                    s_bool[5224],
-                ],
+                &mut s_bool,
+                &[5226, 5424, 5225, 5425, 5224],
             );
             s_bool[5426] = s_i128[59] == (254i128);
-            (
-                s_bool[5427],
-                v[5503],
-                v[5504],
-                v[5505],
-                v[5506],
-                v[5507],
-                v[5508],
-                v[5509],
-                v[5510],
-                v[5513],
-                v[5515],
-                v[5522],
-            ) = xh::h173(
+            xh::h173(
                 b,
                 st,
-                [s_bool[5427], s_bool[5425], s_bool[5426]],
-                [
-                    v[5428], v[5429], v[5430], v[5431], v[5432], v[5433], v[5434], v[5435],
-                    v[5436], v[5437], v[5438], v[5439], v[5440], v[5441], v[5442], v[5443],
-                    v[5444], v[5445], v[5446], v[5447], v[5448], v[5449], v[5450], v[5451],
-                    v[5452], v[5453], v[5454], v[5455], v[5456], v[5457], v[5459], v[5460],
-                    v[5461], v[5462], v[5463], v[5464], v[5465], v[5466], v[5467], v[5468],
-                    v[5469], v[5470], v[5471], v[5472], v[5473], v[5474], v[5475], v[5476],
-                    v[5477], v[5478], v[5479], v[5480], v[5481], v[5482], v[5483], v[5484],
-                    v[5485], v[5486], v[5487], v[5488], v[5489], v[5490], v[5491], v[5492],
-                    v[5493], v[5494], v[5495], v[5496], v[5497], v[5498], v[5499], v[5500],
-                    v[5501], v[5502], v[5503], v[5504], v[5505], v[5506], v[5507], v[5508],
-                    v[5509], v[5510], v[5511], v[5512], v[5513], v[5514], v[5515], v[5516],
-                    v[5517], v[5518], v[5519], v[5520], v[5521], v[5522],
+                &mut s_bool,
+                &[5427, 5425, 5426],
+                &mut v,
+                &[
+                    5428, 5429, 5430, 5431, 5432, 5433, 5434, 5435, 5436, 5437, 5438, 5439, 5440,
+                    5441, 5442, 5443, 5444, 5445, 5446, 5447, 5448, 5449, 5450, 5451, 5452, 5453,
+                    5454, 5455, 5456, 5457, 5459, 5460, 5461, 5462, 5463, 5464, 5465, 5466, 5467,
+                    5468, 5469, 5470, 5471, 5472, 5473, 5474, 5475, 5476, 5477, 5478, 5479, 5480,
+                    5481, 5482, 5483, 5484, 5485, 5486, 5487, 5488, 5489, 5490, 5491, 5492, 5493,
+                    5494, 5495, 5496, 5497, 5498, 5499, 5500, 5501, 5502, 5503, 5504, 5505, 5506,
+                    5507, 5508, 5509, 5510, 5511, 5512, 5513, 5514, 5515, 5516, 5517, 5518, 5519,
+                    5520, 5521, 5522,
                 ],
             );
-            (v[5542],) = xh::h741(
+            xh::h741(
                 b,
                 st,
-                [
-                    v[5523], v[5522], v[5524], v[5513], v[5525], v[5526], v[5527], v[5528],
-                    v[5529], v[5515], v[5530], v[5531], v[5532], v[5533], v[5534], v[5535],
-                    v[5536], v[5537], v[5538], v[5539], v[5540], v[5542],
+                &mut v,
+                &[
+                    5523, 5522, 5524, 5513, 5525, 5526, 5527, 5528, 5529, 5515, 5530, 5531, 5532,
+                    5533, 5534, 5535, 5536, 5537, 5538, 5539, 5540, 5542,
                 ],
-                [s_bool[5427]],
+                &mut s_bool,
+                &[5427],
             );
             v[5543] = if s_bool[5427] {
                 st.fp(
@@ -16697,20 +8185,18 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[5558], v[5561], v[5564], v[5567], v[5570], v[5573], v[5576], v[5579], v[5583],
-            ) = xh::h335(
+            xh::h335(
                 b,
                 st,
-                [
-                    v[5547], v[5548], v[5513], v[5543], v[5549], v[5550], v[5551], v[5552],
-                    v[5553], v[5554], v[5555], v[5556], v[5557], v[5558], v[5503], v[5542],
-                    v[5559], v[5560], v[5561], v[5504], v[5562], v[5563], v[5564], v[5505],
-                    v[5565], v[5566], v[5567], v[5506], v[5568], v[5569], v[5570], v[5507],
-                    v[5571], v[5572], v[5573], v[5508], v[5574], v[5575], v[5576], v[5509],
-                    v[5577], v[5578], v[5579], v[5510], v[5580], v[5581], v[5582], v[5583],
+                &mut v,
+                &[
+                    5547, 5548, 5513, 5543, 5549, 5550, 5551, 5552, 5553, 5554, 5555, 5556, 5557,
+                    5558, 5503, 5542, 5559, 5560, 5561, 5504, 5562, 5563, 5564, 5505, 5565, 5566,
+                    5567, 5506, 5568, 5569, 5570, 5507, 5571, 5572, 5573, 5508, 5574, 5575, 5576,
+                    5509, 5577, 5578, 5579, 5510, 5580, 5581, 5582, 5583,
                 ],
-                [s_bool[5427]],
+                &mut s_bool,
+                &[5427],
             );
             v[5584] = b.not(v[5583]);
             v[5585] = st.get(b, regs::FTW);
@@ -16721,47 +8207,33 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_bool[5596] = !s_bool[5426];
             s_bool[5597] = s_bool[5425] && s_bool[5596];
             s_bool[5598] = s_i128[59] == (255i128);
-            (
-                s_bool[5599],
-                v[5675],
-                v[5676],
-                v[5677],
-                v[5678],
-                v[5679],
-                v[5680],
-                v[5681],
-                v[5682],
-                v[5685],
-                v[5687],
-                v[5694],
-            ) = xh::h173(
+            xh::h173(
                 b,
                 st,
-                [s_bool[5599], s_bool[5597], s_bool[5598]],
-                [
-                    v[5600], v[5601], v[5602], v[5603], v[5604], v[5605], v[5606], v[5607],
-                    v[5608], v[5609], v[5610], v[5611], v[5612], v[5613], v[5614], v[5615],
-                    v[5616], v[5617], v[5618], v[5619], v[5620], v[5621], v[5622], v[5623],
-                    v[5624], v[5625], v[5626], v[5627], v[5628], v[5629], v[5631], v[5632],
-                    v[5633], v[5634], v[5635], v[5636], v[5637], v[5638], v[5639], v[5640],
-                    v[5641], v[5642], v[5643], v[5644], v[5645], v[5646], v[5647], v[5648],
-                    v[5649], v[5650], v[5651], v[5652], v[5653], v[5654], v[5655], v[5656],
-                    v[5657], v[5658], v[5659], v[5660], v[5661], v[5662], v[5663], v[5664],
-                    v[5665], v[5666], v[5667], v[5668], v[5669], v[5670], v[5671], v[5672],
-                    v[5673], v[5674], v[5675], v[5676], v[5677], v[5678], v[5679], v[5680],
-                    v[5681], v[5682], v[5683], v[5684], v[5685], v[5686], v[5687], v[5688],
-                    v[5689], v[5690], v[5691], v[5692], v[5693], v[5694],
+                &mut s_bool,
+                &[5599, 5597, 5598],
+                &mut v,
+                &[
+                    5600, 5601, 5602, 5603, 5604, 5605, 5606, 5607, 5608, 5609, 5610, 5611, 5612,
+                    5613, 5614, 5615, 5616, 5617, 5618, 5619, 5620, 5621, 5622, 5623, 5624, 5625,
+                    5626, 5627, 5628, 5629, 5631, 5632, 5633, 5634, 5635, 5636, 5637, 5638, 5639,
+                    5640, 5641, 5642, 5643, 5644, 5645, 5646, 5647, 5648, 5649, 5650, 5651, 5652,
+                    5653, 5654, 5655, 5656, 5657, 5658, 5659, 5660, 5661, 5662, 5663, 5664, 5665,
+                    5666, 5667, 5668, 5669, 5670, 5671, 5672, 5673, 5674, 5675, 5676, 5677, 5678,
+                    5679, 5680, 5681, 5682, 5683, 5684, 5685, 5686, 5687, 5688, 5689, 5690, 5691,
+                    5692, 5693, 5694,
                 ],
             );
-            (v[5714],) = xh::h741(
+            xh::h741(
                 b,
                 st,
-                [
-                    v[5695], v[5694], v[5696], v[5685], v[5697], v[5698], v[5699], v[5700],
-                    v[5701], v[5687], v[5702], v[5703], v[5704], v[5705], v[5706], v[5707],
-                    v[5708], v[5709], v[5710], v[5711], v[5712], v[5714],
+                &mut v,
+                &[
+                    5695, 5694, 5696, 5685, 5697, 5698, 5699, 5700, 5701, 5687, 5702, 5703, 5704,
+                    5705, 5706, 5707, 5708, 5709, 5710, 5711, 5712, 5714,
                 ],
-                [s_bool[5599]],
+                &mut s_bool,
+                &[5599],
             );
             v[5715] = if s_bool[5599] {
                 st.fp(
@@ -16773,20 +8245,18 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[5730], v[5733], v[5736], v[5739], v[5742], v[5745], v[5748], v[5751], v[5755],
-            ) = xh::h335(
+            xh::h335(
                 b,
                 st,
-                [
-                    v[5719], v[5720], v[5685], v[5715], v[5721], v[5722], v[5723], v[5724],
-                    v[5725], v[5726], v[5727], v[5728], v[5729], v[5730], v[5675], v[5714],
-                    v[5731], v[5732], v[5733], v[5676], v[5734], v[5735], v[5736], v[5677],
-                    v[5737], v[5738], v[5739], v[5678], v[5740], v[5741], v[5742], v[5679],
-                    v[5743], v[5744], v[5745], v[5680], v[5746], v[5747], v[5748], v[5681],
-                    v[5749], v[5750], v[5751], v[5682], v[5752], v[5753], v[5754], v[5755],
+                &mut v,
+                &[
+                    5719, 5720, 5685, 5715, 5721, 5722, 5723, 5724, 5725, 5726, 5727, 5728, 5729,
+                    5730, 5675, 5714, 5731, 5732, 5733, 5676, 5734, 5735, 5736, 5677, 5737, 5738,
+                    5739, 5678, 5740, 5741, 5742, 5679, 5743, 5744, 5745, 5680, 5746, 5747, 5748,
+                    5681, 5749, 5750, 5751, 5682, 5752, 5753, 5754, 5755,
                 ],
-                [s_bool[5599]],
+                &mut s_bool,
+                &[5599],
             );
             v[5756] = b.not(v[5755]);
             v[5757] = st.get(b, regs::FTW);
@@ -16800,25 +8270,16 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 return Err(LiftError::Undefined(ENC));
             }
             v[5786] = b.konst(Width::new(1), 0);
-            (v[5868],) = xh::h1197(
+            xh::h1197(
                 b,
                 st,
-                [
-                    v[5787], v[5685], v[5786], v[5796], v[5513], v[5805], v[5379], v[5814],
-                    v[5178], v[5823], v[4857], v[5832], v[4677], v[5841], v[4500], v[5850],
-                    v[4265], v[5867], v[5868],
+                &mut v,
+                &[
+                    5787, 5685, 5786, 5796, 5513, 5805, 5379, 5814, 5178, 5823, 4857, 5832, 4677,
+                    5841, 4500, 5850, 4265, 5867, 5868,
                 ],
-                [
-                    s_bool[5598],
-                    s_bool[5426],
-                    s_bool[5225],
-                    s_bool[5091],
-                    s_bool[4724],
-                    s_bool[4590],
-                    s_bool[4346],
-                    s_bool[4105],
-                    s_bool[4088],
-                ],
+                &mut s_bool,
+                &[5598, 5426, 5225, 5091, 4724, 4590, 4346, 4105, 4088],
             );
             v[5885] = b.konst(Width::new(1), 0);
             v[5886] = if s_bool[4071] { v[5885] } else { v[5868] };
@@ -16827,25 +8288,16 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[5913] = if s_bool[3363] { v[3517] } else { v[5904] };
             v[5922] = if s_bool[2984] { v[3117] } else { v[5913] };
             v[5931] = if s_bool[2740] { v[2894] } else { v[5922] };
-            (v[6013],) = xh::h1197(
+            xh::h1197(
                 b,
                 st,
-                [
-                    v[5940], v[2693], v[5931], v[5949], v[2603], v[5958], v[2436], v[5967],
-                    v[2266], v[5976], v[2096], v[5985], v[1926], v[5994], v[1756], v[6003],
-                    v[1587], v[6012], v[6013],
+                &mut v,
+                &[
+                    5940, 2693, 5931, 5949, 2603, 5958, 2436, 5967, 2266, 5976, 2096, 5985, 1926,
+                    5994, 1756, 6003, 1587, 6012, 6013,
                 ],
-                [
-                    s_bool[2606],
-                    s_bool[2439],
-                    s_bool[2269],
-                    s_bool[2099],
-                    s_bool[1929],
-                    s_bool[1759],
-                    s_bool[1590],
-                    s_bool[1423],
-                    s_bool[1145],
-                ],
+                &mut s_bool,
+                &[2606, 2439, 2269, 2099, 1929, 1759, 1590, 1423, 1145],
             );
             v[6014] = if s_bool[1146] {
                 v[1420]
@@ -16858,14 +8310,15 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 b.konst(Width::new(1), 0u128)
             };
             v[6016] = b.or(v[6014], v[6015]);
-            (v[6037], v[6040]) = xh::h1390(
+            xh::h1390(
                 b,
                 st,
-                [
-                    v[6025], v[1047], v[6013], v[6026], v[6027], v[6016], v[6028], v[6037], v[911],
-                    v[6038], v[6039], v[6040],
+                &mut v,
+                &[
+                    6025, 1047, 6013, 6026, 6027, 6016, 6028, 6037, 911, 6038, 6039, 6040,
                 ],
-                [s_bool[960], s_bool[961], s_bool[824], s_bool[825]],
+                &mut s_bool,
+                &[960, 961, 824, 825],
             );
             v[6049] = if s_bool[687] { v[774] } else { v[6037] };
             v[6050] = if s_bool[688] {
@@ -16885,59 +8338,32 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[6064] = v[6052];
             v[6065] = b.or(v[6063], v[6064]);
             v[6082] = b.konst(Width::new(1), 0);
-            (v[6095], v[6098]) = xh::h1390(
+            xh::h1390(
                 b,
                 st,
-                [
-                    v[6083], v[6082], v[6062], v[6084], v[6085], v[6065], v[6086], v[6095], v[446],
-                    v[6096], v[6097], v[6098],
+                &mut v,
+                &[
+                    6083, 6082, 6062, 6084, 6085, 6065, 6086, 6095, 446, 6096, 6097, 6098,
                 ],
-                [s_bool[527], s_bool[528], s_bool[292], s_bool[293]],
+                &mut s_bool,
+                &[527, 528, 292, 293],
             );
             v[6107] = if s_bool[60] { v[290] } else { v[6095] };
             v[6109] = v[6098];
-            (
-                v[6172],
-                v[6173],
-                v[6174],
-                v[6175],
-                v[6176],
-                v[6177],
-                v[6178],
-                v[6179],
-                v[6180],
-                s_bool[6206],
-            ) = xh::h508(
+            xh::h508(
                 b,
                 st,
-                [
-                    s_u128[6111],
-                    s_u128[9],
-                    s_u128[6113],
-                    s_u128[6200],
-                    s_u128[6202],
+                &mut s_u128,
+                &[6111, 9, 6113, 6200, 6202],
+                &mut s_i128,
+                &[6112, 6203],
+                &mut s_bool,
+                &[
+                    6114, 6162, 6164, 6165, 6166, 6167, 6168, 6169, 6170, 6171, 6201, 6204, 6205,
+                    6206,
                 ],
-                [s_i128[6112], s_i128[6203]],
-                [
-                    s_bool[6114],
-                    s_bool[6162],
-                    s_bool[6164],
-                    s_bool[6165],
-                    s_bool[6166],
-                    s_bool[6167],
-                    s_bool[6168],
-                    s_bool[6169],
-                    s_bool[6170],
-                    s_bool[6171],
-                    s_bool[6201],
-                    s_bool[6204],
-                    s_bool[6205],
-                    s_bool[6206],
-                ],
-                [
-                    v[6172], v[6173], v[6107], v[6174], v[6175], v[6176], v[6177], v[6178],
-                    v[6179], v[6180],
-                ],
+                &mut v,
+                &[6172, 6173, 6107, 6174, 6175, 6176, 6177, 6178, 6179, 6180],
             );
             s_u128[6207] = (pc >> 0) & 0xffffffff;
             v[6208] = b.konst(Width::new(32), s_u128[6207]);
@@ -16984,15 +8410,15 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[9] = (w >> 8) & 0xff;
             s_i128[18] = st.ea_seg();
             v[19] = st.ea(b);
-            (
-                s_u128[20], s_i128[21], s_i128[22], s_u128[23], s_bool[24], s_bool[26], s_bool[27],
-                s_bool[28],
-            ) = xh::h1421(
+            xh::h1421(
                 b,
                 st,
-                [s_u128[20], s_u128[9], s_u128[23]],
-                [s_i128[21], s_i128[22]],
-                [s_bool[24], s_bool[26], s_bool[27], s_bool[28]],
+                &mut s_u128,
+                &[20, 9, 23],
+                &mut s_i128,
+                &[21, 22],
+                &mut s_bool,
+                &[24, 26, 27, 28],
             );
             s_bool[29] = if s_bool[24] { false } else { s_bool[28] };
             if s_bool[29] {
@@ -17011,590 +8437,98 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[47] = b.zext(v[46], Width::new(64));
             v[48] = st.load(b, v[47], 32, None);
             v[49] = st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[47], &[v[48]], None);
-            (
-                v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-                v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73],
-                v[74], v[75], v[76], v[77], v[78], v[79], v[81], v[82], v[83], v[84], v[85], v[86],
-                v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
-                v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
-                v[109], v[110], v[111], v[112], v[113], v[114],
-            ) = xh::h237(
+            xh::h237(
                 b,
                 st,
-                [
-                    v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60],
-                    v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71],
-                    v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[81], v[82], v[83],
-                    v[84], v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94],
-                    v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104],
-                    v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114],
+                &mut v,
+                &[
+                    50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
+                    70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+                    91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
+                    108, 109, 110, 111, 112, 113, 114,
                 ],
             );
-            (
-                v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
-                v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
-            ) = xh::h648(
+            xh::h648(
                 b,
                 st,
-                [
-                    v[115], v[87], v[114], v[116], v[88], v[113], v[117], v[118], v[119], v[120],
-                    v[121], v[122], v[123], v[124], v[125], v[63], v[126], v[89], v[127], v[90],
-                    v[128], v[91], v[129], v[92], v[130], v[93], v[131], v[94], v[132], v[95],
-                    v[133], v[134],
+                &mut v,
+                &[
+                    115, 87, 114, 116, 88, 113, 117, 118, 119, 120, 121, 122, 123, 124, 125, 63,
+                    126, 89, 127, 90, 128, 91, 129, 92, 130, 93, 131, 94, 132, 95, 133, 134,
                 ],
             );
             v[135] = b.select(v[63], v[133], v[134]);
             v[136] = b.konst(Width::new(80), 0xffffc000000000000000);
             v[137] = b.select(v[63], v[136], v[116]);
-            (
-                v[139],
-                v[141],
-                v[142],
-                v[143],
-                v[144],
-                v[145],
-                v[146],
-                v[147],
-                v[148],
-                v[149],
-                v[150],
-                v[151],
-                v[152],
-                v[153],
-                v[154],
-                v[155],
-                v[156],
-                v[157],
-                v[158],
-                v[159],
-                v[160],
-                v[161],
-                v[162],
-                v[163],
-                v[164],
-                v[165],
-                v[166],
-                v[167],
-                v[168],
-                v[169],
-                v[170],
-                v[171],
-                v[172],
-                v[173],
-                v[174],
-                v[175],
-                v[176],
-                v[177],
-                v[178],
-                v[179],
-                v[180],
-                v[184],
-                v[186],
-                v[187],
-                v[188],
-                v[189],
-                v[190],
-                v[191],
-                v[192],
-                v[193],
-                v[194],
-                v[195],
-                v[196],
-                v[197],
-                v[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[207],
-                v[208],
-                v[209],
-                v[210],
-                v[211],
-                v[212],
-                v[213],
-                v[214],
-                v[215],
-                v[216],
-                v[217],
-                v[218],
-                v[219],
-                v[220],
-                v[221],
-                v[222],
-                v[223],
-                v[224],
-                v[225],
-                s_bool[226],
-                s_bool[227],
-                s_bool[228],
-                v[230],
-                v[231],
-                v[232],
-                v[233],
-                v[234],
-                v[235],
-                v[236],
-                v[237],
-                v[238],
-                v[239],
-                v[240],
-                v[241],
-                v[242],
-                v[243],
-                v[244],
-                v[245],
-                v[246],
-                v[247],
-                v[248],
-                v[249],
-                v[250],
-                v[251],
-                v[252],
-                v[253],
-                v[254],
-                v[255],
-                v[256],
-                v[257],
-                v[258],
-                v[259],
-                v[260],
-                v[261],
-                v[262],
-                v[263],
-                v[264],
-                v[265],
-                v[266],
-                v[267],
-                v[268],
-                v[269],
-                v[270],
-                v[271],
-                v[272],
-                v[273],
-                v[274],
-                v[275],
-                v[276],
-                v[277],
-                v[278],
-                v[279],
-                v[280],
-                v[281],
-                v[282],
-                v[283],
-                v[284],
-                v[285],
-                v[286],
-                v[287],
-                v[288],
-                v[289],
-                v[290],
-                v[291],
-                v[292],
-                v[293],
-                v[294],
-                v[295],
-                v[296],
-                v[297],
-                v[298],
-                v[299],
-                v[300],
-                v[301],
-                v[302],
-                v[303],
-                v[304],
-                v[305],
-                v[306],
-                v[307],
-                v[308],
-                v[309],
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[316],
-                v[317],
-                v[318],
-                v[319],
-                v[320],
-                v[321],
-                v[326],
-                v[327],
-                v[328],
-                v[329],
-                v[330],
-                v[331],
-                v[332],
-                v[333],
-                v[334],
-                v[335],
-                v[336],
-                v[337],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                v[346],
-                v[347],
-                v[348],
-                v[349],
-                v[350],
-                v[351],
-                v[352],
-                v[353],
-                v[354],
-                v[355],
-                v[356],
-                v[357],
-                v[358],
-                v[359],
-                v[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[391],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[442],
-                v[443],
-                v[444],
-                v[445],
-                v[446],
-                v[447],
-                v[448],
-                v[449],
-                v[450],
-                v[451],
-                v[452],
-                v[453],
-                v[454],
-                v[455],
-                v[456],
-                v[457],
-                v[458],
-                v[459],
-                v[460],
-                v[465],
-                v[467],
-                v[468],
-                v[469],
-                v[470],
-                v[471],
-                v[472],
-                v[473],
-                v[474],
-                v[475],
-                v[476],
-                v[477],
-                v[478],
-                v[479],
-                v[480],
-                v[481],
-                v[482],
-                v[483],
-                v[484],
-                v[485],
-                v[486],
-                v[487],
-                v[488],
-                v[489],
-                v[490],
-                v[491],
-                v[492],
-                v[493],
-                v[494],
-                v[495],
-                v[496],
-                v[497],
-                v[498],
-                v[499],
-                v[500],
-                v[501],
-                v[502],
-                v[503],
-                v[504],
-                v[505],
-                v[506],
-                v[511],
-                v[513],
-                v[514],
-                v[515],
-                v[516],
-                v[517],
-                v[518],
-                v[519],
-                v[520],
-                v[521],
-                v[522],
-                v[523],
-                v[524],
-                v[525],
-                v[526],
-                v[527],
-                v[528],
-                v[529],
-                v[530],
-                v[531],
-                v[532],
-                v[533],
-                v[534],
-                v[535],
-                v[536],
-                v[537],
-                v[538],
-                v[539],
-                v[540],
-                v[541],
-                v[542],
-                v[543],
-                v[544],
-                v[545],
-                v[546],
-                v[547],
-                v[548],
-                v[549],
-                v[550],
-                v[551],
-                v[552],
-                v[557],
-                v[559],
-                v[560],
-                v[561],
-                v[562],
-                v[563],
-                v[564],
-                v[565],
-                v[566],
-                v[567],
-                v[568],
-                v[569],
-                v[570],
-                v[571],
-                v[572],
-                v[573],
-                v[574],
-                v[575],
-                v[576],
-                v[577],
-                v[578],
-                v[579],
-                v[580],
-                v[581],
-                v[582],
-                v[583],
-                v[584],
-                v[585],
-                v[586],
-                v[587],
-                v[588],
-                v[589],
-                v[590],
-                v[591],
-                v[592],
-                v[593],
-                v[594],
-                v[595],
-                v[596],
-                v[597],
-                v[598],
-                s_bool[599],
-                s_bool[600],
-                s_bool[602],
-                v[603],
-                v[605],
-                v[606],
-                v[607],
-                v[608],
-                v[609],
-                v[610],
-                v[611],
-                v[612],
-                v[613],
-                v[614],
-                v[615],
-                v[616],
-                v[617],
-                v[618],
-                v[619],
-                v[620],
-                v[621],
-                v[622],
-                v[623],
-                v[624],
-                v[625],
-                v[626],
-                v[627],
-            ) = xh::h11(
+            xh::h11(
                 b,
                 st,
-                [
-                    s_bool[138],
-                    s_bool[181],
-                    s_bool[182],
-                    s_bool[183],
-                    s_bool[226],
-                    s_bool[227],
-                    s_bool[228],
-                    s_bool[229],
-                    s_bool[322],
-                    s_bool[323],
-                    s_bool[324],
-                    s_bool[325],
-                    s_bool[461],
-                    s_bool[462],
-                    s_bool[463],
-                    s_bool[464],
-                    s_bool[507],
-                    s_bool[508],
-                    s_bool[509],
-                    s_bool[510],
-                    s_bool[553],
-                    s_bool[554],
-                    s_bool[555],
-                    s_bool[556],
-                    s_bool[599],
-                    s_bool[600],
-                    s_bool[601],
-                    s_bool[602],
+                &mut s_bool,
+                &[
+                    138, 181, 182, 183, 226, 227, 228, 229, 322, 323, 324, 325, 461, 462, 463, 464,
+                    507, 508, 509, 510, 553, 554, 555, 556, 599, 600, 601, 602,
                 ],
-                [s_i128[41]],
-                [
-                    v[139], v[137], v[49], v[141], v[142], v[135], v[143], v[144], v[145], v[146],
-                    v[147], v[148], v[149], v[150], v[151], v[152], v[125], v[153], v[154], v[155],
-                    v[126], v[156], v[157], v[158], v[127], v[159], v[160], v[161], v[128], v[162],
-                    v[163], v[164], v[129], v[165], v[166], v[167], v[130], v[168], v[169], v[170],
-                    v[131], v[171], v[172], v[173], v[132], v[174], v[175], v[176], v[177], v[178],
-                    v[179], v[180], v[184], v[186], v[187], v[188], v[189], v[190], v[191], v[192],
-                    v[193], v[194], v[195], v[196], v[197], v[198], v[199], v[200], v[201], v[202],
-                    v[203], v[204], v[205], v[206], v[207], v[208], v[209], v[210], v[211], v[212],
-                    v[213], v[214], v[215], v[216], v[217], v[218], v[219], v[220], v[221], v[222],
-                    v[223], v[224], v[225], v[230], v[231], v[232], v[233], v[234], v[235], v[236],
-                    v[237], v[238], v[239], v[240], v[241], v[242], v[243], v[244], v[245], v[246],
-                    v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254], v[255], v[256],
-                    v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264], v[265], v[266],
-                    v[267], v[268], v[269], v[270], v[271], v[272], v[273], v[274], v[275], v[276],
-                    v[277], v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285], v[286],
-                    v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295], v[296],
-                    v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304], v[305], v[306],
-                    v[307], v[308], v[309], v[310], v[311], v[312], v[313], v[316], v[317], v[318],
-                    v[319], v[320], v[321], v[326], v[327], v[328], v[329], v[330], v[331], v[332],
-                    v[333], v[334], v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342],
-                    v[343], v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352],
-                    v[353], v[354], v[355], v[356], v[357], v[358], v[359], v[360], v[361], v[362],
-                    v[363], v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372],
-                    v[373], v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382],
-                    v[383], v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[391], v[392],
-                    v[393], v[394], v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402],
-                    v[403], v[404], v[405], v[406], v[407], v[408], v[409], v[412], v[413], v[414],
-                    v[415], v[416], v[417], v[418], v[419], v[420], v[442], v[443], v[444], v[445],
-                    v[446], v[447], v[448], v[449], v[450], v[451], v[452], v[453], v[454], v[455],
-                    v[456], v[457], v[458], v[459], v[460], v[465], v[467], v[468], v[469], v[470],
-                    v[471], v[472], v[473], v[474], v[475], v[476], v[477], v[478], v[479], v[480],
-                    v[481], v[482], v[483], v[484], v[485], v[486], v[487], v[488], v[489], v[490],
-                    v[491], v[492], v[493], v[494], v[495], v[496], v[497], v[498], v[499], v[500],
-                    v[501], v[502], v[503], v[504], v[505], v[506], v[511], v[513], v[514], v[515],
-                    v[516], v[517], v[518], v[519], v[520], v[521], v[522], v[523], v[524], v[525],
-                    v[526], v[527], v[528], v[529], v[530], v[531], v[532], v[533], v[534], v[535],
-                    v[536], v[537], v[538], v[539], v[540], v[541], v[542], v[543], v[544], v[545],
-                    v[546], v[547], v[548], v[549], v[550], v[551], v[552], v[557], v[559], v[560],
-                    v[561], v[562], v[563], v[564], v[565], v[566], v[567], v[568], v[569], v[570],
-                    v[571], v[572], v[573], v[574], v[575], v[576], v[577], v[578], v[579], v[580],
-                    v[581], v[582], v[583], v[584], v[585], v[586], v[587], v[588], v[589], v[590],
-                    v[591], v[592], v[593], v[594], v[595], v[596], v[597], v[598], v[603], v[605],
-                    v[606], v[607], v[608], v[609], v[610], v[611], v[612], v[613], v[614], v[615],
-                    v[616], v[617], v[618], v[619], v[620], v[621], v[622], v[623], v[624], v[625],
-                    v[626], v[627],
+                &mut s_i128,
+                &[41],
+                &mut v,
+                &[
+                    139, 137, 49, 141, 142, 135, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152,
+                    125, 153, 154, 155, 126, 156, 157, 158, 127, 159, 160, 161, 128, 162, 163, 164,
+                    129, 165, 166, 167, 130, 168, 169, 170, 131, 171, 172, 173, 132, 174, 175, 176,
+                    177, 178, 179, 180, 184, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196,
+                    197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+                    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 230, 231, 232,
+                    233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248,
+                    249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264,
+                    265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280,
+                    281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296,
+                    297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312,
+                    313, 316, 317, 318, 319, 320, 321, 326, 327, 328, 329, 330, 331, 332, 333, 334,
+                    335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350,
+                    351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366,
+                    367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382,
+                    383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398,
+                    399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 412, 413, 414, 415, 416,
+                    417, 418, 419, 420, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453,
+                    454, 455, 456, 457, 458, 459, 460, 465, 467, 468, 469, 470, 471, 472, 473, 474,
+                    475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490,
+                    491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506,
+                    511, 513, 514, 515, 516, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 527,
+                    528, 529, 530, 531, 532, 533, 534, 535, 536, 537, 538, 539, 540, 541, 542, 543,
+                    544, 545, 546, 547, 548, 549, 550, 551, 552, 557, 559, 560, 561, 562, 563, 564,
+                    565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575, 576, 577, 578, 579, 580,
+                    581, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592, 593, 594, 595, 596,
+                    597, 598, 603, 605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617,
+                    618, 619, 620, 621, 622, 623, 624, 625, 626, 627,
                 ],
             );
-            (
-                v[628], v[629], v[630], v[631], v[632], v[633], v[634], v[635], v[636], v[637],
-                v[638], v[639], v[640], v[641], v[642], v[643],
-            ) = xh::h666(
+            xh::h666(
                 b,
                 st,
-                [
-                    v[628], v[627], v[606], v[129], v[629], v[630], v[613], v[631], v[130], v[632],
-                    v[633], v[634], v[131], v[635], v[636], v[637], v[132], v[638], v[639], v[640],
-                    v[641], v[642], v[643],
+                &mut v,
+                &[
+                    628, 627, 606, 129, 629, 630, 613, 631, 130, 632, 633, 634, 131, 635, 636, 637,
+                    132, 638, 639, 640, 641, 642, 643,
                 ],
-                [s_bool[602]],
+                &mut s_bool,
+                &[602],
             );
             v[644] = b.bin(BinOp::And, v[643], v[642]);
             if s_bool[602] {
                 st.set(b, regs::FTW, v[644], None);
             }
-            (
-                v[735], v[736], v[737], v[738], v[739], v[740], v[741], v[742], v[743], v[750],
-            ) = xh::h742(
+            xh::h742(
                 b,
                 st,
                 pc,
-                [s_u128[710], s_u128[9], s_u128[712], s_u128[749]],
-                [s_i128[711]],
-                [s_bool[713], s_bool[732], s_bool[733], s_bool[734]],
-                [
-                    v[735], v[736], v[135], v[737], v[738], v[739], v[740], v[741], v[742], v[743],
-                    v[750],
-                ],
+                &mut s_u128,
+                &[710, 9, 712, 749],
+                &mut s_i128,
+                &[711],
+                &mut s_bool,
+                &[713, 732, 733, 734],
+                &mut v,
+                &[735, 736, 135, 737, 738, 739, 740, 741, 742, 743, 750],
             );
             v[751] = st.get(b, regs::seg(0));
             v[752] = st.get(b, regs::seg(1));
@@ -17604,22 +8538,19 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[756] = st.get(b, regs::seg(5));
             st.set(b, regs::FCS, v[752], None);
             s_u128[757] = (0x2u128 << 8) | s_u128[9];
-            (v[758], v[759], v[761], v[763], v[765], v[767], v[769]) = xh::h876(
+            xh::h876(
                 b,
                 st,
-                [
-                    v[758], v[759], v[19], v[761], v[755], v[756], v[763], v[754], v[765], v[753],
-                    v[767], v[752], v[769], v[751],
+                &mut v,
+                &[
+                    758, 759, 19, 761, 755, 756, 763, 754, 765, 753, 767, 752, 769, 751,
                 ],
-                [s_u128[757]],
-                [
-                    s_bool[760],
-                    s_bool[762],
-                    s_bool[764],
-                    s_bool[766],
-                    s_bool[768],
-                ],
-                [s_i128[18]],
+                &mut s_u128,
+                &[757],
+                &mut s_bool,
+                &[760, 762, 764, 766, 768],
+                &mut s_i128,
+                &[18],
             );
             st.set(b, regs::FDS, v[769], None);
             v[770] = b.konst(Width::new(1), 0x0);
@@ -17633,101 +8564,96 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             st.used(1);
             s_u128[9] = (w >> 8) & 0xff;
-            (
-                s_u128[20], s_i128[21], s_i128[22], s_u128[23], s_bool[24], s_bool[26], s_bool[27],
-                s_bool[28],
-            ) = xh::h1421(
+            xh::h1421(
                 b,
                 st,
-                [s_u128[20], s_u128[9], s_u128[23]],
-                [s_i128[21], s_i128[22]],
-                [s_bool[24], s_bool[26], s_bool[27], s_bool[28]],
+                &mut s_u128,
+                &[20, 9, 23],
+                &mut s_i128,
+                &[21, 22],
+                &mut s_bool,
+                &[24, 26, 27, 28],
             );
             s_bool[29] = if s_bool[24] { false } else { s_bool[28] };
             if s_bool[29] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_i128[41], s_i128[43], s_bool[44]) = xh::h1191(
+            xh::h1191(
                 b,
                 st,
-                [v[35], v[36], v[37], v[38]],
-                [s_u128[40], s_u128[9], s_u128[42]],
-                [s_i128[41], s_i128[43]],
-                [s_bool[44]],
+                &mut v,
+                &[35, 36, 37, 38],
+                &mut s_u128,
+                &[40, 9, 42],
+                &mut s_i128,
+                &[41, 43],
+                &mut s_bool,
+                &[44],
             );
             v[45] = st.get(b, regs::CF);
-            (
-                v[162], v[163], v[164], v[165], v[166], v[168], v[173], v[178], v[185], v[194],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[46], v[47], v[48], v[49], v[50], v[51], v[52], v[53], v[54], v[55], v[56],
-                    v[57], v[58], v[59], v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67],
-                    v[68], v[69], v[70], v[71], v[72], v[73], v[74], v[75], v[77], v[78], v[79],
-                    v[80], v[81], v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[90],
-                    v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101],
-                    v[102], v[103], v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111],
-                    v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124],
-                    v[125], v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134],
-                    v[135], v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144],
-                    v[145], v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154],
-                    v[155], v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164],
-                    v[165], v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[45], v[173],
-                    v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
-                    v[187], v[188], v[189], v[190], v[191], v[192], v[193], v[194],
+                &mut v,
+                &[
+                    46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65,
+                    66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86,
+                    87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
+                    105, 106, 107, 108, 109, 110, 111, 115, 116, 117, 118, 119, 120, 121, 122, 123,
+                    124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139,
+                    140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+                    156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171,
+                    172, 45, 173, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189,
+                    190, 191, 192, 193, 194,
                 ],
-                [s_bool[44]],
-                [s_i128[43]],
+                &mut s_bool,
+                &[44],
+                &mut s_i128,
+                &[43],
             );
-            (s_bool[226],) = xh::h511(
+            xh::h511(
                 b,
                 st,
-                [s_bool[44], s_bool[226]],
-                [
-                    v[194], v[173], v[195], v[196], v[185], v[197], v[178], v[162], v[198], v[199],
-                    v[200], v[163], v[201], v[202], v[203], v[164], v[204], v[205], v[206], v[165],
-                    v[207], v[208], v[209], v[166], v[210], v[211], v[212], v[213], v[214], v[215],
-                    v[216],
+                &mut s_bool,
+                &[44, 226],
+                &mut v,
+                &[
+                    194, 173, 195, 196, 185, 197, 178, 162, 198, 199, 200, 163, 201, 202, 203, 164,
+                    204, 205, 206, 165, 207, 208, 209, 166, 210, 211, 212, 213, 214, 215, 216,
                 ],
             );
             s_bool[227] = s_i128[41] == (1i128);
             s_bool[228] = s_bool[226] && s_bool[227];
             v[229] = st.get(b, regs::ZF);
-            (
-                v[346], v[347], v[348], v[349], v[350], v[352], v[357], v[362], v[369], v[378],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[230], v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239],
-                    v[240], v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249],
-                    v[250], v[251], v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259],
-                    v[261], v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270],
-                    v[271], v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279], v[280],
-                    v[281], v[282], v[283], v[284], v[285], v[286], v[287], v[288], v[289], v[290],
-                    v[291], v[292], v[293], v[294], v[295], v[299], v[300], v[301], v[302], v[303],
-                    v[304], v[305], v[306], v[307], v[308], v[309], v[310], v[311], v[312], v[313],
-                    v[314], v[315], v[316], v[317], v[318], v[319], v[320], v[321], v[322], v[323],
-                    v[324], v[325], v[326], v[327], v[328], v[329], v[330], v[331], v[332], v[333],
-                    v[334], v[335], v[336], v[337], v[338], v[339], v[340], v[341], v[342], v[343],
-                    v[344], v[345], v[346], v[347], v[348], v[349], v[350], v[351], v[352], v[353],
-                    v[354], v[355], v[356], v[229], v[357], v[361], v[362], v[363], v[364], v[365],
-                    v[366], v[367], v[368], v[369], v[370], v[371], v[372], v[373], v[374], v[375],
-                    v[376], v[377], v[378],
+                &mut v,
+                &[
+                    230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245,
+                    246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 261, 262,
+                    263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278,
+                    279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294,
+                    295, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313,
+                    314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329,
+                    330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345,
+                    346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 229, 357, 361, 362, 363,
+                    364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378,
                 ],
-                [s_bool[228]],
-                [s_i128[43]],
+                &mut s_bool,
+                &[228],
+                &mut s_i128,
+                &[43],
             );
-            (s_bool[410],) = xh::h452(
+            xh::h452(
                 b,
                 st,
-                [s_bool[228], s_bool[410], s_bool[227]],
-                [
-                    v[378], v[357], v[379], v[380], v[369], v[381], v[362], v[346], v[382], v[383],
-                    v[384], v[347], v[385], v[386], v[387], v[348], v[388], v[389], v[390], v[349],
-                    v[391], v[392], v[393], v[350], v[394], v[395], v[396], v[397], v[398], v[399],
-                    v[400],
+                &mut s_bool,
+                &[228, 410, 227],
+                &mut v,
+                &[
+                    378, 357, 379, 380, 369, 381, 362, 346, 382, 383, 384, 347, 385, 386, 387, 348,
+                    388, 389, 390, 349, 391, 392, 393, 350, 394, 395, 396, 397, 398, 399, 400,
                 ],
             );
             s_bool[411] = s_bool[226] && s_bool[410];
@@ -17736,80 +8662,70 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[414] = st.get(b, regs::CF);
             v[415] = st.get(b, regs::ZF);
             v[416] = b.or(v[414], v[415]);
-            (
-                v[533], v[534], v[535], v[536], v[537], v[539], v[544], v[549], v[556], v[565],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[417], v[418], v[419], v[420], v[421], v[422], v[423], v[424], v[425], v[426],
-                    v[427], v[428], v[429], v[430], v[431], v[432], v[433], v[434], v[435], v[436],
-                    v[437], v[438], v[439], v[440], v[441], v[442], v[443], v[444], v[445], v[446],
-                    v[448], v[449], v[450], v[451], v[452], v[453], v[454], v[455], v[456], v[457],
-                    v[458], v[459], v[460], v[461], v[462], v[463], v[464], v[465], v[466], v[467],
-                    v[468], v[469], v[470], v[471], v[472], v[473], v[474], v[475], v[476], v[477],
-                    v[478], v[479], v[480], v[481], v[482], v[486], v[487], v[488], v[489], v[490],
-                    v[491], v[492], v[493], v[494], v[495], v[496], v[497], v[498], v[499], v[500],
-                    v[501], v[502], v[503], v[504], v[505], v[506], v[507], v[508], v[509], v[510],
-                    v[511], v[512], v[513], v[514], v[515], v[516], v[517], v[518], v[519], v[520],
-                    v[521], v[522], v[523], v[524], v[525], v[526], v[527], v[528], v[529], v[530],
-                    v[531], v[532], v[533], v[534], v[535], v[536], v[537], v[538], v[539], v[540],
-                    v[541], v[542], v[543], v[416], v[544], v[548], v[549], v[550], v[551], v[552],
-                    v[553], v[554], v[555], v[556], v[557], v[558], v[559], v[560], v[561], v[562],
-                    v[563], v[564], v[565],
+                &mut v,
+                &[
+                    417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432,
+                    433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 448, 449,
+                    450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465,
+                    466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481,
+                    482, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500,
+                    501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516,
+                    517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532,
+                    533, 534, 535, 536, 537, 538, 539, 540, 541, 542, 543, 416, 544, 548, 549, 550,
+                    551, 552, 553, 554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565,
                 ],
-                [s_bool[413]],
-                [s_i128[43]],
+                &mut s_bool,
+                &[413],
+                &mut s_i128,
+                &[43],
             );
-            (s_bool[597],) = xh::h452(
+            xh::h452(
                 b,
                 st,
-                [s_bool[413], s_bool[597], s_bool[412]],
-                [
-                    v[565], v[544], v[566], v[567], v[556], v[568], v[549], v[533], v[569], v[570],
-                    v[571], v[534], v[572], v[573], v[574], v[535], v[575], v[576], v[577], v[536],
-                    v[578], v[579], v[580], v[537], v[581], v[582], v[583], v[584], v[585], v[586],
-                    v[587],
+                &mut s_bool,
+                &[413, 597, 412],
+                &mut v,
+                &[
+                    565, 544, 566, 567, 556, 568, 549, 533, 569, 570, 571, 534, 572, 573, 574, 535,
+                    575, 576, 577, 536, 578, 579, 580, 537, 581, 582, 583, 584, 585, 586, 587,
                 ],
             );
             s_bool[598] = s_bool[411] && s_bool[597];
             s_bool[599] = s_i128[41] == (3i128);
             s_bool[600] = s_bool[598] && s_bool[599];
             v[601] = st.get(b, regs::PF);
-            (
-                v[718], v[719], v[720], v[721], v[722], v[724], v[729], v[734], v[741], v[750],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[602], v[603], v[604], v[605], v[606], v[607], v[608], v[609], v[610], v[611],
-                    v[612], v[613], v[614], v[615], v[616], v[617], v[618], v[619], v[620], v[621],
-                    v[622], v[623], v[624], v[625], v[626], v[627], v[628], v[629], v[630], v[631],
-                    v[633], v[634], v[635], v[636], v[637], v[638], v[639], v[640], v[641], v[642],
-                    v[643], v[644], v[645], v[646], v[647], v[648], v[649], v[650], v[651], v[652],
-                    v[653], v[654], v[655], v[656], v[657], v[658], v[659], v[660], v[661], v[662],
-                    v[663], v[664], v[665], v[666], v[667], v[671], v[672], v[673], v[674], v[675],
-                    v[676], v[677], v[678], v[679], v[680], v[681], v[682], v[683], v[684], v[685],
-                    v[686], v[687], v[688], v[689], v[690], v[691], v[692], v[693], v[694], v[695],
-                    v[696], v[697], v[698], v[699], v[700], v[701], v[702], v[703], v[704], v[705],
-                    v[706], v[707], v[708], v[709], v[710], v[711], v[712], v[713], v[714], v[715],
-                    v[716], v[717], v[718], v[719], v[720], v[721], v[722], v[723], v[724], v[725],
-                    v[726], v[727], v[728], v[601], v[729], v[733], v[734], v[735], v[736], v[737],
-                    v[738], v[739], v[740], v[741], v[742], v[743], v[744], v[745], v[746], v[747],
-                    v[748], v[749], v[750],
+                &mut v,
+                &[
+                    602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617,
+                    618, 619, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 633, 634,
+                    635, 636, 637, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650,
+                    651, 652, 653, 654, 655, 656, 657, 658, 659, 660, 661, 662, 663, 664, 665, 666,
+                    667, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685,
+                    686, 687, 688, 689, 690, 691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701,
+                    702, 703, 704, 705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717,
+                    718, 719, 720, 721, 722, 723, 724, 725, 726, 727, 728, 601, 729, 733, 734, 735,
+                    736, 737, 738, 739, 740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750,
                 ],
-                [s_bool[600]],
-                [s_i128[43]],
+                &mut s_bool,
+                &[600],
+                &mut s_i128,
+                &[43],
             );
-            (s_bool[782],) = xh::h452(
+            xh::h452(
                 b,
                 st,
-                [s_bool[600], s_bool[782], s_bool[599]],
-                [
-                    v[750], v[729], v[751], v[752], v[741], v[753], v[734], v[718], v[754], v[755],
-                    v[756], v[719], v[757], v[758], v[759], v[720], v[760], v[761], v[762], v[721],
-                    v[763], v[764], v[765], v[722], v[766], v[767], v[768], v[769], v[770], v[771],
-                    v[772],
+                &mut s_bool,
+                &[600, 782, 599],
+                &mut v,
+                &[
+                    750, 729, 751, 752, 741, 753, 734, 718, 754, 755, 756, 719, 757, 758, 759, 720,
+                    760, 761, 762, 721, 763, 764, 765, 722, 766, 767, 768, 769, 770, 771, 772,
                 ],
             );
             s_bool[783] = s_bool[598] && s_bool[782];
@@ -17817,38 +8733,29 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_bool[785] = s_bool[783] && s_bool[784];
             s_bool[786] = s_i128[43] == (1i128);
             s_bool[787] = s_bool[785] && s_bool[786];
-            (
-                v[863], v[864], v[865], v[866], v[867], v[868], v[869], v[870], v[873], v[875],
-                v[889], v[917], v[935],
-            ) = xh::h98(
+            xh::h98(
                 b,
                 st,
-                [
-                    v[788], v[789], v[790], v[791], v[792], v[793], v[794], v[795], v[796], v[797],
-                    v[798], v[799], v[800], v[801], v[802], v[803], v[804], v[805], v[806], v[807],
-                    v[808], v[809], v[810], v[811], v[812], v[813], v[814], v[815], v[816], v[817],
-                    v[819], v[820], v[821], v[822], v[823], v[824], v[825], v[826], v[827], v[828],
-                    v[829], v[830], v[831], v[832], v[833], v[834], v[835], v[836], v[837], v[838],
-                    v[839], v[840], v[841], v[842], v[843], v[844], v[845], v[846], v[847], v[848],
-                    v[849], v[850], v[851], v[852], v[853], v[854], v[855], v[856], v[857], v[858],
-                    v[859], v[860], v[861], v[862], v[863], v[864], v[865], v[866], v[867], v[868],
-                    v[869], v[870], v[871], v[872], v[873], v[874], v[875], v[876], v[877], v[878],
-                    v[879], v[880], v[881], v[882], v[883], v[884], v[885], v[886], v[887], v[888],
-                    v[889], v[890], v[891], v[892], v[893], v[894], v[895], v[896], v[897], v[898],
-                    v[899], v[900], v[901], v[902], v[903], v[904], v[905], v[906], v[907], v[911],
-                    v[912], v[913], v[914], v[915], v[916], v[917], v[918], v[919], v[920], v[921],
-                    v[922], v[923], v[924], v[925], v[926], v[927], v[928], v[929], v[930], v[931],
-                    v[932], v[933], v[934], v[935],
+                &mut v,
+                &[
+                    788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798, 799, 800, 801, 802, 803,
+                    804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 819, 820,
+                    821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 834, 835, 836,
+                    837, 838, 839, 840, 841, 842, 843, 844, 845, 846, 847, 848, 849, 850, 851, 852,
+                    853, 854, 855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 865, 866, 867, 868,
+                    869, 870, 871, 872, 873, 874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884,
+                    885, 886, 887, 888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 899, 900,
+                    901, 902, 903, 904, 905, 906, 907, 911, 912, 913, 914, 915, 916, 917, 918, 919,
+                    920, 921, 922, 923, 924, 925, 926, 927, 928, 929, 930, 931, 932, 933, 934, 935,
                 ],
-                [s_bool[787]],
+                &mut s_bool,
+                &[787],
             );
-            (v[938], v[940], v[941]) = xh::h1524(
+            xh::h1524(
                 b,
                 st,
-                [
-                    v[936], v[937], v[917], v[938], v[863], v[935], v[939], v[940], v[889], v[873],
-                    v[941],
-                ],
+                &mut v,
+                &[936, 937, 917, 938, 863, 935, 939, 940, 889, 873, 941],
             );
             v[942] = b.select(v[889], v[941], v[938]);
             v[943] = if s_bool[787] {
@@ -17864,45 +8771,38 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             xh::h174(
                 b,
                 st,
-                [
-                    v[944], v[943], v[945], v[946], v[947], v[948], v[949], v[950], v[951], v[952],
-                    v[953], v[954], v[955], v[956], v[957], v[958], v[959], v[960], v[961], v[962],
-                    v[963], v[964], v[965], v[966], v[967], v[968], v[969], v[970], v[971], v[972],
-                    v[973], v[974], v[975], v[976], v[977], v[978], v[979], v[980], v[981], v[982],
-                    v[983], v[984], v[985], v[986], v[987], v[988], v[989], v[990], v[991], v[992],
-                    v[993], v[994], v[995], v[996], v[997], v[998], v[999], v[1000], v[1001],
-                    v[1002], v[1003], v[1004], v[1005], v[1006], v[1007], v[1008], v[1009],
-                    v[1010], v[1011], v[1012], v[1013], v[1014], v[1015], v[1016], v[1017],
-                    v[1018], v[1019], v[1020], v[1021], v[1022], v[1023], v[1024], v[1025],
-                    v[1026], v[1029], v[1030], v[1031], v[1032], v[1033], v[1034], v[1035],
-                    v[1036], v[1037], v[1059], v[1060], v[1061], v[1062], v[1063], v[1064],
+                &mut v,
+                &[
+                    944, 943, 945, 946, 947, 948, 949, 950, 951, 952, 953, 954, 955, 956, 957, 958,
+                    959, 960, 961, 962, 963, 964, 965, 966, 967, 968, 969, 970, 971, 972, 973, 974,
+                    975, 976, 977, 978, 979, 980, 981, 982, 983, 984, 985, 986, 987, 988, 989, 990,
+                    991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004,
+                    1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017,
+                    1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1029, 1030, 1031, 1032,
+                    1033, 1034, 1035, 1036, 1037, 1059, 1060, 1061, 1062, 1063, 1064,
                 ],
-                [s_bool[787]],
+                &mut s_bool,
+                &[787],
             );
-            (v[1113],) = xh::h512(
+            xh::h512(
                 b,
                 st,
-                [
-                    v[1065], v[1066], v[1067], v[1068], v[1069], v[1070], v[1071], v[1072],
-                    v[1073], v[1074], v[1075], v[1076], v[1077], v[1078], v[1079], v[1080],
-                    v[1102], v[1103], v[1104], v[1105], v[1106], v[1107], v[1108], v[1109],
-                    v[1110], v[1111], v[1112], v[1113],
+                &mut v,
+                &[
+                    1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077,
+                    1078, 1079, 1080, 1102, 1103, 1104, 1105, 1106, 1107, 1108, 1109, 1110, 1111,
+                    1112, 1113,
                 ],
-                [s_bool[787]],
+                &mut s_bool,
+                &[787],
             );
-            (s_bool[1122],) = xh::h1198(
+            xh::h1198(
                 b,
                 st,
-                [
-                    v[1114], v[1113], v[1115], v[1116], v[1117], v[1118], v[1119], v[1120],
-                ],
-                [
-                    s_bool[787],
-                    s_bool[1121],
-                    s_bool[786],
-                    s_bool[1122],
-                    s_bool[785],
-                ],
+                &mut v,
+                &[1114, 1113, 1115, 1116, 1117, 1118, 1119, 1120],
+                &mut s_bool,
+                &[787, 1121, 786, 1122, 785],
             );
             if s_bool[1122] {
                 return Err(LiftError::Undefined(ENC));
@@ -17920,19 +8820,19 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[1178] = if s_bool[412] { v[539] } else { v[1169] };
             v[1187] = if s_bool[227] { v[352] } else { v[1178] };
             v[1196] = if s_bool[44] { v[168] } else { v[1187] };
-            (
-                v[1222], v[1223], v[1224], v[1225], v[1226], v[1227], v[1228], v[1229], v[1230],
-                v[1237],
-            ) = xh::h742(
+            xh::h742(
                 b,
                 st,
                 pc,
-                [s_u128[1197], s_u128[9], s_u128[1199], s_u128[1236]],
-                [s_i128[1198]],
-                [s_bool[1200], s_bool[1219], s_bool[1220], s_bool[1221]],
-                [
-                    v[1222], v[1223], v[1196], v[1224], v[1225], v[1226], v[1227], v[1228],
-                    v[1229], v[1230], v[1237],
+                &mut s_u128,
+                &[1197, 9, 1199, 1236],
+                &mut s_i128,
+                &[1198],
+                &mut s_bool,
+                &[1200, 1219, 1220, 1221],
+                &mut v,
+                &[
+                    1222, 1223, 1196, 1224, 1225, 1226, 1227, 1228, 1229, 1230, 1237,
                 ],
             );
             v[1239] = st.get(b, regs::seg(1));
@@ -17971,143 +8871,99 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[9] = (w >> 8) & 0xff;
             s_i128[18] = st.ea_seg();
             v[19] = st.ea(b);
-            (
-                s_u128[20], s_i128[21], s_i128[22], s_u128[23], s_bool[24], s_bool[25], s_bool[26],
-                s_bool[27], s_bool[29], s_bool[30], s_bool[31], s_bool[32], s_bool[33], s_bool[34],
-            ) = xh::h924(
+            xh::h924(
                 b,
                 st,
-                [s_u128[20], s_u128[9], s_u128[23]],
-                [s_i128[21], s_i128[22]],
-                [
-                    s_bool[24], s_bool[25], s_bool[26], s_bool[27], s_bool[29], s_bool[30],
-                    s_bool[31], s_bool[32], s_bool[33], s_bool[34],
-                ],
+                &mut s_u128,
+                &[20, 9, 23],
+                &mut s_i128,
+                &[21, 22],
+                &mut s_bool,
+                &[24, 25, 26, 27, 29, 30, 31, 32, 33, 34],
             );
             if s_bool[34] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_i128[40], s_bool[41], s_i128[42], s_bool[43], s_bool[44], s_bool[45], v[46],
-                v[47], v[48], v[49],
-            ) = xh::h1199(
+            xh::h1199(
                 b,
                 st,
-                [s_i128[40], s_i128[42]],
-                [s_u128[9]],
-                [s_bool[41], s_bool[43], s_bool[44], s_bool[45]],
-                [v[46], v[47], v[48], v[49]],
+                &mut s_i128,
+                &[40, 42],
+                &mut s_u128,
+                &[9],
+                &mut s_bool,
+                &[41, 43, 44, 45],
+                &mut v,
+                &[46, 47, 48, 49],
             );
             if s_bool[45] {
                 st.fault(b, 16u8, Some(v[49]));
             }
             s_u128[52] = (s_u128[9] >> 3) & 0x7;
             s_i128[53] = s_u128[52] as i128;
-            (s_bool[56], v[57], v[58], v[59], v[60], v[61]) = xh::h1565(
+            xh::h1565(
                 b,
                 st,
-                [s_bool[56]],
-                [s_i128[53], s_i128[18]],
-                [v[57], v[58], v[19], v[59], v[60], v[61]],
+                &mut s_bool,
+                &[56],
+                &mut s_i128,
+                &[53, 18],
+                &mut v,
+                &[57, 58, 19, 59, 60, 61],
             );
             v[62] = if s_bool[56] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[47], &[v[61]], None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73], v[74],
-                v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84], v[85], v[86],
-                v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95], v[96], v[97], v[98],
-                v[99], v[100], v[101], v[102], v[103], v[104], v[105], v[106], v[107], v[108],
-                v[109], v[110], v[111], v[112], v[113], v[114], v[115], v[116], v[117], v[118],
-                v[119], v[120], v[121], v[122], v[123], v[124], v[125], v[126], v[127], v[128],
-                v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136], v[137], v[138],
-                v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146], v[147], v[148],
-                v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156], v[157], v[158],
-                v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166], v[167], v[168],
-                v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176], v[177], v[178],
-                v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186], v[187], v[188],
-                v[189], v[190], v[191], v[192], v[193],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70], v[71], v[72], v[73],
-                    v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81], v[82], v[83], v[84],
-                    v[85], v[86], v[87], v[88], v[89], v[90], v[91], v[92], v[93], v[94], v[95],
-                    v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103], v[104], v[105],
-                    v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113], v[114], v[115],
-                    v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123], v[124], v[125],
-                    v[126], v[127], v[128], v[129], v[130], v[131], v[132], v[133], v[134], v[135],
-                    v[136], v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145],
-                    v[146], v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155],
-                    v[156], v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165],
-                    v[166], v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175],
-                    v[176], v[177], v[178], v[62], v[179], v[180], v[181], v[182], v[183], v[184],
-                    v[185], v[186], v[187], v[188], v[189], v[190], v[191], v[192], v[193],
+                &mut v,
+                &[
+                    63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82,
+                    83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
+                    102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117,
+                    118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133,
+                    134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149,
+                    150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165,
+                    166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 62, 179, 180,
+                    181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193,
                 ],
-                [s_bool[56]],
+                &mut s_bool,
+                &[56],
             );
-            (
-                v[194],
-                v[195],
-                v[196],
-                v[197],
-                v[198],
-                v[199],
-                v[200],
-                v[201],
-                v[202],
-                v[203],
-                v[204],
-                v[205],
-                v[206],
-                v[215],
-                v[216],
-                v[217],
-                s_bool[218],
-            ) = xh::h736(
+            xh::h736(
                 b,
                 st,
-                [
-                    v[194], v[195], v[161], v[196], v[62], v[174], v[154], v[197], v[198], v[199],
-                    v[175], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[215], v[216],
-                    v[217], v[77],
+                &mut v,
+                &[
+                    194, 195, 161, 196, 62, 174, 154, 197, 198, 199, 175, 200, 201, 202, 203, 204,
+                    205, 206, 215, 216, 217, 77,
                 ],
-                [s_bool[56], s_bool[218]],
+                &mut s_bool,
+                &[56, 218],
             );
             s_bool[219] = s_i128[53] == (1i128);
             s_bool[220] = s_bool[218] && s_bool[219];
-            (
-                v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229], v[230],
-                v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239], v[240],
-                v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249], v[250],
-                v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261],
-                v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271],
-                v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281],
-                v[282], v[283], v[284], v[285],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[221], v[222], v[223], v[224], v[225], v[226], v[227], v[228], v[229], v[230],
-                    v[231], v[232], v[233], v[234], v[235], v[236], v[237], v[238], v[239], v[240],
-                    v[241], v[242], v[243], v[244], v[245], v[246], v[247], v[248], v[249], v[250],
-                    v[252], v[253], v[254], v[255], v[256], v[257], v[258], v[259], v[260], v[261],
-                    v[262], v[263], v[264], v[265], v[266], v[267], v[268], v[269], v[270], v[271],
-                    v[272], v[273], v[274], v[275], v[276], v[277], v[278], v[279], v[280], v[281],
-                    v[282], v[283], v[284], v[285],
+                &mut v,
+                &[
+                    221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236,
+                    237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 252, 253,
+                    254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269,
+                    270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285,
                 ],
-                [s_bool[220]],
+                &mut s_bool,
+                &[220],
             );
-            (v[286], v[287], v[304], v[305], v[306], v[307]) = xh::h1521(
+            xh::h1521(
                 b,
                 st,
-                [
-                    v[286], v[258], v[285], v[287], v[259], v[284], v[304], v[305], v[306], v[234],
-                    v[307],
-                ],
+                &mut v,
+                &[286, 258, 285, 287, 259, 284, 304, 305, 306, 234, 307],
             );
             v[308] = b.select(v[234], v[307], v[287]);
             v[309] = if s_bool[220] {
@@ -18115,184 +8971,63 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             } else {
                 b.konst(Width::new(32), 0)
             };
-            (
-                v[310],
-                v[311],
-                v[312],
-                v[313],
-                v[314],
-                v[315],
-                v[316],
-                v[338],
-                v[339],
-                v[340],
-                v[341],
-                v[342],
-                v[343],
-                v[344],
-                v[345],
-                v[346],
-                v[347],
-                v[348],
-                v[349],
-                v[350],
-                v[351],
-                v[352],
-                v[353],
-                v[354],
-                v[355],
-                v[356],
-                s_bool[358],
-                s_bool[359],
-                s_bool[360],
-                v[361],
-                v[362],
-                v[363],
-                v[364],
-                v[365],
-                v[366],
-                v[367],
-                v[368],
-                v[369],
-                v[370],
-                v[371],
-                v[372],
-                v[373],
-                v[374],
-                v[375],
-                v[376],
-                v[377],
-                v[378],
-                v[379],
-                v[380],
-                v[381],
-                v[382],
-                v[383],
-                v[384],
-                v[385],
-                v[386],
-                v[387],
-                v[388],
-                v[389],
-                v[390],
-                v[392],
-                v[393],
-                v[394],
-                v[395],
-                v[396],
-                v[397],
-                v[398],
-                v[399],
-                v[400],
-                v[401],
-                v[402],
-                v[403],
-                v[404],
-                v[405],
-                v[406],
-                v[407],
-                v[408],
-                v[409],
-                v[410],
-                v[411],
-                v[412],
-                v[413],
-                v[414],
-                v[415],
-                v[416],
-                v[417],
-                v[418],
-                v[419],
-                v[420],
-                v[421],
-                v[422],
-                v[423],
-                v[424],
-            ) = xh::h165(
+            xh::h165(
                 b,
                 st,
-                [
-                    v[310], v[311], v[19], v[312], v[313], v[309], v[314], v[315], v[316], v[338],
-                    v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348],
-                    v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[361], v[362],
-                    v[363], v[364], v[365], v[366], v[367], v[368], v[369], v[370], v[371], v[372],
-                    v[373], v[374], v[375], v[376], v[377], v[378], v[379], v[380], v[381], v[382],
-                    v[383], v[384], v[385], v[386], v[387], v[388], v[389], v[390], v[392], v[393],
-                    v[394], v[395], v[396], v[397], v[398], v[399], v[400], v[401], v[402], v[403],
-                    v[404], v[405], v[406], v[407], v[408], v[409], v[410], v[411], v[412], v[413],
-                    v[414], v[415], v[416], v[417], v[418], v[419], v[420], v[421], v[422], v[423],
-                    v[424],
+                &mut v,
+                &[
+                    310, 311, 19, 312, 313, 309, 314, 315, 316, 338, 339, 340, 341, 342, 343, 344,
+                    345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 361, 362, 363, 364,
+                    365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380,
+                    381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 392, 393, 394, 395, 396, 397,
+                    398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413,
+                    414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424,
                 ],
-                [s_i128[18], s_i128[53]],
-                [
-                    s_bool[220],
-                    s_bool[357],
-                    s_bool[219],
-                    s_bool[358],
-                    s_bool[218],
-                    s_bool[359],
-                    s_bool[360],
-                ],
+                &mut s_i128,
+                &[18, 53],
+                &mut s_bool,
+                &[220, 357, 219, 358, 218, 359, 360],
             );
-            (
-                v[425], v[426], v[427], v[444], v[445], v[446], v[447], v[448],
-            ) = xh::h1391(
+            xh::h1391(
                 b,
                 st,
-                [
-                    v[425], v[426], v[398], v[427], v[399], v[424], v[444], v[445], v[446], v[374],
-                    v[447], v[448],
-                ],
+                &mut v,
+                &[425, 426, 398, 427, 399, 424, 444, 445, 446, 374, 447, 448],
             );
             v[449] = if s_bool[360] {
                 st.fp(b, &relift_cpu_x86_rt::lift::fp::FNS[52], &[v[448]], None)
             } else {
                 b.konst(Width::new(32), 0)
             };
-            (v[450], v[451], v[452], v[453], s_bool[455], s_bool[456]) = xh::h1372(
+            xh::h1372(
                 b,
                 st,
-                [v[450], v[451], v[19], v[452], v[453], v[449]],
-                [s_i128[18], s_i128[53]],
-                [
-                    s_bool[360],
-                    s_bool[454],
-                    s_bool[359],
-                    s_bool[455],
-                    s_bool[358],
-                    s_bool[456],
-                ],
+                &mut v,
+                &[450, 451, 19, 452, 453, 449],
+                &mut s_i128,
+                &[18, 53],
+                &mut s_bool,
+                &[360, 454, 359, 455, 358, 456],
             );
             s_bool[457] = s_bool[455] && s_bool[456];
-            (
-                v[458], v[459], v[460], v[461], v[462], v[463], v[464], v[465], v[466], v[467],
-                v[468], v[469], v[470], v[471], v[472], v[473], v[474], v[475], v[476], v[477],
-                v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485], v[486], v[487],
-                v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497], v[498],
-                v[499], v[500], v[501], v[502], v[503], v[504], v[505], v[506], v[507], v[508],
-                v[509], v[510], v[511], v[512], v[513], v[514], v[515], v[516], v[517], v[518],
-                v[519], v[520], v[521], v[522],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[458], v[459], v[460], v[461], v[462], v[463], v[464], v[465], v[466], v[467],
-                    v[468], v[469], v[470], v[471], v[472], v[473], v[474], v[475], v[476], v[477],
-                    v[478], v[479], v[480], v[481], v[482], v[483], v[484], v[485], v[486], v[487],
-                    v[489], v[490], v[491], v[492], v[493], v[494], v[495], v[496], v[497], v[498],
-                    v[499], v[500], v[501], v[502], v[503], v[504], v[505], v[506], v[507], v[508],
-                    v[509], v[510], v[511], v[512], v[513], v[514], v[515], v[516], v[517], v[518],
-                    v[519], v[520], v[521], v[522],
+                &mut v,
+                &[
+                    458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473,
+                    474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 489, 490,
+                    491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506,
+                    507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521, 522,
                 ],
-                [s_bool[457]],
+                &mut s_bool,
+                &[457],
             );
-            (v[523], v[524], v[541], v[542], v[543], v[544]) = xh::h1521(
+            xh::h1521(
                 b,
                 st,
-                [
-                    v[523], v[495], v[522], v[524], v[496], v[521], v[541], v[542], v[543], v[471],
-                    v[544],
-                ],
+                &mut v,
+                &[523, 495, 522, 524, 496, 521, 541, 542, 543, 471, 544],
             );
             v[545] = b.select(v[471], v[544], v[524]);
             v[546] = if s_bool[457] {
@@ -18300,44 +9035,18 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             } else {
                 b.konst(Width::new(32), 0)
             };
-            (
-                v[547],
-                v[548],
-                v[549],
-                v[550],
-                v[551],
-                v[552],
-                v[553],
-                v[575],
-                v[576],
-                v[577],
-                v[578],
-                v[579],
-                v[580],
-                v[581],
-                v[582],
-                v[583],
-                v[584],
-                v[585],
-                v[586],
-                v[587],
-                v[588],
-                v[589],
-                v[590],
-                v[591],
-                v[592],
-                v[593],
-                s_bool[594],
-            ) = xh::h456(
+            xh::h456(
                 b,
                 st,
-                [
-                    v[547], v[548], v[19], v[549], v[550], v[546], v[551], v[552], v[553], v[575],
-                    v[576], v[577], v[578], v[579], v[580], v[581], v[582], v[583], v[584], v[585],
-                    v[586], v[587], v[588], v[589], v[590], v[591], v[592], v[593],
+                &mut v,
+                &[
+                    547, 548, 19, 549, 550, 546, 551, 552, 553, 575, 576, 577, 578, 579, 580, 581,
+                    582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592, 593,
                 ],
-                [s_i128[18]],
-                [s_bool[457], s_bool[594], s_bool[456]],
+                &mut s_i128,
+                &[18],
+                &mut s_bool,
+                &[457, 594, 456],
             );
             s_bool[595] = s_bool[455] && s_bool[594];
             s_bool[596] = s_i128[53] == (4i128);
@@ -18345,93 +9054,49 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[597] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_bool[599],
-                s_bool[600],
-                s_bool[601],
-                v[602],
-                v[603],
-                v[604],
-                v[605],
-            ) = xh::h1417(
+            xh::h1417(
                 b,
                 st,
-                [
-                    s_bool[598],
-                    s_bool[596],
-                    s_bool[599],
-                    s_bool[595],
-                    s_bool[600],
-                    s_bool[601],
-                ],
-                [s_i128[53], s_i128[18]],
-                [v[602], v[603], v[19], v[604], v[605]],
+                &mut s_bool,
+                &[598, 596, 599, 595, 600, 601],
+                &mut s_i128,
+                &[53, 18],
+                &mut v,
+                &[602, 603, 19, 604, 605],
             );
             v[606] = if s_bool[601] {
                 st.load(b, v[605], 80, None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            (
-                v[607], v[608], v[609], v[610], v[611], v[612], v[613], v[614], v[615], v[616],
-                v[617], v[618], v[619], v[620], v[621], v[622], v[623], v[624], v[625], v[626],
-                v[627], v[628], v[629], v[630], v[631], v[632], v[633], v[634], v[635], v[636],
-                v[637], v[638], v[639], v[640], v[641], v[642], v[643], v[644], v[645], v[646],
-                v[647], v[648], v[649], v[650], v[651], v[652], v[653], v[654], v[655], v[656],
-                v[657], v[658], v[659], v[660], v[661], v[662], v[663], v[664], v[665], v[666],
-                v[667], v[668], v[669], v[670], v[671], v[672], v[673], v[674], v[675], v[676],
-                v[677], v[678], v[679], v[680], v[681], v[682], v[683], v[684], v[685], v[686],
-                v[687], v[688], v[689], v[690], v[691], v[692], v[693], v[694], v[695], v[696],
-                v[697], v[698], v[699], v[700], v[701], v[702], v[703], v[704], v[705], v[706],
-                v[707], v[708], v[709], v[710], v[711], v[712], v[713], v[714], v[715], v[716],
-                v[717], v[718], v[719], v[720], v[721], v[722], v[723], v[724], v[725], v[726],
-                v[727], v[728], v[729], v[730], v[731], v[732], v[733], v[734], v[735], v[736],
-                v[737],
-            ) = xh::h95(
+            xh::h95(
                 b,
                 st,
-                [
-                    v[607], v[608], v[609], v[610], v[611], v[612], v[613], v[614], v[615], v[616],
-                    v[617], v[618], v[619], v[620], v[621], v[622], v[623], v[624], v[625], v[626],
-                    v[627], v[628], v[629], v[630], v[631], v[632], v[633], v[634], v[635], v[636],
-                    v[637], v[638], v[639], v[640], v[641], v[642], v[643], v[644], v[645], v[646],
-                    v[647], v[648], v[649], v[650], v[651], v[652], v[653], v[654], v[655], v[656],
-                    v[657], v[658], v[659], v[660], v[661], v[662], v[663], v[664], v[665], v[666],
-                    v[667], v[668], v[669], v[670], v[671], v[672], v[673], v[674], v[675], v[676],
-                    v[677], v[678], v[679], v[680], v[681], v[682], v[683], v[684], v[685], v[686],
-                    v[687], v[688], v[689], v[690], v[691], v[692], v[693], v[694], v[695], v[696],
-                    v[697], v[698], v[699], v[700], v[701], v[702], v[703], v[704], v[705], v[706],
-                    v[707], v[708], v[709], v[710], v[711], v[712], v[713], v[714], v[715], v[716],
-                    v[717], v[718], v[719], v[720], v[721], v[722], v[606], v[723], v[724], v[725],
-                    v[726], v[727], v[728], v[729], v[730], v[731], v[732], v[733], v[734], v[735],
-                    v[736], v[737],
+                &mut v,
+                &[
+                    607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622,
+                    623, 624, 625, 626, 627, 628, 629, 630, 631, 632, 633, 634, 635, 636, 637, 638,
+                    639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654,
+                    655, 656, 657, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670,
+                    671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686,
+                    687, 688, 689, 690, 691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702,
+                    703, 704, 705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718,
+                    719, 720, 721, 722, 606, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733,
+                    734, 735, 736, 737,
                 ],
-                [s_bool[601]],
+                &mut s_bool,
+                &[601],
             );
-            (
-                v[738],
-                v[739],
-                v[740],
-                v[741],
-                v[742],
-                v[743],
-                v[744],
-                v[745],
-                v[746],
-                v[747],
-                v[759],
-                v[760],
-                v[761],
-                s_bool[762],
-            ) = xh::h660(
+            xh::h660(
                 b,
                 st,
-                [
-                    v[738], v[739], v[705], v[740], v[606], v[718], v[698], v[741], v[742], v[743],
-                    v[719], v[744], v[745], v[746], v[747], v[748], v[749], v[750], v[759], v[760],
-                    v[761], v[621],
+                &mut v,
+                &[
+                    738, 739, 705, 740, 606, 718, 698, 741, 742, 743, 719, 744, 745, 746, 747, 748,
+                    749, 750, 759, 760, 761, 621,
                 ],
-                [s_bool[601], s_bool[762], s_bool[600]],
+                &mut s_bool,
+                &[601, 762, 600],
             );
             s_bool[763] = s_bool[599] && s_bool[762];
             s_bool[764] = s_i128[53] == (6i128);
@@ -18443,35 +9108,24 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_bool[767] = s_bool[763] && s_bool[766];
             s_bool[768] = s_i128[53] == (7i128);
             s_bool[769] = s_bool[767] && s_bool[768];
-            (
-                v[770], v[771], v[772], v[773], v[774], v[775], v[776], v[777], v[778], v[779],
-                v[780], v[781], v[782], v[783], v[784], v[785], v[786], v[787], v[788], v[789],
-                v[790], v[791], v[792], v[793], v[794], v[795], v[796], v[797], v[798], v[799],
-                v[801], v[802], v[803], v[804], v[805], v[806], v[807], v[808], v[809], v[810],
-                v[811], v[812], v[813], v[814], v[815], v[816], v[817], v[818], v[819], v[820],
-                v[821], v[822], v[823], v[824], v[825], v[826], v[827], v[828], v[829], v[830],
-                v[831], v[832], v[833], v[834],
-            ) = xh::h218(
+            xh::h218(
                 b,
                 st,
-                [
-                    v[770], v[771], v[772], v[773], v[774], v[775], v[776], v[777], v[778], v[779],
-                    v[780], v[781], v[782], v[783], v[784], v[785], v[786], v[787], v[788], v[789],
-                    v[790], v[791], v[792], v[793], v[794], v[795], v[796], v[797], v[798], v[799],
-                    v[801], v[802], v[803], v[804], v[805], v[806], v[807], v[808], v[809], v[810],
-                    v[811], v[812], v[813], v[814], v[815], v[816], v[817], v[818], v[819], v[820],
-                    v[821], v[822], v[823], v[824], v[825], v[826], v[827], v[828], v[829], v[830],
-                    v[831], v[832], v[833], v[834],
+                &mut v,
+                &[
+                    770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781, 782, 783, 784, 785,
+                    786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798, 799, 801, 802,
+                    803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818,
+                    819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 834,
                 ],
-                [s_bool[769]],
+                &mut s_bool,
+                &[769],
             );
-            (v[835], v[836], v[853], v[854], v[855], v[856]) = xh::h1521(
+            xh::h1521(
                 b,
                 st,
-                [
-                    v[835], v[807], v[834], v[836], v[808], v[833], v[853], v[854], v[855], v[783],
-                    v[856],
-                ],
+                &mut v,
+                &[835, 807, 834, 836, 808, 833, 853, 854, 855, 783, 856],
             );
             v[857] = b.select(v[783], v[856], v[836]);
             v[858] = st.seg_base(b, (s_i128[18]) as u32);
@@ -18481,17 +9135,16 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[769] {
                 st.store(b, v[861], v[857], None);
             }
-            (
-                v[862], v[863], v[864], v[886], v[887], v[888], v[889], v[890], v[891], v[892],
-                v[893], v[894], v[895], v[896], v[897], v[898], v[899], v[900], v[901],
-            ) = xh::h667(
+            xh::h667(
                 b,
                 st,
-                [
-                    v[862], v[863], v[864], v[886], v[887], v[888], v[889], v[890], v[891], v[892],
-                    v[893], v[894], v[895], v[896], v[897], v[898], v[899], v[900], v[901],
+                &mut v,
+                &[
+                    862, 863, 864, 886, 887, 888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898,
+                    899, 900, 901,
                 ],
-                [s_bool[769]],
+                &mut s_bool,
+                &[769],
             );
             v[902] = b.concat(v[901], v[899]);
             v[903] = b.extract(v[900], 0, Width::new(11));
@@ -18500,85 +9153,50 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 st.set(b, regs::FSW, v[904], None);
             }
             v[923] = b.konst(Width::new(1), 0);
-            (
-                v[924],
-                v[934],
-                v[952],
-                v[953],
-                v[973],
-                v[983],
-                v[993],
-                v[1015],
-                v[1016],
-                v[1017],
-                v[1018],
-                v[1019],
-                v[1020],
-                v[1021],
-                v[1022],
-                v[1023],
-                s_bool[1032],
-                s_bool[1033],
-            ) = xh::h513(
+            xh::h513(
                 b,
                 st,
-                [
-                    v[924], v[923], v[855], v[934], v[761], v[952], v[953], v[963], v[543], v[973],
-                    v[446], v[983], v[306], v[993], v[217], v[1015], v[1016], v[1017], v[1018],
-                    v[1019], v[1020], v[1021], v[1022], v[1023],
+                &mut v,
+                &[
+                    924, 923, 855, 934, 761, 952, 953, 963, 543, 973, 446, 983, 306, 993, 217,
+                    1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023,
                 ],
-                [
-                    s_bool[764],
-                    s_bool[600],
-                    s_bool[596],
-                    s_bool[456],
-                    s_bool[359],
-                    s_bool[219],
-                    s_bool[56],
-                    s_bool[998],
-                    s_bool[1012],
-                    s_bool[1013],
-                    s_bool[1014],
-                    s_bool[1030],
-                    s_bool[1032],
-                    s_bool[1033],
+                &mut s_bool,
+                &[
+                    764, 600, 596, 456, 359, 219, 56, 998, 1012, 1013, 1014, 1030, 1032, 1033,
                 ],
-                [s_u128[995], s_u128[9], s_u128[997]],
-                [s_i128[996], s_i128[1029], s_i128[1031]],
+                &mut s_u128,
+                &[995, 9, 997],
+                &mut s_i128,
+                &[996, 1029, 1031],
             );
             s_bool[1034] = !s_bool[1033];
-            (
-                v[1036], v[1037], v[1038], v[1039], v[1040], v[1041], v[1042],
-            ) = xh::h1139(
+            xh::h1139(
                 b,
                 st,
                 pc,
-                [s_u128[1035]],
-                [
-                    v[1036], v[1037], v[1038], v[1039], v[1040], v[1041], v[1042],
-                ],
-                [s_bool[1034]],
+                &mut s_u128,
+                &[1035],
+                &mut v,
+                &[1036, 1037, 1038, 1039, 1040, 1041, 1042],
+                &mut s_bool,
+                &[1034],
             );
             s_u128[1043] = (0x3u128 << 8) | s_u128[9];
-            (
-                v[1044], v[1045], v[1047], v[1049], v[1051], v[1053], v[1055],
-            ) = xh::h877(
+            xh::h877(
                 b,
                 st,
-                [
-                    v[1044], v[1045], v[19], v[1047], v[1041], v[1042], v[1049], v[1040], v[1051],
-                    v[1039], v[1053], v[1038], v[1055], v[1037],
+                &mut v,
+                &[
+                    1044, 1045, 19, 1047, 1041, 1042, 1049, 1040, 1051, 1039, 1053, 1038, 1055,
+                    1037,
                 ],
-                [s_u128[1043]],
-                [
-                    s_bool[1034],
-                    s_bool[1046],
-                    s_bool[1048],
-                    s_bool[1050],
-                    s_bool[1052],
-                    s_bool[1054],
-                ],
-                [s_i128[18]],
+                &mut s_u128,
+                &[1043],
+                &mut s_bool,
+                &[1034, 1046, 1048, 1050, 1052, 1054],
+                &mut s_i128,
+                &[18],
             );
             if s_bool[1034] {
                 st.set(b, regs::FDS, v[1055], None);
@@ -18594,32 +9212,30 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             st.used(1);
             s_u128[9] = (w >> 8) & 0xff;
-            (
-                s_u128[20], s_i128[21], s_i128[22], s_u128[23], s_bool[24], s_bool[25], s_bool[26],
-                s_bool[27], s_bool[29], s_bool[30], s_bool[31], s_bool[32], s_bool[33], s_bool[34],
-            ) = xh::h924(
+            xh::h924(
                 b,
                 st,
-                [s_u128[20], s_u128[9], s_u128[23]],
-                [s_i128[21], s_i128[22]],
-                [
-                    s_bool[24], s_bool[25], s_bool[26], s_bool[27], s_bool[29], s_bool[30],
-                    s_bool[31], s_bool[32], s_bool[33], s_bool[34],
-                ],
+                &mut s_u128,
+                &[20, 9, 23],
+                &mut s_i128,
+                &[21, 22],
+                &mut s_bool,
+                &[24, 25, 26, 27, 29, 30, 31, 32, 33, 34],
             );
             if s_bool[34] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (
-                s_i128[40], s_bool[41], s_i128[42], s_bool[43], s_bool[44], s_bool[45], v[46],
-                v[47], v[48], v[49],
-            ) = xh::h1199(
+            xh::h1199(
                 b,
                 st,
-                [s_i128[40], s_i128[42]],
-                [s_u128[9]],
-                [s_bool[41], s_bool[43], s_bool[44], s_bool[45]],
-                [v[46], v[47], v[48], v[49]],
+                &mut s_i128,
+                &[40, 42],
+                &mut s_u128,
+                &[9],
+                &mut s_bool,
+                &[41, 43, 44, 45],
+                &mut v,
+                &[46, 47, 48, 49],
             );
             if s_bool[45] {
                 st.fault(b, 16u8, Some(v[49]));
@@ -18632,79 +9248,70 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_bool[57] = s_i128[53] == (0i128);
             v[58] = st.get(b, regs::CF);
             v[59] = b.not(v[58]);
-            (
-                v[176], v[177], v[178], v[179], v[180], v[182], v[187], v[192], v[199], v[208],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[60], v[61], v[62], v[63], v[64], v[65], v[66], v[67], v[68], v[69], v[70],
-                    v[71], v[72], v[73], v[74], v[75], v[76], v[77], v[78], v[79], v[80], v[81],
-                    v[82], v[83], v[84], v[85], v[86], v[87], v[88], v[89], v[91], v[92], v[93],
-                    v[94], v[95], v[96], v[97], v[98], v[99], v[100], v[101], v[102], v[103],
-                    v[104], v[105], v[106], v[107], v[108], v[109], v[110], v[111], v[112], v[113],
-                    v[114], v[115], v[116], v[117], v[118], v[119], v[120], v[121], v[122], v[123],
-                    v[124], v[125], v[129], v[130], v[131], v[132], v[133], v[134], v[135], v[136],
-                    v[137], v[138], v[139], v[140], v[141], v[142], v[143], v[144], v[145], v[146],
-                    v[147], v[148], v[149], v[150], v[151], v[152], v[153], v[154], v[155], v[156],
-                    v[157], v[158], v[159], v[160], v[161], v[162], v[163], v[164], v[165], v[166],
-                    v[167], v[168], v[169], v[170], v[171], v[172], v[173], v[174], v[175], v[176],
-                    v[177], v[178], v[179], v[180], v[181], v[182], v[183], v[184], v[185], v[186],
-                    v[59], v[187], v[191], v[192], v[193], v[194], v[195], v[196], v[197], v[198],
-                    v[199], v[200], v[201], v[202], v[203], v[204], v[205], v[206], v[207], v[208],
+                &mut v,
+                &[
+                    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+                    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+                    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+                    116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 129, 130, 131, 132, 133, 134,
+                    135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150,
+                    151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166,
+                    167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+                    183, 184, 185, 186, 59, 187, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200,
+                    201, 202, 203, 204, 205, 206, 207, 208,
                 ],
-                [s_bool[57]],
-                [s_i128[55]],
+                &mut s_bool,
+                &[57],
+                &mut s_i128,
+                &[55],
             );
-            (s_bool[240],) = xh::h511(
+            xh::h511(
                 b,
                 st,
-                [s_bool[57], s_bool[240]],
-                [
-                    v[208], v[187], v[209], v[210], v[199], v[211], v[192], v[176], v[212], v[213],
-                    v[214], v[177], v[215], v[216], v[217], v[178], v[218], v[219], v[220], v[179],
-                    v[221], v[222], v[223], v[180], v[224], v[225], v[226], v[227], v[228], v[229],
-                    v[230],
+                &mut s_bool,
+                &[57, 240],
+                &mut v,
+                &[
+                    208, 187, 209, 210, 199, 211, 192, 176, 212, 213, 214, 177, 215, 216, 217, 178,
+                    218, 219, 220, 179, 221, 222, 223, 180, 224, 225, 226, 227, 228, 229, 230,
                 ],
             );
             s_bool[241] = s_i128[53] == (1i128);
             s_bool[242] = s_bool[240] && s_bool[241];
             v[243] = st.get(b, regs::ZF);
             v[244] = b.not(v[243]);
-            (
-                v[361], v[362], v[363], v[364], v[365], v[367], v[372], v[377], v[384], v[393],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[245], v[246], v[247], v[248], v[249], v[250], v[251], v[252], v[253], v[254],
-                    v[255], v[256], v[257], v[258], v[259], v[260], v[261], v[262], v[263], v[264],
-                    v[265], v[266], v[267], v[268], v[269], v[270], v[271], v[272], v[273], v[274],
-                    v[276], v[277], v[278], v[279], v[280], v[281], v[282], v[283], v[284], v[285],
-                    v[286], v[287], v[288], v[289], v[290], v[291], v[292], v[293], v[294], v[295],
-                    v[296], v[297], v[298], v[299], v[300], v[301], v[302], v[303], v[304], v[305],
-                    v[306], v[307], v[308], v[309], v[310], v[314], v[315], v[316], v[317], v[318],
-                    v[319], v[320], v[321], v[322], v[323], v[324], v[325], v[326], v[327], v[328],
-                    v[329], v[330], v[331], v[332], v[333], v[334], v[335], v[336], v[337], v[338],
-                    v[339], v[340], v[341], v[342], v[343], v[344], v[345], v[346], v[347], v[348],
-                    v[349], v[350], v[351], v[352], v[353], v[354], v[355], v[356], v[357], v[358],
-                    v[359], v[360], v[361], v[362], v[363], v[364], v[365], v[366], v[367], v[368],
-                    v[369], v[370], v[371], v[244], v[372], v[376], v[377], v[378], v[379], v[380],
-                    v[381], v[382], v[383], v[384], v[385], v[386], v[387], v[388], v[389], v[390],
-                    v[391], v[392], v[393],
+                &mut v,
+                &[
+                    245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260,
+                    261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 276, 277,
+                    278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293,
+                    294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309,
+                    310, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328,
+                    329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344,
+                    345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
+                    361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 244, 372, 376, 377, 378,
+                    379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393,
                 ],
-                [s_bool[242]],
-                [s_i128[55]],
+                &mut s_bool,
+                &[242],
+                &mut s_i128,
+                &[55],
             );
-            (s_bool[425],) = xh::h452(
+            xh::h452(
                 b,
                 st,
-                [s_bool[242], s_bool[425], s_bool[241]],
-                [
-                    v[393], v[372], v[394], v[395], v[384], v[396], v[377], v[361], v[397], v[398],
-                    v[399], v[362], v[400], v[401], v[402], v[363], v[403], v[404], v[405], v[364],
-                    v[406], v[407], v[408], v[365], v[409], v[410], v[411], v[412], v[413], v[414],
-                    v[415],
+                &mut s_bool,
+                &[242, 425, 241],
+                &mut v,
+                &[
+                    393, 372, 394, 395, 384, 396, 377, 361, 397, 398, 399, 362, 400, 401, 402, 363,
+                    403, 404, 405, 364, 406, 407, 408, 365, 409, 410, 411, 412, 413, 414, 415,
                 ],
             );
             s_bool[426] = s_bool[240] && s_bool[425];
@@ -18715,40 +9322,35 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[431] = st.get(b, regs::ZF);
             v[432] = b.not(v[431]);
             v[433] = b.and(v[430], v[432]);
-            (
-                v[550], v[551], v[552], v[553], v[554], v[556], v[561], v[566], v[573], v[582],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[434], v[435], v[436], v[437], v[438], v[439], v[440], v[441], v[442], v[443],
-                    v[444], v[445], v[446], v[447], v[448], v[449], v[450], v[451], v[452], v[453],
-                    v[454], v[455], v[456], v[457], v[458], v[459], v[460], v[461], v[462], v[463],
-                    v[465], v[466], v[467], v[468], v[469], v[470], v[471], v[472], v[473], v[474],
-                    v[475], v[476], v[477], v[478], v[479], v[480], v[481], v[482], v[483], v[484],
-                    v[485], v[486], v[487], v[488], v[489], v[490], v[491], v[492], v[493], v[494],
-                    v[495], v[496], v[497], v[498], v[499], v[503], v[504], v[505], v[506], v[507],
-                    v[508], v[509], v[510], v[511], v[512], v[513], v[514], v[515], v[516], v[517],
-                    v[518], v[519], v[520], v[521], v[522], v[523], v[524], v[525], v[526], v[527],
-                    v[528], v[529], v[530], v[531], v[532], v[533], v[534], v[535], v[536], v[537],
-                    v[538], v[539], v[540], v[541], v[542], v[543], v[544], v[545], v[546], v[547],
-                    v[548], v[549], v[550], v[551], v[552], v[553], v[554], v[555], v[556], v[557],
-                    v[558], v[559], v[560], v[433], v[561], v[565], v[566], v[567], v[568], v[569],
-                    v[570], v[571], v[572], v[573], v[574], v[575], v[576], v[577], v[578], v[579],
-                    v[580], v[581], v[582],
+                &mut v,
+                &[
+                    434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449,
+                    450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 465, 466,
+                    467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482,
+                    483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
+                    499, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517,
+                    518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533,
+                    534, 535, 536, 537, 538, 539, 540, 541, 542, 543, 544, 545, 546, 547, 548, 549,
+                    550, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560, 433, 561, 565, 566, 567,
+                    568, 569, 570, 571, 572, 573, 574, 575, 576, 577, 578, 579, 580, 581, 582,
                 ],
-                [s_bool[428]],
-                [s_i128[55]],
+                &mut s_bool,
+                &[428],
+                &mut s_i128,
+                &[55],
             );
-            (s_bool[614],) = xh::h452(
+            xh::h452(
                 b,
                 st,
-                [s_bool[428], s_bool[614], s_bool[427]],
-                [
-                    v[582], v[561], v[583], v[584], v[573], v[585], v[566], v[550], v[586], v[587],
-                    v[588], v[551], v[589], v[590], v[591], v[552], v[592], v[593], v[594], v[553],
-                    v[595], v[596], v[597], v[554], v[598], v[599], v[600], v[601], v[602], v[603],
-                    v[604],
+                &mut s_bool,
+                &[428, 614, 427],
+                &mut v,
+                &[
+                    582, 561, 583, 584, 573, 585, 566, 550, 586, 587, 588, 551, 589, 590, 591, 552,
+                    592, 593, 594, 553, 595, 596, 597, 554, 598, 599, 600, 601, 602, 603, 604,
                 ],
             );
             s_bool[615] = s_bool[426] && s_bool[614];
@@ -18756,40 +9358,35 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_bool[617] = s_bool[615] && s_bool[616];
             v[618] = st.get(b, regs::PF);
             v[619] = b.not(v[618]);
-            (
-                v[736], v[737], v[738], v[739], v[740], v[742], v[747], v[752], v[759], v[768],
-            ) = xh::h96(
+            xh::h96(
                 b,
                 st,
-                [
-                    v[620], v[621], v[622], v[623], v[624], v[625], v[626], v[627], v[628], v[629],
-                    v[630], v[631], v[632], v[633], v[634], v[635], v[636], v[637], v[638], v[639],
-                    v[640], v[641], v[642], v[643], v[644], v[645], v[646], v[647], v[648], v[649],
-                    v[651], v[652], v[653], v[654], v[655], v[656], v[657], v[658], v[659], v[660],
-                    v[661], v[662], v[663], v[664], v[665], v[666], v[667], v[668], v[669], v[670],
-                    v[671], v[672], v[673], v[674], v[675], v[676], v[677], v[678], v[679], v[680],
-                    v[681], v[682], v[683], v[684], v[685], v[689], v[690], v[691], v[692], v[693],
-                    v[694], v[695], v[696], v[697], v[698], v[699], v[700], v[701], v[702], v[703],
-                    v[704], v[705], v[706], v[707], v[708], v[709], v[710], v[711], v[712], v[713],
-                    v[714], v[715], v[716], v[717], v[718], v[719], v[720], v[721], v[722], v[723],
-                    v[724], v[725], v[726], v[727], v[728], v[729], v[730], v[731], v[732], v[733],
-                    v[734], v[735], v[736], v[737], v[738], v[739], v[740], v[741], v[742], v[743],
-                    v[744], v[745], v[746], v[619], v[747], v[751], v[752], v[753], v[754], v[755],
-                    v[756], v[757], v[758], v[759], v[760], v[761], v[762], v[763], v[764], v[765],
-                    v[766], v[767], v[768],
+                &mut v,
+                &[
+                    620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 632, 633, 634, 635,
+                    636, 637, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 651, 652,
+                    653, 654, 655, 656, 657, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668,
+                    669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684,
+                    685, 689, 690, 691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703,
+                    704, 705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 719,
+                    720, 721, 722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735,
+                    736, 737, 738, 739, 740, 741, 742, 743, 744, 745, 746, 619, 747, 751, 752, 753,
+                    754, 755, 756, 757, 758, 759, 760, 761, 762, 763, 764, 765, 766, 767, 768,
                 ],
-                [s_bool[617]],
-                [s_i128[55]],
+                &mut s_bool,
+                &[617],
+                &mut s_i128,
+                &[55],
             );
-            (s_bool[800],) = xh::h452(
+            xh::h452(
                 b,
                 st,
-                [s_bool[617], s_bool[800], s_bool[616]],
-                [
-                    v[768], v[747], v[769], v[770], v[759], v[771], v[752], v[736], v[772], v[773],
-                    v[774], v[737], v[775], v[776], v[777], v[738], v[778], v[779], v[780], v[739],
-                    v[781], v[782], v[783], v[740], v[784], v[785], v[786], v[787], v[788], v[789],
-                    v[790],
+                &mut s_bool,
+                &[617, 800, 616],
+                &mut v,
+                &[
+                    768, 747, 769, 770, 759, 771, 752, 736, 772, 773, 774, 737, 775, 776, 777, 738,
+                    778, 779, 780, 739, 781, 782, 783, 740, 784, 785, 786, 787, 788, 789, 790,
                 ],
             );
             s_bool[801] = s_bool[615] && s_bool[800];
@@ -18821,8 +9418,10 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             xh::h925(
                 b,
                 st,
-                [v[825], v[826], v[827], v[828], v[829], v[830], v[831]],
-                [s_bool[824]],
+                &mut v,
+                &[825, 826, 827, 828, 829, 830, 831],
+                &mut s_bool,
+                &[824],
             );
             v[832] = b.konst(Width::new(16), 0x0);
             if s_bool[824] {
@@ -18833,57 +9432,47 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[834] {
                 return Err(LiftError::Undefined(ENC));
             }
-            (s_bool[836], s_bool[837], s_bool[838]) = xh::h1200(
+            xh::h1200(
                 b,
                 st,
-                [
-                    s_bool[835],
-                    s_bool[802],
-                    s_bool[836],
-                    s_bool[801],
-                    s_bool[837],
-                    s_bool[838],
-                ],
-                [s_i128[53]],
-                [v[839], v[840], v[841]],
+                &mut s_bool,
+                &[835, 802, 836, 801, 837, 838],
+                &mut s_i128,
+                &[53],
+                &mut v,
+                &[839, 840, 841],
             );
-            (
-                v[917], v[918], v[919], v[920], v[921], v[922], v[923], v[924], v[927], v[929],
-                v[943], v[971], v[989],
-            ) = xh::h94(
+            xh::h94(
                 b,
                 st,
-                [
-                    v[842], v[843], v[844], v[845], v[846], v[847], v[848], v[849], v[850], v[851],
-                    v[852], v[853], v[854], v[855], v[856], v[857], v[858], v[859], v[860], v[861],
-                    v[862], v[863], v[864], v[865], v[866], v[867], v[868], v[869], v[870], v[871],
-                    v[873], v[874], v[875], v[876], v[877], v[878], v[879], v[880], v[881], v[882],
-                    v[883], v[884], v[885], v[886], v[887], v[888], v[889], v[890], v[891], v[892],
-                    v[893], v[894], v[895], v[896], v[897], v[898], v[899], v[900], v[901], v[902],
-                    v[903], v[904], v[905], v[906], v[907], v[908], v[909], v[910], v[911], v[912],
-                    v[913], v[914], v[915], v[916], v[917], v[918], v[919], v[920], v[921], v[922],
-                    v[923], v[924], v[925], v[926], v[927], v[928], v[929], v[930], v[931], v[932],
-                    v[933], v[934], v[935], v[936], v[937], v[938], v[939], v[940], v[941], v[942],
-                    v[943], v[944], v[945], v[946], v[947], v[948], v[949], v[950], v[951], v[952],
-                    v[953], v[954], v[955], v[956], v[957], v[958], v[959], v[960], v[961], v[965],
-                    v[966], v[967], v[968], v[969], v[970], v[971], v[972], v[973], v[974], v[975],
-                    v[976], v[977], v[978], v[979], v[980], v[981], v[982], v[983], v[984], v[985],
-                    v[986], v[987], v[988], v[989],
+                &mut v,
+                &[
+                    842, 843, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854, 855, 856, 857,
+                    858, 859, 860, 861, 862, 863, 864, 865, 866, 867, 868, 869, 870, 871, 873, 874,
+                    875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890,
+                    891, 892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904, 905, 906,
+                    907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917, 918, 919, 920, 921, 922,
+                    923, 924, 925, 926, 927, 928, 929, 930, 931, 932, 933, 934, 935, 936, 937, 938,
+                    939, 940, 941, 942, 943, 944, 945, 946, 947, 948, 949, 950, 951, 952, 953, 954,
+                    955, 956, 957, 958, 959, 960, 961, 965, 966, 967, 968, 969, 970, 971, 972, 973,
+                    974, 975, 976, 977, 978, 979, 980, 981, 982, 983, 984, 985, 986, 987, 988, 989,
                 ],
-                [s_bool[838]],
-                [s_i128[55]],
+                &mut s_bool,
+                &[838],
+                &mut s_i128,
+                &[55],
             );
-            (v[994], v[1023]) = xh::h371(
+            xh::h371(
                 b,
                 st,
-                [
-                    v[990], v[991], v[971], v[992], v[917], v[989], v[993], v[994], v[943], v[927],
-                    v[995], v[996], v[997], v[929], v[998], v[999], v[1000], v[1001], v[1002],
-                    v[1003], v[1004], v[1005], v[1006], v[1007], v[1008], v[1009], v[1010],
-                    v[1011], v[1012], v[1013], v[1014], v[1015], v[1016], v[1017], v[1018],
-                    v[1019], v[1020], v[1021], v[1022], v[1023], v[1024],
+                &mut v,
+                &[
+                    990, 991, 971, 992, 917, 989, 993, 994, 943, 927, 995, 996, 997, 929, 998, 999,
+                    1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012,
+                    1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024,
                 ],
-                [s_bool[838]],
+                &mut s_bool,
+                &[838],
             );
             v[1025] = b.konst(Width::new(1), 0x0);
             if s_bool[838] {
@@ -18893,74 +9482,61 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             if s_bool[838] {
                 st.set(b, regs::CF, v[1026], Some(v[1023]));
             }
-            (s_bool[1033], s_bool[1034], s_bool[1035]) = xh::h1201(
+            xh::h1201(
                 b,
                 st,
-                [
-                    s_bool[1032],
-                    s_bool[837],
-                    s_bool[1033],
-                    s_bool[836],
-                    s_bool[1034],
-                    s_bool[1035],
-                ],
-                [s_i128[53]],
-                [v[1036], v[1037], v[1038]],
+                &mut s_bool,
+                &[1032, 837, 1033, 836, 1034, 1035],
+                &mut s_i128,
+                &[53],
+                &mut v,
+                &[1036, 1037, 1038],
             );
-            (
-                v[1114], v[1115], v[1116], v[1117], v[1118], v[1119], v[1120], v[1121], v[1124],
-                v[1126], v[1140], v[1168], v[1186],
-            ) = xh::h94(
+            xh::h94(
                 b,
                 st,
-                [
-                    v[1039], v[1040], v[1041], v[1042], v[1043], v[1044], v[1045], v[1046],
-                    v[1047], v[1048], v[1049], v[1050], v[1051], v[1052], v[1053], v[1054],
-                    v[1055], v[1056], v[1057], v[1058], v[1059], v[1060], v[1061], v[1062],
-                    v[1063], v[1064], v[1065], v[1066], v[1067], v[1068], v[1070], v[1071],
-                    v[1072], v[1073], v[1074], v[1075], v[1076], v[1077], v[1078], v[1079],
-                    v[1080], v[1081], v[1082], v[1083], v[1084], v[1085], v[1086], v[1087],
-                    v[1088], v[1089], v[1090], v[1091], v[1092], v[1093], v[1094], v[1095],
-                    v[1096], v[1097], v[1098], v[1099], v[1100], v[1101], v[1102], v[1103],
-                    v[1104], v[1105], v[1106], v[1107], v[1108], v[1109], v[1110], v[1111],
-                    v[1112], v[1113], v[1114], v[1115], v[1116], v[1117], v[1118], v[1119],
-                    v[1120], v[1121], v[1122], v[1123], v[1124], v[1125], v[1126], v[1127],
-                    v[1128], v[1129], v[1130], v[1131], v[1132], v[1133], v[1134], v[1135],
-                    v[1136], v[1137], v[1138], v[1139], v[1140], v[1141], v[1142], v[1143],
-                    v[1144], v[1145], v[1146], v[1147], v[1148], v[1149], v[1150], v[1151],
-                    v[1152], v[1153], v[1154], v[1155], v[1156], v[1157], v[1158], v[1162],
-                    v[1163], v[1164], v[1165], v[1166], v[1167], v[1168], v[1169], v[1170],
-                    v[1171], v[1172], v[1173], v[1174], v[1175], v[1176], v[1177], v[1178],
-                    v[1179], v[1180], v[1181], v[1182], v[1183], v[1184], v[1185], v[1186],
+                &mut v,
+                &[
+                    1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051,
+                    1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064,
+                    1065, 1066, 1067, 1068, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078,
+                    1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1088, 1089, 1090, 1091,
+                    1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099, 1100, 1101, 1102, 1103, 1104,
+                    1105, 1106, 1107, 1108, 1109, 1110, 1111, 1112, 1113, 1114, 1115, 1116, 1117,
+                    1118, 1119, 1120, 1121, 1122, 1123, 1124, 1125, 1126, 1127, 1128, 1129, 1130,
+                    1131, 1132, 1133, 1134, 1135, 1136, 1137, 1138, 1139, 1140, 1141, 1142, 1143,
+                    1144, 1145, 1146, 1147, 1148, 1149, 1150, 1151, 1152, 1153, 1154, 1155, 1156,
+                    1157, 1158, 1162, 1163, 1164, 1165, 1166, 1167, 1168, 1169, 1170, 1171, 1172,
+                    1173, 1174, 1175, 1176, 1177, 1178, 1179, 1180, 1181, 1182, 1183, 1184, 1185,
+                    1186,
                 ],
-                [s_bool[1035]],
-                [s_i128[55]],
+                &mut s_bool,
+                &[1035],
+                &mut s_i128,
+                &[55],
             );
-            (v[1191], v[1194]) = xh::h1392(
+            xh::h1392(
                 b,
                 st,
-                [
-                    v[1187], v[1188], v[1168], v[1189], v[1114], v[1186], v[1190], v[1191],
-                    v[1140], v[1124], v[1192], v[1193], v[1194], v[1126],
+                &mut v,
+                &[
+                    1187, 1188, 1168, 1189, 1114, 1186, 1190, 1191, 1140, 1124, 1192, 1193, 1194,
+                    1126,
                 ],
-                [s_bool[1035]],
+                &mut s_bool,
+                &[1035],
             );
-            (
-                v[1195], v[1196], v[1197], v[1198], v[1199], v[1200], v[1201], v[1202], v[1203],
-                v[1204], v[1205], v[1206], v[1207], v[1208], v[1209], v[1210], v[1211], v[1212],
-                v[1213], v[1214], v[1215], v[1216], v[1217], v[1218], v[1219], v[1220], v[1221],
-                v[1222], v[1223], v[1226], v[1227], v[1228], v[1229],
-            ) = xh::h325(
+            xh::h325(
                 b,
                 st,
-                [
-                    v[1195], v[1194], v[1196], v[1197], v[1198], v[1199], v[1200], v[1201],
-                    v[1202], v[1203], v[1204], v[1205], v[1206], v[1207], v[1208], v[1209],
-                    v[1210], v[1211], v[1212], v[1213], v[1214], v[1215], v[1216], v[1217],
-                    v[1218], v[1219], v[1220], v[1221], v[1222], v[1223], v[1226], v[1227],
-                    v[1228], v[1229],
+                &mut v,
+                &[
+                    1195, 1194, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205, 1206,
+                    1207, 1208, 1209, 1210, 1211, 1212, 1213, 1214, 1215, 1216, 1217, 1218, 1219,
+                    1220, 1221, 1222, 1223, 1226, 1227, 1228, 1229,
                 ],
-                [s_bool[1035]],
+                &mut s_bool,
+                &[1035],
             );
             if s_bool[1035] {
                 st.set(b, regs::OF, v[1229], Some(v[1228]));
@@ -18981,51 +9557,22 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 return Err(LiftError::Undefined(ENC));
             }
             v[1254] = b.konst(Width::new(1), 0);
-            (
-                v[1255],
-                v[1265],
-                v[1283],
-                v[1284],
-                v[1304],
-                v[1314],
-                v[1324],
-                v[1346],
-                v[1347],
-                v[1348],
-                v[1349],
-                v[1350],
-                v[1351],
-                v[1352],
-                v[1353],
-                v[1354],
-                s_bool[1363],
-                s_bool[1364],
-            ) = xh::h513(
+            xh::h513(
                 b,
                 st,
-                [
-                    v[1255], v[1191], v[1254], v[1265], v[994], v[1283], v[1284], v[1294], v[742],
-                    v[1304], v[556], v[1314], v[367], v[1324], v[182], v[1346], v[1347], v[1348],
-                    v[1349], v[1350], v[1351], v[1352], v[1353], v[1354],
+                &mut v,
+                &[
+                    1255, 1191, 1254, 1265, 994, 1283, 1284, 1294, 742, 1304, 556, 1314, 367, 1324,
+                    182, 1346, 1347, 1348, 1349, 1350, 1351, 1352, 1353, 1354,
                 ],
-                [
-                    s_bool[1034],
-                    s_bool[837],
-                    s_bool[802],
-                    s_bool[616],
-                    s_bool[427],
-                    s_bool[241],
-                    s_bool[57],
-                    s_bool[1329],
-                    s_bool[1343],
-                    s_bool[1344],
-                    s_bool[1345],
-                    s_bool[1361],
-                    s_bool[1363],
-                    s_bool[1364],
+                &mut s_bool,
+                &[
+                    1034, 837, 802, 616, 427, 241, 57, 1329, 1343, 1344, 1345, 1361, 1363, 1364,
                 ],
-                [s_u128[1326], s_u128[9], s_u128[1328]],
-                [s_i128[1327], s_i128[1360], s_i128[1362]],
+                &mut s_u128,
+                &[1326, 9, 1328],
+                &mut s_i128,
+                &[1327, 1360, 1362],
             );
             s_bool[1365] = !s_bool[1364];
             s_u128[1366] = (pc >> 0) & 0xffffffff;
