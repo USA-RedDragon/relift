@@ -2,6 +2,11 @@
 found 16 at 13
 fls destructor 42
 timer hits 5
+filter one called with none, last error 5555
+previous filter returns 7
+last error in a comparator 4321, after qsort 4321
+last error through a function pointer 6789
+filter given back is the same
 exit handler 2
 exit handler 1
 exit 0

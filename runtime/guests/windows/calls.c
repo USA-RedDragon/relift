@@ -114,8 +114,8 @@ static uint64_t stub_of(uint64_t g)
     return s ? s : g;
 }
 
-/** @brief The reverse stub for v when v is a guest code address, else v. */
-static uint64_t as_callback(uint64_t v) { return v && rl_win_find_module(v) ? stub_of(v) : v; }
+/** @brief The reverse stub for v when v is a guest code address, else v (a stub is already one). */
+static uint64_t as_callback(uint64_t v) { return v && rl_win_find_module(v) && !rl_win_stub_guest(v) ? stub_of(v) : v; }
 
 static const int k_arg_reg[4] = { 1, 2, 8, 9 };
 
@@ -138,6 +138,7 @@ typedef struct patch {
 static uint64_t call_host(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    uint32_t err = rl_win_err_take();
     win_thread *w = rl_win_self();
     uint64_t target = c->pc;
     uint32_t fi = map_get(target);
@@ -197,6 +198,7 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
         } else if (f->role == RL_WIN_ROLE_CAPTURE) {
             CONTEXT *x = (CONTEXT *)(uintptr_t)c->r[1];
             uint64_t ra = *(const uint64_t *)(uintptr_t)c->r[4];
+            rl_win_err_give(err);
             rl_win_fwd(c, target, w);
             DWORD64 *gp = &x->Rax;
             for (int i = 0; i < 16; i++)
@@ -210,11 +212,14 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
             return ra;
         }
     }
+    rl_win_err_give(err);
     rl_win_fwd(c, target, w);
+    err = rl_win_err_take();
     while (np)
         *patches[np - 1].at = patches[np - 1].old, np--;
     while (na)
         free(arrays[--na]);
+    rl_win_err_give(err);
     uint64_t ra = *(const uint64_t *)(uintptr_t)c->r[4];
     c->r[4] += 8;
     return ra;
@@ -224,15 +229,39 @@ static uint64_t getproc_host(rl_ctx *c, uint8_t *mem)
 {
     uint64_t name = c->r[2];
     uint64_t ra = call_host(c, mem);
+    uint32_t err = rl_win_err_take();
     if (c->r[0] && (name >> 16) != 0)
         map_put(c->r[0], func_by_name((const char *)(uintptr_t)name));
+    rl_win_err_give(err);
     return ra;
 }
 
-rl_fn rl_win_miss(rl_ctx *c, uint64_t target)
+uint64_t rl_win_stub_guest(uint64_t a)
+{
+    const rl_win_desc *d = rl_win_find_module(a);
+    if (d && d->stub_count) {
+        uint64_t first = (uint64_t)(uintptr_t)d->stubs[0].stub;
+        if (a >= first && (a - first) % RL_WIN_STUB_BYTES == 0 && (a - first) / RL_WIN_STUB_BYTES < d->stub_count)
+            return d->stubs[(a - first) / RL_WIN_STUB_BYTES].guest;
+    }
+    uint64_t slab = (uint64_t)(uintptr_t)rl_win_slab_stubs;
+    if (a >= slab && (a - slab) % RL_WIN_SLAB_BYTES == 0 && (a - slab) / RL_WIN_SLAB_BYTES < RL_WIN_SLAB)
+        return __atomic_load_n(&rl_win_slab_targets[(a - slab) / RL_WIN_SLAB_BYTES], __ATOMIC_ACQUIRE);
+    return 0;
+}
+
+static rl_fn miss(rl_ctx *c, uint64_t target)
 {
     if (rl_win_module_of(target))
         return NULL;
+    /* A reverse stub's address reaches guest code as a value: the system returns it (SetUnhandledExceptionFilter
+     * gives the previous filter, a stub when the guest set one) or a guest copies it from a structure the system
+     * filled. Guest code that calls or jumps there runs the stub's guest function, lifted. */
+    uint64_t g = rl_win_stub_guest(target);
+    if (g) {
+        c->pc = g;
+        return rl_find(c, g);
+    }
     if (rl_win_find_module(target))
         return rl_find(c, target);
     uint32_t fi = map_get(target);
@@ -246,6 +275,14 @@ rl_fn rl_win_miss(rl_ctx *c, uint64_t target)
     return call_host;
 }
 
+rl_fn rl_win_miss(rl_ctx *c, uint64_t target)
+{
+    uint32_t err = rl_win_err_take();
+    rl_fn f = miss(c, target);
+    rl_win_err_give(err);
+    return f;
+}
+
 static int guest_code(uint64_t a) { return rl_win_find_module(a) != NULL; }
 
 static LONG CALLBACK safety_net(EXCEPTION_POINTERS *ep)
@@ -255,6 +292,7 @@ static LONG CALLBACK safety_net(EXCEPTION_POINTERS *ep)
     if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r->NumberParameters < 2 ||
         r->ExceptionInformation[0] != 8 || !guest_code(x->Rip))
         return EXCEPTION_CONTINUE_SEARCH;
+    uint32_t err = rl_win_err_take();
     win_thread *w = rl_win_self();
     if (!w)
         w = rl_win_attach((rl_win_desc *)(uintptr_t)rl_win_find_module(x->Rip));
@@ -269,6 +307,7 @@ static LONG CALLBACK safety_net(EXCEPTION_POINTERS *ep)
     for (int i = 0; i < 16; i++)
         memcpy(&c->xmm[i], &x->Xmm0 + i, 16);
     c->mxcsr = x->MxCsr;
+    rl_win_err_give(err);
     rl_win_run(w, x->Rip);
     DWORD64 *out = &x->Rax;
     for (int i = 0; i < 16; i++)

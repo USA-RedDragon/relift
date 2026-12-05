@@ -1,4 +1,5 @@
-/* Guest functions the system calls: comparators, exit handlers, fiber-local destructors, timers. */
+/* Guest functions the system calls: comparators, exit handlers, fiber-local destructors, timers; and a guest
+ * function the system hands back (the previous unhandled-exception filter), called and passed back by the guest. */
 #include <search.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,30 @@ static void CALLBACK on_timer(PVOID arg, BOOLEAN fired)
 {
     (void)fired;
     InterlockedAdd(&timer_hits, (LONG)(INT_PTR)arg);
+}
+
+static LONG WINAPI filter_one(EXCEPTION_POINTERS *e)
+{
+    DWORD err = GetLastError();
+    printf("filter one called with %s, last error %lu\n", e ? "a record" : "none", (unsigned long)err);
+    return 7;
+}
+
+/* The guest's last error must reach guest code unchanged through every path the runtime sits on: a callback from a
+ * system function, a computed call within the image, and a call through a stub the system handed back. */
+static DWORD err_in_cmp;
+static int cmp_err(const void *a, const void *b)
+{
+    err_in_cmp = GetLastError();
+    return cmp_int(a, b);
+}
+
+static DWORD read_err(void) { return GetLastError(); }
+
+static LONG WINAPI filter_two(EXCEPTION_POINTERS *e)
+{
+    (void)e;
+    return 0;
 }
 
 static DWORD WINAPI fls_thread(LPVOID arg)
@@ -52,5 +77,19 @@ int main(void)
         Sleep(5);
     DeleteTimerQueueTimer(NULL, timer, INVALID_HANDLE_VALUE);
     printf("timer hits %ld\n", (long)timer_hits);
+    LPTOP_LEVEL_EXCEPTION_FILTER crt = SetUnhandledExceptionFilter(filter_one);
+    LPTOP_LEVEL_EXCEPTION_FILTER prev = SetUnhandledExceptionFilter(filter_two);
+    SetLastError(5555);
+    printf("previous filter returns %ld\n", (long)prev(NULL));
+    int w[5] = { 4, 1, 3, 5, 2 };
+    SetLastError(4321);
+    qsort(w, 5, sizeof w[0], cmp_err);
+    DWORD after_qsort = GetLastError();
+    printf("last error in a comparator %lu, after qsort %lu\n", (unsigned long)err_in_cmp, (unsigned long)after_qsort);
+    DWORD (*volatile fp)(void) = read_err;
+    SetLastError(6789);
+    printf("last error through a function pointer %lu\n", (unsigned long)fp());
+    SetUnhandledExceptionFilter(prev);
+    printf("filter given back is %s\n", SetUnhandledExceptionFilter(crt) == prev ? "the same" : "another");
     return 0;
 }
