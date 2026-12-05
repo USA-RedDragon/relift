@@ -850,6 +850,9 @@ fn render_all(ok: &[(Op, String)]) -> Vec<(String, String)> {
     out
 }
 
+/// A rewrite of one formatted file: its path and text to the new text.
+type Pass = fn(&str, &str) -> Result<String, String>;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let usage = || {
@@ -858,8 +861,8 @@ fn main() -> ExitCode {
         );
         ExitCode::from(2)
     };
-    let pass: Option<fn(&str) -> String> = match args.get(1).map(String::as_str) {
-        Some("split") => Some(split_file),
+    let pass: Option<Pass> = match args.get(1).map(String::as_str) {
+        Some("split") => Some(|_, t| Ok(split_file(t))),
         Some("tables") => Some(tables::tables),
         _ => None,
     };
@@ -872,8 +875,14 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            if let Err(e) = relift_cache::write_if_changed(Path::new(path), pass(&text).as_bytes())
-            {
+            let text = match pass(path, &text) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            if let Err(e) = relift_cache::write_if_changed(Path::new(path), text.as_bytes()) {
                 eprintln!("{path}: {e}");
                 return ExitCode::FAILURE;
             }

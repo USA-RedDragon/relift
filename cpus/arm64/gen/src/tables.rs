@@ -23,7 +23,13 @@ const USE: &str = "use crate::lift::sail::tab::{self, Op};";
 const AFTER: &str = "use crate::lift::sail::rt::";
 
 /// `text`, a formatted class file, in the data form.
-pub fn tables(text: &str) -> String {
+///
+/// # Errors
+///
+/// A builder call of a table shape that is not a table entry and has no
+/// scalar operand, which the pass would otherwise leave as code unnoticed:
+/// `file` and the line of the flattened text, with the statement.
+pub fn tables(file: &str, text: &str) -> Result<String, String> {
     let flat = flatten(text);
     let lines: Vec<&str> = flat.lines().collect();
     let mut stmts: Vec<(usize, usize, String, Option<String>)> = Vec::new();
@@ -42,7 +48,12 @@ pub fn tables(text: &str) -> String {
             }
             if j < lines.len() {
                 let ind = lines[i][..lines[i].len() - t.len()].to_string();
-                stmts.push((i, j + 1, ind, op_of(&compact(&joined))));
+                let c = compact(&joined);
+                let op = op_of(&c);
+                if op.is_none() {
+                    unread(&c).map_err(|e| format!("{file}:{}: {e}: {c}", i + 1))?;
+                }
+                stmts.push((i, j + 1, ind, op));
                 i = j + 1;
                 continue;
             }
@@ -107,7 +118,107 @@ pub fn tables(text: &str) -> String {
         }
     }
     out.push_str(&statics);
-    out
+    Ok(out)
+}
+
+/// The builder calls a table entry can make, with their argument counts.
+const CALLS: &[(&str, usize)] = &[
+    ("konst", 2),
+    ("extract", 3),
+    ("concat", 2),
+    ("sext", 2),
+    ("zext", 2),
+    ("bin", 3),
+    ("cmp", 3),
+    ("select", 3),
+    ("not", 1),
+    ("and", 2),
+    ("or", 2),
+];
+
+/// Checks compact statement `s` that is no table entry: `Ok` when it is no
+/// table shape or has an operand computed from scalars (which a table
+/// cannot hold), an error when it is a table shape the pass failed to read.
+fn unread(s: &str) -> Result<(), String> {
+    let s = s.strip_suffix(';').unwrap_or(s);
+    let Some((_, rhs)) = s.strip_prefix("v[").and_then(|r| r.split_once("]=")) else {
+        return Ok(());
+    };
+    let Some((call, a)) = rhs.strip_prefix("b.").and_then(|r| r.split_once('(')) else {
+        return Ok(());
+    };
+    let Some(&(_, n)) = CALLS.iter().find(|(c, _)| *c == call) else {
+        return Ok(());
+    };
+    let a = a.strip_suffix(')').unwrap_or(a);
+    if !table_operands(a) {
+        return Ok(());
+    }
+    if top_level_args(a) != n {
+        return Err(format!("b.{call} with the wrong number of arguments"));
+    }
+    Err("a table-shaped call the pass cannot read".into())
+}
+
+/// Whether every top-level argument in `a` has a form a table entry holds:
+/// a slot `v[N]`, an integer literal, a width, an operator, a constant
+/// register or `None`. An argument of any other form (a scalar, a local
+/// value, an expression) is one no table can hold.
+fn table_operands(a: &str) -> bool {
+    let mut depth = 0i32;
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    for c in a.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            _ => {}
+        }
+        if c == ',' && depth == 0 {
+            parts.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(c);
+        }
+    }
+    parts.push(cur);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let word = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
+    parts.iter().all(|p| {
+        let lit = p.strip_suffix("u128").unwrap_or(p);
+        p.strip_prefix("v[")
+            .and_then(|r| r.strip_suffix(']'))
+            .is_some_and(digits)
+            || digits(lit)
+            || lit
+                .strip_prefix("0x")
+                .is_some_and(|h| !h.is_empty() && h.bytes().all(|c| c.is_ascii_hexdigit()))
+            || p.strip_prefix("Width::new(")
+                .and_then(|r| r.strip_suffix(')'))
+                .is_some_and(digits)
+            || p.strip_prefix("Width::W").is_some_and(digits)
+            || p.strip_prefix("BinOp::").is_some_and(word)
+            || p.strip_prefix("CmpOp::").is_some_and(word)
+            || p.strip_prefix("regs::").is_some_and(word)
+            || p == "None"
+    })
+}
+
+/// The number of arguments in `a`, split at commas outside brackets.
+fn top_level_args(a: &str) -> usize {
+    if a.is_empty() {
+        return 0;
+    }
+    let mut depth = 0i32;
+    let mut n = 1;
+    for c in a.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => n += 1,
+            _ => {}
+        }
+    }
+    n
 }
 
 /// `text` with each template's values `vN` as slots `v[N]` of one array,
@@ -225,9 +336,11 @@ fn rename(line: &str, max: &mut Option<u32>) -> String {
     out
 }
 
-/// `s` without whitespace.
+/// `s` without whitespace and without the trailing comma rustfmt writes
+/// after the last argument of a call it breaks over lines.
 fn compact(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).collect()
+    let c: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    c.replace(",)", ")")
 }
 
 /// The table entry of compact statement `s`, or `None` when it is no plain
@@ -318,11 +431,44 @@ mod tests {
     const HEAD: &str = "use crate::lift::sail::rt::{self, Kind, St, Target};\n\npub(super) fn A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {\n";
 
     #[test]
+    fn a_table_shaped_call_it_cannot_read_fails_naming_the_line() {
+        let text = format!("{HEAD}    let v1 = b.bin(BinOp::Add, v0);\n    Ok(())\n}}\n");
+        let e = tables("x.rs", &text).expect_err("an unread call");
+        assert!(
+            e.contains("x.rs:") && e.contains("b.bin with the wrong number of arguments"),
+            "{e}"
+        );
+        let text =
+            format!("{HEAD}    let v2 = b.extract(v0, 99999999, Width::new(8));\n    Ok(())\n}}\n");
+        let e = tables("x.rs", &text).expect_err("an unread call");
+        assert!(
+            e.contains("a table-shaped call the pass cannot read"),
+            "{e}"
+        );
+        let text = format!(
+            "{HEAD}    let xp30 = if s19 {{ v1 }} else {{ v2 }};\n    let v3 = b.select(xp30, v1, v2);\n    Ok(())\n}}\n"
+        );
+        assert!(
+            !tables("x.rs", &text)
+                .expect("a local operand stays code")
+                .contains("tab::run(")
+        );
+    }
+
+    #[test]
+    fn a_scalar_from_a_tuple_is_left_as_code_without_an_error() {
+        let text = format!(
+            "{HEAD}    let (s7w, s7t, s7ok) = rt::decode_bit_masks(0x0u128, s3, s4, true, 32);\n    let v9 = b.konst(Width::new(32), s7w);\n    Ok(())\n}}\n"
+        );
+        assert!(!tables("t.rs", &text).expect("tables").contains("tab::run("));
+    }
+
+    #[test]
     fn values_become_slots_and_a_run_becomes_one_table() {
         let text = format!(
             "{HEAD}    let s1: u128 = (w >> 0) & 0x1f;\n    let v2 = st.v_read(b, s1 as u32, 64);\n    let v3 = b.extract(v2, 0, Width::new(8));\n    let v4 =\n        b.konst(Width::new(8), 0x7f);\n    st.v_set(b, s1 as u32, v4, None);\n    Ok(())\n}}\n"
         );
-        let out = tables(&text);
+        let out = tables("t.rs", &text).expect("tables");
         assert!(out.contains("    let mut v = vec![relift_ir::Value(0); 5];\n"));
         assert!(out.contains("    v[2] = st.v_read(b, s1 as u32, 64);\n    tab::run(b, &mut v, &T0);\n    st.v_set(b, s1 as u32, v[4], None);"));
         assert!(out.contains("static T0: [Op; 2] = [Op::Extract(3, 2, 0, Width::new(8)), Op::Konst(4, Width::new(8), 0x7fu128)];"));
@@ -332,7 +478,7 @@ mod tests {
     #[test]
     fn a_template_without_values_is_unchanged() {
         let text = format!("{HEAD}    let s1: u128 = (w >> 0) & 0x1f;\n    Ok(())\n}}\n");
-        let out = tables(&text);
+        let out = tables("t.rs", &text).expect("tables");
         assert_eq!(out, text.replace(
             "use crate::lift::sail::rt::{self, Kind, St, Target};\n",
             "use crate::lift::sail::rt::{self, Kind, St, Target};\nuse crate::lift::sail::tab::{self, Op};\n",
@@ -344,7 +490,7 @@ mod tests {
         let text = format!(
             "{HEAD}    let v1 = b.konst(Width::new(8), (s3) as u128);\n    let v2 = b.not(v1);\n    let s4: bool = true;\n    let v5 = b.not(v2);\n    Ok(())\n}}\n"
         );
-        let out = tables(&text);
+        let out = tables("t.rs", &text).expect("tables");
         assert!(!out.contains("tab::run"));
         assert!(
             out.contains(
@@ -358,7 +504,7 @@ mod tests {
         let text = format!(
             "{HEAD}    match word & 1 {{\n        0 => {{\n            let v1 = b.not(v0);\n            let v2 = b.not(v1);\n        }}\n        _ => {{\n            let v1 = b.not(v0);\n            let v2 = b.not(v1);\n        }}\n    }}\n    Ok(())\n}}\n"
         );
-        let out = tables(&text);
+        let out = tables("t.rs", &text).expect("tables");
         assert_eq!(out.matches("&T0);").count(), 2);
         assert!(!out.contains("T1"));
     }

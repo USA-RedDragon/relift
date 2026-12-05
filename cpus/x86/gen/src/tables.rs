@@ -43,7 +43,13 @@ struct Run {
 
 /// `text`, a formatted template crate's `lib.rs`, with its runs as tables;
 /// the text unchanged when it has none.
-pub fn tables(text: &str) -> String {
+///
+/// # Errors
+///
+/// A builder or state call of a table shape that is not a table entry and
+/// has no scalar operand, which the pass would otherwise leave as code
+/// unnoticed: `file` and the line, with the statement.
+pub fn tables(file: &str, text: &str) -> Result<String, String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut stmts: Vec<Stmt> = Vec::new();
     let mut i = 0;
@@ -61,11 +67,16 @@ pub fn tables(text: &str) -> String {
             }
             if j < lines.len() {
                 let ind = lines[i][..lines[i].len() - t.len()].to_string();
+                let c = compact(&joined);
+                let op = op_of(&c);
+                if op.is_none() {
+                    unread(&c).map_err(|e| format!("{file}:{}: {e}: {c}", i + 1))?;
+                }
                 stmts.push(Stmt {
                     start: i,
                     end: j + 1,
                     ind,
-                    op: op_of(&compact(&joined)),
+                    op,
                 });
                 i = j + 1;
                 continue;
@@ -105,7 +116,7 @@ pub fn tables(text: &str) -> String {
         k = m.max(k + 1);
     }
     if runs.is_empty() {
-        return text.to_string();
+        return Ok(text.to_string());
     }
     let mut ids: HashMap<String, usize> = HashMap::new();
     let mut statics = String::new();
@@ -151,7 +162,138 @@ pub fn tables(text: &str) -> String {
         }
     }
     out.push_str(&statics);
-    out
+    Ok(out)
+}
+
+/// The builder calls a table entry can make, with their argument counts.
+const CALLS: &[(&str, usize)] = &[
+    ("konst", 2),
+    ("extract", 3),
+    ("concat", 2),
+    ("sext", 2),
+    ("zext", 2),
+    ("bin", 3),
+    ("cmp", 3),
+    ("select", 3),
+    ("not", 1),
+    ("and", 2),
+    ("or", 2),
+];
+
+/// Checks compact statement `s` that is no table entry: `Ok` when it is no
+/// table shape or has an operand computed from scalars (which a table
+/// cannot hold), an error when it is a table shape the pass failed to read.
+fn unread(s: &str) -> Result<(), String> {
+    let p = s.replace("v[usize::from(i_v[", "v[").replace("])]", "]");
+    let p = p.strip_suffix(';').unwrap_or(&p);
+    let args = if let Some(a) = p.strip_prefix("st.used(") {
+        a.strip_suffix(')').unwrap_or(a).to_string()
+    } else if let Some(a) = p.strip_prefix("st.get(b,") {
+        match const_reg(a.strip_suffix(')').unwrap_or(a)) {
+            Some(a) => a,
+            None => return Ok(()),
+        }
+    } else if let Some(a) = p.strip_prefix("st.set(b,") {
+        match a.strip_suffix(",None)").and_then(const_reg) {
+            Some(a) => a,
+            None => return Ok(()),
+        }
+    } else if let Some((_, rhs)) = p.strip_prefix("v[").and_then(|r| r.split_once("]=")) {
+        if let Some(a) = rhs.strip_prefix("st.get(b,") {
+            match const_reg(a.strip_suffix(')').unwrap_or(a)) {
+                Some(a) => a,
+                None => return Ok(()),
+            }
+        } else {
+            let Some((call, a)) = rhs.strip_prefix("b.").and_then(|r| r.split_once('(')) else {
+                return Ok(());
+            };
+            let Some(&(_, n)) = CALLS.iter().find(|(c, _)| *c == call) else {
+                return Ok(());
+            };
+            let a = a.strip_suffix(')').unwrap_or(a);
+            if table_operands(a) && top_level_args(a) != n {
+                return Err(format!("b.{call} with the wrong number of arguments"));
+            }
+            a.to_string()
+        }
+    } else {
+        return Ok(());
+    };
+    if !table_operands(&args) {
+        Ok(())
+    } else {
+        Err("a table-shaped call the pass cannot read".into())
+    }
+}
+
+/// `a`, the arguments of a state call, when its register (the first
+/// argument) is a constant `regs::NAME`; `None` for a register a function
+/// computes (`regs::seg(0)`), which no static table can hold.
+fn const_reg(a: &str) -> Option<String> {
+    let reg = a.split(',').next()?.strip_prefix("regs::")?;
+    reg_name(reg).map(|_| a.to_string())
+}
+
+/// Whether every top-level argument in `a` has a form a table entry holds:
+/// a slot `v[N]`, an integer literal, a width, an operator, a constant
+/// register or `None`. An argument of any other form (a scalar, a local
+/// value, an expression) is one no table can hold.
+fn table_operands(a: &str) -> bool {
+    let mut depth = 0i32;
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    for c in a.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            _ => {}
+        }
+        if c == ',' && depth == 0 {
+            parts.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(c);
+        }
+    }
+    parts.push(cur);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let word = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
+    parts.iter().all(|p| {
+        let lit = p.strip_suffix("u128").unwrap_or(p);
+        p.strip_prefix("v[")
+            .and_then(|r| r.strip_suffix(']'))
+            .is_some_and(digits)
+            || digits(lit)
+            || lit
+                .strip_prefix("0x")
+                .is_some_and(|h| !h.is_empty() && h.bytes().all(|c| c.is_ascii_hexdigit()))
+            || p.strip_prefix("Width::new(")
+                .and_then(|r| r.strip_suffix(')'))
+                .is_some_and(digits)
+            || p.strip_prefix("Width::W").is_some_and(digits)
+            || p.strip_prefix("BinOp::").is_some_and(word)
+            || p.strip_prefix("CmpOp::").is_some_and(word)
+            || p.strip_prefix("regs::").is_some_and(word)
+            || p == "None"
+    })
+}
+
+/// The number of arguments in `a`, split at commas outside brackets.
+fn top_level_args(a: &str) -> usize {
+    if a.is_empty() {
+        return 0;
+    }
+    let mut depth = 0i32;
+    let mut n = 1;
+    for c in a.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => n += 1,
+            _ => {}
+        }
+    }
+    n
 }
 
 /// Whether trimmed line `t` starts a statement that may be a table entry.
@@ -160,8 +302,11 @@ fn starts_stmt(t: &str) -> bool {
 }
 
 /// `s` without whitespace.
+/// `s` without whitespace and without the trailing comma rustfmt writes
+/// after the last argument of a call it breaks over lines.
 fn compact(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).collect()
+    let c: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    c.replace(",)", ")")
 }
 
 /// The table entry of compact statement `s` and whether its slots are a
@@ -298,11 +443,59 @@ mod tests {
     const HEAD: &str = "use relift_cpu_x86_rt::lift::rt::{self, St};\n\npub fn A(b: &mut Builder, st: &mut St<'_>) {\n";
 
     #[test]
+    fn a_table_shaped_call_it_cannot_read_fails_naming_the_line() {
+        let text =
+            format!("{HEAD}    v[1] = b.not(v[0]);\n    v[2] = b.bin(BinOp::Add, v[1]);\n}}\n");
+        let e = tables("x.rs", &text).expect_err("an unread call");
+        assert!(
+            e.starts_with("x.rs:5: b.bin with the wrong number of arguments"),
+            "{e}"
+        );
+        let text = format!("{HEAD}    v[2] = b.extract(v[0], 99999999, Width::new(8));\n}}\n");
+        let e = tables("x.rs", &text).expect_err("an unread call");
+        assert!(
+            e.starts_with("x.rs:4: a table-shaped call the pass cannot read"),
+            "{e}"
+        );
+        let text = format!("{HEAD}    v[3] = b.select(xp30, v[1], v[2]);\n}}\n");
+        assert_eq!(
+            tables("x.rs", &text).expect("a local operand stays code"),
+            text
+        );
+    }
+
+    #[test]
+    fn a_register_a_function_computes_is_left_as_code_without_an_error() {
+        let text = format!(
+            "{HEAD}    v[1] = st.get(b, regs::seg(0));\n    st.set(b, regs::st(2), v[1], None);\n}}\n"
+        );
+        assert_eq!(tables("x.rs", &text).expect("tables"), text);
+        let text = format!("{HEAD}    v[1] = st.get(b, regs::CF, 3);\n}}\n");
+        assert!(tables("x.rs", &text).is_err());
+    }
+
+    #[test]
+    fn a_scalar_operand_is_left_as_code_without_an_error() {
+        let text = format!(
+            "{HEAD}    v[1] = b.konst(Width::new(8), (s_u128[3]) as u128);\n    v[2] = st.get(b, regs::xmm((s_i128[1]) as u32));\n}}\n"
+        );
+        assert_eq!(tables("x.rs", &text).expect("tables"), text);
+    }
+
+    #[test]
+    fn a_call_rustfmt_broke_over_lines_joins_the_run() {
+        let text = "use relift_cpu_x86_rt::lift::rt::{self, St};\n\npub fn h0(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 3]) {\n    v[usize::from(i_v[2])] = b.bin(\n        BinOp::LShr,\n        v[usize::from(i_v[0])],\n        v[usize::from(i_v[1])],\n    );\n    v[usize::from(i_v[1])] = b.not(v[usize::from(i_v[2])]);\n}\n";
+        let out = tables("t.rs", text).expect("tables");
+        assert!(out.contains("    tab::run_at(b, st, v, i_v, &T0);\n}"));
+        assert!(out.contains("[Op::Bin(2, BinOp::LShr, 0, 1), Op::Not(1, 2)];"));
+    }
+
+    #[test]
     fn a_run_becomes_one_table_and_one_call() {
         let text = format!(
             "{HEAD}    v[1] = b.konst(Width::new(8), 0x7f);\n    v[2] =\n        b.extract(v[1], 4, Width::new(4));\n    st.set(b, regs::CF, v[2], None);\n    x(v[2]);\n}}\n"
         );
-        let out = tables(&text);
+        let out = tables("t.rs", &text).expect("tables");
         assert!(out.contains("use relift_cpu_x86_rt::lift::tab::{self, Op};"));
         assert!(out.contains("    tab::run(b, st, &mut v, &T0);\n    x(v[2]);"));
         assert!(out.contains(
@@ -316,13 +509,13 @@ mod tests {
         let text = format!(
             "{HEAD}    v[1] = b.konst(Width::new(8), (s_u128[3]) as u128);\n    v[2] = b.not(v[1]);\n    s_bool[1] = true;\n    v[3] = b.not(v[2]);\n}}\n"
         );
-        assert_eq!(tables(&text), text);
+        assert_eq!(tables("t.rs", &text).expect("tables"), text);
     }
 
     #[test]
     fn a_helper_s_run_uses_its_slot_map() {
         let text = "use relift_cpu_x86_rt::lift::rt::{self, St};\n\npub fn h0(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 3]) {\n    v[usize::from(i_v[1])] = b.not(v[usize::from(i_v[0])]);\n    v[usize::from(i_v[2])] =\n        b.and(v[usize::from(i_v[1])], v[usize::from(i_v[0])]);\n}\n";
-        let out = tables(text);
+        let out = tables("t.rs", text).expect("tables");
         assert!(out.contains("    tab::run_at(b, st, v, i_v, &T0);\n}"));
         assert!(out.contains("[Op::Not(1, 0), Op::And(2, 1, 0)];"));
     }
@@ -330,7 +523,7 @@ mod tests {
     #[test]
     fn a_run_of_byte_uses_alone_stays_code() {
         let text = format!("{HEAD}    st.used(1);\n    st.used(2);\n}}\n");
-        assert_eq!(tables(&text), text);
+        assert_eq!(tables("t.rs", &text).expect("tables"), text);
     }
 
     #[test]
@@ -338,7 +531,7 @@ mod tests {
         let text = format!(
             "{HEAD}    v[1] = b.not(v[0]);\n    v[2] = b.not(v[1]);\n    if s_bool[0] {{\n        v[1] = b.not(v[0]);\n        v[2] = b.not(v[1]);\n    }}\n}}\n"
         );
-        let out = tables(&text);
+        let out = tables("t.rs", &text).expect("tables");
         assert_eq!(out.matches("&T0);").count(), 2);
         assert!(!out.contains("T1"));
     }
