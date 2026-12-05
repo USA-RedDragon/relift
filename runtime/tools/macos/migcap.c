@@ -7,6 +7,7 @@ extern mach_msg_return_t mach_msg2_internal(void *data, uint64_t option64, uint6
                                             uint64_t rcv_size_and_priority, uint64_t timeout);
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Sends the MIG request host_info(host, flavor) by hand with mach_msg and prints the raw reply bytes the kernel
  * delivers, trailer included, for the macOS guest's kernel port answers. */
@@ -160,6 +161,23 @@ int main(void)
         uint64_t at = 0;
         kern_return_t k2 = mach_vm_map(mach_task_self(), &at, 0x100000, 0xfffff, 1, MACH_PORT_NULL, 0, 0, 3, 7, 1);
         printf("mach_vm_map() kr %d at 0x%llx aligned %d\n", k2, (unsigned long long)at, (int)((at & 0xfffff) == 0));
+    }
+    {
+        struct {
+            NDR_record_t ndr;
+            int flavor;
+            mach_msg_type_number_t cnt;
+        } q = { NDR_record, TASK_AUDIT_TOKEN, TASK_AUDIT_TOKEN_COUNT };
+        cap("task_info audit raw", mach_task_self(), 3405, &q, sizeof q);
+        printf("pid %d uid %d euid %d gid %d egid %d\n", getpid(), getuid(), geteuid(), getgid(), getegid());
+        mach_port_t dbg = MACH_PORT_NULL;
+        kern_return_t g = task_get_special_port(mach_task_self(), TASK_DEBUG_CONTROL_PORT, &dbg);
+        kern_return_t k = task_set_special_port(mach_task_self(), TASK_DEBUG_CONTROL_PORT, dbg);
+        printf("task_set_special_port(debug control, its own) get 0x%x set 0x%x\n", g, k);
+        mach_port_t fresh = MACH_PORT_NULL;
+        mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &fresh);
+        k = task_set_special_port(mach_task_self(), TASK_DEBUG_CONTROL_PORT, fresh);
+        printf("task_set_special_port(debug control, fresh port, make send) 0x%x\n", k);
     }
     return 0;
 }

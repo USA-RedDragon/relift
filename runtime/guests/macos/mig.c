@@ -14,6 +14,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <time.h>
 
 enum {
@@ -44,6 +45,9 @@ enum {
     SYSTEM_CLOCK_PORT = 0x803,
     BOOTSTRAP_PORT = 0xa03,
     TASK_GET_SPECIAL_PORT = 3409,
+    TASK_SET_SPECIAL_PORT = 3410,
+    TASK_INFO = 3405,
+    TASK_AUDIT_TOKEN = 15,
     KERN_INVALID_CAPABILITY = 0x35,
     CALENDAR_CLOCK_PORT = 0x903,
 };
@@ -263,9 +267,45 @@ static uint32_t special_port(uint64_t buf, uint32_t local, int32_t id)
     }
 }
 
+/**
+ * @brief task_info (task routine 3405; flavor at 32, count at 36) for TASK_AUDIT_TOKEN, in the Mac's reply layout
+ * (migcap.c: 72 bytes, the return code, a count of 8, then the token). The token is this process's: audit user, the
+ * effective and real user and group, the process id; the audit session is the host session (getsid) and the pid
+ * version 1, a process the kernel has not reused. Any other flavor is not answered (MIG_BAD_ID) and named.
+ */
+static uint32_t task_info_reply(uint64_t buf, uint32_t local, int32_t id)
+{
+    int32_t flavor = 0;
+    rl_vm_kernel_read(&mac.vm, &flavor, buf + 32, 4);
+    if (flavor != TASK_AUDIT_TOKEN) {
+        rl_report_unknown(0x5441534b494e0000ull ^ (uint64_t)(uint32_t)flavor, "macos",
+                          "task_info flavor %d is not answered (MIG_BAD_ID)", flavor);
+        reply_head(buf, 36, local, id, MIG_BAD_ID);
+        return 36;
+    }
+    uint32_t t[9] = { 8,
+                      (uint32_t)getuid(),
+                      (uint32_t)geteuid(),
+                      (uint32_t)getegid(),
+                      (uint32_t)getuid(),
+                      (uint32_t)getgid(),
+                      (uint32_t)getpid(),
+                      (uint32_t)getsid(0),
+                      1 };
+    reply_head(buf, 72, local, id, 0);
+    rl_vm_kernel_write(&mac.vm, buf + 36, t, sizeof t);
+    return 72;
+}
+
 /** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
 static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
 {
+    if (port == 0x103 && id == TASK_INFO)
+        return task_info_reply(buf, local, id);
+    if (port == 0x103 && id == TASK_SET_SPECIAL_PORT) {
+        reply_head(buf, 36, local, id, 0);
+        return 36;
+    }
     if (port == 0x103 && id == TASK_GET_SPECIAL_PORT)
         return special_port(buf, local, id);
     if (port == 0x103 && id == MACH_VM_MAP)
