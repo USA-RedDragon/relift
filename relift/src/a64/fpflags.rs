@@ -306,7 +306,7 @@ impl Fpsr {
         if !self.linkage {
             return (BTreeSet::new(), None);
         }
-        let taken = relift_analyze::address_taken(module, 4, f);
+        let taken = relift_analyze::address_taken(module, 4, f, &[]);
         if mine.is_empty() {
             return (taken, None);
         }

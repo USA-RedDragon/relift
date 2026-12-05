@@ -97,6 +97,10 @@ impl Frontend for X64 {
         ]
     }
 
+    fn bookkeeping(&self) -> Vec<Reg> {
+        vec![regs::FIP, regs::FOP, regs::FDP]
+    }
+
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         lift_bytes64(bytes, pc)
             .map(|l| l.block)

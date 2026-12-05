@@ -439,6 +439,7 @@ fn new_entries(
     module: &Module,
     granule: u64,
     insts: &BTreeMap<u64, Insn>,
+    bookkeeping: &[Reg],
 ) -> Vec<(u64, EntryKind)> {
     let mut out = Vec::new();
     for i in insts.values() {
@@ -448,7 +449,7 @@ fn new_entries(
             out.push((t, EntryKind::Called));
         }
     }
-    for a in consts::code_addresses(module, granule, insts) {
+    for a in consts::code_addresses(module, granule, insts, bookkeeping) {
         out.push((a, EntryKind::AddressTaken));
     }
     out.retain(|(a, _)| module.is_code(*a) && a % granule == 0);
@@ -456,9 +457,15 @@ fn new_entries(
 }
 
 /// The code addresses `f` computes (its functions whose address is taken,
-/// among other code addresses), as discovery found them.
-pub fn address_taken(module: &Module, granule: u64, f: &Function) -> BTreeSet<u64> {
-    consts::code_addresses(module, granule, &f.insts)
+/// among other code addresses), as discovery found them; `bookkeeping` is
+/// the frontend's [`Frontend::bookkeeping`].
+pub fn address_taken(
+    module: &Module,
+    granule: u64,
+    f: &Function,
+    bookkeeping: &[Reg],
+) -> BTreeSet<u64> {
+    consts::code_addresses(module, granule, &f.insts, bookkeeping)
 }
 
 /// What [`discover_with`] reports while it works.
@@ -883,12 +890,13 @@ fn explore<T: Send>(
         for step in todo.chunks(STEP) {
             let found = grouped(step, |group| {
                 let mut lifter = Lifter::new(fe, module, &pads);
+                let bookkeeping = fe.bookkeeping();
                 group
                     .iter()
                     .enumerate()
                     .map(|(k, &e)| {
                         let ext = extent(&mut lifter, &entries, e);
-                        let new = new_entries(module, granule, &ext.0);
+                        let new = new_entries(module, granule, &ext.0, &bookkeeping);
                         let o = outline(e, kinds[&e], ext);
                         lifter.keep_from(group.get(k + 1).copied());
                         (o, new)
