@@ -221,6 +221,8 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
     case 59:
     case 61:
         return 0;
+    case 47:
+        return mac_mach_msg2(c, a);
     case 89:
         put32(a[0], 125);
         put32(a[0] + 4, 3);

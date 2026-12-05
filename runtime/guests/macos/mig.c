@@ -1,0 +1,97 @@
+/**
+ * @file mig.c
+ * @brief Mach messages to the kernel's own ports (the task, thread and host ports): mach_msg2_trap with a send and a
+ * receive, as libSystem's MIG stubs make it. The request is read from the guest buffer and the reply written back
+ * into it in the layout the Mac's kernel delivers (runtime/tools/macos/migcap.c on Mac14,3, macOS 26.4.1): bits
+ * 0x1200, no remote port, the reply port as the local port, id request + 100, the NDR record and the return code,
+ * then a format-0 trailer of 8 bytes. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply and
+ * is reported by name, so the next stop names itself.
+ */
+#include "mac_priv.h"
+
+#include <string.h>
+
+enum {
+    MSGH_HDR = 24,
+    MIG_BAD_ID = -303,
+    MACH_SEND_INVALID_DEST = 0x10000003,
+    HOST_INFO = 200,
+    HOST_PRIORITY_INFO = 5,
+};
+
+/** @brief NDR_record as the Mac's kernel writes it (migcap.c). */
+static const uint8_t g_ndr[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
+
+/** @brief host_info(HOST_PRIORITY_INFO) on the Mac: kernel, system, server, user, depress, idle, minimum, maximum. */
+static const int32_t g_host_priority[8] = { 0x50, 0x50, 0x40, 0x1f, 0, 0, 0, 0x4f };
+
+/** @brief Writes the reply header, NDR and return code for request id at buf; the reply body follows at 40. */
+static void reply_head(uint64_t buf, uint32_t size, uint32_t local, int32_t id, int32_t ret)
+{
+    uint32_t h[6] = { 0x1200, size, 0, local, 0, (uint32_t)(id + 100) };
+    rl_vm_kernel_write(&mac.vm, buf, h, sizeof h);
+    rl_vm_kernel_write(&mac.vm, buf + MSGH_HDR, g_ndr, sizeof g_ndr);
+    rl_vm_kernel_write(&mac.vm, buf + MSGH_HDR + 8, &ret, 4);
+}
+
+static void trailer(uint64_t buf, uint32_t size)
+{
+    uint32_t t[2] = { 0, 8 };
+    rl_vm_kernel_write(&mac.vm, buf + size, t, sizeof t);
+}
+
+static const char *port_name(uint32_t port)
+{
+    switch (port) {
+    case 0x103: return "task";
+    case 0x203: return "thread";
+    case 0x303: return "host";
+    default: return NULL;
+    }
+}
+
+/** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
+static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
+{
+    if (port == 0x303 && id == HOST_INFO) {
+        int32_t flavor = 0;
+        uint32_t cnt = 0;
+        rl_vm_kernel_read(&mac.vm, &flavor, buf + 32, 4);
+        rl_vm_kernel_read(&mac.vm, &cnt, buf + 36, 4);
+        if (flavor == HOST_PRIORITY_INFO && cnt >= 8) {
+            uint32_t n = 8;
+            reply_head(buf, 72, local, id, 0);
+            rl_vm_kernel_write(&mac.vm, buf + 36, &n, 4);
+            rl_vm_kernel_write(&mac.vm, buf + 40, g_host_priority, sizeof g_host_priority);
+            return 72;
+        }
+        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)id << 16) ^ (uint64_t)flavor, "macos",
+                          "host_info flavor %d is not answered (MIG_BAD_ID)", flavor);
+    } else {
+        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)port << 32) ^ (uint64_t)(uint32_t)id, "macos",
+                          "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(port));
+    }
+    reply_head(buf, 36, local, id, MIG_BAD_ID);
+    return 36;
+}
+
+uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    uint64_t buf = a[0], opt = a[1];
+    uint32_t bits = (uint32_t)a[2], remote = (uint32_t)a[3], local = (uint32_t)(a[3] >> 32);
+    int32_t id = (int32_t)(a[4] >> 32);
+    (void)bits;
+    if ((opt & 3) != 3 || (opt & 0x100000000ull)) {
+        rl_report_unknown(0x4d53473200000000ull ^ opt, "macos", "mach_msg2 with options 0x%llx is not answered",
+                          (unsigned long long)opt);
+        return MACH_SEND_INVALID_DEST;
+    }
+    if (!port_name(remote)) {
+        rl_report_unknown(0x4d53473201000000ull ^ remote, "macos", "mach_msg2 to port 0x%x (id %d) is not answered", remote, id);
+        return MACH_SEND_INVALID_DEST;
+    }
+    uint32_t size = answer(buf, remote, id, local);
+    trailer(buf, size);
+    return 0;
+}
