@@ -13,6 +13,7 @@ band = "2"
 [dependencies]
 relift-analyze = { workspace = true }
 relift-cpu-arm64 = { workspace = true }
+relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-macos-formats = { workspace = true }
 relift-objfile = { workspace = true }

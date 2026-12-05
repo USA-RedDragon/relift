@@ -7,3 +7,6 @@
 pub mod cpu;
 pub mod image;
 pub mod images;
+pub mod lift;
+pub mod program;
+pub mod slice;

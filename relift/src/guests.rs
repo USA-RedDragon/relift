@@ -146,6 +146,27 @@ pub const GUESTS: &[Guest] = &[
         report_root: None,
     },
     Guest {
+        key: "macos",
+        label: "macOS",
+        input: "a Mac program",
+        dev_build: true,
+        package: Package::Never,
+        sysroot: true,
+        is_input: crate::macos::is_executable,
+        import: |s, p, (root, _), ui| crate::macos::import(s, p, root, ui),
+        build: |s, _, release, target, ui| {
+            let built = crate::macos::build(s, release, target, ui)?;
+            Ok(Built {
+                exe: built.exe,
+                source: PathBuf::new(),
+                title: String::new(),
+                cross: None,
+            })
+        },
+        run: crate::macos::run,
+        report_root: None,
+    },
+    Guest {
         key: "n64",
         label: "Nintendo 64",
         input: "a cartridge ROM",

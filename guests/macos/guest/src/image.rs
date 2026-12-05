@@ -14,6 +14,28 @@ use relift_objfile::macho::MachO;
 ///
 /// The image has no `__TEXT` segment with bytes.
 pub fn module(name: &str, m: &MachO, exports: &[u64]) -> Result<Module, String> {
+    module_at(name, m, exports, 0)
+}
+
+/// [`module`] for an image the loader places `bias` bytes above where it is
+/// linked (the dyld file the kernel maps), with every address moved by it.
+///
+/// # Errors
+///
+/// As [`module`].
+pub fn module_at(name: &str, m: &MachO, exports: &[u64], bias: u64) -> Result<Module, String> {
+    let mut md = linked(name, m, exports)?;
+    md.base = md.base.wrapping_add(bias);
+    for s in &mut md.sections {
+        s.addr = s.addr.wrapping_add(bias);
+    }
+    for r in &mut md.roots {
+        r.addr = r.addr.wrapping_add(bias);
+    }
+    Ok(md)
+}
+
+fn linked(name: &str, m: &MachO, exports: &[u64]) -> Result<Module, String> {
     let o = &m.object;
     let text = m
         .segment_commands

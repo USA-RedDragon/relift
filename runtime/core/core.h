@@ -562,6 +562,12 @@ RL_RUNTIME_API int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const 
  * the range is left as it was).
  */
 RL_RUNTIME_API int rl_vm_map_fd(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off);
+/**
+ * @brief Like rl_vm_map_fd, but private (MAP_PRIVATE): the guest's writes
+ * stay in its own copy of each page and never reach the file. For read-only
+ * inputs mapped whole, such as a guest OS's shared library cache. 0, or -1.
+ */
+RL_RUNTIME_API int rl_vm_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off);
 
 /** @brief Guest fault description passed to fault hooks and catchers. */
 typedef struct rl_fault {

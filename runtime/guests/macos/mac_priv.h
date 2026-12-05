@@ -1,0 +1,86 @@
+/**
+ * @file mac_priv.h
+ * @brief The macOS layer's own state and the calls between its files.
+ */
+#ifndef RL_MAC_PRIV_H
+#define RL_MAC_PRIV_H
+
+#include "arm64.h"
+#include "core.h"
+#include "macos.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/** @brief macOS's page on Apple silicon. */
+#define MAC_PAGE 0x4000ull
+
+/** @brief Where the commpage sits (the read-write one; the read-only copy is at MAC_COMMPAGE_RO). */
+#define MAC_COMMPAGE 0xFFFFFC000ull
+#define MAC_COMMPAGE_RO 0xFFFFF4000ull
+
+/** @brief The top of the main thread's stack and its size. */
+#define MAC_STACK_TOP 0x170000000ull
+#define MAC_STACK_SIZE (8ull << 20)
+
+/** @brief The range anonymous memory is taken from: above the shared region. */
+#define MAC_HEAP_LO 0x300000000ull
+#define MAC_HEAP_HI 0x7000000000ull
+
+/** @brief Guest file descriptors. */
+#define MAC_FDS 256
+
+/** @brief A guest file descriptor: a host one, or a file held in memory (the executable). */
+typedef struct mac_fd {
+    bool used;
+    int host;
+    const uint8_t *mem;
+    uint64_t size;
+    uint64_t off;
+    char path[512];
+} mac_fd;
+
+/** @brief The layer's state. */
+typedef struct mac_state {
+    rl_vm vm;
+    const rl_macos_program *prog;
+    uint64_t cache_base;
+    uint64_t cache_size;
+    uint64_t heap_next;
+    mac_fd fds[MAC_FDS];
+    uint32_t next_port;
+} mac_state;
+
+extern mac_state mac;
+
+/** @brief Darwin errno of a host errno. */
+int mac_errno(int host);
+
+/** @brief Reads a NUL-terminated guest string of at most n-1 bytes into buf; false when unreadable. */
+bool mac_get_str(char *buf, uint64_t at, size_t n);
+
+/** @brief Reserves size bytes (page rounded) of fresh anonymous memory with prot (VM bits) at a free place; 0 when out of room. */
+uint64_t mac_alloc(uint64_t size, uint32_t prot);
+
+/** @brief The core's protection for Darwin VM protection bits. */
+uint32_t mac_vm_perm(uint32_t prot);
+
+/**
+ * @brief A BSD system call: number nr, arguments a. On success returns 0 and the results in r[0] and r[1]; on failure
+ * returns the Darwin errno. RL_PENDING through *pend when the process exits.
+ */
+int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend);
+
+/** @brief A Mach trap: number nr (positive), arguments a; the kern_return_t or the trap's own result. */
+uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
+
+/** @brief The name of BSD system call nr, or NULL. */
+const char *mac_bsd_name(uint32_t nr);
+
+/** @brief The name of Mach trap nr (positive), or NULL. */
+const char *mac_mach_name(uint32_t nr);
+
+/** @brief Fills the commpage. */
+void mac_commpage(void);
+
+#endif
