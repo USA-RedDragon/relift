@@ -201,7 +201,13 @@ fn real_main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     match args[0].as_str() {
-        "oracle" => match oracle::serve(&m) {
+        "oracle" => match cut::with_layout(
+            match std::env::var("RELIFT_ORACLE_LAYOUT").as_deref() {
+                Ok("47d") => relift_cpu_arm64::cpu::Va::BITS47_TBID,
+                _ => relift_cpu_arm64::cpu::Va::BITS39,
+            },
+            || oracle::serve(&m),
+        ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("oracle: {e}");

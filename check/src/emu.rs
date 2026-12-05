@@ -343,6 +343,14 @@ pub static X18_ZERO: AtomicBool = AtomicBool::new(false);
 /// every feature): words are decoded and lifted for that CPU.
 pub static FEATURES: OnceLock<String> = OnceLock::new();
 
+/// `--layout`: the address layout to lift for, [`Va::BITS39`] when unset.
+pub static LAYOUT: OnceLock<relift_cpu_arm64::cpu::Va> = OnceLock::new();
+
+/// The address layout words are lifted for.
+pub fn layout() -> relift_cpu_arm64::cpu::Va {
+    *LAYOUT.get_or_init(|| relift_cpu_arm64::cpu::Va::BITS39)
+}
+
 /// The parsed [`FEATURES`], every feature when unset.
 pub fn features() -> Features {
     static F: OnceLock<Features> = OnceLock::new();
@@ -395,7 +403,7 @@ pub fn lift_plain(w: u32, pc: u64) -> Result<Block, LiftError> {
         lift::lift(
             w,
             pc,
-            &relift_cpu_arm64::cpu::Cpu::new(features(), relift_cpu_arm64::cpu::Va::BITS39),
+            &relift_cpu_arm64::cpu::Cpu::new(features(), layout()),
         )?
     };
     if DCE.load(Ordering::Relaxed) {
