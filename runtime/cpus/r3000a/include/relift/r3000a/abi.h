@@ -396,6 +396,8 @@ static inline void rl_r3000a_call(rl_ctx *c, uint64_t ret)
  * BadVAddr of an address error and ignored for the others.
  */
 RL_RUNTIME_API uint64_t rl_r3000a_guard(rl_ctx *c, uint32_t code, uint32_t pc, uint32_t insn, uint32_t addr);
+/** @brief The address a load or store word insn computes from the context's registers: BadVAddr of an address error. */
+RL_RUNTIME_API uint32_t rl_r3000a_bad_vaddr(const rl_ctx *c, uint32_t insn);
 /** @brief RFE: pops the Status stack (bits 3 to 0 take bits 5 to 2; bits 5 and 4 stay). */
 RL_RUNTIME_API void rl_r3000a_rfe(rl_ctx *c);
 /** @brief Lands the load in flight: r[load_reg] := load_val, and none is in flight. */

@@ -156,7 +156,12 @@ fn the_test_exe_runs_on_the_runtime_with_the_expected_results() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../cpus/mips/tests/ps1exe/t.exe"
     );
-    let run = Command::new(&bin).arg(exe_path).output().expect("runs");
+    let run = Command::new("timeout")
+        .arg("60")
+        .arg(&bin)
+        .arg(exe_path)
+        .output()
+        .expect("runs");
     let text = String::from_utf8_lossy(&run.stdout);
     assert!(
         text.contains("run: 23 900 0xC0FFEE"),

@@ -27,7 +27,7 @@
 //!   `LoadVal` as they were at entry: the runtime applies a load in flight
 //!   before it enters the handler.
 
-use relift_ir::{BinOp, Builder, CmpOp, Endian, Reg, Value, Width};
+use relift_ir::{BinOp, Builder, CmpOp, Endian, Op, Reg, Value, Width};
 
 use crate::common::rt::Core;
 pub use crate::common::rt::{Access, EXC_GUARD, Exc, IN_DELAY, Target, sext, sint};
@@ -93,8 +93,32 @@ impl St {
         b.sext(v, Width::W64)
     }
 
+    /// The low 32 bits of `v`, computed in 32 bits where `v` is a sum,
+    /// difference or bitwise operation of extended words: the model works
+    /// in 64 bits and the register file keeps 32, so the wide operation and
+    /// its extensions would only be dropped again.
+    fn narrow(b: &mut Builder, v: Value, depth: u32) -> Value {
+        let op = b.op(v).cloned();
+        match op {
+            Some(Op::Ext(_, a)) if b.width(a).bits() >= 32 => b.trunc(a, Width::W32),
+            Some(Op::Const(k)) => b.konst(Width::W32, k.get() & 0xFFFF_FFFF),
+            Some(Op::Bin(o, x, y))
+                if depth < 4
+                    && matches!(
+                        o,
+                        BinOp::Add | BinOp::Sub | BinOp::And | BinOp::Or | BinOp::Xor
+                    ) =>
+            {
+                let nx = St::narrow(b, x, depth + 1);
+                let ny = St::narrow(b, y, depth + 1);
+                b.bin(o, nx, ny)
+            }
+            _ => b.trunc(v, Width::W32),
+        }
+    }
+
     fn set32(&mut self, b: &mut Builder, r: Reg, v: Value, g: Option<Value>) {
-        let v = b.trunc(v, Width::W32);
+        let v = St::narrow(b, v, 0);
         self.core.set(b, r, v, g);
     }
 
@@ -212,7 +236,7 @@ impl St {
         self.core.exit_if(b, bad, g, code);
     }
 
-    /// The physical address of `va` by its segment.
+    /// The physical address of `va` by its segment, computed in 32 bits.
     pub fn translate(
         &mut self,
         b: &mut Builder,
@@ -220,19 +244,19 @@ impl St {
         _a: Access,
         _g: Option<Value>,
     ) -> Value {
-        let lo = b.konst(Width::W64, 0xFFFF_FFFF);
-        let va = b.bin(BinOp::And, va, lo);
+        let va = St::narrow(b, va, 0);
         let top = b.extract(va, 29, Width::new(3));
         let k4 = b.konst(Width::new(3), 4);
         let k5 = b.konst(Width::new(3), 5);
         let is4 = b.cmp(CmpOp::Eq, top, k4);
         let is5 = b.cmp(CmpOp::Eq, top, k5);
-        let m_all = b.konst(Width::W64, 0xFFFF_FFFF);
-        let m4 = b.konst(Width::W64, 0x7FFF_FFFF);
-        let m5 = b.konst(Width::W64, 0x1FFF_FFFF);
+        let m_all = b.konst(Width::W32, 0xFFFF_FFFF);
+        let m4 = b.konst(Width::W32, 0x7FFF_FFFF);
+        let m5 = b.konst(Width::W32, 0x1FFF_FFFF);
         let m = b.select(is4, m4, m_all);
         let m = b.select(is5, m5, m);
-        b.bin(BinOp::And, va, m)
+        let pa = b.bin(BinOp::And, va, m);
+        b.zext(pa, Width::W64)
     }
 
     /// A little-endian load of `n` bytes at `pa` under `g`.

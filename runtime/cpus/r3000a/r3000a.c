@@ -120,6 +120,13 @@ uint64_t rl_r3000a_irq_enter(rl_ctx *c, uint64_t next, uint32_t ip)
     return v;
 }
 
+uint32_t rl_r3000a_bad_vaddr(const rl_ctx *c, uint32_t insn)
+{
+    uint32_t base = c->r[(insn >> 21) & 31u];
+    uint32_t off = (uint32_t)(int32_t)(int16_t)(uint16_t)insn;
+    return base + off;
+}
+
 uint64_t rl_r3000a_guard(rl_ctx *c, uint32_t code, uint32_t pc, uint32_t insn, uint32_t addr)
 {
     bool in_delay = (code & RL_R3000A_GUARD_IN_DELAY) != 0;

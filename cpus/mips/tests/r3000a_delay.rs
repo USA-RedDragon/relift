@@ -145,6 +145,16 @@ fn run(prog: &[u32], twin_regs: &[u8], init: &[(u8, u32)]) -> End {
                 pc,
             };
         }
+        if std::env::var_os("DELAY_TRACE").is_some() {
+            eprintln!(
+                "pc {pc:#x} real {real:#x} -> {:#x}: r2 {:#x} r3 {:#x} lr {} lv {:#x}",
+                out.next,
+                st.regs[regs::gpr(2).index()],
+                st.regs[regs::gpr(3).index()],
+                st.regs[regs::LOAD_REG.index()],
+                st.regs[regs::LOAD_VAL.index()]
+            );
+        }
         pc = out.next as u32;
     }
     land(&mut st);
@@ -357,4 +367,29 @@ fn a_block_that_leaves_no_load_clears_the_one_it_took() {
     let e = run(&[lw(2, 0), addu(3, 2, 0)], &[2], &[(2, OLD)]);
     assert_eq!(e.st.regs[regs::LOAD_REG.index()], 0);
     assert_eq!(gpr(&e, 2), 0x1111_1111);
+}
+
+#[test]
+fn a_misaligned_load_or_store_raises_an_address_error() {
+    for (name, w, code) in [
+        ("lw", i_type(0x23, 1, 2, 2), Exc::AdEL),
+        ("lh", i_type(0x21, 1, 2, 1), Exc::AdEL),
+        ("lhu", i_type(0x25, 1, 2, 3), Exc::AdEL),
+        ("sw", i_type(0x2B, 1, 2, 1), Exc::AdES),
+        ("sh", i_type(0x29, 1, 2, 1), Exc::AdES),
+    ] {
+        let e = run(&[w, NOP], &[2], &[(2, OLD)]);
+        assert_eq!(e.trap, Some(EXC_GUARD + code.code()), "{name}");
+    }
+    for (name, w) in [
+        ("lb", i_type(0x20, 1, 2, 1)),
+        ("sb", i_type(0x28, 1, 2, 1)),
+        ("lwl", i_type(0x22, 1, 2, 1)),
+        ("lwr", i_type(0x26, 1, 2, 2)),
+        ("swl", i_type(0x2A, 1, 2, 3)),
+        ("lw aligned", i_type(0x23, 1, 2, 4)),
+    ] {
+        let e = run(&[w, NOP], &[2], &[(2, OLD)]);
+        assert_eq!(e.trap, None, "{name}");
+    }
 }
