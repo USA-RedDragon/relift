@@ -20,6 +20,20 @@
 
 #define BUF_SIZE (4u << 20)
 #define OUT_PATH "/dev_hdd0/tmp/spu_fp_probe.txt"
+#define LOG_PATH "/dev_hdd0/tmp/spu_fp_probe.log"
+
+/* Every step also goes to LOG_PATH, flushed at once, so a run that dies
+   part way leaves the last step it reached on the console's disk. */
+static FILE *logf;
+
+static void step(const char *what, int r)
+{
+    printf("spu_fp_probe: %s %d\n", what, r);
+    if (logf) {
+        fprintf(logf, "%s %d\n", what, r);
+        fflush(logf);
+    }
+}
 
 static const char *tag_name(uint32_t t)
 {
@@ -32,11 +46,12 @@ static const char *tag_name(uint32_t t)
 
 int main(void)
 {
+    logf = fopen(LOG_PATH, "w");
+    step("started", 0);
     uint32_t *buf = memalign(128, BUF_SIZE);
-    if (!buf) {
-        printf("spu_fp_probe: no memory\n");
+    step("memalign", buf != NULL);
+    if (!buf)
         return 1;
-    }
     memset(buf, 0, BUF_SIZE);
 
     sysSpuImage image;
@@ -49,18 +64,14 @@ int main(void)
     sysSpuThreadAttribute tattr = {tname, sizeof tname, SPU_THREAD_ATTR_NONE};
     sysSpuThreadArgument arg = {(uint64_t)(uintptr_t)buf, 0, 0, 0};
 
-    int r = sysSpuInitialize(6, 0);
-    printf("spu_fp_probe: sysSpuInitialize %d\n", r);
-    r = sysSpuImageImport(&image, spu_bin, 0);
-    printf("spu_fp_probe: image import %d\n", r);
-    r = sysSpuThreadGroupCreate(&group, 1, 100, &gattr);
-    printf("spu_fp_probe: group create %d\n", r);
-    r = sysSpuThreadInitialize(&thread, group, 0, &image, &tattr, &arg);
-    printf("spu_fp_probe: thread init %d\n", r);
-    r = sysSpuThreadGroupStart(group);
-    printf("spu_fp_probe: start %d\n", r);
-    r = sysSpuThreadGroupJoin(group, &cause, &status);
-    printf("spu_fp_probe: join %d cause %u status %#x\n", r, cause, status);
+    step("sysSpuInitialize", sysSpuInitialize(6, 0));
+    step("image import", sysSpuImageImport(&image, spu_bin, 0));
+    step("group create", sysSpuThreadGroupCreate(&group, 1, 100, &gattr));
+    step("thread init", sysSpuThreadInitialize(&thread, group, 0, &image, &tattr, &arg));
+    step("start", sysSpuThreadGroupStart(group));
+    step("join", sysSpuThreadGroupJoin(group, &cause, &status));
+    step("join cause", (int)cause);
+    step("join status", (int)status);
 
     FILE *f = fopen(OUT_PATH, "w");
     if (!f)
@@ -87,7 +98,10 @@ int main(void)
     }
     if (f)
         fclose(f);
-    printf("spu_fp_probe: %u records, %u words -> %s\n", records, words, OUT_PATH);
+    step("records", (int)records);
+    step("words", (int)words);
+    if (logf)
+        fclose(logf);
 
     sysSpuThreadGroupDestroy(group);
     sysSpuImageClose(&image);
