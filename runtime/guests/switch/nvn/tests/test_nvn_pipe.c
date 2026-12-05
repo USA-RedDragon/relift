@@ -210,6 +210,31 @@ TEST(nvn_spec_sort_orders_by_id_and_repacks_the_data)
         CHECK_EQ(map[i].offset, 4 * i);
 }
 
+/**
+ * A task program, and a mesh program without one, have the vertex type in their SPH, and only their GLSLC control
+ * section's stage byte says otherwise: the warm-up took them for vertex programs and made pre-raster libraries the
+ * driver refused (VkResult -13, Ocarina's 45 refusals; the validation layer names VUID-...-pName-00707).
+ */
+TEST(nvn_program_stage_takes_task_and_mesh_from_the_control_section)
+{
+    uint8_t mem[0x200];
+    memset(mem, 0, sizeof mem);
+    uint32_t sph = 1u | 4u << 5 | 1u << 10;
+    memcpy(mem, &sph, 4);
+    CHECK_EQ(nvn_shader_stage(mem, 0), 0);
+    CHECK_EQ(nvn_program_stage(mem, 0, 0), 0);
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), 0);
+    mem[0x100 + NVN_GLSLC_STAGE_BYTE] = NVN_STAGE_TASK;
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), (int)NVN_STAGE_TASK);
+    mem[0x100 + NVN_GLSLC_STAGE_BYTE] = NVN_STAGE_MESH;
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), (int)NVN_STAGE_MESH);
+    sph = 1u | 4u << 5 | 3u << 10;
+    memcpy(mem, &sph, 4);
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), (int)NVN_STAGE_MESH);
+    mem[0x100 + NVN_GLSLC_STAGE_BYTE] = 4;
+    CHECK_EQ(nvn_program_stage(mem, 0, 0x100), 4);
+}
+
 TEST(nvn_pipe_libraries_are_made_once_and_linked_by_every_pipeline)
 {
     nvn_probes probes;
@@ -417,7 +442,7 @@ TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
     if (f) {
         char magic[8];
         CHECK_EQ(fread(magic, 1, 8, f), 8u);
-        CHECK(!memcmp(magic, "RLPLC001", 8));
+        CHECK(!memcmp(magic, "RLPLC002", 8));
         fclose(f);
     }
     uint64_t written = nvn_pipe_cache_bytes();
@@ -688,19 +713,20 @@ TEST(nvn_pipe_only_a_compile_a_draw_waits_for_after_the_warm_up_is_late)
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
     CHECK(vs && fs);
     nvn_pipe_set_warmed(true);
-    /* Constants no other test uses, so the driver's cache cannot answer them. */
+    /* Constants no other test or earlier run uses, so no pipeline cache can answer them. */
     nvn_pipe_key a;
+    uint32_t fresh = (uint32_t)rl_clock_ns() | 1u;
     make_key(&g_other_key, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
     g_other_key.nspec[1] = 1;
     g_other_key.spec_map[1][0] = (VkSpecializationMapEntry){ 0x7001, 0, 4 };
-    g_other_key.spec[1][0] = 0x5eed;
+    g_other_key.spec[1][0] = fresh;
     pthread_t t;
     CHECK_EQ(pthread_create(&t, NULL, make_quietly, NULL), 0);
     pthread_join(t, NULL);
     CHECK(g_other_ok);
     CHECK_EQ(g_quiet_late, 0u);
     a = g_other_key;
-    a.spec[1][0] = 0x5eee;
+    a.spec[1][0] = fresh + 2;
     uint64_t made, ns, late0, late1, lns;
     nvn_pipe_stats(&made, &ns, &late0, &lns);
     CHECK(nvn_pipe_warm_fragment(&a));

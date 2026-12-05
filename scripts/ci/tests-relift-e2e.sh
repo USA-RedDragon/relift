@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
 # The relift crate's end-to-end test targets (every tests/e2e*.rs). With the
-# argument slow, linux or mods, only the targets listed below for it; with
-# rest, every other one, so a new target lands in exactly one of the four;
-# with none, all of them. linux is the Linux corpus, whose dynamic program
-# lifts and compiles glibc: about four minutes cold, too much to add to rest;
-# mods builds a Switch program with bundled mods several times, about four
-# minutes on a hosted runner.
-# Usage: tests-relift-e2e.sh [slow|linux|mods|rest]
+# argument slow, gb, n64, linux, mods or tools, only the targets listed below
+# for it; with rest, every other one, so a new target lands in exactly one
+# part; with none, all of them. linux is the Linux corpus, whose dynamic
+# program lifts and compiles glibc: about four minutes cold, too much to add
+# to rest; mods builds a Switch program with bundled mods several times, about
+# four minutes on a hosted runner; gb builds seven Game Boy cartridges, about
+# eight minutes of a hosted runner's CPU; tools are the targets that need
+# clang, ld.lld, LLVM's tools and gdb (the CI job installs them for it alone);
+# tiny are the hand-assembled Switch programs (the tiny program, eh, ret,
+# spin), three of which run a second time in trampoline mode: with the rest
+# they passed 15 minutes on a hosted macOS runner.
+# Usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|tiny|rest]
 # The targets that build Switch programs run a second time with emit.trampoline.
 . "$(dirname "$0")/lib.sh"
 
-slow=(e2e_gb e2e_hotload e2e_n64)
+slow=(e2e_hotload)
+gb=(e2e_gb)
+n64=(e2e_n64)
 linux=(e2e_linux)
 mods=(e2e_mods)
+tools=(e2e_diff e2e_nds_timing)
+tiny=(e2e e2e_eh e2e_ret e2e_spin)
 
 all=()
 while read -r name; do
@@ -20,10 +29,10 @@ while read -r name; do
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
 
-for name in "${slow[@]}" "${linux[@]}" "${mods[@]}"; do
+for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}"; do
   case " ${all[*]} " in
     *" $name "*) ;;
-    *) echo "tests-relift-e2e.sh lists $name as slow, linux or mods, but relift has no such e2e target" >&2; exit 1 ;;
+    *) echo "tests-relift-e2e.sh lists $name in a part, but relift has no such e2e target" >&2; exit 1 ;;
   esac
 done
 
@@ -33,6 +42,18 @@ for name in "${all[@]}"; do
   for s in "${slow[@]}"; do
     [ "$s" != "$name" ] || part=slow
   done
+  for s in "${gb[@]}"; do
+    [ "$s" != "$name" ] || part=gb
+  done
+  for s in "${n64[@]}"; do
+    [ "$s" != "$name" ] || part=n64
+  done
+  for s in "${tools[@]}"; do
+    [ "$s" != "$name" ] || part=tools
+  done
+  for s in "${tiny[@]}"; do
+    [ "$s" != "$name" ] || part=tiny
+  done
   for s in "${linux[@]}"; do
     [ "$s" != "$name" ] || part=linux
   done
@@ -41,13 +62,16 @@ for name in "${all[@]}"; do
   done
   case ${1:-all} in
     all) args+=(--test "$name") ;;
-    slow | linux | mods | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|linux|mods|rest]" >&2; exit 2 ;;
+    slow | gb | n64 | linux | mods | tools | tiny | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|tiny|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
 
-cargo test -p relift --locked "${args[@]}"
+# The devkitPro build of the NDS arbitration cartridge runs in its own job
+# (nds-timing-sdk.sh arb, which builds the ROM in the devkitPro image); here
+# it is left out by name, not skipped, so RELIFT_CI can fail every skip.
+cargo test -p relift --locked "${args[@]}" -- --skip main_ram_waits_for_the_other_cpus_stream_to_end_as_on_the_consoles
 
 # The targets whose programs exercise control flow that trampoline mode changes (unwinding,
 # returns to rewritten addresses, missed calls, the tiny program) run again with every return

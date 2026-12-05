@@ -339,7 +339,10 @@ impl Block {
                         message: "a guard follows an operation with an effect".to_string(),
                     });
                 }
-            } else if inst.op.has_effect() && !matches!(inst.op, Op::Load { .. }) {
+            } else if inst.op.has_effect()
+                && !matches!(inst.op, Op::Load { .. })
+                && !inst.op.is_arithmetic_intrinsic()
+            {
                 effect = true;
             }
             if ops {

@@ -11,7 +11,9 @@ use relift_guest::{Frontend, Module};
 /// The guest page the class map is cut into: `RL_CODE_PAGE_SLOTS` words.
 const PAGE_WORDS: u64 = 1024;
 
-pub(crate) use relift_analyze::total::{Bits, Spare, Superset, exec_range, spare, superset};
+pub(crate) use relift_analyze::total::{
+    Bits, Spare, Superset, exec_range, spare, superset, sweep_step,
+};
 
 /// How many words of a module's executable pages fall in each class.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,11 +79,12 @@ pub(crate) fn code_map(
             census: Census::default(),
         });
     };
-    let mut covered = Bits::new(lo, hi);
+    let g = fe.granule();
+    let mut covered = Bits::new(lo, hi, g);
     for o in cold {
         covered.cover(o);
     }
-    let words = (hi - lo) / 4;
+    let words = (hi - lo) / g;
     let pages = words.div_ceil(PAGE_WORDS);
     let mut bits = vec![0u8; usize::try_from(pages * PAGE_WORDS / 4).unwrap_or(0)];
     let mut c = Census {
@@ -89,20 +92,29 @@ pub(crate) fn code_map(
         ..Census::default()
     };
     let mut open = Vec::new();
+    let mut inside = lo;
     for k in 0..words {
-        let pc = lo + 4 * k;
+        let pc = lo + g * k;
         let class = if hot.contains(&pc) {
             c.hot += 1;
+            inside = inside.max(pc + sweep_step(fe, module, pc, g));
             1u8
         } else if covered.get(pc) {
             c.cold += 1;
+            inside = inside.max(pc + sweep_step(fe, module, pc, g));
             2u8
+        } else if pc < inside {
+            c.zero += 1;
+            0u8
         } else {
             match spare(fe, module, pc) {
                 Spare::Zero => c.zero += 1,
                 Spare::Pad => c.pad += 1,
                 Spare::Undecodable => c.undecodable += 1,
-                Spare::Code { .. } => open.push(pc),
+                Spare::Code { len, .. } => {
+                    open.push(pc);
+                    inside = pc + if g == 1 { len.max(1) } else { g };
+                }
             }
             0u8
         };
@@ -233,6 +245,55 @@ mod tests {
     }
 
     #[test]
+    fn a_superset_function_that_reaches_covered_code_leaves_it_instead_of_copying_it() {
+        const B_BACK_8: u32 = 0x17ff_fffe;
+        let m = module(&[MOVZ, MOVZ, RET, MOVZ, B_BACK_8]);
+        let cpu = cpu();
+        let hot = relift_analyze::outline_with(&cpu, &m, &mut |_| {});
+        let hot_pcs: BTreeSet<u64> = hot.functions.values().flat_map(|o| o.pcs()).collect();
+        assert_eq!(hot_pcs, BTreeSet::from([BASE, BASE + 4, BASE + 8]));
+        let s = superset(&cpu, &m, &hot);
+        let entries: Vec<u64> = s.layout.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![0xc]);
+        let pcs: Vec<u64> = s.layout.functions[&(BASE + 0xc)]
+            .pcs()
+            .map(|p| p - BASE)
+            .collect();
+        assert_eq!(pcs, vec![0xc, 0x10]);
+        let cold: Vec<&Outline> = hot
+            .functions
+            .values()
+            .chain(s.layout.functions.values())
+            .collect();
+        code_map(&cpu, &m, &BTreeSet::from([BASE]), &cold).expect("total");
+    }
+
+    #[test]
+    fn a_superset_function_that_computes_an_address_inside_covered_code_gets_an_entry_there() {
+        const ADR_X0_BACK_8: u32 = 0x10ff_ffc0;
+        const BR_X0: u32 = 0xd61f_0000;
+        let m = module(&[MOVZ, MOVZ, RET, ADR_X0_BACK_8, BR_X0]);
+        let cpu = cpu();
+        let hot = relift_analyze::outline_with(&cpu, &m, &mut |_| {});
+        let hot_pcs: BTreeSet<u64> = hot.functions.values().flat_map(|o| o.pcs()).collect();
+        assert_eq!(hot_pcs, BTreeSet::from([BASE, BASE + 4, BASE + 8]));
+        let s = superset(&cpu, &m, &hot);
+        let entries: Vec<u64> = s.layout.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![4, 0xc]);
+        let inner: Vec<u64> = s.layout.functions[&(BASE + 4)]
+            .pcs()
+            .map(|p| p - BASE)
+            .collect();
+        assert_eq!(inner, vec![4], "it leaves for the covered word after it");
+        let cold: Vec<&Outline> = hot
+            .functions
+            .values()
+            .chain(s.layout.functions.values())
+            .collect();
+        code_map(&cpu, &m, &BTreeSet::from([BASE]), &cold).expect("total");
+    }
+
+    #[test]
     fn superset_roots_cover_every_instruction_discovery_left() {
         let m = module(&[RET, 0, MOVZ, MOVZ, RET, NOP, MOVZ, RET, 0xFFFF_FFFF]);
         let cpu = cpu();
@@ -275,5 +336,82 @@ mod tests {
         assert!(c.contains("static const uint8_t patterns[256] = {"), "{c}");
         assert!(c.contains(" 0u, 0u, 0u,"), "{c}");
         assert!(c.contains("{ RL_CODE_MAP_VERSION, 3u, 1u, UINT64_C(0x80000000), pages, patterns, &h, &c, \"main\" };"), "{c}");
+    }
+
+    /// x86's `call 1f; 1: pop reg` reads the program counter: the address
+    /// it pushes is no entry, so one function holds the pop.
+    #[test]
+    fn an_x86_call_to_the_next_instruction_reads_the_pc_and_is_no_entry() {
+        let fe = relift_cpu_x86::X86;
+        let code = vec![
+            0xe8, 0, 0, 0, 0, 0x5e, 0x81, 0xc6, 0x10, 0, 0, 0, 0x89, 0xf0, 0xc3,
+        ];
+        let m = Module {
+            name: "x".into(),
+            base: BASE,
+            sections: vec![Section {
+                addr: BASE,
+                size: code.len() as u64,
+                kind: SectionKind::Code,
+            }],
+            image: code,
+            roots: vec![Root {
+                addr: BASE,
+                kind: RootKind::Entry,
+                name: None,
+            }],
+            pads: Vec::new(),
+        };
+        let hot = relift_analyze::outline_with(&fe, &m, &mut |_| {});
+        let entries: Vec<u64> = hot.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![0]);
+        let pcs: Vec<u64> = hot.functions[&BASE].pcs().map(|p| p - BASE).collect();
+        assert_eq!(pcs, vec![0, 5, 6, 12, 14]);
+    }
+
+    /// A variable-length ISA: instructions are covered at their starts, and
+    /// the bytes inside an instruction or after padding are not words that
+    /// need an entry.
+    #[test]
+    fn an_x86_module_is_total_when_every_instruction_start_has_an_entry() {
+        let fe = relift_cpu_x86::X86;
+        let mut code = vec![0xb8, 1, 0, 0, 0, 0xc3];
+        code.extend([0x90, 0x90, 0xcc, 0xcc]);
+        code.extend([0xb9, 0x78, 0x56, 0x34, 0x12, 0x89, 0xc8, 0xc3]);
+        code.extend([0x68, 0, 0, 0, 0, 0x5b, 0xc3]);
+        let m = Module {
+            name: "x".into(),
+            base: BASE,
+            sections: vec![Section {
+                addr: BASE,
+                size: code.len() as u64,
+                kind: SectionKind::Code,
+            }],
+            image: code,
+            roots: vec![Root {
+                addr: BASE,
+                kind: RootKind::Entry,
+                name: None,
+            }],
+            pads: Vec::new(),
+        };
+        let hot = relift_analyze::outline_with(&fe, &m, &mut |_| {});
+        assert_eq!(hot.functions.len(), 1);
+        let s = superset(&fe, &m, &hot);
+        let entries: Vec<u64> = s.layout.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![10, 18]);
+        let cold: Vec<&Outline> = hot
+            .functions
+            .values()
+            .chain(s.layout.functions.values())
+            .collect();
+        let map = code_map(&fe, &m, &BTreeSet::from([BASE]), &cold).expect("total");
+        assert_eq!(map.census.words, 4096);
+        assert_eq!(map.census.hot, 1);
+        assert_eq!(map.census.cold + map.census.hot, 8, "{:?}", map.census);
+        assert_eq!(map.bits[0] & 3, 1);
+        let only_hot: Vec<&Outline> = hot.functions.values().collect();
+        let e = code_map(&fe, &m, &BTreeSet::from([BASE]), &only_hot).expect_err("open");
+        assert!(e.contains("have no entry, the first at 0x8000000a"), "{e}");
     }
 }

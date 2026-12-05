@@ -1,6 +1,6 @@
 # Open work
 
-A menu of work that contributors can pick up, grouped by area. Each entry says what is missing, why it matters, where it lives in the tree, how big it is, what to read first, and how to verify a fix. Every "missing" claim was checked against the code when this page was written; where the check was a name search or a doc statement, the entry says so, and you should re-check before you start.
+A menu of work that contributors can pick up, grouped by area. Each entry says what is missing, why it matters, where it lives in the tree, how big it is, what to read first, and how to verify a fix. Every "missing" claim was checked against the code on the x86 gate branch (the Linux and Windows guests and the x86 CPU included) when this page was written; where the check was a name search or a doc statement, the entry says so, and you should re-check before you start.
 
 ## How to claim a gap
 
@@ -21,6 +21,9 @@ These areas have active work. Do not start in them without an issue and an answe
 | The SM86 translator, DLSS and the temporal upscalers | `gpus/nv`, `gpus/sm86`, `runtime/core/post.c`, `runtime/core/upscale.c` |
 | Nintendo DS discovery and 3D | `guests/nds/analyze`, `runtime/guests/nds/gpu3d*.c` |
 | Nintendo 64 RSP timing (and RDP timing) | `runtime/cpus/rsp`, `runtime/guests/n64`, `guests/n64` |
+| The Linux x86 and x86-64 guests and the x86 CPU | `guests/linux`, `runtime/guests/linux`, `cpus/x86`, `runtime/cpus/x86`, `runtime/cpus/x64` |
+| The Windows guest | `guests/windows`, `runtime/guests/windows`, `relift/src/windows.rs` |
+| A macOS guest (planned, no code yet) | would start in `core/objfile` (a Mach-O reader) and a new `guests/macos` |
 
 Smaller entries below that touch these folders say so.
 
@@ -28,12 +31,12 @@ Smaller entries below that touch these folders say so.
 
 | Area | Entries |
 |---|---|
-| 1. Guests | Switch, Switch 2, Game Boy, Game Boy Advance, Nintendo 64, Nintendo DS, Master System family |
-| 2. CPU and GPU translators | A64, SM53, SM86, shader scan, Vulkan forwarding |
+| 1. Guests | Switch, Switch 2, Game Boy, Game Boy Advance, Nintendo 64, Nintendo DS, Master System family, Linux x86 and x86-64, Windows |
+| 2. CPU and GPU translators | A64, x86, SM53, SM86, shader scan, Vulkan forwarding, sync points on hardware guests |
 | 3. Runtime and hosts | Windows, macOS, Linux arm64, Android, iOS, presentation, packaging, web |
 | 4. Player features | Anti-aliasing and upscalers, save states, input, launcher |
 | 5. Tooling, CI and docs | Test-ROM coverage, CI jobs, commands, docs |
-| 6. New guests | WebAssembly, NES, Genesis, PS1, SNES, 3DS, later systems |
+| 6. New guests | WebAssembly, macOS, NES, Genesis, PS1, SNES, 3DS, later systems |
 
 ---
 
@@ -43,19 +46,19 @@ Smaller entries below that touch these folders say so.
 
 #### Missing system services (medium each)
 
-- Missing: the service registry in `runtime/guests/switch` has no handler, by a name search, for the audio input service (`audin:u`, the microphone), the NFC service (`nfc:*`; the amiibo service `nfp:user` exists), local wireless (`ldn:*`), the album and screenshot services (`caps:*`), the DNS resolver (`sfdnsres`), play statistics (`pdm:*`), Bluetooth management (`btm`) and the bad-word filter (`ngc`). Play reports (`prepo:*`), the network setup, name and TLS services (`nifm:u`, `nsd:*`, `ssl`) and sockets (`bsd:*`, over an in-process loopback) answer as a console with no network does. A game that opens one stops with a report naming the service (`rl_report_unknown`, or an error result under `RELIFT_STRICT`).
+- Missing: the service registry in `runtime/guests/switch` has no handler, by a name search, for the audio input service (`audin:u`, the microphone), the NFC service (`nfc:*`; the amiibo service `nfp:user` exists, and local wireless `ldn:u` has `srv_ldn.c`), the album and screenshot services (`caps:*`), the DNS resolver (`sfdnsres`), play statistics (`pdm:*`), Bluetooth management (`btm`) and the bad-word filter (`ngc`). Play reports (`prepo:*`), the network setup, name and TLS services (`nifm:u`, `nsd:*`, `ssl`) and sockets (`bsd:*`, over an in-process loopback) answer as a console with no network does. A game that opens one stops with a report naming the service (`rl_report_unknown`, or an error result under `RELIFT_STRICT`).
 - Why: each is a stop for a class of games. Several can answer "not available" or "empty" truthfully and exactly, which is what the console does with no hardware or network.
 - Where: `runtime/guests/switch/services.c`, `srv_*.c`, `ipc.c`; tests in `runtime/guests/switch/tests/test_srv_*.c`.
 - Read first: switchbrew's service pages (command ids and structures), the SDK behavior of the game's own code when a service returns an error.
 - Verify: a C test per command through `rl_svc` and IPC like the existing `test_srv_*.c`; `make -C runtime test`. Label any value you infer as inferred and cite where it came from.
 - **Good first issue:** `pdm:*` (a report sink that accepts and discards; `prepo:*` in `srv_prepo.c` is the model).
 
-#### Motion and rumble input (medium)
+#### Motion input (medium)
 
-- Missing: the input model declares no motion ("Motion is not declared yet" in `docs/reference/input.md`), and `runtime/host/window_sdl3.c` reads buttons and axes only; no rumble or HD rumble reaches the pad.
-- Why: games that read the gyroscope or rumble stop at the HID shared-memory or vibration commands, or play without feedback.
+- Missing: the input model declares no motion ("Motion is not declared yet" in `docs/reference/input.md`), and the sixaxis commands in `runtime/guests/switch/srv_hid.c` (`ActivateSixAxisSensor`, `StartSixAxisSensor` and the rest of that block) are stubs. Rumble is done: the vibration commands reach the pad through `pad_rumble` in `runtime/host/window_sdl3.c`.
+- Why: games that read the gyroscope stop at the HID shared-memory commands or run without motion.
 - Where: `core/input/src/native.rs`, `runtime/guests/switch/hid_priv.h`, `srv_hid*.c`, `runtime/host/window_sdl3.c`.
-- Read first: switchbrew HID shared memory and sixaxis pages; SDL3's gamepad sensor and rumble API.
+- Read first: switchbrew HID shared memory and sixaxis pages; SDL3's gamepad sensor API.
 - Verify: a scripted sensor port (`RELIFT_INPUT_SCRIPT`) read back through the HID shared memory in a C test.
 
 #### Small stops found by running programs (small each, check first)
@@ -327,6 +330,80 @@ The discovery and 3D work is in the coordinate-first list; these are the rest.
 - Read first: SMS Power's hardware pages.
 - Verify: synthetic ROMs for each mapper and port; public peripheral test ROMs.
 
+### Linux x86 and x86-64 guests
+
+The Linux guests for IA-32 and x86-64 programs (`guests/linux`, `runtime/guests/linux`, with the CPU in `cpus/x86`) are in the coordinate-first list. An i386 program and an x86-64 program run end to end through the same layer as arm64 programs (the architecture files are `arch_i386.c`, `arch_x64.c` and `arch_arm64.c`). The i386 corpus runs in CI in 24 parts (`scripts/ci/tests-i386-corpus.sh`); `fork`, `vfork`, `waitpid` and `socketcall` of an i386 program are translated (`arch_i386.c`, tests in `runtime/guests/linux/tests/i386/test_i386.c`).
+
+#### x86-64 `cxx_exceptions` stops in auto mode (small to medium, check first)
+
+- Missing: `cxx_exceptions.static` built for x86-64 stops with `missed code: no function at guest 0x1029937` in the auto mode and prints the recorded output in the cold mode (`RELIFT_CHECK_MODES=cold`); checked by running `guests/linux/guest/corpus/check.sh` with `TARGET=x86_64-linux-musl` on the gate branch's tip. The i386 build of the same program is known to stop the same way, because its jump table is bounded by a loop counter and not a compare, so the analysis finds no bound (`scripts/ci/tests-i386-corpus.sh` keeps C++ programs out of the hosted auto job for this); the x86-64 cause was not chased.
+- Why: a C++ program that throws is a stop unless it is built in the cold mode, which lifts more code and takes longer.
+- Where: `guests/linux/guest/corpus/cxx_exceptions`, the jump-table and discovery code in `core/analyze` and `guests/linux/guest/src/lift.rs`.
+- Verify: `TARGET=x86_64-linux-musl RELIFT_CHECK_MODES=auto sh guests/linux/guest/corpus/check.sh <out> <work> cxx_exceptions.static`.
+
+#### The x86-64 corpus has no CI job (small)
+
+- Missing: `scripts/ci/all.sh` lists 24 `tests-i386-corpus-*` jobs and no x86-64 one (a name search of `scripts/ci` and `.github/workflows` for `x86_64-linux-musl` finds only `record_x64.sh` and the corpus README). The x86-64 programs have expected outputs (`expected.x86_64.*`, 28 of the 42 corpus programs) and a layer test (`runtime/guests/linux/tests/x64/test_x64.c`) that CI runs through the runtime tests.
+- Why: a regression in the x86-64 lifter or layer shows only when someone runs the corpus by hand. `go_panics.static` passed in the auto, trampoline and cold modes when checked on the gate tip; the rest of the x86-64 corpus was not rerun for this page. The i386 job in the hosted CI also runs only the static non-C++ programs in auto mode; static-PIE and C++ programs run only in the local `i386-corpus-cold` job (`tests-i386-corpus.sh`).
+- Where: `scripts/ci/tests-i386-corpus.sh` (the model), `scripts/ci/all.sh`, `.github/workflows/ci.yaml`.
+- Verify: parts that each finish in under 15 minutes; a planted wrong expected output fails one.
+- **Good first issue** for the job once the x86-64 programs pass in auto mode.
+
+#### Corpus programs with no x86 expected output (small each)
+
+- Missing: by the expected-output files, `processes` and `sockets` have no x86-64 expected output (they have i386 ones, and the x86-64 layer has fork-style clone and its tests), and the five dynamic-only programs (`cxx_throw_lib`, `dlopen_lib`, `iconv_plugins`, `nss_files`, `shared_lib`) have none for either architecture; they need an x86 sysroot (`guests/linux/guest/corpus/README.md`). `coroutines` and `sig_async` are marked `aarch64_only` (they use arm64 registers) and would need x86 versions to cover the same ground.
+- Where: `guests/linux/guest/corpus`, `record_x64.sh`, `record_i386.sh`, `verify_dyn.sh`.
+- Verify: a recorded native run for each, then `check.sh` in all modes.
+
+#### x87 results that differ by host CPU (medium)
+
+- Missing: the x87 transcendental instructions run on the host's own x87 unit (`runtime/cpus/x86/fp.c` and the layer in `runtime/cpus/x86`), whose results differ between Intel and AMD, so a lifted program shows the host vendor's results, not the recorded CPU's; the known answers for them are kept for Intel (`cpus/x86/tests/kat-fp-intel/x87-trans.txt`) and for the profile's AMD CPU. FSIN, FCOS, FSINCOS and FPTAN run as one host instruction each (`cpus/x86/gen/relift.sail`, `runtime/cpus/x86/fp.c`), with C1 and the flags from it. On hosts that are not x86 the layer computes them in binary128 software (`runtime/cpus/x86/fp.c`), checked only against the host vendor's set.
+- Why: a program that prints or compares transcendental results can differ from the CPU it was recorded on in the last bit. Exact behavior is the project's rule.
+- Where: `runtime/cpus/x86`, `cpus/x86/gen/relift.sail`, `relift/tests/emit_x86_fp.rs`.
+- Verify: the known-answer vectors from each vendor in `relift/tests/emit_x86_fp.rs`, on x86 hosts of each vendor and on arm64.
+
+#### GDB server for x86 and x86-64 programs (small)
+
+- Missing: `lx_arch_gdb` returns NULL in `arch_i386.c` and `arch_x64.c` ("no GDB register set"), so the debug server stays off for these programs; arm64 programs have it (`arch_arm64.c`).
+- Where: `runtime/guests/linux/arch_x64.c`, `arch_i386.c`, `runtime/core/gdbstub.c`; `scripts/ci/gdb-linux.sh` is the arm64 check.
+- Verify: `scripts/ci/gdb-linux.sh` with an x86-64 program.
+
+#### Running a real game (large, open ended)
+
+- Missing: every x86 and x86-64 test is a program built from the repository's own sources (`guests/linux/guest/corpus`) or the wrapped-library thunk tests (`guests/linux/thunkgen`, `runtime/guests/linux/thunks`: zlib, SDL2, OpenGL 1.x and 2.x, ALSA); no game is part of the tests, and the first one will show what the thunk sets and the system services lack.
+- Why: the point of the guest is games; each real program finds gaps a corpus does not.
+- Where: `guests/linux/thunkgen/libs/*.toml` (the libraries that are forwarded), `runtime/guests/linux`.
+- Verify: a run of a program you own, with the stop reports as the list of work; add each fix with a corpus or layer test, never a per-game hack.
+
+### Windows
+
+The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windows.rs`) is in the coordinate-first list. What it does today: `relift import` takes an x86-64 PE program (its `.exe` and the DLLs it ships), lifts only those images, writes each back as a host PE of the same name, base and layout so the real loader resolves imports against the real system DLLs, and `relift run` runs it natively on Windows or under Wine elsewhere. System calls go to the real system DLLs, guest functions the system takes as callbacks get reverse stubs (`runtime/guests/windows/callbacks.txt`, generated tables from the Win32 metadata in `gen/win32-callbacks.txt`), and C++ and SEH exceptions work. The corpus in `guests/windows/guest/corpus` (hello, files, floats, threads, callbacks, C++, SEH, a window with drawn pixels, a D3D11 triangle and a Vulkan triangle) matches native output under Wine and in a Windows 11 virtual machine, on more than one Direct3D 11 provider.
+
+#### The Windows corpus has no CI job (small)
+
+- Missing: no job in `scripts/ci/all.sh` or `.github/workflows` builds or runs `guests/windows/guest/corpus` (a name search for `windows/guest/corpus`); the corpus runs by hand through `run.sh` and `vm-run.sh`.
+- Where: `guests/windows/guest/corpus/{build,lift,check,run}.sh`; `scripts/ci/wine.sh` is the Wine setup the cross jobs use.
+- Verify: a job under 15 minutes that lifts, runs under Wine and compares with `expected/`; a planted output change fails it. A lifted image is large (the design notes measure 860 MB for a 287 KB program built with `-O0`), so the job needs the shared lifted store.
+
+#### A real D3D11 game (large)
+
+- Missing: the D3D11 sample calls the system's d3d11 and dxgi directly; a game needs about 400 more COM methods, guest-implemented COM objects handed to the system (the vtable sits in non-executable guest pages, so the call faults into the safety net), flip-model swap chains, deferred contexts, XInput and audio libraries, and precompiled shader files. The milestone plan is `.work/design/windows-m4-plan.md`. Direct3D 12 types are not in the metadata the generator reads.
+- Where: `guests/windows/thunkgen` (the winmd COM table), `runtime/guests/windows/calls.c`.
+- Verify: a game you own that uses only D3D11, run with output compared to the native run on the same system library; zero calls through the safety net.
+
+#### Windows hosts other than x86-64 (large)
+
+- Missing: the build always targets `x86_64-windows-gnu` (`relift/src/windows.rs`) and `is_input` accepts only x86-64 PE files, so there is no Windows arm64 host build of a lifted PE, no 32-bit PE program, and no macOS, Linux or Android host without Wine. Calls from lifted code into system DLLs pass registers straight to the system function, which is exact only where the host ABI is the x86-64 Windows one.
+- Where: `relift/src/windows.rs`, `guests/windows/guest/src`, `runtime/guests/windows/thunk_x64.S`.
+- Read first: the plan's sections on the arm64 host and generated COM signatures (`.work/design/windows-m4-plan.md`).
+- Verify: the corpus under a Windows arm64 runner.
+
+#### `emit.fp-mxcsr-entry` on Windows (small, check first)
+
+- Missing: the build refuses `emit.fp-mxcsr-entry` for a Windows host with a message that the runtime's exception handlers are not tested on the host's MXCSR (`fp_mxcsr_os_refusal` in `relift/src/build.rs`); the setting is off by default.
+- Where: `relift/src/build.rs`, `runtime/core/crash_win.c`.
+- Verify: a test program that sets the MXCSR before a faulting call, run on a Windows runner or under Wine, then lift the refusal.
+
 ---
 
 ## 2. CPU and GPU translators
@@ -338,6 +415,24 @@ The discovery and 3D work is in the coordinate-first list; these are the rest.
 - Where: `cpus/arm64/gen`, `cpus/arm64/src/lift`, `check/`.
 - Read first: Arm's AARCHMRS and sail-arm (the generator inputs), `cpus/arm64/gen/README.md`.
 - Verify: `scripts/ci/all.sh generated`; `relift-check forms <name>` with `--mutate` against QEMU or Unicorn.
+
+### x86 and x86-64: encodings without a template (medium)
+
+- Missing: `cpus/x86/gen/missing.txt` (32-bit mode, 122 opcodes) and `missing64.txt` (64-bit mode, 117) list the opcodes the generator cannot make a template for, and the lifter stops with `NoTemplate` naming the map and opcode (`cpus/x86/src/lift/mod.rs`). Of these, the string instructions (`A4` to `AF`) are lifted by the frontend (`cpus/x86/src/frontend.rs`), `RDTSC` and `CPUID` are intrinsics, and five forms are written by hand (`cpus/x86/src/lift/hand.rs`: RET imm16, PUSHA, POPA, XLAT, LES and LDS). What stays open by the lists: the AES instructions (`0F 38 DC` to `DF`, `0F 3A DF`, and the VEX forms), `PCLMULQDQ` (`0F 3A 44`), the GFNI instructions (`0F 3A CF`, VEX `0F 38 CF`, `0F 3A CE` and `CF`), the fused multiply-add family (VEX `0F 38 96` to `BF`), the AVX2 gathers (VEX `0F 38 90` to `93`), the string-compare forms (`0F 3A 60` to `63`), the port I/O instructions (`6C` to `6F`, `E4` to `EF`), the system instructions (`0F 00`, `0F 01`, MSR and control-register moves) and `RCPPS` and `RSQRTPS` (`0F 52`, `0F 53`). A name search of the generated dispatch table (`cpus/x86/src/lift/generated/mod.rs`) found no entry for `0F 3A 44`, `0F 3A DF`, `0F 38 DC` to `DF` or `0F 3A CF`; the other entries rest on the lists. The lists are not regenerated by this check, so re-run `regen.sh` before you start.
+- Why: a program that uses AES-NI, carry-less multiply or FMA (compilers emit them when built for a newer CPU, and glibc and Go pick them at run time by CPUID) stops at the first one. The CPU profile reports AES-NI, PCLMULQDQ, GFNI and FMA as present (`has_aesni`, `has_pclmulqdq`, `has_gfni`, `has_fma` in `cpus/x86/src/profile.rs`, the table the runtime's CPUID answer is built from), so a program that checks CPUID takes those paths. Either add the instructions or stop reporting the features; the second is a cheap first step.
+- Where: `cpus/x86/gen` (the Sail overlay `relift.sail`, `src/cut.rs`), `cpus/x86/src/lift/hand.rs` for the forms the model cannot express, `cpus/x86/templates`.
+- Read first: `cpus/x86/gen/README.md`; the known-answer runners in `cpus/x86/gen/kat` (a new form needs vectors from the native CPU).
+- Verify: `scripts/ci/tests-x86.sh`; known answers for each new form in both modes (`cpus/x86/tests/kat*`), run as emitted C in `relift/tests/emit_x86*.rs`.
+- Size note: AES and GFNI unroll to tens of thousands of lines in the model (`missing.txt` says so), so they want a runtime intrinsic (as the FP externs are) and not a template.
+
+### Sync points per straight-line run on hardware guests (medium to large)
+
+- Missing: the frontends of the hardware guests end each lifted instruction in `Op::Sync`, so the emitter writes a budget check (`RL_E_SYNC`, `core/emit/src/time.rs`, defined in `core/emit/src/prelude.h`) after every instruction. By the code: `guests/gba/guest/src/frontend.rs` (`reshape` ends with `push(b, Op::Sync, None)`), `guests/n64/guest/src/frontend.rs`, `guests/nds/guest/src/frontend.rs`, and for the Game Boy and Master System the wrappers in `guests/gb/guest/src/frontend.rs` and `guests/sms/guest/src/frontend.rs`, which add one to any instruction the CPU lifter did not already end in one. The SM83 and Z80 lifters have a `SyncPolicy` (`cpus/sm83/src/lift/mod.rs`, `cpus/z80/src/lift/mod.rs`: control transfers only, plus device stores by default, or every instruction), but those frontends then add the sync anyway. There is no PS1 guest (`cpus/mips/src/r3000a` is a stub).
+- Why: the per-instruction check is a large share of the emitted code and of the run time of these guests.
+- Plan: per straight-line run (from a label to the next branch, device access or coprocessor write), check once whether the whole run's cycle cost fits the budget. The fast path has no inner checks; the slow path keeps the per-instruction syncs, so an interrupt still lands on the same instruction. Debug builds with the GDB stub keep per-instruction syncs.
+- Where: the frontends above, `core/emit/src/time.rs`, `core/ir` (a run-level sync op or a cost annotation), each guest's cycle accounting in `runtime/guests/*`.
+- Read first: `docs/abi.md` on sync and preemption; how the emitter decides what a sync stores and reloads.
+- Verify: each guest's timing tests and oracle comparisons unchanged (bit for bit); code size and a timed game run before and after, the GBA first.
 
 ### SM53: Maxwell lowering coverage (large; coordinate)
 
@@ -419,12 +514,6 @@ The discovery and 3D work is in the coordinate-first list; these are the rest.
 - Where: `runtime/core/present*.c`, `runtime/host/window_sdl3.c`, the NVN present in `runtime/guests/switch/nvn`.
 - Verify: a presented-frame timing log on a display that has the feature; the picture bit-identical.
 
-### Progress screen during shader warm-up (small, owed)
-
-- Missing: the launch warm-up of a Switch program's shaders (see the shader warm-up page in the docs) runs with a blank window on every host; it needs a progress screen with a count, drawn by the presenter before the game's first frame.
-- Where: `runtime/core/present*.c`, `runtime/guests/switch/nvn` (the warm-up), `runtime/host`; on Android the activity.
-- Verify: a headless run reports the progress events; a screenshot of the screen on each host.
-
 ### Android and iOS: packaging polish (medium)
 
 - Missing: check the packaging guide against the build: Android and iOS apps of the DS and Master System guests, an exported `.ipa`, store-ready metadata and a release signing flow.
@@ -466,7 +555,7 @@ The discovery and 3D work is in the coordinate-first list; these are the rest.
 
 ### Upscalers: temporal and vendor (medium, in progress)
 
-- State: the upscaler stage (`runtime/core/upscale.c`, `picture.upscaler`) has relift's spatial choices (nearest, bilinear, sharp bilinear, Lanczos), AMD FSR 1, AMD FSR 2, the FSR 3.1 upscaler, relift's TAA and NVIDIA DLSS (loaded at run time from the user's copy of NVIDIA's library, never shipped), in the frame at the Switch 2 driver's DLSS calls; the window gets the spatial ones. Still missing: Intel XeSS (Windows only), Arm ASR and MetalFX on Apple hosts; the game's own translated DLSS is under Switch 2.
+- State: the upscaler stage (`runtime/core/upscale.c`, `picture.upscaler`) has relift's spatial choices (nearest, bilinear, sharp bilinear, Lanczos), AMD FSR 1, AMD FSR 2, the FSR 3.1 upscaler, relift's TAA and NVIDIA DLSS (loaded at run time from the user's copy of NVIDIA's library, never shipped), in the frame at the Switch 2 driver's DLSS calls; the window gets the spatial ones. The FSR 4 and XeSS choices load AMD's and Intel's libraries from beside the program in the same way (`runtime/core/upscale.c`, `RL_UPSCALE_FSR4`, `RL_UPSCALE_XESS`). Still missing: Arm ASR and MetalFX on Apple hosts (a name search of `runtime` found neither); the game's own translated DLSS is under Switch 2.
 - Why: lower internal resolutions on weak hosts.
 - Where: `runtime/core/upscale.c`, `runtime/core/include/relift/upscale.h`, `runtime/core/shaders`, `runtime/guests/switch/nvn/nvn_dlss.c`.
 - Read first: AMD FSR 1 and 2 (MIT) for the existing ports; check the license of any other before you write code. The temporal ones need motion vectors, depth and jitter, which only a guest that passes them (Switch 2's DLSS call) provides.
@@ -547,12 +636,6 @@ The discovery and 3D work is in the coordinate-first list; these are the rest.
 - Verify: the job passes, and fails on a planted quoting error.
 - **Good first issue.**
 
-#### Windows arm64 link with a newer Rust (small, check first)
-
-- Missing: reported but not reproduced here: a newer Rust toolchain makes the Windows arm64 link fail because the standard library calls `WaitOnAddress`, which needs `synchronization.lib`. The Windows link lists in `relift/src/gb.rs`, `gba.rs`, `n64.rs` and `build.rs` name `ws2_32`, `userenv`, `ntdll` and `bcrypt` but not `synchronization`.
-- Why: it blocks the Renovate toolchain bump for the cross jobs.
-- Verify: reproduce with the toolchain bump, add the library, and watch `cross-*-windows-arm64`.
-
 ### Commands
 
 #### `relift check` and `relift where` (small to medium)
@@ -591,6 +674,14 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 - Read first: the WebAssembly core specification and its test suite (Apache-2.0); `core/emit-wasm` for the opposite direction.
 - Verify: the specification's tests run through a build, with output equal to a reference engine's.
 
+### macOS (large, not started)
+
+- Missing: relift lifts no Mach-O program. `core/objfile` has an ELF reader (`elf.rs`) and a PE reader (`pe.rs`) and no Mach-O reader (checked by listing the folder; the Mach-O code in `core/build` and `core/info` only picks the link flags and the section name for relift's own builds). There is no `guests/macos` folder.
+- Why: a Mac guest would run x86-64 and arm64 Mac programs the way the Linux and Windows guests run theirs.
+- Plan: a Mach-O reader in `core/objfile`, a guest that lifts the program's own images and calls the system's libraries (the Windows guest, `guests/windows`, is the closer model than Linux's replaced system calls), and the arm64 side on the existing A64 lifter and the x86-64 side on `cpus/x86`. Open an issue with the plan first.
+- Read first: Apple's Mach-O reference; the module notes in `guests/windows/guest/src/lib.rs`.
+- Verify: a corpus like `guests/linux/guest/corpus` run on a Mac, output equal to the native run.
+
 ### NES (large)
 
 - Missing: everything. There is no 6502 anywhere in the tree.
@@ -628,4 +719,4 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 
 ### Later systems (large each, no plan yet)
 
-Dreamcast (SH-4 and PowerVR), GameCube and Wii (PowerPC), PlayStation 2 (R5900 MIPS and the vector units), Xbox 360 and PS3 (PowerPC with vector extensions) and Wii U are possible guests; none has code in the tree. Start with an issue that argues the CPU description and the first public test ROM you can run.
+Dreamcast (SH-4 and PowerVR), GameCube and Wii (PowerPC), PlayStation 2 (R5900 MIPS and the vector units), Xbox 360 and PS3 (PowerPC with vector extensions) and Wii U are possible guests; none has code in the tree (`ls guests` shows `gb`, `gba`, `linux`, `n64`, `nds`, `sms`, `switch` and `windows`; `ls cpus` shows no SH-4, PowerPC or R5900). Start with an issue that argues the CPU description and the first public test ROM you can run.

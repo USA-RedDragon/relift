@@ -50,7 +50,9 @@ typedef struct rl_scene_camera {
 typedef struct rl_scene_upscale {
     /**
      * @brief The pass: the start of its compute program's key (lowercase hex, at least 8 characters), or several
-     * separated by commas (a game with one pass per render share).
+     * separated by commas (a game with one pass per render share), or "*": by its shape, any compute dispatch that
+     * samples one texture of the scene camera's target size and writes one larger image (a game with a network per
+     * render share, whatever their keys).
      */
     char program[128];
     /** @brief Which of the pass's bound textures is the picture it upscales, and which bound image it writes, in bind order. */
@@ -61,7 +63,26 @@ typedef struct rl_scene_upscale {
     rl_scene_camera camera;
     /** @brief The game's clip space: y points up the picture; depth runs from -1 to 1. */
     bool clip_y_up, depth_minus_one;
+    /**
+     * @brief The share of each side the game draws its scene at for its own pass, whose samplers it biased for that
+     * share (0.75 for 3/4); 0: unknown, and relift adds no texture LOD bias (rl_upscale_lod_bias).
+     */
+    float game_share;
 } rl_scene_upscale;
+
+/**
+ * @brief The texture LOD bias a temporal upscaler adds to the samplers a game already biases below 0, for upscaler
+ * choice drawing at share of each side where the game drew at game_share: DLSS log2(share / game_share) - 1 (its
+ * guide: the output's detail and one mip finer, which it resolves over frames; 1 is native); FSR 2, FSR 3 and TAA
+ * log2(share / game_share) below game_share, else 0; 0 for every other choice or an unknown share. Pure.
+ */
+RL_RUNTIME_API float rl_upscale_lod_bias_for(uint32_t choice, float share, float game_share);
+
+/**
+ * @brief The bias rl_upscale_lod_bias_for gives now: the scene upscale asked for (with its game_share), a temporal
+ * upscaler taking it (relift/jitter.h), `picture.upscaler` and `picture.upscale_quality` (its share, else the game's).
+ */
+RL_RUNTIME_API float rl_upscale_lod_bias(void);
 
 /**
  * @brief Asks the guest layer to replace the pass d describes, from this frame on (copied). Cheap when d is the one

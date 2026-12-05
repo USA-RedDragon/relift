@@ -35,6 +35,7 @@ pub use host::{
     MeshLimits, SEGMENT_COUNT_DEFAULT, SEGMENT_COUNT_SPEC, SEGMENT_SHIFT_DEFAULT,
     SEGMENT_SHIFT_SPEC, Warp, WarpPath,
 };
+pub use io::gscomp::{Comp as GsComp, GsOut, pass_vertex as gs_pass_vertex};
 pub use io::mesh::{
     Component, MESH_FIRST_TASK_OFFSET, MeshPath, MeshPipeline, MeshTopology,
     fallback as mesh_fallback, mesh_components,
@@ -45,7 +46,9 @@ pub use io::xfb::{
     SKIP as XFB_SKIP, XfbMemory, record_layout as xfb_record_layout,
 };
 pub use io::{A2C_SPEC, ALPHA_FUNC_SPEC};
-pub use io::{PUSH_FIRST_TASKS, PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS};
+pub use io::{
+    PUSH_FIRST_TASKS, PUSH_WORD_MASK, PUSH_WORD_WINDOW, PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS,
+};
 
 /// [`Interface::unmarked_stores`]: a store or atomic through a buffer
 /// device address (an address no slot or pool holds, every global write of
@@ -137,6 +140,9 @@ pub struct Interface {
     /// The translation captures through memory instead of the host's
     /// transform feedback (see the `io::xfb` module), with this record form.
     pub xfb_memory: Option<XfbMemory>,
+    /// A geometry program running as a compute shader: the rows it stores
+    /// for the rasterizer.
+    pub gs_compute: Option<io::gscomp::GsOut>,
     pub inputs: BTreeMap<u32, Option<Interp>>,
     pub outputs: BTreeSet<u32>,
     /// Constant banks read, by bank number (see [`cbuf_binding`]).
@@ -188,6 +194,15 @@ pub struct Interface {
     /// the bitmap names in the program's slots and bases, not their whole
     /// ranges.
     pub bound_stores_marked: bool,
+    /// Every store and atomic through a compute base also sets the bits of
+    /// the words it writes in the written-word mask (see
+    /// [`io::PUSH_WORD_MASK`]); false when the program has none, or when
+    /// one writes less than a word (`word_mask_partial`).
+    pub word_mask: bool,
+    /// A store or atomic through a compute base writes less than a whole
+    /// word: its word holds bytes the program did not write, so the mask
+    /// cannot name what to copy back.
+    pub word_mask_partial: bool,
     /// The highest constant shared memory offset an access reaches
     /// (compute), rounded up to a word. A lower bound, never the size:
     /// register-indexed accesses go past it, so the runtime sizes the array
@@ -342,6 +357,14 @@ pub struct Options {
     /// Translate task and mesh programs for the compute back end even on
     /// a host with mesh shaders.
     pub mesh_compute: bool,
+    /// Translate geometry programs for the compute back end even on a host
+    /// with geometry shaders (a host without them always does): see
+    /// [`io::xfb`].
+    pub gs_compute: bool,
+    /// Translate a vertex program to store the attributes it writes to
+    /// the record of its vertex too, for a geometry program that runs as
+    /// a compute shader after it ([`io::gscomp`]).
+    pub vs_stash: bool,
     /// Compute back end: guest task or mesh workgroups to run in one
     /// workgroup, each in its own 32 invocations (1, 2 or 4; 0 takes the
     /// host's [`HostProfile::mesh_slots`]), so that a workgroup fills a host
@@ -407,6 +430,10 @@ pub(crate) struct Code {
 }
 
 pub(crate) struct Ctx {
+    /// A geometry program running as a compute shader ([`Options::gs_compute`]).
+    pub(crate) gs_compute: bool,
+    /// A vertex program that stashes its outputs ([`Options::vs_stash`]).
+    pub(crate) vs_stash: bool,
     pub m: Module,
     pub glsl: u32,
     pub stage: Stage,
@@ -432,6 +459,12 @@ pub(crate) struct Ctx {
     pub io: io::State,
     /// Function-scope `u32` variables beyond the registers, zeroed at entry.
     pub locals: Vec<u32>,
+    /// The local that holds the result of the last `BAR.RED`, which
+    /// `B2R.RESULT` reads (see the warp module).
+    pub bar_result: Option<u32>,
+    /// Whether the invocation takes part in the `BAR.RED` being translated:
+    /// false where it runs a converted region it skips (see the cfg module).
+    pub bar_live: Option<u32>,
     pub exact_mufu: bool,
     pub math: Math,
     pub host: HostProfile,
@@ -1280,6 +1313,7 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     c.m.emit_void(op::LABEL, &[entry]);
     let var_at = c.m.body.len();
     c.tcs_prologue()?;
+    c.gs_prologue();
     c.position_defaults();
     let body = c.m.id();
     c.m.emit_void(op::BRANCH, &[body]);
@@ -1337,9 +1371,13 @@ impl Ctx {
             tex,
             io: io::State::default(),
             locals: Vec::new(),
+            bar_result: None,
+            bar_live: None,
             exact_mufu: o.math == Math::Exact && (o.exact_mufu || !o.host.native_mufu),
             math: o.math,
             host: o.host.clone(),
+            gs_compute: stage == Stage::Geometry && (o.gs_compute || !o.host.geometry_shader),
+            vs_stash: stage == Stage::Vertex && o.vs_stash,
             denorm: denorm::State::default(),
             funcs: Vec::new(),
             clock_vars: None,
@@ -1362,9 +1400,17 @@ impl Ctx {
     /// A context for a module the translator builds without a guest
     /// program (the helper passes of a back end).
     pub(crate) fn bare(stage: Stage) -> Ctx {
+        Ctx::bare_for(stage, &HostProfile::default())
+    }
+
+    /// As [`Ctx::bare`], for a host.
+    pub(crate) fn bare_for(stage: Stage, host: &HostProfile) -> Ctx {
         Ctx::new(
             stage,
-            &Options::default(),
+            &Options {
+                host: host.clone(),
+                ..Options::default()
+            },
             tex::Prep::new(&Code {
                 insts: Vec::new(),
                 asserts: HashSet::new(),
@@ -1393,6 +1439,10 @@ impl Ctx {
     /// The module of a helper whose `main` is complete: execution model
     /// `model`, with a local size for compute.
     pub(crate) fn helper_finish(mut self, main: u32, model: u32, local: &[u32]) -> Vec<u32> {
+        if self.iface.global_memory {
+            self.cap(5347);
+            self.exts.insert("SPV_KHR_physical_storage_buffer");
+        }
         for &cap in &self.caps {
             crate::spirv::inst(&mut self.m.caps, op::CAPABILITY, &[cap]);
         }
@@ -1402,7 +1452,8 @@ impl Ctx {
         let mut e = vec![self.glsl];
         e.extend(crate::spirv::str_words("GLSL.std.450"));
         crate::spirv::inst(&mut self.m.ext, op::EXT_INST_IMPORT, &e);
-        crate::spirv::inst(&mut self.m.head, op::MEMORY_MODEL, &[0, 1]);
+        let addressing = if self.iface.global_memory { 5348 } else { 0 };
+        crate::spirv::inst(&mut self.m.head, op::MEMORY_MODEL, &[addressing, 1]);
         let mut ep = vec![model, main];
         ep.extend(crate::spirv::str_words("main"));
         ep.extend(self.outputs.values());
@@ -1482,6 +1533,10 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     io::finish(&mut c, entry);
     io::xfb::finish(&mut c, entry);
     io::vtg::modes(&mut c, entry)?;
+    if c.gs_compute {
+        io::gscomp::lower(&mut c);
+        c.iface.gs_compute = io::gscomp::out_layout(&c.sph_words).ok();
+    }
     let mut iface: Vec<u32> = Vec::new();
     iface.extend(c.inputs.values());
     iface.extend(c.outputs.values());
@@ -1520,6 +1575,7 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
         Stage::Vertex => 0,
         Stage::TessControl => 1,
         Stage::TessEval => 2,
+        Stage::Geometry if c.gs_compute => 5,
         Stage::Geometry => 3,
         Stage::Fragment => 4,
         Stage::Compute => 5,
@@ -1532,6 +1588,11 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     match stage {
         Stage::Fragment => crate::spirv::inst(&mut c.m.modes, op::EXECUTION_MODE, &[entry, 7]),
         Stage::Task | Stage::Mesh => io::mesh::modes(&mut c, entry),
+        Stage::Geometry if c.gs_compute => crate::spirv::inst(
+            &mut c.m.modes,
+            op::EXECUTION_MODE,
+            &[entry, 17, io::gscomp::LOCAL_SIZE, 1, 1],
+        ),
         Stage::Compute => {
             crate::spirv::inst(&mut c.m.modes, op::EXECUTION_MODE, &[main, 17, 1, 1, 1]);
             if c.iface.compute_derivatives {

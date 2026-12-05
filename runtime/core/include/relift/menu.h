@@ -162,7 +162,8 @@ RL_RUNTIME_API bool rl_menu_window_shot(const char *path, uint32_t timeout_ms);
 RL_RUNTIME_API bool rl_menu_window_shot_wanted(void);
 /**
  * @brief A guest's frame for a waiting headless window shot (px: w by h pixels, RGBA or BGRA, rows stride bytes
- * apart): fitted into the menu's window size as a window shows it (letterboxed, centred), the menu blended over it, and
+ * apart): fitted into the menu's window size as a window shows it (letterboxed, centred), the menu as it was when the
+ * shot was asked for blended over it, and
  * written as the waiting shot's PNG. Does nothing when no shot waits.
  */
 RL_RUNTIME_API void rl_menu_window_shot_frame(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra);
@@ -174,13 +175,55 @@ RL_RUNTIME_API uint32_t rl_menu_test_rows(char *title, size_t title_size, char (
  * change waits for the next start), -1 none.
  */
 RL_RUNTIME_API int rl_menu_test_next_start(const char *title);
+/**
+ * @brief Tests: the value text of the row titled title on the view now, copied into value; returns 1 when the row is
+ * locked, 0 when not, -1 when there is no such row.
+ */
+RL_RUNTIME_API int rl_menu_test_row_value(const char *title, char *value, size_t cap);
 /** @brief Tests: the focused row's index in the content (-1 when the page list has the focus). */
 RL_RUNTIME_API int rl_menu_test_focus(void);
 /** @brief Tests: the hint lines the open pause sheet draws under its card (1 or 2; 0 with no keyboard; -1 when it is not open). */
 RL_RUNTIME_API int rl_menu_test_pause_hint_lines(void);
+/** @brief Tests: what the last drawing of the controls page put where (pixels of the menu's canvas). */
+typedef struct rl_menu_controls_info {
+    /** @brief 0 when the last drawing had no picture, 1 the wide form (picture left of the rows), 2 the narrow one (picture over them). */
+    int layout;
+    /** @brief The picture card, and the first binding row. */
+    float card[4], first_row[4];
+    /** @brief The model drawn (enum rl_pad_model), how many controls are highlighted. */
+    int model, highlighted;
+    /** @brief The callout: whether there is one, where its line starts (on the control's edge) and ends, the label's box and text. */
+    bool callout;
+    float line[4], label[4];
+    char label_text[96];
+    /** @brief The controls' own boxes the line must not start inside of: the highlighted control's. */
+    float control[4];
+} rl_menu_controls_info;
+RL_RUNTIME_API void rl_menu_test_controls(rl_menu_controls_info *info);
 /** @brief Tests: how many rows of the open page (sliders aside) would draw a value at the right edge; always 0. */
 RL_RUNTIME_API int rl_menu_test_values_at_right(void);
 /** @brief Tests: forgets everything. */
 RL_RUNTIME_API void rl_menu_reset(void);
+/**
+ * @brief A row's value shown through a presenter's template, into out (n bytes, always terminated): `{value}` is the
+ * value as it is; `{value:<conversion>}` the value as a number through a printf conversion for a double such as `.2f`
+ * (`1` shows `1.00`); `{percent}` the value times 100, rounded; `{size}` the guest's picture (rl_frame_picture) times
+ * the value, as WIDTHxHEIGHT; `{{` and `}}` are braces. Returns out.
+ */
+/** @brief Keys and controller buttons that may open the menu (rl_menu_opens_with). */
+enum rl_menu_opener {
+    RL_MENU_KEY_F1,
+    RL_MENU_KEY_INSERT,
+    RL_MENU_KEY_ESCAPE,
+    RL_MENU_PAD_HOME,
+    RL_MENU_PAD_PADDLE_LEFT,
+    RL_MENU_PAD_PADDLE_RIGHT,
+};
+/**
+ * @brief Whether a press of what opens and closes the menu by the settings menu.shortcut and menu.pad_button. Esc
+ * opens it only while closed (open, it goes back a page); open says whether the menu is open now.
+ */
+RL_RUNTIME_API bool rl_menu_opens_with(int what, bool open);
+RL_RUNTIME_API char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n);
 
 #endif

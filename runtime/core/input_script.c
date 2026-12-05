@@ -54,6 +54,7 @@
 
 #include "png.h"
 
+#include <relift/frame.h>
 #include <relift/menu.h>
 #include <relift/mods.h>
 #include <relift/mouse.h>
@@ -513,12 +514,7 @@ static void menu_step(const char *control, uint64_t frame)
         char path[4096];
         if (!dir || !*dir) {
             rl_log(RL_LOG_WARN, "input", "input script: menu.shot needs debug.menu_shots (a folder); no picture");
-        } else if (!px) {
-            rl_log(RL_LOG_WARN, "input", "input script: menu.shot at frame %llu: the menu is closed; no picture",
-                   (unsigned long long)frame);
         } else {
-            /* the window as the player sees it (the menu over the game) where it can be read back, and the menu's
-               own pixels beside it */
             snprintf(path, sizeof path, "%s/window-%06llu.png", dir, (unsigned long long)frame);
             if (rl_menu_window_shot(path, 2000))
                 rl_log(RL_LOG_INFO, "input", "input script: menu.shot %s written", path);
@@ -526,6 +522,8 @@ static void menu_step(const char *control, uint64_t frame)
                 rl_log(RL_LOG_INFO, "input", "input script: menu.shot %s waits for the game's next frame", path);
             else
                 rl_log(RL_LOG_WARN, "input", "input script: menu.shot %s could not be read back", path);
+        }
+        if (dir && *dir && px) {
             snprintf(path, sizeof path, "%s/menu-%06llu.png", dir, (unsigned long long)frame);
             bool ok = rl_png_write_rgba(path, w, h, px, (size_t)w * 4, true);
             rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "input", "input script: menu.shot %s %s", path,
@@ -600,6 +598,14 @@ static void follow_settings(void)
     }
     clearerr(g_set_follow);
     pthread_mutex_unlock(&g_set_lock);
+}
+
+uint64_t rl_script_frame(void)
+{
+    pthread_mutex_lock(&g_lock);
+    uint64_t f = g_frame;
+    pthread_mutex_unlock(&g_lock);
+    return f;
 }
 
 void rl_ports_script_frame(uint64_t guest)

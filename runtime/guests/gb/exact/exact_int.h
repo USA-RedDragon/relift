@@ -36,8 +36,8 @@ enum rl_gbx_native {
 };
 
 /**
- * @brief Why the run met an instruction with no lifted code; a build without
- * the interpreter (RL_GB_LIFTED_ONLY, a release build) stops there. The
+ * @brief Why the run met an instruction with no lifted code; a release build
+ * (RL_GB_LIFTED_ONLY) stops there unless it is code written at run time. The
  * first values are the enum rl_gbx_native reasons the instruction would have
  * run on the library's CPU for.
  */
@@ -146,9 +146,15 @@ typedef int rl_gbx_poll_fn(void *user, rl_ctx *c, uint16_t pc);
 int rl_gbx_init(rlgbd *h, const uint8_t *rom, size_t rom_len, bool dmg, bool mbc1);
 /** @brief Registers a unit of the window bank bank (UINT32_MAX for the fixed window). Returns 0 or -1. */
 int rl_gbx_add_unit(const rl_unit *u, uint32_t bank);
+/** @brief The bank of a rl_gb_sled that is a RAM range the program fills from a ROM bank it chooses as it runs (rl_gbx_add_sled). */
+#define RL_GB_RT_RANGE (UINT32_MAX - 4u)
+
 /**
  * @brief Registers [start, end) of the window bank bank (UINT32_MAX for the
- * fixed window) as a run of nop instructions: dispatch there runs each one
+ * fixed window) as a run of nop instructions, or, for the bank
+ * RL_GB_RT_RANGE, as RAM addresses whose code the program fills from a ROM
+ * bank it chooses as it runs, which a release build runs on the
+ * interpreter: dispatch there runs each one
  * at its own boundary in one loop, where no lifted function is. A run at RAM
  * addresses (bank ignored) is the instruction for opcode 0 there. Call after
  * the units. Returns 0 or -1.

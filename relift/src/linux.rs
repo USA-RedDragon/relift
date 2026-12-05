@@ -17,13 +17,14 @@
 //! `AT_HWCAP2` and the ID registers an `MRS` reads, and an instruction the
 //! CPU lacks lifts as undefined ([`relift_linux::cpu`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use relift_linux::lift;
 use relift_linux::program::{self, Input, Role};
 use relift_linux::sysroot::{self, Sysroot};
 use relift_objfile::{Machine, elf};
+
 use relift_progress::{Line, Paint, duration, noun};
 
 use crate::cross;
@@ -46,6 +47,12 @@ const MODULES_DIR: &str = "modules";
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 3] = ["core", "cpus/arm64", "guests/linux"];
 
+/// The runtime directories an i386 program compiles.
+const LAYERS_I386: [&str; 3] = ["core", "cpus/x86", "guests/linux"];
+
+/// The runtime directories an x86-64 program compiles.
+const LAYERS_X64: [&str; 3] = ["core", "cpus/x64", "guests/linux"];
+
 /// The optimization of lifted code in a dev build (`relift run`); a release
 /// build uses [`crate::build::RELEASE_LIFTED_OPT`].
 const LIFTED_OPT: &str = "-O0";
@@ -64,8 +71,67 @@ const LINUX_LAYERS: Layers = Layers {
     cache: "linux-runtime",
     cx16: true,
     share_lifted: true,
+    skip: &[
+        "guests/linux/arch_i386.c",
+        "guests/linux/vdso_i386.c",
+        "guests/linux/arch_x64.c",
+        "guests/linux/vdso_x64.c",
+    ],
     ..Layers::BASE
 };
+
+const LINUX_LAYERS_I386: Layers = Layers {
+    dirs: &LAYERS_I386,
+    lifted_inc: &["core/include", "cpus/x86/include", "guests/linux"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/x86/include",
+        "cpus/x86",
+        "guests/linux",
+    ],
+    lifted_opt: LIFTED_OPT,
+    cache: "linux-runtime-i386",
+    cx16: false,
+    share_lifted: true,
+    skip: &[
+        "guests/linux/arch_arm64.c",
+        "guests/linux/arch_x64.c",
+        "guests/linux/vdso_x64.c",
+    ],
+    ..Layers::BASE
+};
+
+const LINUX_LAYERS_X64: Layers = Layers {
+    dirs: &LAYERS_X64,
+    lifted_inc: &["core/include", "cpus/x64/include", "guests/linux"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/x64/include",
+        "cpus/x64",
+        "guests/linux",
+    ],
+    lifted_opt: LIFTED_OPT,
+    cache: "linux-runtime-x64",
+    cx16: false,
+    share_lifted: true,
+    skip: &[
+        "guests/linux/arch_arm64.c",
+        "guests/linux/arch_i386.c",
+        "guests/linux/vdso_i386.c",
+    ],
+    ..Layers::BASE
+};
+
+/// The runtime layers of a program's architecture.
+fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
+    match arch {
+        relift_linux::cpu::Arch::Aarch64 => &LINUX_LAYERS,
+        relift_linux::cpu::Arch::I386 => &LINUX_LAYERS_I386,
+        relift_linux::cpu::Arch::X64 => &LINUX_LAYERS_X64,
+    }
+}
 
 /// The largest file read to check whether it is an executable.
 const MAX_IMAGE: u64 = 1 << 30;
@@ -73,22 +139,26 @@ const MAX_IMAGE: u64 = 1 << 30;
 /// The guest address space a Linux program for `machine` reserves at start,
 /// at the least: for A64, 36 bits when the host refuses 39
 /// (`runtime/guests/linux/start.c`). An i386 guest's is its 4 GiB and an
-/// x86-64 guest's the same 36-bit fallback, when those guests land.
+/// x86-64 guest's the same 36-bit fallback.
 #[must_use]
 pub fn reservation(machine: Machine) -> u64 {
     match machine {
-        Machine::Aarch64 | Machine::Other(_) => 1 << 36,
+        Machine::X86 => 1 << 32,
+        Machine::Aarch64 | Machine::X86_64 | Machine::Other(_) => 1 << 36,
     }
 }
 
-/// Whether `path` is an aarch64 ELF executable or shared object.
+/// Whether `path` is an aarch64 or i386 ELF executable or shared object.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
     if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMAGE) {
         return false;
     }
     std::fs::read(path).is_ok_and(|b| {
-        elf::is_elf(&b) && elf::parse(&b).is_ok_and(|o| o.machine == Machine::Aarch64)
+        elf::is_elf(&b)
+            && elf::parse(&b).is_ok_and(|o| {
+                matches!(o.machine, Machine::Aarch64 | Machine::X86 | Machine::X86_64)
+            })
     })
 }
 
@@ -162,8 +232,9 @@ pub fn import(
             .map_or("/", |(d, _)| if d.is_empty() { "/" } else { d });
         let root =
             Sysroot::new(dir)?.with_overlay(origin, path.parent().unwrap_or(Path::new(".")))?;
-        let extra = sysroot::expand_extra(&root, extra)?;
-        sysroot::closure_with(&object, &bytes, origin, &root, &extra)
+        let extra = sysroot::expand_extra(&root, extra, object.machine)?;
+        let wrapped = wrapped_sonames(settings, &object)?;
+        sysroot::closure_with(&object, &bytes, origin, &root, &extra, &wrapped)
             .map_err(|e| format!("{}: {e}", path.display()))?
     } else {
         sysroot::Closure::default()
@@ -186,7 +257,9 @@ pub fn import(
         paths: l.paths.clone(),
         bytes: l.bytes.clone(),
     }));
-    program::place(inputs, Vec::new()).map_err(|e| format!("{}: {e}", path.display()))?;
+    let wrapped = wrapped_libs(settings, &with_split(settings, &closure)?)?;
+    program::place_with(inputs, Vec::new(), &wrapped)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let out = crate::import::import_dir(settings, Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(PROGRAM_FILE), &bytes)?;
@@ -197,6 +270,11 @@ pub fn import(
     let mut manifest = format!("exec_path = {}\n", quote(&exec));
     if dynamic && let Some(r) = &root {
         manifest.push_str(&format!("sysroot = {}\n", quote(r)));
+    }
+    let all_wrapped = with_split(settings, &closure)?;
+    if !all_wrapped.is_empty() {
+        let sonames: Vec<String> = all_wrapped.iter().map(|w| quote(w)).collect();
+        manifest.push_str(&format!("wrapped = [{}]\n", sonames.join(", ")));
     }
     let files = closure
         .interpreter
@@ -250,21 +328,23 @@ pub fn import(
     );
     let wrote = crate::projectfile::write_stub(Path::new(crate::projectfile::FILE), &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
-        " {title} ({} bytes, aarch64 Linux{}), into {}{}, {}",
-        bytes.len(),
-        if count > 0 {
-            format!(
-                ", with {} and {} KiB of libraries",
-                noun(count, "file"),
-                size / 1024
-            )
-        } else {
-            String::new()
-        },
-        out.display(),
-        if wrote { "; wrote relift.toml" } else { "" },
-        duration(ui.elapsed())
-    )));
+            " {title} ({} bytes, {} Linux{}), into {}{}, {}",
+            bytes.len(),
+            relift_linux::cpu::Arch::of(object.machine)
+                .map_or("unknown", relift_linux::cpu::Arch::name),
+            if count > 0 {
+                format!(
+                    ", with {} and {} KiB of libraries",
+                    noun(count, "file"),
+                    size / 1024
+                )
+            } else {
+                String::new()
+            },
+            out.display(),
+            if wrote { "; wrote relift.toml" } else { "" },
+            duration(ui.elapsed())
+        )));
     ui.summary(&Line::new().text(match &entry {
         Some((file, true)) => format!("  kind: game (the desktop entry {} lists Game)", file.display()),
         Some((file, false)) => format!("  kind: application (the desktop entry {} does not list Game)", file.display()),
@@ -274,6 +354,7 @@ pub fn import(
 }
 
 struct Project {
+    wrapped: Vec<String>,
     inputs: Vec<Input>,
     data: Vec<program::Data>,
     exec_path: String,
@@ -305,6 +386,7 @@ fn project() -> Result<Project, BoxError> {
         bytes,
     }];
     let mut data = Vec::new();
+    let mut wrapped = Vec::new();
     let mut exec_path = s("program").unwrap_or_else(|| "/program".into());
     let mut root = None;
     let list = dir.join(MODULES_FILE);
@@ -317,6 +399,12 @@ fn project() -> Result<Project, BoxError> {
             exec_path = p.into();
         }
         root = t.get("sysroot").and_then(|v| v.as_str()).map(String::from);
+        if let Some(w) = t.get("wrapped").and_then(|v| v.as_array()) {
+            wrapped = w
+                .iter()
+                .filter_map(|p| p.as_str().map(String::from))
+                .collect();
+        }
         for m in t
             .get("module")
             .and_then(|v| v.as_array())
@@ -364,6 +452,7 @@ fn project() -> Result<Project, BoxError> {
         }
     }
     Ok(Project {
+        wrapped,
         inputs,
         data,
         exec_path,
@@ -371,6 +460,85 @@ fn project() -> Result<Project, BoxError> {
         root,
         cpu,
     })
+}
+
+/// The sonames of the libraries the runtime wraps, for an i386 program
+/// (none for any other).
+fn wrapped_sonames(
+    settings: &Settings,
+    object: &relift_objfile::Object,
+) -> Result<Vec<String>, BoxError> {
+    if object.machine != Machine::X86 {
+        return Ok(Vec::new());
+    }
+    Ok(
+        relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))?
+            .into_iter()
+            .filter(|w| !w.split())
+            .map(|w| w.soname)
+            .collect(),
+    )
+}
+
+/// The sonames of the wrapped libraries a closure uses: the ones it left out
+/// and the split ones whose own copy it holds.
+fn with_split(settings: &Settings, closure: &sysroot::Closure) -> Result<Vec<String>, BoxError> {
+    let mut v = closure.wrapped.clone();
+    if closure.libraries.is_empty() {
+        return Ok(v);
+    }
+    for w in relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))? {
+        if w.split() && closure.libraries.iter().any(|l| l.name == w.soname) {
+            v.push(w.soname);
+        }
+    }
+    Ok(v)
+}
+
+/// The wrapped libraries named `sonames`, in slot order (sorted by soname).
+fn wrapped_libs(
+    settings: &Settings,
+    sonames: &[String],
+) -> Result<Vec<relift_linux::thunks::Wrapped>, BoxError> {
+    if sonames.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))?;
+    let wanted: Vec<_> = relift_linux::thunks::wanted(&all, sonames)
+        .into_iter()
+        .cloned()
+        .collect();
+    if wanted.len() != sonames.len() {
+        return Err(format!(
+            "the runtime wraps no library for {}; run relift import again",
+            sonames.join(", ")
+        )
+        .into());
+    }
+    Ok(wanted)
+}
+
+/// The C files the wrapped libraries `wrapped` need, in the runtime tree:
+/// the support code, the OpenGL hand-written part when GL is wrapped, and
+/// each library's generated thunks. They link with `-ldl -lpthread`, which
+/// every Linux build already does.
+fn thunk_sources(rt: &Path, wrapped: &[relift_linux::thunks::Wrapped]) -> Vec<PathBuf> {
+    if wrapped.is_empty() {
+        return Vec::new();
+    }
+    let dir = rt.join("guests/linux/thunks");
+    let mut out = vec![dir.join("tg.c")];
+    for hand in ["gl", "sdl2"] {
+        if wrapped.iter().any(|w| w.name == hand) {
+            out.push(dir.join(format!("{hand}_hand.c")));
+        }
+    }
+    out.extend(
+        wrapped
+            .iter()
+            .map(|w| dir.join(format!("gen/{0}/tg_{0}.c", w.name))),
+    );
+    out
 }
 
 /// What [`emit_cold`] made.
@@ -386,18 +554,17 @@ struct ColdMade {
 /// discovery left out. The hot unit is untouched. Dispatch finds cold code
 /// where an address is not a hot entry, so a target that only data names
 /// (a return address Go computes from a table) runs lifted code too.
-fn emit_cold(
+fn emit_cold<T: lift::Target>(
+    fe: &T,
     placed: &program::Placed,
     index: usize,
     lifted: &lift::Lifted,
-    cpu: relift_linux::cpu::GuestCpu,
     cdir: &Path,
     ui: &mut Ui,
 ) -> Result<ColdMade, BoxError> {
     let row = ui.row(&format!("{} cold", placed.name));
     ui.begin(row, "cold");
-    let fe = lift::frontend(cpu);
-    let granule = relift_guest::Frontend::granule(&fe);
+    let granule = relift_guest::Frontend::granule(fe);
     let module = &lifted.module;
     let hot_layout = relift_analyze::Layout::of(&lifted.analysis, granule);
     let sup = &lifted.superset;
@@ -417,40 +584,25 @@ fn emit_cold(
         .chain(sup.layout.functions.values())
         .collect();
     all.sort_by_key(|o| o.entry);
-    let raw = |pc: u64| {
-        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
-            u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-        })
-    };
-    let mut lifted_fns: Vec<relift_analyze::Function> = Vec::new();
-    relift_analyze::lift_each(&fe, module, &all, &mut |_, f| lifted_fns.push(f.clone()));
-    let fns: Vec<relift_emit::Function<'_>> = lifted_fns
+    let raw = |pc: u64| fe.raw(module, pc);
+    let lifted_fns = relift_analyze::lift_all(fe, module, &all);
+    let name = |f: &relift_analyze::Function| format!("{}_cold", program::host_name(f.entry));
+    let heads: Vec<relift_emit::Head> = lifted_fns
         .iter()
-        .map(|f| relift_emit::Function {
+        .map(|f| relift_emit::Head {
             entry: f.entry,
-            name: format!("{}_cold", program::host_name(f.entry)),
+            name: name(f),
             guest_name: f.name.clone(),
             span: f.span(granule),
-            insts: f
-                .insts
-                .iter()
-                .map(|(&pc, i)| {
-                    let e = match i {
-                        relift_analyze::Insn::Lifted(b) => relift_emit::Insn::Lifted {
-                            block: b,
-                            raw: raw(pc),
-                        },
-                        relift_analyze::Insn::Failed(e) => relift_emit::Insn::Failed(e),
-                    };
-                    (pc, e)
-                })
-                .collect(),
-            tables: f.tables.clone(),
             pads: f.pads.clone(),
-            guesses: BTreeMap::new(),
-            entries: BTreeMap::new(),
         })
         .collect();
+    let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
+        for &k in ks {
+            let f = &lifted_fns[k];
+            each(k, &lift::emit_function(f, name(f), granule, &raw));
+        }
+    };
     let calls: Vec<relift_emit::Override> = lifted
         .analysis
         .functions
@@ -465,9 +617,14 @@ fn emit_cold(
         })
         .collect();
     let unit = format!("{}_cold", lift::unit_symbol(index));
-    let output = relift_emit::emit(
-        &fe,
-        &fns,
+    let dir = cdir.join("cold").join(index.to_string());
+    std::fs::create_dir_all(&dir)?;
+    let mut files = Vec::new();
+    let mut wrote: std::io::Result<bool> = Ok(true);
+    relift_emit::emit_streamed(
+        fe,
+        &heads,
+        &lend,
         &[],
         &relift_emit::Options {
             unit_name: format!("{} (cold)", placed.name),
@@ -482,28 +639,30 @@ fn emit_cold(
             count_insns: true,
             ..relift_emit::Options::default()
         },
+        &mut |_, _| {},
+        &mut |f| {
+            let path = dir.join(&f.name);
+            if wrote.is_ok() {
+                wrote = relift_cache::write_if_changed(&path, f.text.as_bytes());
+            }
+            if f.name.ends_with(".c") {
+                files.push(path);
+            }
+        },
     );
-    let dir = cdir.join("cold").join(index.to_string());
-    std::fs::create_dir_all(&dir)?;
-    let mut files = Vec::new();
-    for f in &output.files {
-        let path = dir.join(&f.name);
-        relift_cache::write_if_changed(&path, f.text.as_bytes())?;
-        if f.name.ends_with(".c") {
-            files.push(path);
-        }
-    }
+    wrote?;
+    drop(lifted_fns);
     relift_cache::write_if_changed(
         &dir.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
     )?;
-    let map = crate::total::code_map(&fe, module, &hot, &all)?;
+    let map = crate::total::code_map(fe, module, &hot, &all)?;
     let sym = format!("rl_code_{}", lift::unit_symbol(index));
     let map_c = dir.join("codemap.c");
     relift_cache::write_if_changed(
         &map_c,
         crate::total::code_map_c(
-            relift_guest::Frontend::abi_headers(&fe),
+            relift_guest::Frontend::abi_headers(fe),
             &map,
             &sym,
             &lift::unit_symbol(index),
@@ -577,7 +736,9 @@ pub fn build(
             |c| c.name().to_string()
         )
     ));
-    let mut program = program::place(p.inputs, p.data).map_err(|e| format!("{}: {e}", p.title))?;
+    let wrapped = wrapped_libs(settings, &p.wrapped)?;
+    let mut program =
+        program::place_with(p.inputs, p.data, &wrapped).map_err(|e| format!("{}: {e}", p.title))?;
     program.root = p.root.clone();
     let placed = &program.modules;
     // The image id names the lifted code, so it covers the CPU it was lifted for.
@@ -596,13 +757,32 @@ pub fn build(
     for &row in &rows {
         ui.begin(row, "lift");
     }
+    let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let write = |i: usize, f: relift_emit::File| {
+        let udir = cdir.join("unit").join(i.to_string());
+        let wrote = std::fs::create_dir_all(&udir)
+            .and_then(|()| relift_cache::write_if_changed(&udir.join(&f.name), f.text.as_bytes()));
+        if let Err(e) = wrote {
+            let mut first = failed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            first.get_or_insert_with(|| format!("{}: {e}", udir.join(&f.name).display()));
+        }
+    };
     let results = lift::lift_program(
         placed,
-        p.cpu,
+        (program.arch, p.cpu),
         id,
-        settings.emit.trampoline,
-        settings.emit.cold,
-    );
+        (settings.emit.trampoline, settings.emit.cold),
+        &write,
+    )
+    .map_err(|e| format!("{}: {e}", p.title))?;
+    if let Some(e) = failed
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        return Err(e.into());
+    }
     let mut files = Vec::new();
     let mut units = Vec::new();
     let mut maps = Vec::new();
@@ -611,11 +791,9 @@ pub fn build(
     for (i, lifted) in results.iter().enumerate() {
         let udir = cdir.join("unit").join(i.to_string());
         std::fs::create_dir_all(&udir)?;
-        for f in &lifted.output.files {
-            let path = udir.join(&f.name);
-            relift_cache::write_if_changed(&path, f.text.as_bytes())?;
-            if f.name.ends_with(".c") {
-                files.push(path);
+        for name in &lifted.files {
+            if name.ends_with(".c") {
+                files.push(udir.join(name));
             }
         }
         relift_cache::write_if_changed(
@@ -630,7 +808,17 @@ pub fn build(
         }
         units.push(lift::unit_symbol(i));
         if settings.emit.cold {
-            let made = emit_cold(&placed[i], i, lifted, p.cpu, &cdir, ui)?;
+            let made = match program.arch {
+                relift_linux::cpu::Arch::Aarch64 => {
+                    emit_cold(&lift::frontend(p.cpu), &placed[i], i, lifted, &cdir, ui)?
+                }
+                relift_linux::cpu::Arch::I386 => {
+                    emit_cold(&lift::frontend_i386(), &placed[i], i, lifted, &cdir, ui)?
+                }
+                relift_linux::cpu::Arch::X64 => {
+                    emit_cold(&lift::frontend_x64(), &placed[i], i, lifted, &cdir, ui)?
+                }
+            };
             files.extend(made.files);
             units.push(made.unit);
             maps.push(made.map);
@@ -671,6 +859,10 @@ pub fn build(
             prog.push(path);
         }
     }
+    prog.extend(thunk_sources(
+        &crate::build::runtime_dir(settings),
+        &program.wrapped,
+    ));
     let mut doc = crate::info::linux_document(&p.title);
     crate::kind::stamp(&mut doc)?;
     crate::cpu::stamp(&mut doc, settings, cross.is_none())?;
@@ -682,7 +874,7 @@ pub fn build(
         &out,
         &cdir,
         (&files, &prog),
-        &LINUX_LAYERS,
+        layers_of(program.arch),
         (release, cross.as_ref()),
         ui,
     )?;
@@ -708,4 +900,107 @@ pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, Box
     let built = build(settings, false, None, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+
+    #[test]
+    fn the_i386_build_compiles_the_x86_layer_and_skips_the_arm64_files() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        assert!(root.join("cpus/x86/x86.c").is_file());
+        assert!(LINUX_LAYERS_I386.dirs.contains(&"cpus/x86"));
+        assert!(!LINUX_LAYERS_I386.dirs.contains(&"cpus/arm64"));
+        for s in LINUX_LAYERS_I386.skip {
+            assert!(root.join(s).is_file(), "{s}");
+        }
+        assert_eq!(
+            layers_of(relift_linux::cpu::Arch::I386).cache,
+            LINUX_LAYERS_I386.cache
+        );
+        assert_ne!(
+            layers_of(relift_linux::cpu::Arch::Aarch64).cache,
+            LINUX_LAYERS_I386.cache
+        );
+    }
+
+    #[test]
+    fn the_x86_64_build_compiles_the_x64_layer_and_skips_the_other_architectures_files() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        assert!(root.join("cpus/x64/x64.c").is_file());
+        assert!(LINUX_LAYERS_X64.dirs.contains(&"cpus/x64"));
+        for s in LINUX_LAYERS_X64.skip {
+            assert!(root.join(s).is_file(), "{s}");
+        }
+        assert!(
+            !LINUX_LAYERS_X64
+                .skip
+                .iter()
+                .any(|s| s.ends_with("arch_x64.c"))
+        );
+        for other in [&LINUX_LAYERS, &LINUX_LAYERS_I386] {
+            assert!(other.skip.iter().any(|s| s.ends_with("arch_x64.c")));
+        }
+        assert_eq!(
+            layers_of(relift_linux::cpu::Arch::X64).cache,
+            LINUX_LAYERS_X64.cache
+        );
+    }
+
+    #[test]
+    fn the_aarch64_build_skips_the_i386_files_and_they_exist() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        for s in LINUX_LAYERS.skip {
+            assert!(root.join(s).is_file(), "{s}");
+        }
+        assert!(LINUX_LAYERS.skip.iter().any(|s| s.ends_with("arch_i386.c")));
+        assert!(
+            !LINUX_LAYERS
+                .skip
+                .iter()
+                .any(|s| s.ends_with("arch_arm64.c"))
+        );
+    }
+}
+
+#[cfg(test)]
+mod thunk_tests {
+    use super::*;
+    use relift_linux::thunks::Wrapped;
+
+    fn lib(name: &str) -> Wrapped {
+        Wrapped {
+            name: name.into(),
+            soname: format!("lib{name}.so.1"),
+            functions: Vec::new(),
+            lifted: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_thunk_sources_are_the_support_code_and_each_wrapped_librarys_table() {
+        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        assert!(thunk_sources(&rt, &[]).is_empty());
+        let z = thunk_sources(&rt, &[lib("z")]);
+        let names: Vec<_> = z
+            .iter()
+            .map(|p| p.strip_prefix(&rt).unwrap().display().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "guests/linux/thunks/tg.c",
+                "guests/linux/thunks/gen/z/tg_z.c"
+            ]
+        );
+        let both = thunk_sources(&rt, &[lib("gl"), lib("z")]);
+        assert!(both.iter().any(|p| p.ends_with("gl_hand.c")));
+        let sdl = thunk_sources(&rt, &[lib("sdl2")]);
+        assert!(sdl.iter().any(|p| p.ends_with("sdl2_hand.c")));
+        assert!(sdl.iter().all(|p| p.is_file()));
+        for f in z.iter().chain(&both) {
+            assert!(f.is_file(), "{}", f.display());
+        }
+    }
 }

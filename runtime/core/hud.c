@@ -63,6 +63,14 @@ typedef struct node {
     uint8_t tree;
     /** @brief Its root is a HUD layout shown as a menu (RL_HUD_MARK at the origin), as the plan last saw it. */
     uint8_t menu;
+    /** @brief Its root is a menu's planned by the menus' extra width (rl_hud_shape.menus), as the plan last saw it. */
+    uint8_t in_menu;
+    /** @brief It clips what is in it; what is in it is cut off at its own width (rl_hud_pane). */
+    uint8_t clip, own_width;
+    /** @brief How far its page moves along a strip (RL_HUD_STRIP), its own and with it what is made from it. */
+    float space;
+    /** @brief An own_width pane's width as the game stores it, and the wider one stored over it (0: none). */
+    float size_game, size_set;
     /** @brief Its layout let it go: its slot goes to the next new pane. */
     uint32_t dead;
 } node;
@@ -73,7 +81,8 @@ typedef struct scratch {
     float lo, hi, ylo, yhi, rest;
     float dx, dy, wide, tall;
     float gs, gx, gy;
-    uint8_t ext, exty, rested, menu, hud, placed;
+    float space, clip_dx;
+    uint8_t ext, exty, rested, menu, hud, placed, in_menu, clip_mixed;
 } scratch;
 
 /** @brief The scales and moves a shape gives (set_shape). */
@@ -81,6 +90,10 @@ typedef struct plan_shape {
     float qx, qy, ex, ey, wx, fit, fill_x, fill_y;
     int on, fill, fill_hud;
     float half_w, half_h;
+    /** @brief The menus planned (rl_hud_shape.menus on a wider picture): how far their side panes move, their spanning
+     * panes' width factor, the strips' page stride. */
+    int menus;
+    float mex, mwx, stride;
 } plan_shape;
 
 static rl_hud_game g_game;
@@ -268,7 +281,7 @@ static float reach_of(const rl_hud_shape *s, float r)
 /** @brief The scales and moves of shape s. */
 static plan_shape shape_of(const rl_hud_shape *s)
 {
-    plan_shape p = { 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0, 0, s->half_w, s->half_h };
+    plan_shape p = { 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0, 0, s->half_w, s->half_h, 0, 0.0f, 1.0f, 0.0f };
     const float g = s->design, r = s->ratio;
     if (!(g > 0.0f) || !(s->half_w > 0.0f) || !(s->half_h > 0.0f))
         return p;
@@ -291,7 +304,14 @@ static plan_shape shape_of(const rl_hud_shape *s)
     p.fill = s->fill;
     p.fill_x = p.qx < 1.0f ? 1.0f / p.qx : 1.0f;
     p.fill_y = p.qy < 1.0f ? 1.0f / p.qy : 1.0f;
-    p.on = p.ex != 0.0f || p.ey != 0.0f || p.fit != 1.0f || (p.fill && (p.fill_x != 1.0f || p.fill_y != 1.0f));
+    if (s->menus && r > g * 1.001f) {
+        p.menus = 1;
+        p.mex = s->half_w * (r / g - 1.0f);
+        p.mwx = 1.0f + p.mex / s->half_w;
+        p.stride = s->page_stride > 0.0f ? s->page_stride : 0.0f;
+    }
+    p.on = p.ex != 0.0f || p.ey != 0.0f || p.fit != 1.0f || (p.fill && (p.fill_x != 1.0f || p.fill_y != 1.0f)) ||
+           p.menus;
     return p;
 }
 
@@ -314,8 +334,9 @@ int rl_hud_set_shape(const rl_hud_shape *s)
         g_log_left = g_log_each;
         rl_log(RL_LOG_INFO, "hud",
                "picture %.4f: HUD at %.0f%% of its design size, sides moved %.0f and top and bottom %.0f canvas units, "
-               "menus at %.0f%%",
-               (double)s->ratio, (double)(p.qy * 100.0f), (double)p.ex, (double)p.ey, (double)(p.qy * p.fit * 100.0f));
+               "menus at %.0f%%%s",
+               (double)s->ratio, (double)(p.qy * 100.0f), (double)p.ex, (double)p.ey, (double)(p.qy * p.fit * 100.0f),
+               p.menus ? ", their sides moved too" : "");
     }
     int r = g_sh.on;
     pthread_mutex_unlock(&g_lock);
@@ -349,6 +370,14 @@ static void told(const node *n, const scratch *s)
            (double)s->wide);
 }
 
+/** @brief The width an own_width pane goes back to (the game's), when the plan stored a wider one; 0 otherwise. */
+static float give_back_width(node *n, const rl_hud_pane *p)
+{
+    float w = n->size_set != 0.0f && p->stored_w == n->size_set ? n->size_game : 0.0f;
+    n->size_set = 0.0f;
+    return w;
+}
+
 void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
 {
     const uint64_t parent = t_parent;
@@ -357,13 +386,17 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
     move->fit = move->wide = move->tall = 1.0f;
     move->place_scale = 1.0f;
     move->place_x = move->place_y = 0.0f;
+    move->set_width = 0.0f;
     if (!active() || !g_nodes || !g_game.classify)
         return;
     const node *pn = parent ? find(parent) : NULL;
     if (parent && !(pn && pn->group && !__atomic_load_n(&pn->dead, __ATOMIC_ACQUIRE) && pn->tree)) {
         node *old = find(p->key);
-        if (old && old->group)
+        if (old && old->group) {
+            if (p->own_width)
+                move->set_width = give_back_width(old, p);
             drop(old);
+        }
         return;
     }
     node *n = take(p->key);
@@ -386,9 +419,12 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
                                                 : "a menu's");
         }
     }
-    n->tree = (uint8_t)((n->kind == RL_HUD_PLAIN &&
-                         (parent || (n->flags & (RL_HUD_IS_HUD | RL_HUD_IS_FILL | RL_HUD_IS_PLACED)))) ||
+    const int planned_kind = n->kind == RL_HUD_PLAIN || n->kind == RL_HUD_PAGE || n->kind == RL_HUD_CANVAS;
+    n->tree = (uint8_t)((planned_kind && (parent || (n->flags & (RL_HUD_IS_HUD | RL_HUD_IS_FILL | RL_HUD_IS_PLACED)) ||
+                                          g_sh.menus)) ||
                         n->kind == RL_HUD_HELD);
+    n->clip = p->clip;
+    n->own_width = p->own_width;
     const float in_x = pn ? pn->moved_x : 0.0f, in_y = pn ? pn->moved_y : 0.0f;
     const float push_x = pn ? pn->pushed_x : 0.0f, push_y = pn ? pn->pushed_y : 0.0f;
     const float ps = pn && pn->ps > 0.0f ? pn->ps : 1.0f, ppx = pn ? pn->px : 0.0f, ppy = pn ? pn->py : 0.0f;
@@ -406,11 +442,14 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
     n->y1 = y + (p->anchor_y == 1 ? ph * 0.5f : p->anchor_y == 2 ? ph : 0.0f);
     n->y0 = n->y1 - ph;
     const float side_x = push_x != 0.0f ? 0.0f : n->dx, side_y = push_y != 0.0f ? 0.0f : n->dy;
-    n->moved_x = in_x + side_x;
+    float own_x = side_x + n->space;
+    if (n->rule == RL_HUD_STRIP && pn && g_sh.menus && g_sh.stride > 0.0f)
+        own_x += (x + in_x - (pn->ox + pn->moved_x)) * (2.0f * g_sh.mex / g_sh.stride);
+    n->moved_x = in_x + own_x;
     n->pushed_x = push_x + side_x;
     n->moved_y = in_y + side_y;
     n->pushed_y = push_y + side_y;
-    move->dx = side_x * ps;
+    move->dx = own_x * ps;
     move->dy = side_y * ps;
     n->ps = ps;
     n->px = ppx;
@@ -425,6 +464,16 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
     }
     move->wide = n->wide > 0.0f ? n->wide : 1.0f;
     move->tall = n->tall > 0.0f ? n->tall : 1.0f;
+    if (n->own_width && n->in_menu && n->wide > 1.0f) {
+        if (p->stored_w != n->size_set)
+            n->size_game = p->stored_w;
+        n->size_set = n->size_game * n->wide;
+        if (p->stored_w != n->size_set)
+            move->set_width = n->size_set;
+        move->wide = 1.0f;
+    } else if (n->own_width) {
+        move->set_width = give_back_width(n, p);
+    }
     const float fit = g_sh.fit;
     if (!parent && (!(n->flags & RL_HUD_IS_HUD) || n->menu) && !(n->flags & RL_HUD_IS_FULL) && n->kind != RL_HUD_HELD &&
         n->kind != RL_HUD_WHOLE && fit != 1.0f)
@@ -438,13 +487,50 @@ void rl_hud_size(uint64_t key, float *w, float *h)
     const node *n = find(key);
     if (!n || __atomic_load_n(&n->dead, __ATOMIC_ACQUIRE) || !n->group)
         return;
-    if (n->wide > 0.0f && n->wide != 1.0f)
+    if (n->wide > 0.0f && n->wide != 1.0f && !(n->own_width && n->in_menu && n->wide > 1.0f))
         *w *= n->wide;
     if (n->tall > 0.0f && n->tall != 1.0f)
         *h *= n->tall;
 }
 
-/** @brief How far slot i is from its place at rest: a sliding pane counts at its parent's origin, its children with it. */
+float rl_hud_split(uint64_t key)
+{
+    if (!on())
+        return 0.0f;
+    const node *n = find(key);
+    if (!n || __atomic_load_n(&n->dead, __ATOMIC_ACQUIRE) || !n->group || n->rule != RL_HUD_SPLIT || !n->in_menu ||
+        !(n->space > 0.0f))
+        return 0.0f;
+    return g_sh.mex;
+}
+
+float rl_hud_built(uint64_t key, uint64_t group, float stored_w)
+{
+    if (!on() || !g_sh.menus || !g_nodes || !g_game.classify || !(stored_w > 0.0f))
+        return 0.0f;
+    rl_hud_class c = g_game.classify(key, group);
+    if (c.rule != RL_HUD_KEEP_WIDE)
+        return 0.0f;
+    node *n = take(key);
+    if (!n)
+        return 0.0f;
+    n->kind = c.kind;
+    n->rule = c.rule;
+    n->flags = c.flags;
+    n->place = c.place <= RL_HUD_PLACES ? c.place : 0;
+    n->group = group;
+    n->own_width = 1;
+    n->in_menu = 1;
+    n->wide = g_sh.mwx;
+    n->size_game = stored_w;
+    n->size_set = stored_w * g_sh.mwx;
+    return n->size_set;
+}
+
+/**
+ * @brief How far slot i is from its place at rest: a sliding pane counts at its parent's origin, a page's own canvas
+ * at the canvas's origin, their children with them.
+ */
 static float rest_of(int i, int depth)
 {
     scratch *s = &g_scr[i];
@@ -452,7 +538,9 @@ static float rest_of(int i, int depth)
         return s->rest;
     const node *n = &g_nodes[i];
     float at = n->ox;
-    if (s->parent >= 0) {
+    if (n->kind == RL_HUD_CANVAS && s->parent >= 0 && g_nodes[s->parent].group != n->group) {
+        at = 0.0f;
+    } else if (s->parent >= 0) {
         const node *p = &g_nodes[s->parent];
         const float up = p->ox - rest_of(s->parent, depth + 1);
         at = n->rule == RL_HUD_SLIDE ? up : up + n->ox - (isnan(n->from) ? p->ox : n->from);
@@ -509,9 +597,10 @@ static void reach_y(int i, int depth)
 }
 
 static void plan_x(int p, int depth);
+static int marked(uint64_t group);
 
-/** @brief Moves slot i to a side (-1 left, 1 right). */
-static void to_side(int i, int side) { g_scr[i].dx = (float)side * g_sh.ex; }
+/** @brief Moves slot i to a side (-1 left, 1 right): by the HUD's move, or a planned menu's by the menus' own. */
+static void to_side(int i, int side) { g_scr[i].dx = (float)side * (g_scr[i].in_menu ? g_sh.mex : g_sh.ex); }
 
 /** @brief Slot i spans the canvas: drawn the screen's width when centred; its children planned. */
 static void span(int i, int depth)
@@ -519,7 +608,7 @@ static void span(int i, int depth)
     const node *n = &g_nodes[i];
     const float mid = (n->x0 + n->x1) * 0.5f - g_scr[i].rest;
     if (n->drawn && fabsf(mid) < 1.0f)
-        g_scr[i].wide = g_sh.wx;
+        g_scr[i].wide = g_scr[i].in_menu ? g_sh.mwx : g_sh.wx;
     plan_x(i, depth + 1);
 }
 
@@ -534,8 +623,13 @@ static void plan_x(int p, int depth)
     for (int c = g_scr[p].child; c >= 0; c = g_scr[c].sibling) {
         const node *n = &g_nodes[c];
         const float r = g_scr[c].rest, ox = n->ox - r, x0 = n->x0 - r, x1 = n->x1 - r;
-        if (n->kind != RL_HUD_PLAIN || n->rule == RL_HUD_KEEP || n->rule == RL_HUD_LEFT || n->rule == RL_HUD_RIGHT ||
-            n->rule == RL_HUD_MARK)
+        if (n->rule == RL_HUD_KEEP_WIDE && g_scr[c].in_menu)
+            g_scr[c].wide = g_sh.mwx;
+        if (n->rule == RL_HUD_KEEP_TAB && marked(n->group))
+            continue;
+        if ((n->kind != RL_HUD_PLAIN && n->kind != RL_HUD_CANVAS) || n->rule == RL_HUD_KEEP || n->rule == RL_HUD_LEFT ||
+            n->rule == RL_HUD_RIGHT || n->rule == RL_HUD_MARK || n->rule == RL_HUD_KEEP_WIDE || n->rule == RL_HUD_GROW ||
+            n->rule == RL_HUD_STRIP || n->rule == RL_HUD_PAGES || n->rule == RL_HUD_SPLIT)
             continue;
         if (n->rule == RL_HUD_LOOK) {
             plan_x(c, depth + 1);
@@ -784,20 +878,35 @@ static void plan(void)
                                      ((t->flags & RL_HUD_IS_FILL) && g_sh.fill_hud));
             g_scr[i].placed = (uint8_t)(((t->flags & RL_HUD_IS_HUD) && !g_scr[top].menu) ||
                                         ((t->flags & RL_HUD_IS_PLACED) && t->kind == RL_HUD_PLAIN));
+            g_scr[i].in_menu = (uint8_t)(g_sh.menus && !g_scr[i].hud && t->kind != RL_HUD_HELD &&
+                                         t->kind != RL_HUD_FIXED && t->kind != RL_HUD_WHOLE &&
+                                         (!(t->flags & RL_HUD_IS_HUD) || g_scr[top].menu));
         }
         EACH(i)
         {
             const node *n = &g_nodes[i];
-            if (live(n) && g_scr[i].hud && g_scr[i].parent < 0 && n->kind == RL_HUD_PLAIN) {
+            if (live(n) && (g_scr[i].hud || g_scr[i].in_menu) && g_scr[i].parent < 0 && n->kind == RL_HUD_PLAIN) {
                 plan_x(i, 0);
-                if (g_sh.ey != 0.0f)
+                if (g_sh.ey != 0.0f && g_scr[i].hud)
                     plan_y(i, 0);
             }
         }
+        if (g_sh.menus)
+            EACH(i)
+            {
+                const node *n = &g_nodes[i];
+                const int p = g_scr[i].parent;
+                if (live(n) && g_scr[i].in_menu && n->kind == RL_HUD_CANVAS && p >= 0 && g_nodes[p].group != n->group)
+                    plan_x(i, 0);
+            }
         EACH(i)
         {
             const node *n = &g_nodes[i];
-            if (!live(n) || !g_scr[i].hud || (n->rule != RL_HUD_LEFT && n->rule != RL_HUD_RIGHT))
+            if (!live(n) || !(g_scr[i].hud || g_scr[i].in_menu))
+                continue;
+            if (n->rule == RL_HUD_GROW && g_scr[i].in_menu && n->x1 > n->x0)
+                g_scr[i].wide = (n->x1 - n->x0 + 2.0f * g_sh.mex) / (n->x1 - n->x0);
+            if (n->rule != RL_HUD_LEFT && n->rule != RL_HUD_RIGHT)
                 continue;
             int above = 0;
             for (int a = g_scr[i].parent, d = 0; a >= 0 && d < 64 && !above; a = g_scr[a].parent, d++)
@@ -805,6 +914,43 @@ static void plan(void)
             if (!above)
                 to_side(i, n->rule == RL_HUD_LEFT ? -1 : 1);
         }
+        EACH(i)
+        {
+            if (g_scr[i].dx == 0.0f)
+                continue;
+            for (int a = g_scr[i].parent, d = 0; a >= 0 && d < 64; a = g_scr[a].parent, d++) {
+                if (g_scr[a].dx != 0.0f)
+                    break;
+                if (!g_nodes[a].clip)
+                    continue;
+                if (g_scr[a].clip_dx == 0.0f)
+                    g_scr[a].clip_dx = g_scr[i].dx;
+                else if (g_scr[a].clip_dx != g_scr[i].dx)
+                    g_scr[a].clip_mixed = 1;
+                break;
+            }
+        }
+        EACH(i)
+        {
+            if (g_scr[i].clip_dx != 0.0f && !g_scr[i].clip_mixed && live(&g_nodes[i]) &&
+                (g_scr[i].hud || g_scr[i].in_menu))
+                g_scr[i].dx = g_scr[i].clip_dx;
+        }
+        if (g_sh.menus && g_sh.stride > 0.0f)
+            EACH(i)
+            {
+                const node *n = &g_nodes[i];
+                const int p = g_scr[i].parent;
+                if (!live(n) || !g_scr[i].in_menu || p < 0)
+                    continue;
+                const int pp = g_scr[p].parent;
+                const int strip = g_nodes[p].rule == RL_HUD_STRIP                                   ? p
+                                  : g_nodes[p].rule == RL_HUD_PAGES && pp >= 0 &&
+                                          g_nodes[pp].rule == RL_HUD_STRIP ? pp
+                                                                           : -1;
+                if (strip >= 0)
+                    g_scr[i].space = roundf((n->ox - g_nodes[strip].ox) / g_sh.stride) * 2.0f * g_sh.mex;
+            }
         if (g_sh.ex < 0.0f)
             EACH(i)
             {
@@ -832,7 +978,7 @@ static void plan(void)
         const scratch *s = &g_scr[i];
         if (!n->key || (n->dx == s->dx && n->dy == s->dy && n->wide == s->wide && n->tall == s->tall &&
                         n->menu == s->menu && n->gs == s->gs && fabsf(n->gx - s->gx) < 0.5f &&
-                        fabsf(n->gy - s->gy) < 0.5f))
+                        fabsf(n->gy - s->gy) < 0.5f && n->space == s->space && n->in_menu == s->in_menu))
             continue;
         told(n, s);
         n->dx = s->dx;
@@ -843,6 +989,8 @@ static void plan(void)
         n->gs = s->gs;
         n->gx = s->gx;
         n->gy = s->gy;
+        n->space = s->space;
+        n->in_menu = s->in_menu;
         changed = 1;
     }
     if (changed) {

@@ -11,7 +11,7 @@ mod tiny;
 #[test]
 fn a_tiny_program_builds_and_runs() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-tiny");
@@ -62,7 +62,7 @@ fn a_tiny_program_builds_and_runs() {
 #[test]
 fn a_tiny_program_split_into_pieces_runs_the_same() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("e2e-tiny-split");

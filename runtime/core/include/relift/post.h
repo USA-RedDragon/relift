@@ -1,7 +1,7 @@
 /**
  * @file post.h
  * @brief Player picture options applied to a frame before the window shows
- * it: anti-aliasing passes on the guest's picture, run on the host's Vulkan
+ * it: anti-aliasing passes and the colour vision correction on the guest's picture, run on the host's Vulkan
  * device by the core picture pipeline. Every option changes the picture
  * from the console's and is off by default; with every option off and no
  * upscaler stage, rl_post_apply returns the frame it was given, untouched,
@@ -13,10 +13,14 @@
 #include <relift/abi_core.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief Choices of the runtime's `picture.aa` setting, as rl_setting_enum returns them. */
 enum { RL_POST_AA_OFF, RL_POST_AA_FXAA, RL_POST_AA_SMAA };
+
+/** @brief Choices of `picture.colour_vision`: the deficiency the picture is recoloured for. */
+enum { RL_POST_CV_OFF, RL_POST_CV_PROTAN, RL_POST_CV_DEUTAN, RL_POST_CV_TRITAN };
 
 /** @brief Choices of `picture.aa_quality` (SMAA's presets). */
 enum { RL_POST_QUALITY_LOW, RL_POST_QUALITY_MEDIUM, RL_POST_QUALITY_HIGH, RL_POST_QUALITY_ULTRA };
@@ -77,6 +81,31 @@ typedef struct rl_post_stage {
 
 /** @brief Sets the upscaler stage (NULL for none); stage and user must outlive the run. Any thread. */
 RL_RUNTIME_API void rl_post_set_upscaler(const rl_post_stage *stage, void *user);
+
+/** @brief How rl_post_sides shows the picture's sides. */
+enum { RL_SIDES_OFF, RL_SIDES_BLUR, RL_SIDES_BLACK };
+
+/**
+ * @brief The picture's sides, for a game that shows what matters in the middle of a wider picture (a menu drawn at a
+ * narrower shape): the shares x0 of the picture's width at its left and right are shown out of focus
+ * (RL_SIDES_BLUR: the picture there blurred) or black (RL_SIDES_BLACK) by the window presenter, from its next frame
+ * until changed. x0 is at most 0.5; 0 or RL_SIDES_OFF shows the whole picture as it is. A game or mod may call it
+ * every frame; any thread.
+ */
+RL_RUNTIME_API void rl_post_sides(float x0, int style);
+
+/** @brief The sides last asked for: their style, and their share of the width in *x0 (0 when off). */
+RL_RUNTIME_API int rl_post_sides_now(float *x0);
+
+/** @brief How many pixels of a width-wide picture each side covers at share x0 (at most half the width). */
+RL_RUNTIME_API uint32_t rl_post_sides_width(float x0, uint32_t width);
+
+/**
+ * @brief The sides asked for (rl_post_sides), made on the CPU in a w by h picture of 4-byte pixels, rows stride bytes
+ * apart, RGBA (or BGRA): the same steps as the presenter's, for pictures that do not go through it (window shots of a
+ * headless run).
+ */
+RL_RUNTIME_API void rl_post_sides_apply(uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra);
 
 /**
  * @brief The frame the window should show for width by height RGB888 pixels (rows packed), and its size: rgb itself at

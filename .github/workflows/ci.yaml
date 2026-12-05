@@ -14,6 +14,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Every test that cannot run here (relift_build::skip_test) names itself in
+  # this file; scripts/ci/lib.sh prints it when the job's script ends.
+  RELIFT_SKIP_LOG: ${{ github.workspace }}/../skipped-tests.txt
   # The AppImage type 2 runtime relift packages with: the tag and x86_64 hash
   # of relift/src/appimage_runtime.rs, the cache key; scripts/ci/appimage.sh
   # checks the tag.
@@ -49,10 +52,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: lint
           workspaces: |
             .
             check
+            check/oracle/rustyboi
             guests/gb/devices
             gpus/xlate
 
@@ -64,6 +71,10 @@ jobs:
 
       - name: fmt, clippy, charter, generated docs and Vulkan forwarding, deny
         run: scripts/ci/lint.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-workspace:
     name: tests of every crate but relift and the GB devices, SPIR-V validation
@@ -81,6 +92,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: tests-workspace
           workspaces: |
             .
@@ -91,8 +105,116 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Restore the cached packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install i386 zlib, Mesa and SDL2 and the wrapped libraries' headers for the thunk generator
+        run: |
+          sudo dpkg --add-architecture i386
+          scripts/ci/apt-install.sh lib32z1 libsdl2-dev libasound2-dev libx11-dev mesa-common-dev \
+            libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \
+            libsdl2-2.0-0 libsdl2-2.0-0:i386
+          echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+
+      - name: Install the pinned zig for the thunk generator's clang
+        run: scripts/ci/install-zig.sh
+
+      - name: Fetch the pinned zlib and SDL2 headers and gl.xml for the thunk generator
+        run: |
+          . scripts/ci/lib.sh
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/z.toml "$CI_WORK/thunkgen-zlib"
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/gl.toml "$CI_WORK/thunkgen-gl"
+          echo "RELIFT_THUNKGEN_ZLIB=$CI_WORK/thunkgen-zlib" >> "$GITHUB_ENV"
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/sdl2.toml "$CI_WORK/thunkgen-sdl2"
+          echo "RELIFT_THUNKGEN_GL=$CI_WORK/thunkgen-gl" >> "$GITHUB_ENV"
+          echo "RELIFT_THUNKGEN_SDL2=$CI_WORK/thunkgen-sdl2" >> "$GITHUB_ENV"
+
       - name: tests of every crate but relift and the GB devices, SPIR-V validation
         run: scripts/ci/tests-workspace.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  tests-x86:
+    name: the x86 lifter's tests and its emitted C against the native CPU
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: tests-x86
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Restore the cached packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install i386 zlib, Mesa and SDL2 and the wrapped libraries' headers for the thunk generator
+        run: |
+          sudo dpkg --add-architecture i386
+          scripts/ci/apt-install.sh lib32z1 libsdl2-dev libasound2-dev libx11-dev mesa-common-dev \
+            libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \
+            libsdl2-2.0-0 libsdl2-2.0-0:i386
+          echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+
+      - name: Install the pinned zig for the thunk generator's clang
+        run: scripts/ci/install-zig.sh
+
+      - name: Fetch the pinned zlib and SDL2 headers and gl.xml for the thunk generator
+        run: |
+          . scripts/ci/lib.sh
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/z.toml "$CI_WORK/thunkgen-zlib"
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/gl.toml "$CI_WORK/thunkgen-gl"
+          echo "RELIFT_THUNKGEN_ZLIB=$CI_WORK/thunkgen-zlib" >> "$GITHUB_ENV"
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/sdl2.toml "$CI_WORK/thunkgen-sdl2"
+          echo "RELIFT_THUNKGEN_GL=$CI_WORK/thunkgen-gl" >> "$GITHUB_ENV"
+          echo "RELIFT_THUNKGEN_SDL2=$CI_WORK/thunkgen-sdl2" >> "$GITHUB_ENV"
+
+      - name: the x86 lifter's tests and its emitted C against the native CPU
+        run: scripts/ci/tests-x86.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-gb-devices:
     name: Game Boy devices tests, release profile
@@ -110,6 +232,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: tests-gb-devices
           workspaces: |
             guests/gb/devices
@@ -122,6 +247,10 @@ jobs:
 
       - name: Game Boy devices tests, release profile
         run: scripts/ci/tests-gb-devices.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-gpu-xlate:
     name: on-device shader translator, C ABI against the Rust tables
@@ -140,6 +269,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: tests-gpu-xlate
           workspaces: |
             gpus/xlate
@@ -153,6 +285,10 @@ jobs:
       - name: on-device shader translator, C ABI against the Rust tables
         run: scripts/ci/tests-gpu-xlate.sh
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   tests-gpuapi:
     name: i386 GPU-API forwarding against native i386 GL, GLX and Vulkan
     runs-on: ubuntu-latest
@@ -163,7 +299,7 @@ jobs:
           persist-credentials: false
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
@@ -178,6 +314,12 @@ jobs:
             libvulkan1 libvulkan1:i386 mesa-vulkan-drivers mesa-vulkan-drivers:i386 xvfb
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+
       - name: Restore the zig archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -191,9 +333,13 @@ jobs:
         run: scripts/ci/tests-gpuapi.sh
 
   tests-relift:
-    name: tests of relift, without the end-to-end targets
+    name: tests of relift, without the end-to-end targets (part ${{ matrix.part }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -206,7 +352,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: tests-relift
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: tests-relift-${{ matrix.part }}
           workspaces: |
             .
 
@@ -217,7 +366,11 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: tests of relift, without the end-to-end targets
-        run: scripts/ci/tests-relift.sh
+        run: scripts/ci/tests-relift.sh ${{ matrix.part }}
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-relift-e2e:
     name: end-to-end tests of relift (${{ matrix.part }})
@@ -226,7 +379,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, linux, mods, rest]
+        part: [slow, gb, n64, linux, mods, tools, tiny, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -239,6 +392,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: tests-relift-e2e-${{ matrix.part }}
           workspaces: |
             .
@@ -250,11 +406,14 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          restore-keys: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-
+          # The linux part adds the arm64 cross compiler (70 MB, once 14
+          # minutes from a slow mirror): its own prefix, so it restores a
+          # cache that holds it, not another part's.
+          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          restore-keys: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the N64 picture test
         run: |
@@ -262,18 +421,29 @@ jobs:
           echo "RELIFT_VK_REQUIRE=1" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
+      - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow'
+        run: scripts/ci/apt-install.sh clang lld llvm python3
+
+      - name: Install gdb for e2e_diff
+        if: matrix.part == 'tools'
+        run: scripts/ci/apt-install.sh gdb
+
+      - name: Fail every test that cannot run instead of skipping it
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest'
+        run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
+
       - name: Install the arm64 Linux cross compiler for the dynamic program
         if: matrix.part == 'linux'
         run: |
           scripts/ci/apt-install.sh gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
           echo "RELIFT_LINUX_REQUIRE=1" >> "$GITHUB_ENV"
 
-      - name: Restore the zig archive
-        if: matrix.part == 'linux'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
-          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
+          path: ~/.cache/apt-debs
+          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
       - name: Restore the zig archive
         if: matrix.part == 'linux'
@@ -297,6 +467,53 @@ jobs:
       - name: end-to-end tests of relift
         run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  tests-i386-corpus:
+    name: i386 Linux corpus through relift (part ${{ matrix.part }} of 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: tests-i386-corpus
+          workspaces: |
+            .
+
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
+          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig for the i386 corpus programs
+        run: scripts/ci/install-zig.sh
+
+      - name: Lift, build and run the i386 corpus programs of this part
+        run: scripts/ci/tests-i386-corpus.sh ${{ matrix.part }} 24
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   nds-timing-sdk:
     name: Nintendo DS timing test ROM, devkitPro build (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -317,6 +534,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: nds-timing-sdk-${{ matrix.part }}
           workspaces: |
             .
@@ -329,6 +549,10 @@ jobs:
 
       - name: Build the ROM in the devkitPro image, run it through relift and compare
         run: scripts/ci/nds-timing-sdk.sh ${{ matrix.part }}
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   docs:
     name: docs facts are current and the site builds
@@ -350,6 +574,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: docs
 
       - name: Restore the settings screen's font source
@@ -375,6 +602,10 @@ jobs:
         with:
           path: artifacts/docs-site
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   pages:
     name: publish the docs site to GitHub Pages
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -396,9 +627,13 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   a64-kat:
-    name: A64 known answers from the Thor, on the interpreter and as emitted C
+    name: A64 known answers from the Thor (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [interp, emit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -411,12 +646,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: a64-kat
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: a64-kat-${{ matrix.part }}
           workspaces: |
             .
 
       - name: Replay the recorded known answers
-        run: scripts/ci/a64-kat.sh
+        run: scripts/ci/a64-kat.sh ${{ matrix.part }}
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   mesh-kat:
     name: task, mesh, compute and transform feedback known answers on lavapipe
@@ -428,7 +670,7 @@ jobs:
           persist-credentials: false
 
       - name: Restore the cached packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
@@ -446,6 +688,10 @@ jobs:
           rustc --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -460,13 +706,210 @@ jobs:
             ${{ runner.temp }}/lavapipe-*
             ${{ runner.temp }}/spirv-tools-*
             ${{ runner.temp }}/vulkan-headers-*
-          key: mesh-kat-${{ hashFiles('scripts/ci/lib.sh') }}
+          key: mesh-kat-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
+
+      - name: Keep core dumps of crashed programs for a backtrace
+        run: |
+          scripts/ci/apt-install.sh gdb
+          mkdir -p "$RUNNER_TEMP/cores"
+          echo "$RUNNER_TEMP/cores/core.%e.%p" | sudo tee /proc/sys/kernel/core_pattern
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
 
       - name: Draw the recorded programs with both back ends, then run the compute ones
-        run: scripts/ci/mesh-kat.sh
+        run: |
+          ulimit -c unlimited
+          scripts/ci/mesh-kat.sh
+
+      - name: Backtrace of every crash (mrun runs lavapipe's shader JIT)
+        if: failure()
+        run: |
+          for c in "$RUNNER_TEMP"/cores/core.*; do
+            [ -e "$c" ] || { echo "no core dump was written"; break; }
+            exe=$(gdb -batch -c "$c" 2>/dev/null | sed -n "s/^Core was generated by \`\([^ ']*\).*/\1/p")
+            echo "== $c ($exe)"
+            gdb -batch -ex "thread apply all bt 25" "$exe" "$c" 2>&1 | grep -v "^\[New LWP" | head -n 150
+          done
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  windows-lavapipe:
+    name: the pinned lavapipe build for the Windows corpus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the pinned lavapipe build
+        id: lavapipe
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/lavapipe-*
+            ${{ runner.temp }}/vulkan-headers-*
+          key: windows-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
+
+      - name: Restore the cached packages
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install what the pinned lavapipe build needs
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        run: scripts/ci/windows-corpus-deps.sh lavapipe
+
+      - name: Build the pinned lavapipe and unpack the Vulkan headers
+        run: scripts/ci/windows-lavapipe.sh
+
+      - name: Save the pinned lavapipe build
+        if: steps.lavapipe.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/lavapipe-*
+            ${{ runner.temp }}/vulkan-headers-*
+          key: windows-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
+
+      - name: Hand the build to the corpus job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-lavapipe
+          path: |
+            ${{ runner.temp }}/lavapipe-*/lib
+            ${{ runner.temp }}/lavapipe-*/lvp_icd.json
+            ${{ runner.temp }}/vulkan-headers-*/include
+          retention-days: 1
+          if-no-files-found: error
+
+  windows-corpus:
+    name: Windows guest corpus under Wine (every program, D3D11 and Vulkan)
+    needs: [cross, windows-lavapipe]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take relift from the cross job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: relift-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/relift
+
+      - name: Take the pinned lavapipe build from its job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-lavapipe
+          path: ${{ runner.temp }}
+          # the artifact holds the folders under their full paths: no extra level
+
+      - name: Restore the cached packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install the pinned WineHQ wine, Xvfb with Mesa's software OpenGL and the Vulkan loader
+        timeout-minutes: 8
+        run: scripts/ci/windows-corpus-deps.sh corpus
+
+      - name: Save the packages the install downloaded
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
+          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig
+        run: scripts/ci/install-zig.sh
+
+      - name: Lift and run every corpus program under Wine, compare with expected/
+        env:
+          RELIFT: ${{ runner.temp }}/relift/relift
+        run: scripts/ci/windows-corpus.sh
 
   gb-corpus:
-    name: Game Boy corpus subset through relift
+    name: Game Boy corpus subset through relift (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3, gdb]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+          clang --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          workspaces: |
+            .
+            guests/gb/devices
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Cache the built ROM programs, keyed by everything that shapes them
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gb-work
+          key: gb-corpus-${{ strategy.job-index }}-${{ hashFiles('Cargo.lock', 'core/**', 'cpus/sm83/**', 'guests/gb/**', 'relift/src/**', 'runtime/core/**', 'runtime/cpus/sm83/**', 'runtime/guests/gb/**', 'scripts/ci/gb-corpus.sh') }}
+
+      - name: Install gdb
+        if: matrix.part == 'gdb'
+        run: scripts/ci/apt-install.sh gdb gdb-multiarch
+
+      - name: Restore the zig archive
+        if: matrix.part == 'gdb'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
+          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig for the arm64 Linux program the gdb step builds
+        if: matrix.part == 'gdb'
+        run: scripts/ci/install-zig.sh
+
+      - name: Import, build and run the cases of runtime/guests/gb/devtests/ci_cases.toml, or stop programs with gdb
+        run: scripts/ci/gb-corpus.sh "${{ matrix.part }}"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  gb-cdev:
+    name: Game Boy devices against the rustyboi oracle
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -482,36 +925,18 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           workspaces: |
-            .
-            guests/gb/devices
+            check/oracle/rustyboi
 
-      - name: Restore the settings screen's font source
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/relift/sdk/fonts
-          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+      - name: Compare the device path with the oracle on the ROMs of runtime/guests/gb/devtests/ci_cases.toml
+        run: scripts/ci/gb-cdev.sh
 
-      - name: Cache the built ROM programs, keyed by everything that shapes them
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/gb-work
-          key: gb-corpus-${{ hashFiles('Cargo.lock', 'core/**', 'cpus/sm83/**', 'guests/gb/**', 'relift/src/**', 'runtime/core/**', 'runtime/cpus/sm83/**', 'runtime/guests/gb/**', 'scripts/ci/gb-corpus.sh') }}
-
-      - name: Install gdb
-        run: scripts/ci/apt-install.sh gdb gdb-multiarch
-
-      - name: Restore the zig archive
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
-          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
-
-      - name: Install the pinned zig for the arm64 Linux program the gdb step builds
-        run: scripts/ci/install-zig.sh
-
-      - name: Import, build and run the cases of runtime/guests/gb/devtests/ci_cases.toml, then stop one with gdb
-        run: scripts/ci/gb-corpus.sh
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   z80-sst:
     name: Z80 templates against SingleStepTests
@@ -529,6 +954,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           workspaces: check
 
       - name: Restore the settings screen's font source
@@ -539,6 +967,10 @@ jobs:
 
       - name: Run the SingleStepTests z80 v1 set and the mutation control
         run: scripts/ci/z80-sst.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   z80-zexdoc:
     name: ZEXDOC as emitted C
@@ -556,6 +988,10 @@ jobs:
           clang --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -565,6 +1001,10 @@ jobs:
 
       - name: Lift, emit, compile and run ZEXDOC
         run: scripts/ci/z80-zexdoc.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   appimage:
     name: AppImage packaging
@@ -582,6 +1022,10 @@ jobs:
           clang --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -598,6 +1042,10 @@ jobs:
       - name: Package four programs at once
         run: scripts/ci/appimage.sh
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   generated:
     name: generated templates are current
     runs-on: ubuntu-latest
@@ -613,6 +1061,10 @@ jobs:
           rustc --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -623,6 +1075,10 @@ jobs:
       - name: regenerate the Sail templates and compare
         run: scripts/ci/generated.sh
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   macos-workspace:
     name: tests of every crate but relift (macOS, ${{ matrix.part }})
     runs-on: macos-latest
@@ -632,7 +1088,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace-part.sh,
         # which puts every crate in exactly one of them.
-        part: [cpus, switch, rest]
+        part: [cpus, switch, rest, x86]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -645,6 +1101,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: macos-debug-workspace-${{ matrix.part }}
           workspaces: |
             .
@@ -657,6 +1116,10 @@ jobs:
 
       - name: tests of every crate but relift (macOS, ${{ matrix.part }})
         run: scripts/ci/tests.sh workspace ${{ matrix.part }}
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift:
     name: tests of relift, without the end-to-end targets (macOS)
@@ -674,6 +1137,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .
@@ -686,6 +1152,10 @@ jobs:
 
       - name: tests of relift, without the end-to-end targets (macOS)
         run: scripts/ci/tests.sh relift
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-slow:
     name: the slowest end-to-end tests of relift (macOS)
@@ -703,6 +1173,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .
@@ -713,8 +1186,55 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Put LLVM's tools on PATH for the programs built from source
+        run: scripts/ci/macos-llvm.sh
+
       - name: the slowest end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-slow
+        env:
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  macos-relift-e2e-gb:
+    name: the Game Boy end-to-end tests of relift (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: the Game Boy end-to-end tests of relift (macOS)
+        run: scripts/ci/tests.sh e2e-gb
+        env:
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-rest:
     name: the other end-to-end tests of relift (macOS)
@@ -732,6 +1252,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .
@@ -742,8 +1265,146 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Put LLVM's tools on PATH for the programs built from source
+        run: scripts/ci/macos-llvm.sh
+
       - name: the other end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-rest
+        env:
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  macos-relift-e2e-tiny:
+    name: the end-to-end tests of the tiny Switch programs (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Put LLVM's tools on PATH for the programs built from source
+        run: scripts/ci/macos-llvm.sh
+
+      - name: the end-to-end tests of the tiny Switch programs (macOS)
+        run: scripts/ci/tests.sh e2e-tiny
+        env:
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  macos-relift-e2e-tools:
+    name: the end-to-end tests that need LLVM's tools (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Put LLVM's tools on PATH for the programs built from source
+        run: scripts/ci/macos-llvm.sh
+
+      - name: the end-to-end tests that need LLVM's tools (macOS)
+        run: scripts/ci/tests.sh e2e-tools
+        env:
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  macos-relift-e2e-linux:
+    name: the Linux corpus and mods end-to-end tests of relift (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-aarch64-macos-*.tar.xz
+          key: zig-macos-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig for the static corpus programs
+        run: scripts/ci/install-zig.sh
+
+      - name: the Linux corpus and mods end-to-end tests of relift (macOS)
+        run: scripts/ci/tests.sh e2e-linux
+        env:
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   cross:
     name: cross ${{ matrix.target }}
@@ -775,3 +1436,12 @@ jobs:
 
       - name: Build relift for ${{ matrix.target }}
         run: scripts/ci/cross-image.sh "${{ matrix.target }}"
+
+      - name: Hand relift to the jobs that lift with it
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relift-x86_64-unknown-linux-gnu
+          path: target/cross/x86_64-unknown-linux-gnu/x86_64-unknown-linux-gnu/release/relift
+          retention-days: 1
+          if-no-files-found: error

@@ -53,6 +53,16 @@ int lx_arch_vm_init(rl_vm *vm)
     return 0;
 }
 
+bool lx_arch_has_guarded_pages(const rl_linux_program *p) { return p && (p->hwcap2 >> 17 & 1) != 0; }
+
+void lx_arch_set_guarded(uint64_t addr, uint64_t size, bool on) { rl_arm64_set_guarded(addr, size, on); }
+
+void lx_arch_copy_guarded(uint64_t dst, uint64_t src, uint64_t size)
+{
+    for (uint64_t off = 0; off < size; off += L_PAGE)
+        rl_arm64_set_guarded(dst + off, L_PAGE, rl_arm64_guarded(src + off));
+}
+
 void lx_arch_install_hooks(void) { rl_arm64_set_safepoint_hook(lx_safepoint); }
 
 bool lx_arch_trampoline(void) { return rl_arm64_trampoline(); }
@@ -180,6 +190,15 @@ int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_
 }
 
 unsigned lx_arch_clone_ctid_arg(void) { return 4; }
+
+int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
+{
+    if (flags & L_CLONE_SETTLS)
+        c->tpidr_el0 = a[3];
+    if (a[1])
+        c->sp = a[1];
+    return 0;
+}
 
 void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
 {

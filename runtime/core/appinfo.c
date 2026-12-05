@@ -5,6 +5,8 @@
 #include <relift/appinfo.h>
 
 #include <ctype.h>
+#include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,6 +36,25 @@ void rl_app_set_identity(const char *const *langs, const char *const *names, siz
 }
 
 static int g_game;
+static pthread_mutex_t g_area_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_area[128];
+
+void rl_app_set_area(const char *name)
+{
+    pthread_mutex_lock(&g_area_lock);
+    snprintf(g_area, sizeof g_area, "%s", name ? name : "");
+    pthread_mutex_unlock(&g_area_lock);
+}
+
+size_t rl_app_area(char *out, size_t cap)
+{
+    if (!out || !cap)
+        return 0;
+    pthread_mutex_lock(&g_area_lock);
+    snprintf(out, cap, "%s", g_area);
+    pthread_mutex_unlock(&g_area_lock);
+    return strlen(out);
+}
 
 void rl_app_set_game(int game) { g_game = game != 0; }
 

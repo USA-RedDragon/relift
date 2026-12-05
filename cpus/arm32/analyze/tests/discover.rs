@@ -1056,6 +1056,91 @@ fn each_function_of_a_table_a_writer_copies_to_fast_ram_is_found_there() {
     );
 }
 
+/// The timing ROM's unrolled loops: about 4100 instructions in a row that
+/// only go on to the next one, then the loop branch.
+#[test]
+fn an_unrolled_loop_a_word_names_is_a_function() {
+    let mut m = Machine::new(Profile::V5te);
+    let body = BASE + 0x1000;
+    for i in 1..6 {
+        m.segment(BASE + 0x1000 * i);
+    }
+    m.arm(BASE, &[a_ldr_lit(0, BASE, BASE + 0x100), A_BX_LR]);
+    m.arm(BASE + 0x100, &[body]);
+    let mut code = vec![A_PUSH_R4_LR];
+    code.extend([0xE081_1002; 4100]);
+    code.extend([
+        0xE250_0001,
+        0x1A00_0000 | ((-4103i32) as u32 & 0x00FF_FFFF),
+        A_POP_R4_PC,
+    ]);
+    m.arm(body, &code);
+    let r = m.run(all(), arm(BASE));
+    assert!(found(&r, arm(body)));
+}
+
+/// The timing ROM's ITCM loop: table code copied to fast RAM whose ARM part
+/// ends in a `bx r12` to Thumb code. Nothing calls the copies, so a guess
+/// (the table's words) makes their functions.
+#[test]
+fn thumb_code_an_arm_function_in_a_copy_jumps_to_is_found() {
+    let mut m = Machine::new(Profile::V5te);
+    let fast = 0x02F0_0000;
+    let pool = BASE + 0x80;
+    let table = BASE + 0xA0;
+    let copy = BASE + 0x200;
+    let k = [BASE + 0x100, BASE + 0x180];
+    m.arm(
+        BASE,
+        &[
+            A_PUSH_R4_LR,
+            a_ldr_lit(3, BASE + 4, pool),
+            0xE7931100,
+            a_ldr_lit(0, BASE + 12, pool + 4),
+            0xE3A0_2040,
+            0xE1A0_0000,
+            a_bl(BASE + 24, copy),
+            a_ldr_lit(4, BASE + 28, pool + 4),
+            0xE1A0_0000,
+            A_POP_R4_PC,
+        ],
+    );
+    m.arm(pool, &[table, fast]);
+    m.arm(table, &[k[0], k[1]]);
+    m.arm(
+        k[0],
+        &[
+            0xE92D_4FF0,
+            0xE1A0_4001,
+            0xE1A0_3002,
+            0xE3A0_5001,
+            0xE3A0_6000,
+            0xE3A0_7001,
+            0xE3A0_8000,
+            0xE3A0_9001,
+            0xE28F_C004,
+            0xE38C_C001,
+            0xE12F_FF1C,
+            0x3801_1976,
+            0x46C0_D1FC,
+            0x46C0_4778,
+            0xE8BD_4FF0,
+            A_BX_LR,
+        ],
+    );
+    m.arm(k[1], &[A_MOV_R0_1, A_BX_LR]);
+    m.arm(
+        copy,
+        &[0xE491_3004, 0xE480_3004, 0xE252_2004, 0x1AFF_FFFB, A_BX_LR],
+    );
+    let r = m.run(all(), arm(BASE));
+    assert!(
+        r.functions.keys().any(|l| l.thumb && l.addr == fast + 0x2C),
+        "{:?}",
+        r.functions.keys().collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn table_functions_at_one_address_are_alternatives_not_rewrites() {
     let mut m = Machine::new(Profile::V5te);
@@ -1177,7 +1262,8 @@ fn a_word_in_a_copy_naming_code_of_that_copy_is_a_candidate() {
         ],
     );
     m.arm(pool, &[src, wram]);
-    let mut block = vec![A_BX_LR; 0x20];
+    let mut block = vec![0; 0x20];
+    block[0] = A_BX_LR;
     block.extend([(wram + 0x84) | 1, 0x4770_2001]);
     block.resize(0x24, 0);
     m.arm(src, &block);
@@ -1263,4 +1349,193 @@ fn table_copies_stop_at_a_total_size() {
         .sum();
     assert!(total <= 1 << 20, "{total:#x} bytes of table copies");
     assert!(r.limits.contains(&Limit::TableCopies));
+}
+
+#[test]
+fn a_word_copied_many_constants_stops_being_followed() {
+    let mut m = Machine::new(Profile::V5te);
+    let start = BASE + 0x200;
+    let pool = BASE + 0x900;
+    let copy = BASE + 0xF00;
+    let dst = 0x0230_0000;
+    m.segments.push((OTHER, vec![0; 0x1000]));
+    let mut code = vec![A_PUSH_R4_LR];
+    let mut words = vec![dst];
+    for i in 0..100u32 {
+        let at = |code: &Vec<u32>| start + 4 * code.len() as u32;
+        code.push(a_ldr_lit(0, at(&code), pool));
+        code.push(a_ldr_lit(1, at(&code), pool + 4 + 4 * i));
+        code.push(0xE3A0_2004);
+        code.push(a_bl(at(&code), copy));
+        words.push(OTHER + 4 * i);
+        m.arm(OTHER + 4 * i, &[0x100 + i]);
+    }
+    code.push(A_POP_R4_PC);
+    m.arm(start, &code);
+    m.arm(pool, &words);
+    m.arm(
+        copy,
+        &[0xE491_3004, 0xE480_3004, 0xE252_2004, 0x1AFF_FFFB, A_BX_LR],
+    );
+    let r = m.run(all(), arm(start));
+    assert!(r.limits.contains(&Limit::WordValues));
+}
+
+const T_PUSH_LR: u16 = 0xB500;
+const T_POP_PC: u16 = 0xBD00;
+const T_NOP: u16 = 0x46C0;
+const T_UDF: u16 = 0xDE00;
+const T_CMP_R0_0: u16 = 0x2800;
+
+fn t_ldr_r0_pc(at: u32, lit: u32) -> u16 {
+    0x4800 | ((lit - ((at + 4) & !3)) >> 2) as u16
+}
+
+/// A Thumb candidate the scan of `m` gives at `at`: the word naming it
+/// sits past the code of the segment at `BASE`, which only returns.
+fn scanned(m: &mut Machine, at: u32) {
+    m.arm(BASE, &[A_BX_LR]);
+    m.arm(BASE + 0xF00, &[at | 1]);
+}
+
+#[test]
+fn a_candidate_at_the_second_half_of_a_bl_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    scanned(&mut m, BASE + 0x400);
+    m.thumb(BASE + 0x400, &[0xFFFF, T_BX_LR]);
+    m.arm(BASE + 0xF04, &[BASE + 0x601]);
+    m.thumb(BASE + 0x600, &[T_MOVS_R0_1, T_BX_LR]);
+    let r = m.run(all(), arm(BASE));
+    assert!(found(&r, thumb(BASE + 0x600)), "control: real Thumb code");
+    assert!(!found(&r, thumb(BASE + 0x400)));
+}
+
+#[test]
+fn a_candidate_that_runs_into_its_own_literal_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    let c = BASE + 0x400;
+    scanned(&mut m, c);
+    m.thumb(
+        c,
+        &[
+            t_ldr_r0_pc(c, c + 4),
+            T_NOP,
+            T_MOVS_R0_1,
+            T_MOVS_R0_1,
+            T_BX_LR,
+        ],
+    );
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(c)));
+}
+
+#[test]
+fn a_candidate_that_calls_no_code_is_rejected_with_its_callee() {
+    let mut m = Machine::new(Profile::V4t);
+    let c = BASE + 0x400;
+    let d = BASE + 0x500;
+    scanned(&mut m, c);
+    let bl = t_bl(c + 2, d);
+    m.thumb(c, &[T_PUSH_LR, bl[0], bl[1], T_POP_PC]);
+    m.thumb(d, &[T_UDF]);
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(c)));
+    assert!(!found(&r, thumb(d)));
+}
+
+/// A segment at `OTHER` of `n` bytes.
+fn big(m: &mut Machine, n: usize) {
+    m.segments.push((OTHER, vec![0; n]));
+}
+
+#[test]
+fn a_candidate_that_runs_on_through_text_is_rejected_but_a_long_unrolled_loop_is_not() {
+    let mut m = Machine::new(Profile::V4t);
+    let n = 20_000;
+    big(&mut m, 2 * n + 0x100);
+    scanned(&mut m, OTHER);
+    m.thumb(OTHER, &[T_PUSH_LR]);
+    m.thumb(OTHER + 2, &vec![0x4141; n]);
+    m.thumb(OTHER + 2 + 2 * n as u32, &[T_POP_PC]);
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(OTHER)));
+    let short = 30_000;
+    let mut s = Machine::new(Profile::V4t);
+    big(&mut s, 2 * short + 0x100);
+    scanned(&mut s, OTHER);
+    s.thumb(OTHER, &[T_PUSH_LR]);
+    s.thumb(OTHER + 2, &vec![T_MOVS_R0_1; short]);
+    s.thumb(OTHER + 2 + 2 * short as u32, &[T_POP_PC]);
+    let r = s.run(all(), arm(BASE));
+    assert!(found(&r, thumb(OTHER)), "control: a long unrolled function");
+}
+
+#[test]
+fn a_candidate_whose_run_never_ends_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    let units = 12_000;
+    big(&mut m, 6 * units + 0x100);
+    scanned(&mut m, OTHER);
+    m.thumb(OTHER, &[T_PUSH_LR]);
+    let body: Vec<u16> = (0..units)
+        .flat_map(|_| [T_CMP_R0_0, 0xD000, T_MOVS_R0_1])
+        .collect();
+    m.thumb(OTHER + 2, &body);
+    m.thumb(OTHER + 2 + 6 * units as u32, &[T_POP_PC]);
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(OTHER)));
+}
+
+#[test]
+fn a_scanned_thumb_candidate_in_a_copy_of_arm_code_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    let ram = 0x02F0_0000;
+    let pool = BASE + 0x80;
+    let src = BASE + 0x100;
+    m.arm(
+        BASE,
+        &[
+            a_ldr_lit(0, BASE, pool),
+            a_ldr_lit(1, BASE + 4, pool + 4),
+            0xE3A0_2008,
+            0xE490_3004,
+            0xE481_3004,
+            0xE252_2001,
+            0x1AFF_FFFB,
+            a_ldr_lit(0, BASE + 28, pool + 4),
+            0xE12F_FF10,
+        ],
+    );
+    m.arm(pool, &[src, ram, (ram + 0x0A) | 1]);
+    m.arm(
+        src,
+        &[
+            A_MOV_R0_1, A_BX_LR, A_MOV_R0_1, A_BX_LR, A_MOV_R0_1, A_BX_LR, A_MOV_R0_1, A_BX_LR,
+        ],
+    );
+    let r = m.run(all(), arm(BASE));
+    assert!(
+        !r.functions
+            .keys()
+            .any(|l| l.thumb && l.copy.is_some() && l.addr == ram + 0x0A),
+        "{:?}",
+        r.functions.keys().collect::<Vec<_>>()
+    );
+    assert!(r.functions.keys().any(|l| !l.thumb && l.addr == ram));
+}
+
+#[test]
+fn a_guessed_function_over_the_bounds_of_called_code_is_not_listed() {
+    let mut m = Machine::new(Profile::V5te);
+    let table = BASE + 0x800;
+    m.arm(
+        BASE,
+        &[A_PUSH_R4_LR, a_bl(BASE + 4, BASE + 0x100), A_POP_R4_PC],
+    );
+    m.arm(BASE + 0x100, &[A_MOV_R0_1, A_MOV_R0_1, A_MOV_R0_1, A_BX_LR]);
+    m.arm(table, &[(BASE + 0x106) | 1]);
+    m.thumb(BASE + 0x106, &[T_MOVS_R0_1, T_BX_LR]);
+    let r = m.run(all(), arm(BASE));
+    assert!(found(&r, arm(BASE + 0x100)), "control: the called code");
+    assert!(!found(&r, thumb(BASE + 0x106)));
 }

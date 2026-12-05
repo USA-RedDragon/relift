@@ -3,7 +3,8 @@
  * @brief Sockets on a POSIX host for the Linux guest: socket addresses,
  * option numbers and values, message flags and ancillary data in the
  * guest's (generic Linux, 64-bit) layout, turned into the host's and back.
- * On a Linux host most of it is the identity; on macOS the families,
+ * On a Linux host most of it is the identity, netlink sockets (whose
+ * messages are the host kernel's own) included; on macOS the families,
  * SOL_SOCKET, its option numbers, sockaddr's length byte and cmsg's
  * header differ.
  */
@@ -24,12 +25,15 @@
 #include <sys/uio.h>
 #include <sys/un.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <linux/netlink.h>
+#endif
 
 int lx_errno(int e);
 
 static int64_t fail(void) { return -(int64_t)lx_errno(errno); }
 
-enum { G_AF_UNIX = 1, G_AF_INET = 2, G_AF_INET6 = 10, G_SOL_SOCKET = 1, G_IPPROTO_IPV6 = 41, G_IPPROTO_TCP = 6, G_IPPROTO_IP = 0 };
+enum { G_AF_UNIX = 1, G_AF_INET = 2, G_AF_INET6 = 10, G_AF_NETLINK = 16, G_SOL_SOCKET = 1, G_IPPROTO_IPV6 = 41, G_IPPROTO_TCP = 6, G_IPPROTO_IP = 0 };
 
 static int host_family(int f)
 {
@@ -37,6 +41,9 @@ static int host_family(int f)
     case G_AF_UNIX: return AF_UNIX;
     case G_AF_INET: return AF_INET;
     case G_AF_INET6: return AF_INET6;
+#if defined(__linux__)
+    case G_AF_NETLINK: return AF_NETLINK;
+#endif
     case 0: return AF_UNSPEC;
     default: return -1;
     }
@@ -50,6 +57,10 @@ static int guest_family(int f)
         return G_AF_INET;
     if (f == AF_INET6)
         return G_AF_INET6;
+#if defined(__linux__)
+    if (f == AF_NETLINK)
+        return G_AF_NETLINK;
+#endif
     return f == AF_UNSPEC ? 0 : -1;
 }
 
@@ -126,6 +137,14 @@ static int64_t to_host_addr(const uint8_t *g, uint32_t glen, struct sockaddr_sto
 #endif
         return (int64_t)(offsetof(struct sockaddr_un, sun_path) + n);
     }
+#if defined(__linux__)
+    case G_AF_NETLINK: {
+        if (glen < sizeof(struct sockaddr_nl))
+            return -L_EINVAL;
+        memcpy(h, g, sizeof(struct sockaddr_nl));
+        return sizeof(struct sockaddr_nl);
+    }
+#endif
     default:
         h->ss_family = AF_UNSPEC;
         return 2;
@@ -152,6 +171,11 @@ static void to_guest_addr(const struct sockaddr_storage *h, socklen_t hlen, uint
         memcpy(g + 8, &s->sin6_addr, 16);
         memcpy(g + 24, &s->sin6_scope_id, 4);
         n = 28;
+#if defined(__linux__)
+    } else if (h->ss_family == AF_NETLINK) {
+        memcpy(g, h, sizeof(struct sockaddr_nl));
+        n = sizeof(struct sockaddr_nl);
+#endif
     } else if (h->ss_family == AF_UNIX) {
         const struct sockaddr_un *s = (const struct sockaddr_un *)h;
         size_t p = hlen > offsetof(struct sockaddr_un, sun_path) ? hlen - offsetof(struct sockaddr_un, sun_path) : 0;

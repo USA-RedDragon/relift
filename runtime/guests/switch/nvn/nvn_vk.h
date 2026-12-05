@@ -315,6 +315,8 @@ typedef struct nvn_vkdev {
      * the hardware states NVN's multisample state sets (nvn_tir).
      */
     bool mixed_samples, coverage_to_color;
+    /** @brief VK_NV_coverage_reduction_mode with its feature: a pipeline can truncate coverage instead of merging it. */
+    bool coverage_reduction;
     /**
      * @brief The device is NVIDIA's: its alpha to coverage is the console GPU's dithered one (measured on the RTX 3090
      * by test_nvn_a2c.c: 4n coverage levels spread over a 2x2 pixel footprint, the footprint the driver selects
@@ -629,6 +631,8 @@ typedef struct nvn_gfx {
     uint32_t sample_shading;
     /** @brief A coverage modulation table is bound (not the driver's linear default). */
     bool modulation_table;
+    /** @brief The bound coverage modulation table's 16 entries, as the game gave them. */
+    float modulation_values[16];
     /** @brief Conservative raster dilate in quarter pixels (0 to 3), as the driver stores it. */
     uint32_t conservative_dilate;
     /** @brief The sample mask (nvnCommandBufferSetSampleMask), 16 bits as the driver writes it. */
@@ -756,6 +760,10 @@ void nvn_xfb_draw_end(VkCommandBuffer cb, const nvn_xfb_draw *x);
  * the buffer's byte count, in record order, as the hardware streams them out. RL_OK or a stop.
  */
 int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x);
+/** @brief The primitives count vertices of NVN draw mode make as geometry program input; false for a mode none takes. */
+bool nvn_xfb_primitives(uint32_t mode, uint32_t count, uint32_t *n);
+/** @brief The queue's memory path scratch, grown to bytes and zeroed, and its device address (*gpu). */
+bool nvn_xfb_scratch(replay *r, uint64_t bytes, uint64_t *gpu);
 /** @brief A host-visible buffer of size bytes with a device address (*gpu), for the memory path (nvn_vk.c). */
 bool nvn_vk_xfb_scratch_new(staging *s, uint64_t size, uint64_t *gpu);
 /** @brief A host-visible counter buffer for transform feedback: NVN_XFB_BUFFERS u32 byte counts (nvn_vk.c). */
@@ -983,6 +991,10 @@ void nvn_vk_moved_stats(uint64_t *images, uint64_t *bytes);
 bool nvn_vk_staging_new(staging *s, uint64_t size);
 /** @brief A staging buffer the CPU reads after the device writes it: host-cached memory where the device has it. */
 bool nvn_vk_readback_new(staging *s, uint64_t size);
+/** @brief Notes a draw for finding the scene's camera (nvn_motion.c); replay thread, before the draw is recorded. */
+void nvn_motion_draw(replay *r);
+/** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
+void nvn_motion_present(replay *r);
 /** @brief A device-local buffer of size bytes with the given usage (storage, index, indirect and transfer ones). */
 bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size);
 /** @brief Frees s once the device is done with it: a pooled buffer goes back to the staging pool for reuse. */
@@ -1569,6 +1581,22 @@ static inline void nvn_vk_sample_locations(const uint8_t nib[16], uint32_t n, Vk
     for (uint32_t i = 0; i < n && i < 16; i++)
         out[i] = (VkSampleLocationEXT){ (float)(nib[i] & 15u) / 16.0f, (float)(nib[i] >> 4) / 16.0f };
 }
+/**
+ * @brief Whether the 16 stored sample locations (x | y << 4) of a multisample state with the sample location grid on
+ * give the positions it gives with the grid off, at n samples (the raster samples when above the state's samples).
+ * The driver's BindMultisampleState (SDK 22.2.8 sdk 0x69a210 to 0x69a26c) writes the 16 stored slots as they are with
+ * the grid; without it, it repeats the first n over the 16 slots at 2, 4 and 8 samples, writes them as stored at 16,
+ * and repeats the first one at any other count. Without sample locations on it writes the standard positions and
+ * never reads the grid flag.
+ */
+static inline bool nvn_ms_grid_is_plain(const uint8_t loc[16], uint32_t n)
+{
+    uint32_t p = n == 16 ? 16u : (n == 2 || n == 4 || n == 8) ? n : 1u;
+    for (uint32_t i = p; i < 16; i++)
+        if (loc[i] != loc[i % p])
+            return false;
+    return true;
+}
 /** @brief The dither flag of nvn_pipe_key.alpha_to_coverage and of the A2C_SPEC constant. */
 #define NVN_A2C_DITHER 0x100u
 /**
@@ -1887,6 +1915,13 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j);
 void nvn_scene_draw(replay *r);
 /** @brief Whether the dispatch of program key is the pass a mod asked to replace; true starts noting its bindings. */
 bool nvn_scene_wants(const char *key);
+/**
+ * @brief Whether a pass's bindings have a game upscale's shape (the scene description's "*"): the scene camera was
+ * seen this frame (have) on a sw x sh target, the pass samples one texture of that size (tw x th) and writes one image
+ * (ow x oh) at least as large and larger on one side. Pure.
+ */
+bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
+                     uint32_t ow, uint32_t oh);
 /** @brief Set while a pass's bindings are noted (nvn_scene_wants until nvn_scene_replace). */
 extern bool nvn_scene_capturing;
 /** @brief Notes one texture (image false) or image (true) the pass binds, in bind order. */
@@ -2140,6 +2175,19 @@ int nvn_vk_clear_check(replay *r, vimg *v);
 
 /** @brief Images of removed pools not freed yet: a batch that may use them has not finished, or state still names them. */
 uint32_t nvn_vk_retired_count(void);
+/** @brief Wraps the device's vkAllocateMemory and vkFreeMemory so each allocation is kept by its call site (nvn_memsites.c). */
+void nvn_memsites_wrap(void);
+/** @brief The device-local and other bytes the wrapped allocations hold. */
+void nvn_memsites_totals(uint64_t *local, uint64_t *other);
+/** @brief RELIFT_NVN_MEM_SITES=1: logs the device memory alive by call site. */
+void nvn_memsites_report(void);
+/**
+ * @brief Retires the host images a newer image over the same storage of the same pool superseded (a texture heap that
+ * reuses its memory), when they went unused for idle presents, hold no bytes the guest storage lacks (or, written by
+ * the GPU, have all their storage covered by one image of the pool written after them) and no draw state names them; like an image of a removed pool, each is freed once the batch after the one being recorded has
+ * finished. The game's next use of the old texture makes its image again from the guest bytes. Returns how many.
+ */
+uint32_t nvn_vk_retire_superseded(uint64_t idle);
 
 /**
  * @brief Drops every slot that holds image v before v is freed: its views made for the slots are destroyed and the

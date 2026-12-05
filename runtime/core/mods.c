@@ -1,6 +1,6 @@
 /**
  * @file mods.c
- * @brief Bundled code mods: the choice at start, the slot swap, the data
+ * @brief Bundled code mods: the choice at start, the on-flag snapshots, the data
  * writes and the live switch at frame boundaries (relift/mods.h).
  */
 #include "core.h"
@@ -11,11 +11,28 @@
 #include <relift/settings.h>
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static uint64_t g_on;
+/** @brief One published set of on flags: immutable once published. */
+struct rl_mod_snapshot {
+    uint32_t count;
+    uint64_t words[];
+};
+
+/** @brief The newest snapshot. Every change publishes a new one with one atomic swap; readers take the pointer once. */
+static struct rl_mod_snapshot *_Atomic g_snap;
+
+/**
+ * @brief Replaced snapshots are freed only after this many newer ones were published, so a reader that took a pointer
+ * just before a swap still reads a live snapshot (a reader holds one for the length of a call).
+ */
+enum { SNAP_KEEP = 64 };
+static struct rl_mod_snapshot *g_retired[SNAP_KEEP];
+static uint32_t g_retired_at;
+static pthread_mutex_t g_pub = PTHREAD_MUTEX_INITIALIZER;
 
 /** @brief The mods of rl_mods_attach, the guest layer's memory access and the game's own bytes under each data. */
 static struct {
@@ -25,51 +42,57 @@ static struct {
     rl_mod_write_fn *write;
     void *user;
     uint8_t **orig;
-    bool on[RL_MODS_MAX];
+    bool *on;
 } g_live = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-bool rl_mod_on(uint32_t index) { return index < 64 && (__atomic_load_n(&g_on, __ATOMIC_ACQUIRE) >> index & 1u); }
+const rl_mod_snapshot *rl_mods_snapshot(void) { return atomic_load_explicit(&g_snap, memory_order_acquire); }
 
-static void publish_on(const rl_mods *m, const bool *on)
+bool rl_mod_snapshot_on(const rl_mod_snapshot *s, uint32_t index)
 {
-    uint64_t mask = 0;
-    for (uint32_t i = 0; i < m->count; i++)
-        mask |= (uint64_t)on[i] << i;
-    __atomic_store_n(&g_on, mask, __ATOMIC_RELEASE);
+    return s && index < s->count && ((s->words[index >> 6] >> (index & 63u)) & 1u);
 }
 
-/** @brief Points every slot at its variant for on; -1 after logging when a combination has none. */
-static int point(const rl_mods *m, const bool *on, bool apply)
+uint32_t rl_mod_snapshot_count(const rl_mod_snapshot *s) { return s ? s->count : 0; }
+
+bool rl_mod_on(uint32_t index) { return rl_mod_snapshot_on(rl_mods_snapshot(), index); }
+
+const uint64_t *rl_mods_words(void)
 {
-    for (uint32_t f = 0; f < m->fn_count; f++) {
-        const rl_mod_fn *fn = &m->fns[f];
-        uint32_t mask = 0;
-        for (uint32_t k = 0; k < fn->mod_count && k < 8; k++)
-            if (fn->mods[k] < m->count && on[fn->mods[k]])
-                mask |= 1u << k;
-        if (!fn->variants[mask]) {
-            rl_log(RL_LOG_ERROR, "mods", "no variant of 0x%llx for the mods on", (unsigned long long)fn->guest_addr);
-            return -1;
-        }
+    const rl_mod_snapshot *s = rl_mods_snapshot();
+    return s ? s->words : NULL;
+}
+
+/** @brief Publishes the flags of on (count of them) as a new snapshot, swapped in at once. Callers hold g_live.lock or run at start. */
+static int publish_flags(uint32_t count, const bool *on)
+{
+    uint32_t words = (count + 63u) / 64u;
+    struct rl_mod_snapshot *n = calloc(1, sizeof *n + (words ? words : 1) * sizeof n->words[0]);
+    if (!n)
+        return -1;
+    n->count = count;
+    for (uint32_t i = 0; i < count; i++)
+        if (on && on[i])
+            n->words[i >> 6] |= UINT64_C(1) << (i & 63u);
+    pthread_mutex_lock(&g_pub);
+    struct rl_mod_snapshot *old = atomic_exchange_explicit(&g_snap, n, memory_order_acq_rel);
+    if (old) {
+        free(g_retired[g_retired_at]);
+        g_retired[g_retired_at] = old;
+        g_retired_at = (g_retired_at + 1) % SNAP_KEEP;
     }
-    for (uint32_t f = 0; apply && f < m->fn_count; f++) {
-        const rl_mod_fn *fn = &m->fns[f];
-        uint32_t mask = 0;
-        for (uint32_t k = 0; k < fn->mod_count && k < 8; k++)
-            if (fn->mods[k] < m->count && on[fn->mods[k]])
-                mask |= 1u << k;
-        __atomic_store_n(fn->slot, fn->variants[mask], __ATOMIC_RELEASE);
-    }
+    pthread_mutex_unlock(&g_pub);
     return 0;
 }
 
+static int publish_on(const rl_mods *m, const bool *on) { return publish_flags(m->count, on); }
+
 int rl_mods_choose(const rl_mods *m, bool *on)
 {
-    bool local[RL_MODS_MAX];
     if (!m)
         return 0;
-    if (m->count > RL_MODS_MAX) {
-        rl_log(RL_LOG_ERROR, "mods", "%u bundled mods; at most %u are supported", m->count, RL_MODS_MAX);
+    bool *local = calloc(m->count ? m->count : 1, sizeof *local);
+    if (!local) {
+        rl_log(RL_LOG_ERROR, "mods", "no memory for %u bundled mods", m->count);
         return -1;
     }
     for (uint32_t i = 0; i < m->count; i++)
@@ -79,12 +102,14 @@ int rl_mods_choose(const rl_mods *m, bool *on)
         if (x < m->count && y < m->count && local[x] && local[y]) {
             rl_log(RL_LOG_ERROR, "mods", "%s and %s are exclusive; turn one of them off", m->mods[x].key,
                    m->mods[y].key);
+            free(local);
             return -1;
         }
     }
-    if (point(m, local, true) != 0)
+    if (publish_on(m, local) != 0) {
+        free(local);
         return -1;
-    publish_on(m, local);
+    }
     char set[256];
     size_t k = 0;
     set[0] = 0;
@@ -99,6 +124,7 @@ int rl_mods_choose(const rl_mods *m, bool *on)
             on[i] = local[i];
     }
     rl_report_info("mods", k ? set : "none");
+    free(local);
     return 0;
 }
 
@@ -127,18 +153,23 @@ static void forget(void)
     }
     free(g_live.orig);
     g_live.orig = NULL;
+    free(g_live.on);
+    g_live.on = NULL;
     g_live.m = NULL;
 }
 
 int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod_write_fn *write, void *user)
 {
-    bool on[RL_MODS_MAX];
-    if (rl_mods_choose(m, on) != 0)
-        return -1;
     if (!m)
-        return 0;
+        return rl_mods_choose(m, NULL);
+    bool *on = calloc(m->count ? m->count : 1, sizeof *on);
+    if (!on || rl_mods_choose(m, on) != 0) {
+        free(on);
+        return -1;
+    }
     pthread_mutex_lock(&g_live.lock);
     forget();
+    g_live.on = on;
     size_t n = 0;
     for (uint32_t i = 0; i < m->count; i++)
         n += m->mods[i].data_count;
@@ -154,7 +185,6 @@ int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod_write_fn *writ
     g_live.read = read;
     g_live.write = write;
     g_live.user = user;
-    memcpy(g_live.on, on, m->count * sizeof on[0]);
     pthread_mutex_unlock(&g_live.lock);
     rl_mods_each_data(m, on, write, user);
     return 0;
@@ -168,7 +198,14 @@ uint32_t rl_mods_frame(void)
         pthread_mutex_unlock(&g_live.lock);
         return 0;
     }
-    bool want[RL_MODS_MAX];
+    bool *want = malloc((m->count ? m->count : 1) * sizeof *want);
+    const char **refused = malloc((m->count ? m->count : 1) * sizeof *refused);
+    if (!want || !refused) {
+        free(want);
+        free(refused);
+        pthread_mutex_unlock(&g_live.lock);
+        return 0;
+    }
     uint32_t changed = 0;
     for (uint32_t i = 0; i < m->count; i++) {
         want[i] = g_live.on[i];
@@ -178,10 +215,11 @@ uint32_t rl_mods_frame(void)
         }
     }
     if (!changed) {
+        free(want);
+        free(refused);
         pthread_mutex_unlock(&g_live.lock);
         return 0;
     }
-    const char *refused[RL_MODS_MAX];
     uint32_t nrefused = 0;
     for (uint32_t k = 0; k < m->exclusive_count; k++) {
         uint16_t x = m->exclusive[2 * k], y = m->exclusive[2 * k + 1];
@@ -194,13 +232,10 @@ uint32_t rl_mods_frame(void)
         refused[nrefused++] = m->mods[drop].key;
     }
     uint32_t switched = 0;
-    if (point(m, want, false) == 0) {
-        for (uint32_t i = 0; i < m->count; i++)
-            if (want[i] != g_live.on[i])
-                switched++;
-    }
+    for (uint32_t i = 0; i < m->count; i++)
+        if (want[i] != g_live.on[i])
+            switched++;
     if (switched) {
-        point(m, want, true);
         size_t j = 0;
         for (uint32_t i = 0; i < m->count; i++)
             for (uint32_t d = 0; d < m->mods[i].data_count; d++, j++)
@@ -217,6 +252,8 @@ uint32_t rl_mods_frame(void)
     pthread_mutex_unlock(&g_live.lock);
     for (uint32_t i = 0; i < nrefused; i++)
         rl_settings_set(refused[i], "false");
+    free(want);
+    free(refused);
     return switched;
 }
 
@@ -224,8 +261,7 @@ void rl_mods_reset(void)
 {
     pthread_mutex_lock(&g_live.lock);
     forget();
-    memset(g_live.on, 0, sizeof g_live.on);
-    __atomic_store_n(&g_on, 0, __ATOMIC_RELEASE);
+    publish_flags(0, NULL);
     pthread_mutex_unlock(&g_live.lock);
 }
 

@@ -81,7 +81,11 @@ const DMA_PHASE: i32 = 2;
 const DMA_SLACK: i32 = 32;
 
 /// Most (address, DMA byte) states one walk of the instructions run during
-/// an OAM DMA visits before it gives up.
+/// an OAM DMA visits before it gives up. A walk that gives up adds nothing
+/// but its start to the unbounded addresses: one past this bound runs
+/// bytes the DMA moves from data, through a source no real program uses
+/// while it runs from the same bus, and its thousands of ROM roots only
+/// seed false functions and RAM code.
 const CONFLICT_STATES: usize = 1 << 16;
 
 /// Addresses from an I/O register a transfer goes to that are lifted with
@@ -214,6 +218,12 @@ pub struct RamOps {
     /// could not be bounded (a computed jump, too many targets, an unknown
     /// bank): nothing past them is predicted.
     pub unbounded: Vec<u16>,
+    /// Runs of work RAM and high RAM, as [start, end), that a path filled
+    /// with bytes it read from the window of a ROM bank it did not know:
+    /// the program chooses that bank as it runs, so the code it copies
+    /// there is not predicted, and the release runtime runs it on the
+    /// interpreter as code written at run time.
+    pub unbound: Vec<(u16, u16)>,
     /// Runs of VRAM, as [start, end), that a transfer goes to and no path
     /// stored into: the boot ROM leaves VRAM cleared (on a colour
     /// cartridge, where it leaves no logo there), so they run as `NOP`s.
@@ -435,6 +445,7 @@ struct Found {
     live: FxSet<(u16, u16, u16)>,
     roots: FxSet<Loc>,
     unbounded: FxSet<u16>,
+    unbound: FxSet<u16>,
     walks: FxSet<Walk>,
 }
 
@@ -456,6 +467,7 @@ impl Found {
         self.live.extend(o.live);
         self.roots.extend(o.roots);
         self.unbounded.extend(o.unbounded);
+        self.unbound.extend(o.unbound);
         self.walks.extend(o.walks);
         for (k, c) in o.stores {
             self.stores.entry(k).or_default().join(&c);
@@ -586,6 +598,17 @@ impl Machine<'_> {
     /// opcode), the ROM addresses the CPU may go on from as roots, and the
     /// RAM addresses as entries.
     fn walk(&self, w: &Walk, stores: &FxMap<(u16, u8), Cell>, f: &mut Found) {
+        let mut g = Found::default();
+        self.walk_inner(w, stores, &mut g);
+        if g.unbounded.contains(&w.start) {
+            f.unbounded.insert(w.start);
+        } else {
+            f.join(g);
+        }
+    }
+
+    /// [`Machine::walk`] without the check that it stayed bounded.
+    fn walk_inner(&self, w: &Walk, stores: &FxMap<(u16, u8), Cell>, f: &mut Found) {
         let by: Vec<[u64; 4]> = (0..0xA0u16)
             .map(|i| match w.seq.get(usize::from(i)).copied().flatten() {
                 Some(v) => {
@@ -876,6 +899,8 @@ impl Machine<'_> {
         let cell = f.stores.entry((a, bucket)).or_default();
         if let Some(v) = b.v {
             cell.add(v, b.s == Src::Rom);
+        } else if b.s == Src::Rom && a >= 0xC000 {
+            f.unbound.insert(a);
         }
     }
 
@@ -2046,6 +2071,11 @@ pub(crate) fn predict(
         let mut f = Found::default();
         while let Some(&r) = roots.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
             m.run_root(m.start(r), &mut f);
+            if r.addr == 0x100 && r.bank == 0 {
+                let mut p = m.start(r);
+                p.r[RA] = calc(Some(if m.cgb { 0x11 } else { 0x01 }));
+                m.run_root(p, &mut f);
+            }
         }
         f
     })
@@ -2113,6 +2143,7 @@ pub(crate) fn predict(
         found.roots.insert(Loc::fixed(0x38));
     }
     ops.sleds = cleared;
+    ops.unbound = runs(&found.unbound);
     for &t in targets {
         if !(0xFF00..0xFF80).contains(&t) {
             continue;
@@ -2384,5 +2415,20 @@ fn decode(
         roots: Vec::new(),
         unbounded: Vec::new(),
         sleds: Vec::new(),
+        unbound: Vec::new(),
     }
+}
+
+/// The addresses as runs [start, end).
+fn runs(addrs: &FxSet<u16>) -> Vec<(u16, u16)> {
+    let mut v: Vec<u16> = addrs.iter().copied().collect();
+    v.sort_unstable();
+    let mut out: Vec<(u16, u16)> = Vec::new();
+    for a in v {
+        match out.last_mut() {
+            Some(r) if r.1 == a => r.1 = a.saturating_add(1),
+            _ => out.push((a, a.saturating_add(1))),
+        }
+    }
+    out
 }

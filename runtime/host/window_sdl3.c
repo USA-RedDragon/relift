@@ -20,8 +20,10 @@
 #include <relift/mouse.h>
 #include <relift/input_names.h>
 #include <relift/menu.h>
+#include <relift/padart.h>
 #include <relift/post.h>
 #include <relift/audio.h>
+#include <relift/pad_audio.h>
 #include <relift/settings.h>
 #include <relift/textentry.h>
 #include <relift/touchpad.h>
@@ -33,6 +35,7 @@
 #endif
 
 #include "core.h"
+#include "fps_int.h"
 #include "hostlib.h"
 #include "present.h"
 #include "snapshot.h"
@@ -69,6 +72,8 @@ typedef struct sdl_win {
     SDL_WindowID id;
     uint32_t width, height;
     uint32_t screen_w, screen_h;
+    /** @brief The screen's refresh rate in millihertz, 0 unknown. */
+    uint32_t screen_mhz;
     SDL_Renderer *r;
     SDL_Texture *t;
     uint32_t tw, th;
@@ -88,6 +93,9 @@ typedef struct sdl_win {
 } sdl_win;
 
 static const rl_window_backend g_sdl;
+static void pad_rumble(uint32_t player, float low, float high);
+static void pad_speaker(float volume);
+static const rl_pad_hw g_pad_hw = { pad_rumble, pad_speaker };
 static SDL_ThreadID g_loop;
 static Uint32 g_wake_event;
 static const char **g_exts;
@@ -375,6 +383,9 @@ static struct {
     size_t cap;
     uint8_t *comp;
     size_t comp_cap;
+    uint8_t *fps;
+    size_t fps_cap;
+    const uint8_t *fps_base;
 } g_wu;
 
 /** @brief The first window of the program's own display that has a presenter: where the compile screen shows. */
@@ -652,6 +663,7 @@ static int sdl_init(void)
 #endif
     rl_text_entry_set_host(&g_te_host);
     rl_warmup_set_host(&g_wu_host);
+    rl_pad_hw_set(&g_pad_hw);
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         rl_log(RL_LOG_INFO, "window", "SDL video init failed: %s", SDL_GetError());
         return -1;
@@ -732,6 +744,8 @@ static void pixel_size(sdl_win *w)
     float md = mode && mode->pixel_density > 0 ? mode->pixel_density : 1;
     __atomic_store_n(&w->screen_w, mode && mode->w > 0 ? (uint32_t)((float)mode->w * md) : 0, __ATOMIC_RELAXED);
     __atomic_store_n(&w->screen_h, mode && mode->h > 0 ? (uint32_t)((float)mode->h * md) : 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&w->screen_mhz, mode && mode->refresh_rate > 0 ? (uint32_t)(mode->refresh_rate * 1000.0f) : 0,
+                     __ATOMIC_RELAXED);
 }
 
 static uint32_t pad_count(void)
@@ -782,6 +796,37 @@ static void window_event(const SDL_Event *e)
         break;
     default:
         break;
+    }
+}
+
+/** @brief The motors of player's pad (rl_pad_hw): 0 to 1 each, the heavy one on the low band. */
+static void pad_rumble(uint32_t player, float low, float high)
+{
+    if (player >= RL_INPUT_PADS || !g_pads[player])
+        return;
+    Uint16 l = (Uint16)(low * 65535.0f), h = (Uint16)(high * 65535.0f);
+    SDL_RumbleGamepad(g_pads[player], l, h, 250);
+}
+
+/**
+ * @brief Routes the sound of the first pad with a speaker to it, at volume 0 to 1 (0: back to the headphone jack, speaker
+ * off). The pad is told through SDL's raw effect packet, whose layout is the pad's USB output report from its second
+ * byte (the enable flags, the motors, the headphone and speaker volumes, the audio path), as the public descriptions
+ * of that report give it. Pads of another make are left alone.
+ */
+static void pad_speaker(float volume)
+{
+    for (int i = 0; i < RL_INPUT_PADS; i++) {
+        if (!g_pads[i] || SDL_GetGamepadType(g_pads[i]) != SDL_GAMEPAD_TYPE_PS5)
+            continue;
+        Uint8 fx[47];
+        SDL_memset(fx, 0, sizeof fx);
+        fx[0] = 0x20 | 0x80;
+        fx[5] = (Uint8)(volume * 100.0f);
+        fx[7] = volume > 0.0f ? 0x30 : 0x00;
+        if (!SDL_SendGamepadEffect(g_pads[i], fx, (int)sizeof fx))
+            rl_log(RL_LOG_WARN, "pad audio", "the pad did not take the speaker packet: %s", SDL_GetError());
+        return;
     }
 }
 
@@ -1013,8 +1058,44 @@ static uint8_t pad_family(SDL_Gamepad *g)
     }
 }
 
+/** @brief SDL's joystick events while no window of ours has the focus follow input.pad_background. */
+static void pad_background(void)
+{
+    static int set = -1;
+    int on = rl_setting_bool("input.pad_background");
+    if (on != set) {
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, on ? "1" : "0");
+        set = on;
+    }
+}
+
+static uint8_t pad_model(SDL_Gamepad *g)
+{
+    static const uint8_t kinds[SDL_GAMEPAD_TYPE_COUNT] = {
+        [SDL_GAMEPAD_TYPE_STANDARD] = RL_PAD_KIND_STANDARD,
+        [SDL_GAMEPAD_TYPE_XBOX360] = RL_PAD_KIND_XBOX360,
+        [SDL_GAMEPAD_TYPE_XBOXONE] = RL_PAD_KIND_XBOXONE,
+        [SDL_GAMEPAD_TYPE_PS3] = RL_PAD_KIND_PS3,
+        [SDL_GAMEPAD_TYPE_PS4] = RL_PAD_KIND_PS4,
+        [SDL_GAMEPAD_TYPE_PS5] = RL_PAD_KIND_PS5,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO] = RL_PAD_KIND_SWITCH_PRO,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT] = RL_PAD_KIND_SWITCH_JOYCON,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT] = RL_PAD_KIND_SWITCH_JOYCON,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR] = RL_PAD_KIND_SWITCH_JOYCON,
+        [SDL_GAMEPAD_TYPE_GAMECUBE] = RL_PAD_KIND_GAMECUBE,
+        [SDL_GAMEPAD_TYPE_STEAM] = RL_PAD_KIND_STEAM,
+    };
+    SDL_GamepadType t = SDL_GetGamepadType(g);
+    rl_pad_ident id = { .kind = t >= 0 && t < SDL_GAMEPAD_TYPE_COUNT ? kinds[t] : RL_PAD_KIND_UNKNOWN,
+                        .vendor = SDL_GetGamepadVendor(g),
+                        .product = SDL_GetGamepadProduct(g),
+                        .name = SDL_GetGamepadName(g) };
+    return (uint8_t)rl_pad_model_detect(&id);
+}
+
 static void publish(void)
 {
+    pad_background();
     rl_input_snapshot s;
     memset(&s, 0, sizeof s);
     unsigned n = 0;
@@ -1025,6 +1106,7 @@ static void publish(void)
         rl_input_pad *p = &s.pads[n++];
         p->connected = true;
         p->family = pad_family(g);
+        p->model = pad_model(g);
         for (size_t b = 0; b < sizeof g_buttons / sizeof g_buttons[0]; b++)
             if (SDL_GetGamepadButton(g, g_buttons[b].sdl))
                 p->buttons |= 1u << g_buttons[b].rl;
@@ -1191,16 +1273,10 @@ static uint32_t menu_choices(const char *key, char (*values)[128], char (*labels
         return 2;
     }
 #endif
-    if (!strcmp(key, "audio.output")) {
-        if (max < 2)
-            return 0;
-        SDL_strlcpy(values[0], "", 128);
-        SDL_strlcpy(labels[0], "System default", 128);
-        uint32_t n = rl_audio_outputs(values + 1, max - 1);
-        for (uint32_t i = 0; i < n; i++)
-            SDL_strlcpy(labels[i + 1], values[i + 1], 128);
-        return n + 1;
-    }
+    (void)key;
+    (void)values;
+    (void)labels;
+    (void)max;
     return 0;
 }
 
@@ -1285,6 +1361,22 @@ static uint64_t g_combo_ns;
  * program: only a game offers them (`game` in relift.toml, rl_app_is_game). An application keeps all its input. */
 static bool hotkeys_on(void) { return rl_app_is_game() != 0; }
 
+/** @brief Whether key k opens and closes the menu by menu.shortcut (F1 always; Insert, then Esc too). */
+static bool menu_key(SDL_Keycode k, bool open)
+{
+    return (k == SDLK_F1 && rl_menu_opens_with(RL_MENU_KEY_F1, open)) ||
+           (k == SDLK_INSERT && rl_menu_opens_with(RL_MENU_KEY_INSERT, open)) ||
+           (k == SDLK_ESCAPE && rl_menu_opens_with(RL_MENU_KEY_ESCAPE, open));
+}
+
+/** @brief Whether controller button b opens and closes the menu by menu.pad_button. */
+static bool menu_button(int b)
+{
+    return (b == SDL_GAMEPAD_BUTTON_GUIDE && rl_menu_opens_with(RL_MENU_PAD_HOME, false)) ||
+           (b == SDL_GAMEPAD_BUTTON_LEFT_PADDLE1 && rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false)) ||
+           (b == SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1 && rl_menu_opens_with(RL_MENU_PAD_PADDLE_RIGHT, false));
+}
+
 static void menu_toggle(void)
 {
     if (!hotkeys_on() && rl_menu_state() == RL_MENU_CLOSED)
@@ -1329,7 +1421,7 @@ static bool menu_event(const SDL_Event *e)
         SDL_Keycode k = e->key.key;
         if (!hotkeys_on() && !open)
             return false;
-        if (k == SDLK_F1 && !e->key.repeat) {
+        if (menu_key(k, open) && !e->key.repeat) {
             menu_toggle();
             return true;
         }
@@ -1382,10 +1474,10 @@ static bool menu_event(const SDL_Event *e)
         return true;
     }
     case SDL_EVENT_KEY_UP:
-        return open || (hotkeys_on() && (e->key.key == SDLK_F1 || e->key.key == SDLK_F11));
+        return open || (hotkeys_on() && (menu_key(e->key.key, false) || e->key.key == SDLK_F11));
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         int b = e->gbutton.button;
-        if (b == SDL_GAMEPAD_BUTTON_GUIDE && (hotkeys_on() || open)) {
+        if (menu_button(b) && (hotkeys_on() || open)) {
             menu_toggle();
             return true;
         }
@@ -1869,6 +1961,16 @@ static void sdl_screen(rl_window *h, uint32_t *width, uint32_t *height)
     *height = __atomic_load_n(&w->screen_h, __ATOMIC_RELAXED);
 }
 
+static void sdl_desktop(uint32_t *width, uint32_t *height)
+{
+    const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    float d = mode && mode->pixel_density > 0 ? mode->pixel_density : 1;
+    *width = mode && mode->w > 0 ? (uint32_t)((float)mode->w * d) : 0;
+    *height = mode && mode->h > 0 ? (uint32_t)((float)mode->h * d) : 0;
+}
+
+static uint32_t sdl_refresh_mhz(rl_window *h) { return __atomic_load_n(&((sdl_win *)h)->screen_mhz, __ATOMIC_RELAXED); }
+
 static const char *const *sdl_vulkan_extensions(void) { return g_exts; }
 
 static void *sdl_vulkan_gipa(void)
@@ -2111,7 +2213,7 @@ static const uint8_t *wu_over_pad(uint64_t now_ns, const uint8_t *card, uint32_t
  * @brief The window's overlay, its time moved on first: the compile screen's corner card while it shows (over the
  * on-screen controller when that is in use), else the controller; NULL when neither is.
  */
-static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
+static const uint8_t *base_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
 {
     sdl_win *w = user;
     if (w && !w->head.extra && rl_menu_state() != RL_MENU_CLOSED) {
@@ -2140,6 +2242,69 @@ static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, u
         return NULL;
     rl_touchpad_tick(now_ns);
     return rl_touchpad_pixels(width, height, dirty);
+}
+
+/**
+ * @brief The window's overlay with the FPS counter's card over it (premultiplied over) in one buffer, since a presenter
+ * takes one overlay: the menu, the compile screen or the controller from base_pixels, or the card alone.
+ */
+static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
+{
+    sdl_win *w = user;
+    uint32_t bw = 0, bh = 0;
+    int32_t bd[4] = { 0 };
+    const uint8_t *base = base_pixels(user, now_ns, &bw, &bh, bd);
+    uint32_t vw = w ? __atomic_load_n(&w->width, __ATOMIC_RELAXED) : 0, vh = w ? __atomic_load_n(&w->height, __ATOMIC_RELAXED) : 0;
+    int32_t cd[4] = { 0 };
+    const uint8_t *card = w && !w->head.extra ? rl_fps_pixels(now_ns, vw, vh, cd) : NULL;
+    if (!card) {
+        g_wu.fps_base = NULL;
+        *width = bw;
+        *height = bh;
+        memcpy(dirty, bd, sizeof bd);
+        return base;
+    }
+    if (!base || bw != vw || bh != vh) {
+        g_wu.fps_base = NULL;
+        *width = vw;
+        *height = vh;
+        memcpy(dirty, cd, sizeof cd);
+        return card;
+    }
+    size_t bytes = (size_t)vw * vh * 4;
+    bool fresh = bytes != g_wu.fps_cap || g_wu.fps_base != base;
+    if (fresh) {
+        uint8_t *g = realloc(g_wu.fps, bytes);
+        if (!g) {
+            *width = bw;
+            *height = bh;
+            memcpy(dirty, bd, sizeof bd);
+            return base;
+        }
+        g_wu.fps = g;
+        g_wu.fps_cap = bytes;
+    }
+    g_wu.fps_base = base;
+    *width = vw;
+    *height = vh;
+    memset(dirty, 0, 4 * sizeof *dirty);
+    if (!fresh && !(bd[2] > 0 && bd[3] > 0) && !(cd[2] > 0 && cd[3] > 0))
+        return g_wu.fps;
+    memcpy(g_wu.fps, base, bytes);
+    int32_t ext[4];
+    rl_fps_extent(ext);
+    for (int32_t y = ext[1]; y < ext[3] && y < (int32_t)vh; y++)
+        for (int32_t x = ext[0]; x < ext[2] && x < (int32_t)vw; x++) {
+            size_t at = ((size_t)y * vw + (size_t)x) * 4;
+            uint32_t a = card[at + 3];
+            if (!a)
+                continue;
+            for (int k = 0; k < 4; k++)
+                g_wu.fps[at + (size_t)k] = (uint8_t)(card[at + (size_t)k] + g_wu.fps[at + (size_t)k] * (255 - a) / 255);
+        }
+    dirty[2] = (int32_t)vw;
+    dirty[3] = (int32_t)vh;
+    return g_wu.fps;
 }
 
 /**
@@ -2252,6 +2417,8 @@ static const rl_window_backend g_sdl = {
     .present_rgb = sdl_present_rgb,
     .presenter = sdl_presenter,
     .screen = sdl_screen,
+    .desktop = sdl_desktop,
+    .refresh_mhz = sdl_refresh_mhz,
     .frame_point = sdl_frame_point,
     .set_fit = sdl_set_fit,
 #ifdef __ANDROID__

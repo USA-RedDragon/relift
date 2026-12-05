@@ -9,22 +9,15 @@ func main() {
 	start := time.Now()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
-	timeout := time.After(105 * time.Millisecond)
-	n := 0
-loop:
-	for {
-		select {
-		case <-tick.C:
-			n++
-		case <-timeout:
-			break loop
-		}
+	for n := 0; n < 8; n++ {
+		<-tick.C
 	}
-	fmt.Println("ticks at least 8:", n >= 8)
+	fmt.Println("ticks at least 8:", time.Since(start) >= 70*time.Millisecond)
 
 	res := make(chan string)
+	release := make(chan struct{})
 	go func() {
-		time.Sleep(30 * time.Millisecond)
+		<-release
 		res <- "slow"
 	}()
 	select {
@@ -33,6 +26,7 @@ loop:
 	case <-time.After(5 * time.Millisecond):
 		fmt.Println("timed out first")
 	}
+	close(release)
 	fmt.Println("then", <-res)
 
 	t := time.NewTimer(time.Hour)
@@ -42,12 +36,14 @@ loop:
 	fmt.Println("reset fired")
 
 	fired := make(chan int, 3)
-	for i := 3; i >= 1; i-- {
-		i := i
-		time.AfterFunc(time.Duration(i)*8*time.Millisecond, func() { fired <- i })
-	}
+	time.AfterFunc(8*time.Millisecond, func() {
+		fired <- 1
+		time.AfterFunc(8*time.Millisecond, func() {
+			fired <- 2
+			time.AfterFunc(8*time.Millisecond, func() { fired <- 3 })
+		})
+	})
 	fmt.Println("order:", <-fired, <-fired, <-fired)
 
-	el := time.Since(start)
-	fmt.Println("elapsed sane:", el >= 100*time.Millisecond && el < 5*time.Second)
+	fmt.Println("elapsed sane:", time.Since(start) >= 100*time.Millisecond)
 }

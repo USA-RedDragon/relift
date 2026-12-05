@@ -20,6 +20,7 @@ mod consts;
 pub mod escape;
 mod incremental;
 mod inline;
+mod ranges;
 mod slots;
 pub mod stack;
 mod tables;
@@ -350,22 +351,31 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
             break;
         }
         let states = consts::in_states(&insts, &tables, entry, &preserved);
-        let known = |a: u64| states.get(&a).cloned().unwrap_or_default();
+        let bounds = ranges::in_states(&insts, &tables, entry, &preserved);
+        let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
         let sp = lifter.fe.stack_pointer();
         let stack = std::cell::OnceCell::new();
-        let frame = |r: Reg, at: u64| {
-            if Some(r) == sp {
-                let s = stack
-                    .get_or_init(|| consts::stack_slots(&insts, &tables, entry, &preserved, r));
-                let mut slots = consts::frame_slots(&insts, &states, r);
-                slots.extend(s.get(&at).cloned().unwrap_or_default());
-                slots
-            } else {
-                consts::frame_slots(&insts, &states, r)
+        let frames = || {
+            stack.get_or_init(|| {
+                sp.map(|r| consts::stack_frames(&insts, &tables, entry, &preserved, r))
+                    .unwrap_or_default()
+            })
+        };
+        let known = |a: u64| {
+            let mut regs = states.get(&a).cloned().unwrap_or_default();
+            for (k, v) in frames().regs(a) {
+                regs.entry(k).or_insert(v);
             }
+            regs
+        };
+        let frame = |r: Reg, at: u64| {
+            let mut slots = consts::frame_slots(&insts, &states, r);
+            slots.extend(frames().slots(r, at));
+            slots
         };
         let facts = tables::Known {
             regs: &known,
+            bounds: &bounded,
             frame: &frame,
         };
         let module = lifter.module;
@@ -373,9 +383,24 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         let mut found = false;
         let mut resolved = Vec::new();
         for (pc, b) in jumps {
-            let mut at = |a: u64| match lifter.get(a) {
-                Insn::Lifted(b) => Some(b),
-                Insn::Failed(_) => None,
+            let granule = fe.granule();
+            let mut at = |next: u64| {
+                let known = insts
+                    .range(..next)
+                    .rev()
+                    .take(16)
+                    .find_map(|(&a, i)| match i {
+                        Insn::Lifted(b) if a + u64::from(b.len) == next => Some((a, b.clone())),
+                        _ => None,
+                    });
+                if known.is_some() || granule == 1 {
+                    return known;
+                }
+                let a = next.checked_sub(granule)?;
+                match lifter.get(a) {
+                    Insn::Lifted(b) => Some((a, b)),
+                    Insn::Failed(_) => None,
+                }
             };
             let entering = |a: u64| {
                 insts.values().find_map(|i| match i {
@@ -414,6 +439,7 @@ fn new_entries(
     module: &Module,
     granule: u64,
     insts: &BTreeMap<u64, Insn>,
+    bookkeeping: &[Reg],
 ) -> Vec<(u64, EntryKind)> {
     let mut out = Vec::new();
     for i in insts.values() {
@@ -423,7 +449,7 @@ fn new_entries(
             out.push((t, EntryKind::Called));
         }
     }
-    for a in consts::code_addresses(module, granule, insts) {
+    for a in consts::code_addresses(module, granule, insts, bookkeeping) {
         out.push((a, EntryKind::AddressTaken));
     }
     out.retain(|(a, _)| module.is_code(*a) && a % granule == 0);
@@ -431,9 +457,15 @@ fn new_entries(
 }
 
 /// The code addresses `f` computes (its functions whose address is taken,
-/// among other code addresses), as discovery found them.
-pub fn address_taken(module: &Module, granule: u64, f: &Function) -> BTreeSet<u64> {
-    consts::code_addresses(module, granule, &f.insts)
+/// among other code addresses), as discovery found them; `bookkeeping` is
+/// the frontend's [`Frontend::bookkeeping`].
+pub fn address_taken(
+    module: &Module,
+    granule: u64,
+    f: &Function,
+    bookkeeping: &[Reg],
+) -> BTreeSet<u64> {
+    consts::code_addresses(module, granule, &f.insts, bookkeeping)
 }
 
 /// What [`discover_with`] reports while it works.
@@ -732,7 +764,11 @@ pub fn outline_visit<T: Send>(
             names.entry(r.addr).or_insert_with(|| n.clone());
         }
     }
-    explore(fe, module, kinds, &BTreeMap::new(), &names, on, visit)
+    let none = Known {
+        skip: &BTreeMap::new(),
+        covered: &BTreeSet::new(),
+    };
+    explore(fe, module, kinds, none, &names, on, visit)
 }
 
 /// The functions that become reachable in `module` from `roots` when
@@ -748,6 +784,21 @@ pub fn discover_more(
     known: &BTreeMap<u64, EntryKind>,
     roots: &[u64],
 ) -> Analysis {
+    discover_more_leaving(fe, module, known, &BTreeSet::new(), roots)
+}
+
+/// [`discover_more`] where a function also stops at every address of `covered`, the instructions the known
+/// functions hold that are not entries: discovery leaves for covered code instead of copying it. Unlike a known
+/// entry, a covered address that the new code reaches as a function entry (a direct call, a computed address, a
+/// jump table or a landing pad that lands on it) still gets a function of its own, which holds the instruction there
+/// and leaves at the next covered one: a computed jump into the middle of a known function needs an entry to land on.
+pub fn discover_more_leaving(
+    fe: &(dyn Frontend + Sync),
+    module: &Module,
+    known: &BTreeMap<u64, EntryKind>,
+    covered: &BTreeSet<u64>,
+    roots: &[u64],
+) -> Analysis {
     let granule = fe.granule();
     let mut kinds = known.clone();
     for &r in roots {
@@ -759,7 +810,10 @@ pub fn discover_more(
         fe,
         module,
         kinds,
-        known,
+        Known {
+            skip: known,
+            covered,
+        },
         &BTreeMap::new(),
         &mut |_| {},
         &|_| (),
@@ -775,6 +829,15 @@ pub fn discover_more(
 /// How many entries one parallel step explores before reporting progress.
 const STEP: usize = 512;
 
+/// What an exploration takes as already lifted.
+#[derive(Clone, Copy)]
+struct Known<'a> {
+    /// Entries of an earlier analysis: neither explored nor returned.
+    skip: &'a BTreeMap<u64, EntryKind>,
+    /// Instructions of the functions behind them that are not entries: a function stops at each.
+    covered: &'a BTreeSet<u64>,
+}
+
 /// Explores every entry of `kinds` not in `skip` until no new entry
 /// appears, then outlines every function not in `skip`, giving `visit` of
 /// each while it is lifted.
@@ -782,13 +845,14 @@ fn explore<T: Send>(
     fe: &(dyn Frontend + Sync),
     module: &Module,
     mut kinds: BTreeMap<u64, EntryKind>,
-    skip: &BTreeMap<u64, EntryKind>,
+    known: Known<'_>,
     names: &BTreeMap<u64, String>,
     on: &mut dyn FnMut(Progress),
     visit: &(dyn Fn(&Function) -> T + Sync),
 ) -> (Layout, Vec<T>) {
     let granule = fe.granule();
     let pads = module_pads(module);
+    let (skip, covered) = (known.skip, known.covered);
     let mut done: BTreeSet<u64> = skip.keys().copied().collect();
     let mut explored: HashMap<u64, (Outline, T)> = HashMap::new();
     let outline = |e: u64, kind: EntryKind, ext: Extent| {
@@ -818,19 +882,21 @@ fn explore<T: Send>(
     loop {
         let entries: BTreeSet<u64> = kinds.keys().copied().collect();
         let todo: Vec<u64> = entries.difference(&done).copied().collect();
-        let entries = stops(&kinds);
+        let mut entries = stops(&kinds);
+        entries.extend(covered.iter().copied());
         if todo.is_empty() {
             break;
         }
         for step in todo.chunks(STEP) {
             let found = grouped(step, |group| {
                 let mut lifter = Lifter::new(fe, module, &pads);
+                let bookkeeping = fe.bookkeeping();
                 group
                     .iter()
                     .enumerate()
                     .map(|(k, &e)| {
                         let ext = extent(&mut lifter, &entries, e);
-                        let new = new_entries(module, granule, &ext.0);
+                        let new = new_entries(module, granule, &ext.0, &bookkeeping);
                         let o = outline(e, kinds[&e], ext);
                         lifter.keep_from(group.get(k + 1).copied());
                         (o, new)
@@ -850,7 +916,8 @@ fn explore<T: Send>(
             }
         }
     }
-    let entries = stops(&kinds);
+    let mut entries = stops(&kinds);
+    entries.extend(covered.iter().copied());
     let all: Vec<(u64, EntryKind)> = kinds
         .into_iter()
         .filter(|(a, _)| !skip.contains_key(a))

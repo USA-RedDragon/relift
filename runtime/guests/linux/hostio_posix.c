@@ -312,6 +312,12 @@ int64_t hio_nread(int fd, int32_t *n)
     return 0;
 }
 
+int64_t hio_ioctl(int fd, unsigned long req, void *buf)
+{
+    int r = ioctl(fd, req, buf);
+    return r < 0 ? fail() : r;
+}
+
 int64_t hio_set_nonblock(int fd, bool on)
 {
     int f = fcntl(fd, F_GETFL);
@@ -560,6 +566,7 @@ uint32_t hio_umask(uint32_t mask) { return (uint32_t)umask((mode_t)mask); }
 #if defined(__linux__)
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
+#include <sys/inotify.h>
 #include <sys/timerfd.h>
 
 int64_t hio_epoll_create(void)
@@ -606,6 +613,20 @@ int64_t hio_timerfd_create(int clock, uint32_t flags)
     int fd = timerfd_create(clock, (int)flags);
     return fd < 0 ? fail() : fd;
 }
+
+int64_t hio_inotify_init1(uint32_t flags)
+{
+    int fd = inotify_init1((int)flags);
+    return fd < 0 ? fail() : fd;
+}
+
+int64_t hio_inotify_add_watch(int fd, const char *path, uint32_t mask)
+{
+    int wd = inotify_add_watch(fd, path, mask);
+    return wd < 0 ? fail() : wd;
+}
+
+int64_t hio_inotify_rm_watch(int fd, int wd) { return inotify_rm_watch(fd, wd) < 0 ? fail() : 0; }
 
 int64_t hio_timerfd_settime(int fd, uint32_t flags, const int64_t nv[4], int64_t old[4])
 {
@@ -732,6 +753,27 @@ int64_t hio_eventfd(uint32_t init, uint32_t flags)
 {
     (void)init;
     (void)flags;
+    return -L_ENOSYS;
+}
+
+int64_t hio_inotify_init1(uint32_t flags)
+{
+    (void)flags;
+    return -L_ENOSYS;
+}
+
+int64_t hio_inotify_add_watch(int fd, const char *path, uint32_t mask)
+{
+    (void)fd;
+    (void)path;
+    (void)mask;
+    return -L_ENOSYS;
+}
+
+int64_t hio_inotify_rm_watch(int fd, int wd)
+{
+    (void)fd;
+    (void)wd;
     return -L_ENOSYS;
 }
 

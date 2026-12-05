@@ -11,6 +11,8 @@
 //! address a guest places it at.
 
 pub mod elf;
+pub mod gopclntab;
+pub mod pe;
 pub mod synth;
 pub mod unwind;
 
@@ -44,8 +46,31 @@ pub enum Format {
 pub enum Machine {
     /// 64-bit Arm (A64).
     Aarch64,
+    /// 32-bit x86 (i386).
+    X86,
+    /// 64-bit x86 (x86-64, AMD64).
+    X86_64,
     /// Another machine, by its format's code.
     Other(u32),
+}
+
+/// The size of a pointer in the file's own address space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordSize {
+    /// 4-byte pointers (ELF class 32).
+    Bits32,
+    /// 8-byte pointers (ELF class 64).
+    Bits64,
+}
+
+impl WordSize {
+    /// The pointer size in bytes.
+    pub fn bytes(self) -> u64 {
+        match self {
+            WordSize::Bits32 => 4,
+            WordSize::Bits64 => 8,
+        }
+    }
 }
 
 /// What kind of file it is.
@@ -190,8 +215,23 @@ pub enum RelocKind {
     TlsOffset,
     /// The symbol's offset from the thread pointer, plus the addend.
     TlsThreadOffset,
+    /// The symbol's offset from the thread pointer, negated (a positive
+    /// distance below the pointer), plus the addend.
+    TlsThreadOffsetNegated,
     /// A thread-local descriptor.
     TlsDescriptor,
+    /// The address of the global offset table pair that holds a
+    /// thread-local descriptor; an object file relocation.
+    TlsGotDescriptor,
+    /// The symbol's address plus the addend, minus the address of the
+    /// word: an object file relocation.
+    PcRelative,
+    /// The symbol's address plus the addend, minus the address of the
+    /// global offset table: an object file relocation.
+    GotOffset,
+    /// The address of the global offset table plus the addend, minus the
+    /// address of the word: an object file relocation.
+    GotPcRelative,
     /// A copy of the symbol's data from another file.
     Copy,
     /// Anything else, by the format's code.
@@ -203,7 +243,10 @@ pub enum RelocKind {
 pub enum RelocTable {
     /// The general table with explicit addends.
     Addend,
-    /// The procedure linkage table's.
+    /// The general table without addends: each addend is the word the
+    /// relocation fills, as the file stores it.
+    Implicit,
+    /// The procedure linkage table's, with or without addends.
     Plt,
     /// The packed table of relative relocations.
     Packed,
@@ -296,6 +339,9 @@ pub enum SeedKind {
     /// find it by (a file linked for fixed addresses): an aligned word
     /// that holds the address of an instruction.
     Pointer,
+    /// A code address the Go runtime's function table (`.gopclntab`) names: a function entry or
+    /// the address a recovered panic resumes at.
+    Table,
 }
 
 /// A code address the file names itself.
@@ -316,6 +362,8 @@ pub struct Object {
     pub format: Format,
     /// The machine of its code.
     pub machine: Machine,
+    /// The pointer size of the file's address space.
+    pub word_size: WordSize,
     /// Fixed or position independent.
     pub kind: Kind,
     /// The entry point.
@@ -354,6 +402,13 @@ pub struct Object {
     pub bias: u64,
     /// Whether the file asks for an executable stack.
     pub exec_stack: bool,
+    /// Whether the `PT_GNU_STACK` header asks for an executable stack:
+    /// `None` when the file has no such header (a kernel then gives i386
+    /// programs `READ_IMPLIES_EXEC`).
+    pub gnu_stack: Option<bool>,
+    /// Whether the file's `NT_GNU_PROPERTY_TYPE_0` note asks for branch target identification
+    /// (`GNU_PROPERTY_AARCH64_FEATURE_1_BTI` in the `AND` property): every executable page of it is a guarded page.
+    pub bti: bool,
 }
 
 /// The loaded bytes of an object in one block, from its lowest address.
@@ -390,6 +445,17 @@ impl Object {
         s.data.get(off..off.checked_add(n)?)
     }
 
+    /// The little-endian pointer-sized word of the file's data at `addr`,
+    /// widened to 64 bits.
+    pub fn read_word(&self, addr: u64) -> Option<u64> {
+        match self.word_size {
+            WordSize::Bits64 => self.read_u64(addr),
+            WordSize::Bits32 => Some(u64::from(u32::from_le_bytes(
+                self.read(addr, 4)?.try_into().ok()?,
+            ))),
+        }
+    }
+
     /// The little-endian 64-bit word of the file's data at `addr`.
     pub fn read_u64(&self, addr: u64) -> Option<u64> {
         Some(u64::from_le_bytes(self.read(addr, 8)?.try_into().ok()?))
@@ -409,23 +475,29 @@ impl Object {
         }
     }
 
-    /// The code addresses stored as aligned 64-bit words in data the file
+    /// The code addresses stored as aligned pointer-sized words in data the file
     /// does not execute. Only a file linked for fixed addresses needs this:
     /// a position-independent file's relocations name its code pointers
-    /// exactly. A word counts when it is the address of a 4-byte aligned
-    /// byte in code, so the result may include integers that happen to
+    /// exactly. A word counts when it is the address of a byte in code (a
+    /// 4-byte aligned one, except for x86), so the result may include integers that happen to
     /// look like one.
     pub fn data_pointers(&self) -> Vec<u64> {
         let mut out = Vec::new();
+        let w = self.word_size.bytes();
+        let step = if matches!(self.machine, Machine::X86 | Machine::X86_64) {
+            1
+        } else {
+            4
+        };
         for s in self.segments.iter().filter(|s| !s.perm.exec) {
-            let first = s.addr.next_multiple_of(8);
-            let mut a = first;
-            while let Some(end) = a.checked_add(8)
+            let mut a = s.addr.next_multiple_of(w);
+            while let Some(end) = a.checked_add(w)
                 && end <= s.addr + s.data.len() as u64
             {
-                let at = (a - s.addr) as usize;
-                let v = u64::from_le_bytes(s.data[at..at + 8].try_into().unwrap_or_default());
-                if v % 4 == 0 && self.is_code(v) {
+                if let Some(v) = self.read_word(a)
+                    && v % step == 0
+                    && self.is_code(v)
+                {
                     out.push(v);
                 }
                 a = end;
@@ -542,7 +614,7 @@ impl Object {
                 add(t, SeedKind::Relocation, None);
             }
             if r.kind == RelocKind::JumpSlot
-                && let Some(lazy) = self.read_u64(r.offset).map(|v| v.wrapping_add(self.bias))
+                && let Some(lazy) = self.read_word(r.offset).map(|v| v.wrapping_add(self.bias))
                 && self.is_code(lazy)
             {
                 add(lazy, SeedKind::Relocation, None);
@@ -552,6 +624,9 @@ impl Object {
             for a in self.data_pointers() {
                 add(a, SeedKind::Pointer, None);
             }
+        }
+        for a in gopclntab::targets(self) {
+            add(a, SeedKind::Table, None);
         }
         let mut lists: Vec<(u64, u64)> = self
             .sections
@@ -572,8 +647,9 @@ impl Object {
             }
         }
         for (addr, size) in lists {
-            for i in 0..size / 8 {
-                if let Some(a) = self.read_u64(addr + i * 8)
+            let w = self.word_size.bytes();
+            for i in 0..size / w {
+                if let Some(a) = self.read_word(addr + i * w)
                     && self.is_code(a)
                 {
                     add(a, SeedKind::Initializer, None);

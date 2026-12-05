@@ -20,7 +20,7 @@ use crate::callee::Shape;
 use crate::state::{Plan, Regs, plan};
 use crate::time;
 use crate::value::{Emitted, Lowering, VQ, cty, emit_op, inlined, reg, reg_ty, val, vectors};
-use crate::{Function, GuessRange, Insn, Options, Targets};
+use crate::{Alternatives, Choice, Function, GuessRange, Insn, Options, Targets};
 
 /// One C function of an emitted guest function.
 pub(crate) struct Piece {
@@ -121,6 +121,8 @@ struct Ctx<'a> {
     trampoline: bool,
     /// Checks resume through the runtime, and every loop has one.
     resume: bool,
+    /// The function's alternatives.
+    alts: Option<&'a Expanded>,
 }
 
 /// The C local holding whether hoisted guard register `r` is nonzero.
@@ -294,6 +296,7 @@ fn live_out(
     targets: &Targets<'_>,
     blocks: &BTreeMap<u64, Block>,
     regs: usize,
+    alts: Option<&Expanded>,
 ) -> BTreeMap<u64, Vec<u64>> {
     let words = regs.div_ceil(64);
     let mut all = vec![u64::MAX; words];
@@ -346,9 +349,13 @@ fn live_out(
             _ => None,
         });
     }
+    let pre: Vec<Vec<usize>> = pcs
+        .iter()
+        .map(|&pc| choices(alts, pc).into_iter().filter_map(&at).collect())
+        .collect();
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (k, s) in succs.iter().enumerate() {
-        for &t in s.iter().flatten() {
+        for &t in s.iter().flatten().chain(&pre[k]) {
             preds[t].push(k);
         }
     }
@@ -372,7 +379,10 @@ fn live_out(
         }
         let mut changed = false;
         for w in 0..words {
-            let li = uses[k * words + w] | (o[w] & !defs[k * words + w]);
+            let mut li = uses[k * words + w] | (o[w] & !defs[k * words + w]);
+            for &a in &pre[k] {
+                li |= live_in[a * words + w];
+            }
             if live_in[k * words + w] != li {
                 live_in[k * words + w] = li;
                 changed = true;
@@ -401,9 +411,10 @@ fn drop_dead_sets(
     f: &Function<'_>,
     targets: &Targets<'_>,
     blocks: BTreeMap<u64, Block>,
+    alts: Option<&Expanded>,
 ) -> BTreeMap<u64, Block> {
     let regs = fe.regs();
-    let live = live_out(f, targets, &blocks, regs.len());
+    let live = live_out(f, targets, &blocks, regs.len(), alts);
     blocks
         .into_iter()
         .map(|(pc, mut b)| {
@@ -448,6 +459,191 @@ fn resume_points(f: &Function<'_>, targets: &Targets<'_>) -> BTreeSet<u64> {
         .collect()
 }
 
+/// The keys of the alternatives the choice at instruction key `pc` may go
+/// to before the instruction runs: none for an alternative or an address
+/// without a choice.
+pub(crate) fn choices(alts: Option<&Expanded>, pc: u64) -> Vec<u64> {
+    let Some(a) = alts else {
+        return Vec::new();
+    };
+    let mut out: Vec<u64> = a
+        .dispatch
+        .get(&pc)
+        .into_iter()
+        .flatten()
+        .map(|&v| crate::ver_key(a.versions[v - 1].resolved[&pc], v as u64))
+        .collect();
+    out.extend(
+        a.at.get(&pc)
+            .map(|c| {
+                c.keys()
+                    .into_iter()
+                    .filter(|&k| k != pc)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+    );
+    out
+}
+
+/// The key the instruction with key `key` goes on to at guest address
+/// `pc` without a jump (after a guard's slow path): the copy of `pc` in
+/// the same loop version, when it has one.
+pub(crate) fn cont(alts: Option<&Expanded>, key: u64, pc: u64) -> u64 {
+    let v = crate::key_version(key) as usize;
+    match alts.and_then(|a| a.versions.get(v.checked_sub(1)?)?.resolved.get(&pc)) {
+        Some(&r) => crate::ver_key(r, v as u64),
+        None => pc,
+    }
+}
+
+/// A function's [`Alternatives`] with its loop versions.
+pub(crate) struct Expanded {
+    a: Alternatives,
+    /// The versions each loop's first instruction may go to, by its key.
+    dispatch: BTreeMap<u64, Vec<usize>>,
+    /// The loop versions; version `v` is `versions[v - 1]`.
+    versions: Vec<Version>,
+}
+
+impl std::ops::Deref for Expanded {
+    type Target = Alternatives;
+    fn deref(&self) -> &Alternatives {
+        &self.a
+    }
+}
+
+/// One copy of a loop with its choices made.
+struct Version {
+    /// The C local, set at the function's start, that is nonzero when the
+    /// loop runs this copy.
+    var: String,
+    /// The key of the instruction run at each guest address of the loop.
+    resolved: BTreeMap<u64, u64>,
+}
+
+/// What [`expand`] gives: the versions, the copies of lifted instructions
+/// (key, block, raw word) and of the ones that failed.
+type Expansion<'a> = (Expanded, Vec<(u64, Block, u64)>, Vec<(u64, Insn<'a>)>);
+
+/// The most loop versions of one function.
+const MAX_VERSIONS: usize = 1023;
+
+/// `a` with the loop versions of `f`, and the instructions of the copies:
+/// each with its exits that stay in the loop pointed at the copy.
+fn expand<'a>(f: &Function<'a>, a: &Alternatives) -> Expansion<'a> {
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    for (&key, i) in &f.insts {
+        let Insn::Lifted { block: b, .. } = i else {
+            continue;
+        };
+        if crate::key_version(key) != 0 || b.exit.flow != Flow::Jump {
+            continue;
+        }
+        let ts = match b.exit.next {
+            Next::Const(t) => vec![t],
+            Next::Select {
+                taken, not_taken, ..
+            } => vec![taken, not_taken],
+            Next::Dynamic(_) => Vec::new(),
+        };
+        for t in ts {
+            if t <= b.pc && f.insts.contains_key(&t) {
+                ranges.push((t, b.pc));
+            }
+        }
+    }
+    ranges.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (lo, hi) in ranges {
+        match merged.last_mut() {
+            Some(m) if lo <= m.1 => m.1 = m.1.max(hi),
+            _ => merged.push((lo, hi)),
+        }
+    }
+    let mut e = Expanded {
+        a: a.clone(),
+        dispatch: BTreeMap::new(),
+        versions: Vec::new(),
+    };
+    let mut copies = Vec::new();
+    let mut failed = Vec::new();
+    for (lo, hi) in merged {
+        let sw: Vec<usize> = a.switches_in(lo..=hi).into_iter().collect();
+        if sw.is_empty() || e.versions.len() + sw.len() + 1 > MAX_VERSIONS {
+            continue;
+        }
+        let pcs: Vec<u64> = f
+            .insts
+            .range(lo..=hi)
+            .map(|(&k, _)| k)
+            .filter(|&k| k == crate::key_pc(k))
+            .collect();
+        let mut fixed: Vec<Option<usize>> = vec![None];
+        fixed.extend(sw.iter().map(|&x| Some(x)));
+        for one in fixed {
+            let v = e.versions.len() + 1;
+            let on = |x: usize| Some(x) == one;
+            let resolved: BTreeMap<u64, u64> = pcs
+                .iter()
+                .map(|&pc| (pc, a.at.get(&pc).map_or(pc, |c| c.pick(&on))))
+                .collect();
+            let lits: Vec<String> = sw
+                .iter()
+                .filter(|&&x| Some(x) != one)
+                .map(|&x| a.cond[x].clone())
+                .collect();
+            let none = if lits.is_empty() {
+                String::new()
+            } else {
+                format!("!({})", lits.join(" | "))
+            };
+            let cond = match (one, none.is_empty()) {
+                (None, _) => none,
+                (Some(x), true) => a.cond[x].clone(),
+                (Some(x), false) => format!("{} && {none}", a.cond[x]),
+            };
+            let var = format!("rl_v{v}");
+            let _ = writeln!(e.a.prologue, "    const int {var} = {cond};");
+            for (&pc, &r) in &resolved {
+                let to = |t: u64| {
+                    resolved
+                        .get(&t)
+                        .map_or(t, |&r2| crate::ver_key(r2, v as u64))
+                };
+                let k = crate::ver_key(r, v as u64);
+                match f.insts[&r] {
+                    Insn::Lifted { block, raw } => {
+                        let mut b = block.clone();
+                        b.exit.next = match b.exit.next {
+                            Next::Const(t) => Next::Const(to(t)),
+                            Next::Select {
+                                cond,
+                                taken,
+                                not_taken,
+                            } => Next::Select {
+                                cond,
+                                taken: to(taken),
+                                not_taken: to(not_taken),
+                            },
+                            n @ Next::Dynamic(_) => n,
+                        };
+                        if let Flow::Call { ret } = b.exit.flow {
+                            b.exit.flow = Flow::Call { ret: to(ret) };
+                        }
+                        let _ = pc;
+                        copies.push((k, b, raw));
+                    }
+                    i @ Insn::Failed(_) => failed.push((k, i)),
+                }
+            }
+            e.dispatch.entry(lo).or_default().push(v);
+            e.versions.push(Version { var, resolved });
+        }
+    }
+    (e, copies, failed)
+}
+
 /// The constant addresses the instruction at `pc` may continue at.
 fn successors(f: &Function<'_>, pc: u64, b: Option<&Block>) -> Vec<u64> {
     let Some(b) = b else {
@@ -480,6 +676,41 @@ pub(crate) fn emit_function(
     targets: &Targets<'_>,
     opts: &Options,
 ) -> Emitted1 {
+    let exp;
+    let copies;
+    let wide;
+    let f = match opts.alternatives.get(&f.entry) {
+        Some(a) if !opts.trampoline && fe.clock().is_none() => {
+            let (e, c, failed) = expand(f, a);
+            exp = Some(e);
+            copies = c;
+            let mut g = f.clone();
+            for (k, b, raw) in &copies {
+                g.insts.insert(
+                    *k,
+                    Insn::Lifted {
+                        block: b,
+                        raw: *raw,
+                    },
+                );
+            }
+            g.insts.extend(failed);
+            wide = g;
+            &wide
+        }
+        Some(a) => {
+            exp = Some(Expanded {
+                a: a.clone(),
+                dispatch: BTreeMap::new(),
+                versions: Vec::new(),
+            });
+            f
+        }
+        None => {
+            exp = None;
+            f
+        }
+    };
     let piece_bytes = opts.piece_bytes.max(1);
     let io = &opts.io_map;
     let mask = opts
@@ -503,7 +734,8 @@ pub(crate) fn emit_function(
     if opts.test_fault == Some(f.entry) {
         miscompile_first_add(&mut blocks);
     }
-    let blocks = drop_dead_sets(fe, f, targets, blocks);
+    let alts = exp.as_ref();
+    let blocks = drop_dead_sets(fe, f, targets, blocks, alts);
     let all: Vec<u64> = f.insts.keys().copied().collect();
     let shape = Shape::of(fe);
     let extras = if opts.trampoline {
@@ -529,6 +761,7 @@ pub(crate) fn emit_function(
         marks: opts.write_marks,
         extras: &extras,
         hooks: &opts.hooks,
+        alts,
     };
     let whole = emit_piece(&env, &all, None);
     let more: Vec<(u64, &String)> = f
@@ -537,7 +770,9 @@ pub(crate) fn emit_function(
         .filter(|(pc, _)| **pc != f.entry && blocks.contains_key(pc))
         .map(|(pc, n)| (*pc, n))
         .collect();
-    if !anywhere && more.is_empty() && (whole.text.len() <= piece_bytes || all.len() < 2) {
+    if alts.is_some()
+        || (!anywhere && more.is_empty() && (whole.text.len() <= piece_bytes || all.len() < 2))
+    {
         return Emitted1 {
             pieces: vec![Piece {
                 name: f.name.clone(),
@@ -656,6 +891,9 @@ pub(crate) struct Env<'a> {
     /// instructions the table enters at with the context up to date.
     extras: &'a BTreeSet<u64>,
     hooks: &'a BTreeMap<u64, Vec<crate::Hook>>,
+    /// The function's alternatives: it is one piece that takes the
+    /// switches at its start.
+    pub(crate) alts: Option<&'a Expanded>,
 }
 
 /// One emitted C function over the instructions `pcs` of `f`.
@@ -686,6 +924,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         marks,
         extras,
         hooks,
+        alts,
         ..
     } = *env;
     let lp_reg = fe.stack_pointer().filter(|_| !resumes.is_empty());
@@ -800,6 +1039,9 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         }
     }
     t.push_str("    uint64_t rc;\n    (void)rc;\n");
+    if let Some(a) = alts {
+        t.push_str(&a.prologue);
+    }
     if plan.shared().is_some() {
         t.push_str("    unsigned rl_k = 0;\n");
     }
@@ -825,6 +1067,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         ranges,
         trampoline,
         resume,
+        alts,
     };
     let own: BTreeSet<u64> = pcs.iter().copied().collect();
     let more: Vec<u64> = extras
@@ -867,11 +1110,27 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         if count {
             t.push_str("    rl_count_insn();\n");
         }
-        if let Some(hs) = hooks.get(&pc) {
+        for &v in alts.and_then(|a| a.dispatch.get(&pc)).into_iter().flatten() {
+            let ver = &alts.expect("versions").versions[v - 1];
+            let _ = writeln!(
+                t,
+                "    if ({}) goto {};",
+                ver.var,
+                label(crate::ver_key(ver.resolved[&pc], v as u64))
+            );
+        }
+        if let Some((a, c)) = alts.and_then(|a| Some((a, a.at.get(&pc)?))) {
+            let mut used_o = false;
+            select(c, pc, &a.cond, &mut t, &mut used_o, true);
+            if used_o {
+                let _ = writeln!(t, "O_{pc:x}:;");
+            }
+        }
+        if let Some(hs) = hooks.get(&crate::base_key(pc)) {
             t.push_str(&hook_calls(&mut cx, hs, blocks.get(&pc), pc));
         }
         let body = match (&f.insts[&pc], blocks.get(&pc)) {
-            (Insn::Lifted { raw, .. }, Some(b)) => block(&mut cx, b, *raw),
+            (Insn::Lifted { raw, .. }, Some(b)) => block(&mut cx, b, *raw, pc),
             (Insn::Failed(e), _) => Err((e.insn, e.message.clone())),
             (Insn::Lifted { raw, .. }, None) => Err((*raw, "no block".into())),
         };
@@ -963,11 +1222,35 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     }
 }
 
+/// The C that goes from the instruction at `pc` to the one `c` chooses:
+/// a jump to an alternative, or on to the instruction under `pc` (by
+/// falling through when `last`, else by a jump to `O_<pc>`, which sets
+/// `used_o`).
+fn select(c: &Choice, pc: u64, cond: &[String], t: &mut String, used_o: &mut bool, last: bool) {
+    match c {
+        Choice::Key(k) if *k == pc => {
+            if !last {
+                let _ = writeln!(t, "    goto O_{pc:x};");
+                *used_o = true;
+            }
+        }
+        Choice::Key(k) => {
+            let _ = writeln!(t, "    goto {};", label(*k));
+        }
+        Choice::If { switch, on, off } => {
+            let _ = writeln!(t, "    if (RL_UNLIKELY({})) {{", cond[*switch]);
+            select(on, pc, cond, t, used_o, false);
+            t.push_str("    }\n");
+            select(off, pc, cond, t, used_o, last);
+        }
+    }
+}
+
 /// Whether the exit of `b` may jump back to its own or an earlier address
 /// in the function: every loop has such an edge, and its fence makes the C
 /// reload guest memory on each turn (docs/abi.md section 9).
 fn loops_back(cx: &Ctx<'_>, b: &Block) -> bool {
-    let back = |t: u64| t <= b.pc && cx.inside(t);
+    let back = |t: u64| crate::key_pc(t) <= b.pc && cx.inside(t);
     match (b.exit.flow, b.exit.next) {
         (Flow::Jump, Next::Const(t)) => back(t),
         (
@@ -988,16 +1271,20 @@ fn loops_back(cx: &Ctx<'_>, b: &Block) -> bool {
 /// counted search) have no check of their own, so clang keeps unrolling
 /// and vectorizing them: such a loop delays a preemption by one run of it,
 /// until the loop or function around it reaches a check.
-fn preempts(cx: &Ctx<'_>, b: &Block) -> bool {
-    let back = |t: u64| t <= b.pc;
+///
+/// `view` gives the key of the instruction run at each address of the
+/// loop ([`crate::Alternatives`]).
+fn preempts(cx: &Ctx<'_>, b: &Block, view: &dyn Fn(u64) -> u64) -> bool {
+    let back = |t: u64| crate::key_pc(t) <= b.pc;
     if cx.resume {
         return resume_check(b);
     }
     let jump = |t: u64| {
+        let t = crate::key_pc(t);
         if !back(t) {
             false
         } else if cx.inside(t) {
-            loop_has_work(cx, t, b.pc) || waits(cx, t, b)
+            loop_has_work(cx, t, b.pc, view) || waits(cx, t, b, view)
         } else {
             !cx.leaf(t)
         }
@@ -1017,10 +1304,137 @@ fn preempts(cx: &Ctx<'_>, b: &Block) -> bool {
     }
 }
 
+/// Where a preemption check goes: nowhere, on every path, or on the paths
+/// where a C condition over the switches holds.
+enum Need {
+    No,
+    Always,
+    When(String),
+}
+
+impl Need {
+    /// `None` for no check, else the condition (`None` for every path).
+    fn cond(&self) -> Option<Option<&str>> {
+        match self {
+            Need::No => None,
+            Need::Always => Some(None),
+            Need::When(c) => Some(Some(c)),
+        }
+    }
+}
+
+/// The most switches whose combinations [`preempts_at`] walks one by one;
+/// a loop over more has a check on every path.
+const MAX_SWITCHES: usize = 12;
+
+/// The most combinations one condition of [`preempts_at`] names; past it
+/// the check is on every path.
+const MAX_TERMS: usize = 64;
+
+/// Whether the exit of `b`, the instruction with key `key`, is a
+/// preemption point ([`preempts`]) under each combination of the switches
+/// that choose the instructions of the loops it closes: the check is
+/// emitted under exactly the combinations that need it. A loop over code
+/// only alternatives reach, or over more than [`MAX_SWITCHES`] switches,
+/// has it on every path that needs it anywhere.
+fn preempts_at(cx: &Ctx<'_>, b: &Block, key: u64) -> Need {
+    let plain = |v: bool| if v { Need::Always } else { Need::No };
+    let Some(a) = cx.alts else {
+        return plain(preempts(cx, b, &|pc| pc));
+    };
+    let v = crate::key_version(key) as usize;
+    if v > 0 {
+        let r = &a.versions[v - 1].resolved;
+        return plain(preempts(cx, b, &|pc| r.get(&pc).copied().unwrap_or(pc)));
+    }
+    let backs: Vec<u64> = match b.exit.next {
+        Next::Const(t) => vec![t],
+        Next::Select {
+            taken, not_taken, ..
+        } => vec![taken, not_taken],
+        Next::Dynamic(_) => Vec::new(),
+    };
+    let lo = backs
+        .into_iter()
+        .filter(|&t| t <= b.pc && cx.inside(t))
+        .min();
+    let Some(lo) = lo.filter(|_| !cx.resume) else {
+        return plain(preempts(cx, b, &|pc| pc));
+    };
+    let switches: Vec<usize> = a.switches_in(lo..=b.pc).into_iter().collect();
+    if switches.is_empty() && key == b.pc && a.extra.range(lo..=b.pc).next().is_none() {
+        return plain(preempts(cx, b, &|pc| pc));
+    }
+    let pick = |pc: u64, mask: u64| {
+        a.at.get(&pc).map_or(pc, |c| {
+            c.pick(&|s| {
+                switches
+                    .iter()
+                    .position(|&x| x == s)
+                    .is_some_and(|i| mask >> i & 1 != 0)
+            })
+        })
+    };
+    if switches.len() > MAX_SWITCHES || a.extra.range(lo..=b.pc).next().is_some() {
+        return Need::Always;
+    }
+    let outcome: Vec<Option<bool>> = (0..1u64 << switches.len())
+        .map(|mask| {
+            (pick(b.pc, mask) == key)
+                .then(|| preempts(cx, b, &|pc| if pc == b.pc { key } else { pick(pc, mask) }))
+        })
+        .collect();
+    if !outcome.contains(&Some(true)) {
+        return Need::No;
+    }
+    if !outcome.contains(&Some(false)) {
+        return Need::Always;
+    }
+    let relevant: Vec<usize> = (0..switches.len())
+        .filter(|&i| {
+            (0..outcome.len()).any(|m| match (outcome[m], outcome[m ^ (1 << i)]) {
+                (Some(x), Some(y)) => x != y,
+                _ => false,
+            })
+        })
+        .collect();
+    let mut terms: BTreeSet<String> = BTreeSet::new();
+    for (mask, o) in outcome.iter().enumerate() {
+        if *o != Some(true) {
+            continue;
+        }
+        let lits: Vec<String> = relevant
+            .iter()
+            .map(|&i| {
+                let c = &a.cond[switches[i]];
+                if mask >> i & 1 != 0 {
+                    c.clone()
+                } else {
+                    format!("!{c}")
+                }
+            })
+            .collect();
+        terms.insert(lits.join(" && "));
+    }
+    if terms.len() > MAX_TERMS || terms.contains("") {
+        return Need::Always;
+    }
+    if terms.len() == 1 {
+        return Need::When(terms.into_iter().next().unwrap_or_default());
+    }
+    Need::When(
+        terms
+            .iter()
+            .map(|t| format!("({t})"))
+            .collect::<Vec<_>>()
+            .join(" || "),
+    )
+}
+
 /// Whether the exit of `b` has a check in resume mode: every jump back,
 /// every computed jump and call, and every call to a lower address.
 fn resume_check(b: &Block) -> bool {
-    let back = |t: u64| t <= b.pc;
+    let back = |t: u64| crate::key_pc(t) <= b.pc;
     match (b.exit.flow, b.exit.next) {
         (Flow::Return | Flow::Trap(_), _) => false,
         (_, Next::Const(t)) => back(t),
@@ -1042,7 +1456,7 @@ fn resume_check(b: &Block) -> bool {
 /// Such a loop may wait for a thread that needs its core (a spin-wait). A
 /// loop that leaves on a value it loads from moving addresses (a compare,
 /// a search) does not wait.
-fn waits(cx: &Ctx<'_>, from: u64, b: &Block) -> bool {
+fn waits(cx: &Ctx<'_>, from: u64, b: &Block, view: &dyn Fn(u64) -> u64) -> bool {
     let regs = |blk: &Block, set: bool| -> BTreeSet<Reg> {
         blk.insts
             .iter()
@@ -1054,8 +1468,9 @@ fn waits(cx: &Ctx<'_>, from: u64, b: &Block) -> bool {
             .collect()
     };
     let mut written = BTreeSet::new();
-    for (&pc, i) in cx.f.insts.range(from..=b.pc) {
-        match i {
+    let at = |pc: u64| &cx.f.insts[&view(pc)];
+    for &pc in cx.f.insts.range(from..=b.pc).map(|(pc, _)| pc) {
+        match at(pc) {
             Insn::Lifted { block: p, .. } => {
                 written.extend(regs(if pc == b.pc { b } else { p }, true))
             }
@@ -1063,8 +1478,8 @@ fn waits(cx: &Ctx<'_>, from: u64, b: &Block) -> bool {
         }
     }
     let mut needed = BTreeSet::new();
-    for (&pc, i) in cx.f.insts.range(from..=b.pc).rev() {
-        let Insn::Lifted { block: p, .. } = i else {
+    for &pc in cx.f.insts.range(from..=b.pc).map(|(pc, _)| pc).rev() {
+        let Insn::Lifted { block: p, .. } = at(pc) else {
             return true;
         };
         let p = if pc == b.pc { b } else { p };
@@ -1082,7 +1497,7 @@ fn waits(cx: &Ctx<'_>, from: u64, b: &Block) -> bool {
             needed.retain(|r| !sets.contains(r));
             needed.extend(regs(p, false));
         }
-        let leaves = |t: u64| t < from || t > b.pc;
+        let leaves = |t: u64| crate::key_pc(t) < from || crate::key_pc(t) > b.pc;
         if let Next::Select {
             taken, not_taken, ..
         } = p.exit.next
@@ -1096,12 +1511,12 @@ fn waits(cx: &Ctx<'_>, from: u64, b: &Block) -> bool {
 
 /// Whether the instructions from `from` to the jump back at `to` hold a
 /// call, a trap, a computed jump or another jump back.
-fn loop_has_work(cx: &Ctx<'_>, from: u64, to: u64) -> bool {
-    cx.f.insts.range(from..=to).any(|(&pc, i)| {
-        let Insn::Lifted { block: b, .. } = i else {
+fn loop_has_work(cx: &Ctx<'_>, from: u64, to: u64, view: &dyn Fn(u64) -> u64) -> bool {
+    cx.f.insts.range(from..=to).any(|(&pc, _)| {
+        let Insn::Lifted { block: b, .. } = &cx.f.insts[&view(pc)] else {
             return true;
         };
-        let back = |t: u64| t <= pc && cx.inside(t);
+        let back = |t: u64| crate::key_pc(t) <= pc && cx.inside(t);
         match (b.exit.flow, b.exit.next) {
             (Flow::Call { .. } | Flow::Trap(_), _) | (_, Next::Dynamic(_)) => true,
             (Flow::Return, _) => false,
@@ -1119,7 +1534,8 @@ fn loop_has_work(cx: &Ctx<'_>, from: u64, to: u64) -> bool {
 
 /// The body of one instruction, or the raw word and reason it cannot be
 /// emitted.
-fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)> {
+/// `key` is the instruction's key in the function ([`crate::alt_key`]).
+fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64, String)> {
     cx.site = b.pc;
     let mut s = String::new();
     let mut sets = Vec::new();
@@ -1184,7 +1600,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
                     _ => val(c),
                 };
                 if let Some(to) = cx.fe.guard_exit(code, b.pc, raw) {
-                    let st = cx.store(cx.plan.dirty_in(b.pc));
+                    let st = cx.store(cx.plan.dirty_in(key));
                     let _ = writeln!(
                         s,
                         "    if (RL_UNLIKELY({cond})) {{\n{}        RL_MUSTTAIL return {to}(c, mem);\n    }}",
@@ -1196,7 +1612,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
                     .fe
                     .guard_slow(code, b.pc, raw)
                     .unwrap_or_else(|| cx.fe.undefined(b.pc, raw));
-                let to = b.pc + u64::from(b.len);
+                let to = cont(cx.alts, key, b.pc + u64::from(b.len));
                 if cx.plan.shared().is_some() {
                     let k = cx.slow.len();
                     cx.slow.push((slow, to, b.pc));
@@ -1207,7 +1623,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
                     );
                     continue;
                 }
-                let st = cx.store(cx.plan.dirty_in(b.pc));
+                let st = cx.store(cx.plan.dirty_in(key));
                 let rl = cx.reload(cx.plan.live_at(to));
                 let saved = std::mem::replace(&mut cx.dirty, cx.plan.none().clone());
                 let next = cx.jump(to);
@@ -1242,22 +1658,26 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
         ),
         None => "    if (RL_UNLIKELY(rc))\n        return RL_PENDING;".to_string(),
     };
-    cx.dirty = cx.plan.dirty_out(b.pc);
+    cx.dirty = cx.plan.dirty_out(key);
     let out_store = cx.store(&cx.dirty);
     let (link, lp_sp) = (cx.link, cx.lp_sp.clone());
     let returned = |ret: u64| match (link, &lp_sp) {
         (Some(l), Some(sp)) => format!(
-            "    if (RL_UNLIKELY(rc != UINT64_C({ret:#x}))) {{\n        {}(c, rc, UINT64_C({:#x}));\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}",
-            l.elsewhere, b.pc
+            "    if (RL_UNLIKELY(rc != UINT64_C({:#x}))) {{\n        {}(c, rc, UINT64_C({:#x}));\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}",
+            crate::key_pc(ret),
+            l.elsewhere,
+            b.pc
         ),
         (Some(l), None) => format!(
-            "    if (RL_UNLIKELY(rc != UINT64_C({ret:#x})))\n        return {}(c, rc, UINT64_C({:#x}));",
-            l.elsewhere, b.pc
+            "    if (RL_UNLIKELY(rc != UINT64_C({:#x})))\n        return {}(c, rc, UINT64_C({:#x}));",
+            crate::key_pc(ret),
+            l.elsewhere,
+            b.pc
         ),
         (None, _) => check.clone(),
     };
     let after = |cx: &mut Ctx<'_>, s: &mut String, call: String, to: u64, check: &str| {
-        let rl = cx.reload(&cx.plan.live_at(to).without(cx.plan.kept(b.pc)));
+        let rl = cx.reload(&cx.plan.live_at(to).without(cx.plan.kept(key)));
         let _ = writeln!(
             s,
             "{}    rc = {call};\n{check}\n{}",
@@ -1270,7 +1690,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
         cx.dirty = cx.plan.none().clone();
     };
     if cx.clock.is_some() && matches!(b.insts.last().map(|i| &i.op), Some(Op::Sync)) {
-        let rl = cx.reload(cx.plan.exit_live(b.pc));
+        let rl = cx.reload(cx.plan.exit_live(key));
         s.push_str(&time::sync(cx.fe, b, &next_expr(b, &val), &out_store, &rl));
     }
     // A guessed computed jump leaves before the preemption check when a
@@ -1289,13 +1709,25 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
         let _ = writeln!(s, "    if ({cond}) {{ {j} }}");
         guessed = true;
     }
-    if let Some(clk) = cx.fe.preempt_clock().filter(|_| preempts(cx, b)) {
-        if cx.resume {
+    let need = match cx.fe.preempt_clock() {
+        Some(_) => preempts_at(cx, b, key),
+        None => Need::No,
+    };
+    if let (Some(clk), Some(when)) = (cx.fe.preempt_clock(), need.cond()) {
+        if when.is_some() && cx.resume {
+            unreachable!("alternatives are not emitted in resume mode");
+        }
+        if let Some(w) = when {
+            let _ = writeln!(s, "    if ({w}) {{");
+            s.push_str(&time::preempt(clk));
+            s.push_str("    }\n");
+        } else if cx.resume {
             let _ = write!(
                 s,
-                "    if (RL_UNLIKELY(rl_time_spent(&{clk}))) {{\n{}        c->pc = {};\n        RL_MUSTTAIL return rl_arm64_preempt_resume(c, mem);\n    }}\n",
+                "    if (RL_UNLIKELY(rl_time_spent(&{clk}))) {{\n{}        c->pc = {};\n        RL_MUSTTAIL return {}(c, mem);\n    }}\n",
                 Ctx::line(&out_store, "        "),
-                next_expr(b, &val)
+                next_expr(b, &val),
+                cx.fe.preempt_resume_fn()
             );
         } else {
             s.push_str(&time::preempt(clk));
@@ -1422,7 +1854,7 @@ fn hook_calls(cx: &mut Ctx<'_>, hooks: &[crate::Hook], b: Option<&Block>, pc: u6
     let rl = Ctx::line(&cx.reload(&all), "    ");
     let ret = match (b, cx.fe.link_register()) {
         (Some(b), Some(lr)) => {
-            let mut bld = relift_ir::Builder::new(b.regs, b.addr_width, pc);
+            let mut bld = relift_ir::Builder::new(b.regs, b.addr_width, crate::key_pc(pc));
             let v = bld.get(lr);
             let r = bld.finish(
                 b.len,
@@ -1442,7 +1874,7 @@ fn hook_calls(cx: &mut Ctx<'_>, hooks: &[crate::Hook], b: Option<&Block>, pc: u6
         match &ret {
             Some(r) if h.may_return => {
                 let saved = cx.dirty.clone();
-                let body = block(cx, r, 0).unwrap_or_else(|(_, e)| format!("#error {e}\n"));
+                let body = block(cx, r, 0, pc).unwrap_or_else(|(_, e)| format!("#error {e}\n"));
                 cx.dirty = saved;
                 let _ = write!(
                     t,

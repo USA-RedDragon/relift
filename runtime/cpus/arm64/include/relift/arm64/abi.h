@@ -903,6 +903,35 @@ RL_RUNTIME_API __attribute__((cold)) int rl_undefined(rl_ctx *c, uint8_t *mem, u
  */
 RL_RUNTIME_API __attribute__((cold)) int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn);
 
+/**
+ * @brief A pointer authentication failed on a CPU with FEAT_FPAC (or FEAT_FPACCOMBINE for a combined form: RETAA, BLRAA,
+ * LDRAA and the like): the guest takes the pointer authentication fault instead of getting a pointer with an error
+ * code, which on Linux is a SIGILL with ILL_ILLOPN at the instruction. Reports a guest crash naming the instruction and
+ * pc; always returns RL_PENDING with RL_PEND_EXIT_PROCESS.
+ */
+RL_RUNTIME_API __attribute__((cold)) int rl_pac_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn);
+
+/** @brief Branch kinds rl_bti_fault takes (the lifter's `BTI_BR_X16`, `BTI_BR`, `BTI_BLR`). */
+enum { RL_BTI_BR_X16 = 1, RL_BTI_BR = 2, RL_BTI_BLR = 3 };
+
+/**
+ * @brief Marks the guest 4 KiB pages of [addr, addr + size) as guarded pages (FEAT_BTI, the `PROT_BTI` of mmap and
+ * mprotect on Linux) or not. A guest layer calls it as the guest changes its map; a forked process keeps the marks.
+ */
+RL_RUNTIME_API void rl_arm64_set_guarded(uint64_t addr, uint64_t size, int on);
+/** @brief Whether the page of guest address addr is a guarded page. */
+RL_RUNTIME_API int rl_arm64_guarded(uint64_t addr);
+/** @brief Whether the instruction word insn may follow an indirect branch that set `BTYPE` to btype (0 to 3) in a guarded page: a BTI of the right kind, or PACIASP and PACIBSP, which accept every BTYPE (SCTLR_EL1.BT0 is 0 for user space). */
+RL_RUNTIME_API int rl_bti_accepts(uint32_t insn, unsigned btype);
+/**
+ * @brief The branch target check of an indirect branch made at guest pc with kind (RL_BTI_*) to target: 1 when target is
+ * in a guarded page and its instruction does not accept the branch's `BTYPE` (rl_bti_accepts), so the guest takes the
+ * branch target exception; 0 otherwise, and always 0 while no page is guarded.
+ */
+RL_RUNTIME_API int rl_bti_fault(const uint8_t *mem, uint64_t pc, uint64_t target, uint32_t kind);
+/** @brief The slow path of that check: reports the exception as a guest stop and returns RL_PENDING with RL_PEND_EXIT_PROCESS. */
+RL_RUNTIME_API __attribute__((cold)) int rl_bti_stop(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn);
+
 /** @brief MRS CNTPCT_EL0 and CNTVCT_EL0: the guest's clock (rl_guest_clock_ns, the host's monotonic clock by default) in ticks of rl_mrs_cntfrq. */
 RL_RUNTIME_API uint64_t rl_mrs_cntpct(rl_ctx *c);
 /** @brief MRS CNTFRQ_EL0: the rate the guest's counter runs at (rl_guest_desc.tick_hz). */

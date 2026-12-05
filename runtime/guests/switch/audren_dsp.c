@@ -304,6 +304,43 @@ static void voice_prepare(ar_voice *v, bool *active)
     }
 }
 
+/** @brief Finds the class of the wave buffer the voice plays when it changes, and with it where the voice plays. */
+static void pad_route_voice(audren *ar, ar_voice *v)
+{
+    const ar_wave *w = &v->wb[v->wb_index % AR_WAVEBUFS];
+    if (!w->valid || !rl_pad_audio_wanted()) {
+        v->pad_class = -1;
+        v->pad_route = RL_PAD_ROUTE_TV;
+        v->pad_addr = 0;
+        return;
+    }
+    if (w->addr != v->pad_addr || w->size != v->pad_size) {
+        v->pad_addr = w->addr;
+        v->pad_size = w->size;
+        v->pad_class = rl_pad_audio_classify((uint32_t)(v - ar->voices), audio_guest_read, w->addr, w->size, v->format);
+    }
+    v->pad_route = (uint32_t)rl_pad_audio_route(v->pad_class);
+}
+
+/** @brief Adds a voice's decoded channels to the pad's stereo bus (its own volume only: the game's mixes and effects are not applied). */
+static void pad_mix_voice(audren *ar, const ar_voice *v, uint32_t nch)
+{
+    uint32_t n = ar->sample_count;
+    float *bus = ar->tmp + (size_t)AR_VOICE_CH * n;
+    for (uint32_t c = 0; c < nch; c++) {
+        const float *out = ar->tmp + (size_t)c * n;
+        float *l = bus, *r = bus + n;
+        bool left = nch == 1 || c % 2 == 0, right = nch == 1 || c % 2 == 1;
+        float g = v->volume * (nch > 2 ? 0.7071f : 1.0f);
+        for (uint32_t j = 0; j < n; j++) {
+            if (left)
+                l[j] += out[j] * g;
+            if (right)
+                r[j] += out[j] * g;
+        }
+    }
+}
+
 static void voice_render(audren *ar, ar_voice *v)
 {
     uint32_t n = ar->sample_count;
@@ -316,6 +353,7 @@ static void voice_render(audren *ar, ar_voice *v)
     float *src = calloc((size_t)nch * stride, sizeof *src);
     if (!src)
         return;
+    pad_route_voice(ar, v);
     fetch_source(v, need, src, stride);
     ar_mix *mix = NULL;
     if (v->mix_id >= 0 && (uint32_t)v->mix_id < ar->mix_count && ar->mixes[v->mix_id].used)
@@ -342,7 +380,9 @@ static void voice_render(audren *ar, ar_voice *v)
     v->frac = v->frac + ratio * (float)n - (float)need;
     if (v->frac < 0.0f || v->frac >= 1.0f)
         v->frac = 0.0f;
-    if (mix) {
+    if (v->pad_route != RL_PAD_ROUTE_TV)
+        pad_mix_voice(ar, v, nch);
+    if (mix && (v->pad_route != RL_PAD_ROUTE_PAD || !rl_pad_audio_active())) {
         for (uint32_t c = 0; c < nch; c++) {
             if (v->res_id[c] >= ar->voice_count)
                 continue;
@@ -434,6 +474,11 @@ static void sink_device(audren *ar, const ar_sink *s)
         pcm[2 * j] = clamp16(l);
         pcm[2 * j + 1] = clamp16(r);
     }
+    if (rl_pad_audio_active())
+        rl_delay_set(&ar->tv_delay, (uint32_t)((uint64_t)rl_pad_audio_tv_delay() * ar->rate / 1000), 2);
+    else
+        rl_delay_set(&ar->tv_delay, 0, 2);
+    rl_delay_run(&ar->tv_delay, pcm, pcm, n);
     if (rl_audio_queued(ar->host) < AR_QUEUE_MAX_FRAMES)
         rl_audio_write(ar->host, pcm, n);
     else
@@ -465,9 +510,30 @@ static void sink_circular(audren *ar, ar_sink *s)
     free(pcm);
 }
 
+/** @brief Hands the pad's stereo bus to the pad stream (silence when no sound is classed). */
+static void pad_write(audren *ar)
+{
+    uint32_t n = ar->sample_count;
+    if (!rl_pad_audio_wanted()) {
+        rl_pad_audio_write(NULL, n, ar->rate);
+        return;
+    }
+    int16_t *pcm = malloc((size_t)n * 2 * sizeof *pcm);
+    if (!pcm)
+        return;
+    const float *bus = ar->tmp + (size_t)AR_VOICE_CH * n;
+    for (uint32_t j = 0; j < n; j++) {
+        pcm[2 * j] = clamp16(bus[j]);
+        pcm[2 * j + 1] = clamp16(bus[n + j]);
+    }
+    rl_pad_audio_write(pcm, n, ar->rate);
+    free(pcm);
+}
+
 void audren_render_frame(audren *ar)
 {
     uint32_t n = ar->sample_count;
+    memset(ar->tmp + (size_t)AR_VOICE_CH * n, 0, (size_t)2 * n * sizeof *ar->tmp);
     for (uint32_t i = 0; i < ar->mix_count; i++)
         if (ar->mixes[i].buf)
             memset(ar->mixes[i].buf, 0, (size_t)AR_MIXBUFS * n * sizeof(float));
@@ -498,5 +564,6 @@ void audren_render_frame(audren *ar)
             sink_circular(ar, s);
         }
     }
+    pad_write(ar);
     ar->elapsed_frames++;
 }

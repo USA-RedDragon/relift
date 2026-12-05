@@ -1,0 +1,62 @@
+#version 450
+/**
+ * @file fg_flow.comp
+ * @brief Frame generation's optical flow (framegen.c), written for relift, for frames with no motion from the game or
+ * a camera: one invocation per 32x32 block of the new frame finds, on quarter-size luma, the offset within 32 pixels
+ * whose block of the frame before matches best (sum of absolute differences, ties to the smaller offset), and writes
+ * it as a motion field texel (fg_field.comp's format: uv + field.xy is where the block was the frame before, nearness
+ * 0.5). Only for made frames: the game's own frames are never changed by it.
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler smp;
+layout(binding = 1) uniform texture2D prev_img;
+layout(binding = 2) uniform texture2D cur_img;
+layout(binding = 3, rgba16f) uniform writeonly image2D field;
+
+/** @brief The field's size in blocks, and the frames' size in pixels. */
+layout(binding = 4, std140) uniform Params {
+    ivec2 fsize;
+    ivec2 size;
+} pc;
+
+const int BLOCK = 8;   /* quarter-size pixels: 32 full-size */
+const int RADIUS = 8;  /* quarter-size pixels: 32 full-size */
+
+float luma(texture2D t, vec2 qpx, vec2 qsize)
+{
+    vec3 c = textureLod(sampler2D(t, smp), (qpx + 0.5) / qsize, 0.0).rgb;
+    return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+void main()
+{
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(g, pc.fsize)))
+        return;
+    vec2 qsize = vec2(pc.size) / 4.0;
+    vec2 base = vec2(g * BLOCK);
+    float cur[BLOCK * BLOCK];
+    for (int y = 0; y < BLOCK; y++)
+        for (int x = 0; x < BLOCK; x++)
+            cur[y * BLOCK + x] = luma(cur_img, base + vec2(x, y), qsize);
+    float best = 1e30;
+    ivec2 at = ivec2(0);
+    for (int r = 0; r <= RADIUS; r++)
+        for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++) {
+                if (max(abs(dx), abs(dy)) != r)
+                    continue;
+                float sad = 0.0;
+                for (int y = 0; y < BLOCK && sad < best; y++)
+                    for (int x = 0; x < BLOCK; x++)
+                        sad += abs(cur[y * BLOCK + x] - luma(prev_img, base + vec2(x + dx, y + dy), qsize));
+                if (sad < best - 1e-4) {
+                    best = sad;
+                    at = ivec2(dx, dy);
+                }
+            }
+    imageStore(field, g, vec4(vec2(at) * 4.0 / vec2(pc.size), 0.5, 1.0));
+}

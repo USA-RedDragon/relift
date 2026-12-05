@@ -461,6 +461,13 @@ impl Target {
     /// [`NARROW_VECTORS`], the build takes that flag. The answer is kept in
     /// `cache/cpu-probe`, one file per compiler identity and flags.
     ///
+    /// For `native` the flags also name the CPU it resolved to
+    /// ([`Target::native_tag`]): `-march=native` is the same text on every
+    /// computer but other code on each, and the builds that cached objects
+    /// key them by their flags, so a cache carried to another computer (a CI
+    /// cache restored on a runner of another CPU) would link code the CPU
+    /// cannot run.
+    ///
     /// # Errors
     ///
     /// The cache folder cannot be written.
@@ -470,6 +477,7 @@ impl Target {
         cache: &Path,
     ) -> Result<(Vec<String>, Option<String>), BoxError> {
         let mut flags = self.flags(cc);
+        flags.extend(self.native_tag());
         if self.arch != Arch::X86_64 {
             return Ok((flags, None));
         }
@@ -492,6 +500,28 @@ impl Target {
             self.cpu
         );
         Ok((flags, Some(note)))
+    }
+
+    /// For a `native` target, a define that names the CPU and extensions it
+    /// resolved to (`-DRL_NATIVE_CPU=znver4_` and 8 hex digits of the
+    /// extensions' hash); `None` for a named CPU, whose flag says it already.
+    #[must_use]
+    pub fn native_tag(&self) -> Option<String> {
+        if self.parsed.compiler != "native" {
+            return None;
+        }
+        let ext = [&self.features, &self.unchecked]
+            .iter()
+            .flat_map(|v| v.iter())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(",");
+        let hash: String = relift_switch_formats::sha256(ext.as_bytes())[..4]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let cpu = self.cpu.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+        Some(format!("-DRL_NATIVE_CPU={cpu}_{hash}"))
     }
 
     /// Whether the code may use `feature`.
@@ -918,7 +948,7 @@ mod tests {
             relift_build::find_tool("clang"),
             relift_build::find_tool("zig"),
         ) else {
-            eprintln!("skipped: needs clang and zig");
+            relift_build::skip_test("needs clang and zig");
             return;
         };
         let Some(arch) = Arch::host() else { return };
@@ -1042,6 +1072,35 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_native_build_names_the_cpu_it_resolved_to() {
+        let dir = scratch("native-tag");
+        let cc = fake_compiler(&dir, "exit 0");
+        let native = |cpu: &str, features: &[&str]| Target {
+            parsed: parse("native", Arch::X86_64).unwrap(),
+            cpu: cpu.into(),
+            features: features.iter().map(|s| (*s).to_string()).collect(),
+            ..zen4()
+        };
+        let flags = |t: Target| t.build_flags(&cc, &dir.join("cache")).unwrap().0;
+        let zen = flags(native("znver4", &["avx2", "avx512f"]));
+        assert_eq!(zen[0], "-march=native");
+        assert!(zen[1].starts_with("-DRL_NATIVE_CPU=znver4_"), "{zen:?}");
+        assert_ne!(
+            zen,
+            flags(native("znver4", &["avx2"])),
+            "other extensions, other flags"
+        );
+        assert_ne!(
+            zen,
+            flags(native("skylake", &["avx2", "avx512f"])),
+            "other CPU, other flags"
+        );
+        assert_eq!(zen, flags(native("znver4", &["avx2", "avx512f"])));
+        assert_eq!(flags(zen4()), ["-march=znver4"], "a named CPU gets no tag");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_compiler_that_compiles_the_probe_or_fails_both_ways_keeps_the_flags() {
         let dir = scratch("probe-fine");
         let cc = fake_compiler(&dir, "exit 0");
@@ -1075,11 +1134,11 @@ mod tests {
     #[test]
     fn the_flags_for_zen_4_compile_the_probe_with_this_computers_clang() {
         let Some(clang) = relift_build::find_tool("clang") else {
-            eprintln!("skipped: needs clang");
+            relift_build::skip_test("needs clang");
             return;
         };
         if Arch::host() != Some(Arch::X86_64) {
-            eprintln!("skipped: needs an x86-64 host");
+            eprintln!("not run: needs an x86-64 host");
             return;
         }
         let dir = scratch("probe-clang");

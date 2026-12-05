@@ -25,6 +25,17 @@ static const char *const g_console_mode_help[] = {
     "Sharper picture. Needs a stronger GPU",
 };
 
+const char *const rl_switch_language_codes[RL_SWITCH_LANGUAGES] = {
+    "ja", "en-US", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru", "zh-TW", "en-GB", "fr-CA", "es-419",
+    "zh-Hans", "zh-Hant", "pt-BR",
+};
+
+static const char *const g_language_labels[] = {
+    "Japanese", "American English", "French", "German", "Italian", "Spanish", "Chinese", "Korean", "Dutch",
+    "Portuguese", "Russian", "Taiwanese", "British English", "Canadian French", "Latin American Spanish",
+    "Simplified Chinese", "Traditional Chinese", "Brazilian Portuguese",
+};
+
 static const char *const g_ui_nvn_memory_labels[] = { "Automatic", "Shared", "Copied", "Placed" };
 static const char *const g_ui_kernel_layout_labels[] = { "Compact", "As on the console" };
 static const char *const g_ui_net_mode_labels[] = { "Off", "Over your network" };
@@ -177,6 +188,22 @@ static const rl_setting_def g_defs[] = {
         .help = "Lighter on the GPU in handheld mode, sharper on a TV",
         .choice_labels = g_console_mode_labels,
         .choice_help = g_console_mode_help,
+    },
+    {
+        .key = "system.language",
+        .type = RL_SETTING_ENUM,
+        .label = "Game language",
+        .description = "The console's language, which the game reads to pick its texts and voices (set's language "
+                       "code and am's desired language). A game without that language falls back to its own choice",
+        .env = "RELIFT_SYSTEM_LANGUAGE",
+        .apply = RL_APPLY_START,
+        .def_int = 1,
+        .choices = rl_switch_language_codes,
+        .nchoices = RL_SWITCH_LANGUAGES,
+        .page = "Console",
+        .order = 20,
+        .help = "The language the game shows",
+        .choice_labels = g_language_labels,
     },
 };
 

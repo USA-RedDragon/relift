@@ -68,11 +68,26 @@ uint64_t nvn_watch_now(void);
  */
 bool nvn_watch_internal(bool on);
 /**
- * @brief True when the guest CPU wrote a whole host page inside [addr, addr + size) after the write stamp since (a
- * write that faulted on the page while it was watched, by a thread nvn_watch_internal does not mark). Only the page
- * that faulted counts, not the pages of its group the hook opened with it.
+ * @brief True when the guest CPU wrote [addr, addr + size) after the write stamp since: a write that faulted on a
+ * watched page while it was armed, by a thread nvn_watch_internal does not mark. Only the page that faulted counts,
+ * not the pages of its group the hook opened with it.
+ *
+ * A host page the range covers whole counts for any fault on it. A host page it covers in part (the first or last
+ * page of an unaligned range, or the only page of a range under one page, which is every range under 16 KiB on an
+ * Apple or Android host) counts only for a fault whose address lies inside the range, so a neighbour's write on the
+ * same page never counts. A page cannot be watched below its own size, so two cases of a write into the range go
+ * unseen there: a write that begins in the neighbour's bytes and runs into the range's (one block fill over both),
+ * and a write after an earlier fault in the same arming interval opened the page. The page remembers its last 4 faults;
+ * once all 4 are after since, older ones may be lost and the page counts.
  */
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since);
+/**
+ * @brief True when the guest CPU faulted on any host page [addr, addr + size) touches, whole or in part, after the
+ * write stamp since, wherever in the page the write was: the page was opened and an exactly watched range on it
+ * must be armed again (nvn_watch_start_exact) before the next CPU write into it can be seen. nvn_watch_cpu_after is
+ * the narrower question whether the bytes of the range were written.
+ */
+bool nvn_watch_cpu_opened_after(uint64_t addr, uint64_t size, uint64_t since);
 /**
  * @brief Arms again every exactly watched page that a write not by the guest CPU opened by a fault: the layer's own
  * (a mirror readback, nvn_watch_internal) or, on a device that runs on the host CPU, the device's into imported guest

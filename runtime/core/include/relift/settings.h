@@ -156,6 +156,24 @@ typedef struct rl_setting_def {
      * setting `mod.<owner>` is on. Its value is the game's, read live by the mod's hooks.
      */
     const char *owner;
+    /**
+     * @brief `<setting key>=<value>`, or NULL: shown on the settings screen only while that setting's value (as
+     * rl_setting_text gives it: a choice's name, true or false, a number) is the one named.
+     */
+    const char *shown_when;
+    /**
+     * @brief Conditions, `;` separated, each `<setting key>=<value>` or `<setting key>!=<value>`, or NULL: while one
+     * holds the settings screen draws the row locked (it takes no input) and shows the matching locked_note in place
+     * of its value.
+     */
+    const char *locked_when;
+    /** @brief The words a locked row shows, `;` separated like locked_when's conditions (the first holding one's). */
+    const char *locked_note;
+    /**
+     * @brief How a number row's value reads, or NULL: digits then a unit, "0.0x" for one decimal and an x, "0.00"
+     * for two decimals, "0" for a whole number plus any text after the last digit.
+     */
+    const char *number_format;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */
@@ -168,9 +186,6 @@ typedef enum rl_setting_status {
     RL_SETTING_INVALID = 2
 } rl_setting_status;
 
-/** @brief Most settings a run can declare. */
-#define RL_SETTINGS_MAX 512u
-
 /**
  * @brief Declares settings. A def already declared (the same pointer) is
  * skipped. Returns the number declared, or -1 and logs when a key repeats a
@@ -180,7 +195,7 @@ typedef enum rl_setting_status {
 RL_RUNTIME_API int rl_settings_declare(const rl_setting_def *defs, size_t n);
 
 /** @brief Choices of the runtime's `video` setting, as rl_setting_enum returns them. */
-enum { RL_VIDEO_AUTO, RL_VIDEO_SDL3, RL_VIDEO_HEADLESS, RL_VIDEO_NONE };
+enum { RL_VIDEO_AUTO, RL_VIDEO_SDL3, RL_VIDEO_HEADLESS, RL_VIDEO_NONE, RL_VIDEO_OFFSCREEN };
 
 /**
  * @brief Declares the settings of the runtime core: `video` (the window
@@ -198,6 +213,27 @@ RL_RUNTIME_API void rl_settings_declare_runtime(void);
 RL_RUNTIME_API int rl_settings_game_defaults(const char *const *pairs, size_t n);
 
 /**
+ * @brief Places runtime setting key on the game's settings page (page, under section or none, at order), as a game
+ * repo's `[places]` of relift.toml asks: the row shows there instead of on relift's own page, with the game's label
+ * and description when given (NULL or empty keeps relift's). A key not declared yet moves when it is declared. 0 when
+ * held, -1 when not.
+ */
+RL_RUNTIME_API int rl_settings_place(const char *key, const char *page, const char *section, int32_t order,
+                                     const char *label, const char *description);
+/**
+ * @brief The game's words for the choices of enum setting key, placed by rl_settings_place before (a `[places]`
+ * table's `choice_labels`): labels[i] shows for its choice i, NULL or empty keeps relift's for that one. n must be
+ * the enum's choice count when the key is declared, else the labels are ignored with a warning. 0 when held, -1 when
+ * key has no placement.
+ */
+RL_RUNTIME_API int rl_settings_place_choice_labels(const char *key, const char *const *labels, size_t n);
+
+/** @brief Set up for a weak laptop: the preset of the action video.weak_laptop (presets.c), applied now. */
+RL_RUNTIME_API void rl_presets_weak_laptop(void);
+/** @brief Watches the presets' actions (once; rl_settings_declare_runtime calls it). */
+RL_RUNTIME_API void rl_presets_start(void);
+
+/**
  * @brief The frame boundary: publishes every RL_APPLY_FRAME value set since the last call, and from now on holds such
  * values until the next call. The core calls it when the guest presents a frame (rl_frame_presented), on the guest
  * thread that presents. Returns the number of values published.
@@ -206,6 +242,24 @@ RL_RUNTIME_API uint32_t rl_settings_frame(void);
 
 /** @brief Sets key from text, as a --relift-set would. Warns on failure. */
 RL_RUNTIME_API rl_setting_status rl_settings_set(const char *key, const char *value);
+
+/**
+ * @brief Sets key's hardware-profile value (relift/hwprofile.h) from text; NULL clears it. It is used only while
+ * nothing else sets key (the environment, a settings file, a flag, the player): it stands in for the built-in default.
+ */
+RL_RUNTIME_API rl_setting_status rl_settings_profile(const char *key, const char *value);
+
+/** @brief Where the value key has now comes from. */
+typedef enum rl_setting_origin {
+    RL_SETTING_FROM_NOWHERE,
+    RL_SETTING_FROM_DEFAULT,
+    RL_SETTING_FROM_PROFILE,
+    RL_SETTING_FROM_SET,
+    RL_SETTING_FROM_ENV,
+} rl_setting_origin;
+
+/** @brief Where key's value comes from: its environment variable, a set value, the hardware profile, its default. */
+RL_RUNTIME_API rl_setting_origin rl_settings_origin(const char *key);
 
 /**
  * @brief The settings file a run writes back to: the last `--relift-settings` file (a launcher's), else the per-user

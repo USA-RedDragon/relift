@@ -49,7 +49,7 @@ pub enum V {
     Undef(Option<u32>),
     /// A static value: its type, the Rust expression (a local name or a
     /// literal) and the instruction bits it depends on.
-    S(K, Rc<str>, u32),
+    S(K, Rc<str>, u64),
     /// A dynamic value: its type and the Rust local holding the IR value.
     D(K, Rc<str>),
     /// A bit vector wider than 128 bits, as its parts, least significant
@@ -121,7 +121,7 @@ impl V {
     }
 
     /// The instruction bits a static value depends on.
-    pub fn deps(&self) -> u32 {
+    pub fn deps(&self) -> u64 {
         match self {
             V::S(_, _, d) => *d,
             V::Tuple(vs) | V::Wide(vs) => vs.iter().fold(0, |a, v| a | v.deps()),

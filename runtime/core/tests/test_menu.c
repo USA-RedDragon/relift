@@ -7,16 +7,20 @@
 #include "runner.h"
 
 #include <relift/appinfo.h>
+#include <relift/frame.h>
 #include <relift/menu.h>
+#include <relift/padart.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 
 #include "menu_int.h"
 #include "png.h"
+#include "zip.h"
 #include "present.h"
 #include "vkdev.h"
 #include "warmup_int.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +54,8 @@ static const rl_setting_def k_console = { .key = "system.console_mode", .type = 
                                           .apply = RL_APPLY_LIVE, .choices = g_console_modes, .nchoices = 2,
                                           .page = "Graphics", .order = 45, .choice_labels = g_console_labels };
 
+static const rl_port_decl *g_fresh_port;
+
 /** @brief A fresh registry and menu in a scratch home; switch_guest also declares the Switch-only console mode. */
 static void fresh(bool switch_guest, const char *home_tag)
 {
@@ -63,7 +69,7 @@ static void fresh(bool switch_guest, const char *home_tag)
                                            { "b", RL_CONTROL_BUTTON, "key:k,gamepad:south" } };
     static const rl_port_decl port = { "p1", "pad", 2, ctl };
     rl_ports_reset();
-    rl_ports_declare(&port, 1);
+    rl_ports_declare(g_fresh_port ? g_fresh_port : &port, 1);
     char home[512];
     const char *tmp = getenv("TMPDIR");
     snprintf(home, sizeof home, "%s/rl_menu_%s_%d", tmp && *tmp ? tmp : "/tmp", home_tag, (int)getpid());
@@ -82,6 +88,7 @@ static void fresh(bool switch_guest, const char *home_tag)
 
 static void cleanup(void)
 {
+    g_fresh_port = NULL;
     char f[600];
     if (rl_settings_game_file(f, sizeof f))
         unlink(f);
@@ -220,6 +227,36 @@ TEST(menu_an_action_row_presses_its_setting)
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK_EQ(*cell, 2u);
     CHECK(rl_menu_state() == RL_MENU_SETTINGS);
+    cleanup();
+}
+
+TEST(menu_an_action_row_can_open_the_controls_page_with_its_bindings)
+{
+    fresh(false, "opencontrols");
+    static const rl_setting_def act = { .key = "controls_page", .type = RL_SETTING_ACTION, .label = "Controls",
+                                        .apply = RL_APPLY_LIVE, .def_str = "Controls", .page = "Input" };
+    CHECK_EQ(rl_settings_declare(&act, 1), 1);
+    const char *names[16];
+    int np = rl_menu_pages(names, 16);
+    for (int i = 0; i < np; i++)
+        CHECK(strcmp(names[i], "Controls") != 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Input"); p++) {
+        look();
+        if (strcmp(g_title, "Input"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    int at = find("Controls");
+    CHECK(at >= 0);
+    for (int i = 0; i < 20 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(!strcmp(g_title, "Controls"));
+    CHECK(find("A") >= 0 && find("B") >= 0);
+    rl_menu_nav(RL_MENU_BACK);
+    look();
+    CHECK(!strcmp(g_title, "Input"));
     cleanup();
 }
 
@@ -589,6 +626,83 @@ static size_t fake_sizes(rl_render_size *out, size_t max)
     return n;
 }
 
+TEST(menu_a_row_with_shown_when_shows_only_while_that_setting_has_the_value)
+{
+    fresh(false, "shownwhen");
+    static const char *const layouts[] = { "edges", "custom" };
+    static const rl_setting_def defs[] = {
+        { .key = "layout", .type = RL_SETTING_ENUM, .label = "HUD layout", .apply = RL_APPLY_LIVE, .choices = layouts,
+          .nchoices = 2, .page = "Debug", .order = 10 },
+        { .key = "place_x", .type = RL_SETTING_INT, .label = "Hearts across", .apply = RL_APPLY_LIVE,
+          .min_int = -15, .max_int = 15, .page = "Debug", .order = 20, .shown_when = "layout=custom" },
+    };
+    CHECK_EQ(rl_settings_declare(defs, 2), 2);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Debug"); p++) {
+        look();
+        if (strcmp(g_title, "Debug"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    CHECK(find("HUD layout") >= 0);
+    CHECK(find("Hearts across") < 0);
+    CHECK_EQ(rl_settings_set("layout", "custom"), RL_SETTING_OK);
+    CHECK(find("Hearts across") >= 0);
+    cleanup();
+}
+
+TEST(menu_a_locked_row_shows_its_note_takes_no_input_and_formats_its_number)
+{
+    fresh(false, "locked");
+    static const char *const states[] = { "none", "preset", "edited" };
+    static const rl_setting_def defs[] = {
+        { .key = "area_state", .type = RL_SETTING_ENUM, .label = "Area state", .apply = RL_APPLY_LIVE,
+          .choices = states, .nchoices = 3, .page = "Debug", .order = 10 },
+        { .key = "area_fade", .type = RL_SETTING_FLOAT, .label = "Fade start", .apply = RL_APPLY_LIVE,
+          .min_float = 0, .max_float = 64.9, .step_float = 0.1, .page = "Debug", .order = 20,
+          .locked_when = "area_state=none", .locked_note = "Load an area", .number_format = "0.0" },
+        { .key = "area_reset", .type = RL_SETTING_ACTION, .label = "Reset", .apply = RL_APPLY_LIVE, .page = "Debug",
+          .order = 30, .locked_when = "area_state=none;area_state=preset",
+          .locked_note = "Load an area;Using preset" },
+    };
+    CHECK_EQ(rl_settings_declare(defs, 3), 3);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Debug"); p++) {
+        look();
+        if (strcmp(g_title, "Debug"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    char v[96];
+    CHECK_EQ(rl_menu_test_row_value("Fade start", v, sizeof v), 1);
+    CHECK(strcmp(v, "Load an area") == 0);
+    CHECK_EQ(rl_menu_test_row_value("Reset", v, sizeof v), 1);
+    CHECK(strcmp(v, "Load an area") == 0);
+    CHECK_EQ(rl_settings_set("area_state", "preset"), RL_SETTING_OK);
+    CHECK_EQ(rl_menu_test_row_value("Fade start", v, sizeof v), 0);
+    CHECK(strcmp(v, "0.0") == 0);
+    CHECK_EQ(rl_menu_test_row_value("Reset", v, sizeof v), 1);
+    CHECK(strcmp(v, "Using preset") == 0);
+    CHECK_EQ(rl_settings_set("area_state", "edited"), RL_SETTING_OK);
+    CHECK_EQ(rl_menu_test_row_value("Reset", v, sizeof v), 0);
+    cleanup();
+}
+
+TEST(menu_sound_output_is_a_choice_of_the_backends_outputs_with_any_window_host)
+{
+    fresh(false, "output");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    look();
+    while (strcmp(g_title, "Sound"))
+        rl_menu_nav(RL_MENU_NEXT), look();
+    int out = find("Output");
+    CHECK(out >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != out; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(find("System default") >= 0);
+    cleanup();
+}
+
 TEST(menu_render_resolution_row_lists_the_games_own_sizes_and_hides_with_none)
 {
     fresh(true, "sizes");
@@ -705,6 +819,14 @@ TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over
     snprintf(path, sizeof path, "%s/window.png", dir);
     CHECK(!rl_menu_window_shot(path, 0));
     CHECK(rl_menu_window_shot_wanted());
+    uint32_t mw, mh;
+    int32_t d[4];
+    const uint8_t *now = rl_menu_pixels(&mw, &mh, d);
+    static uint8_t asked[640 * 540 * 4];
+    CHECK(now && mw == 640 && mh == 540);
+    if (now)
+        memcpy(asked, now, sizeof asked);
+    rl_menu_close();
     static uint8_t game[320 * 180 * 4];
     for (size_t i = 0; i < sizeof game; i += 4)
         game[i] = 200, game[i + 1] = 10, game[i + 2] = 20, game[i + 3] = 255;
@@ -712,11 +834,8 @@ TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over
     CHECK(!rl_menu_window_shot_wanted());
     uint8_t *shot = png_read(path, &w, &h);
     CHECK(shot && w == 640 && h == 540);
-    uint32_t mw, mh;
-    int32_t d[4];
-    const uint8_t *menu = rl_menu_pixels(&mw, &mh, d);
-    CHECK(menu && mw == 640 && mh == 540);
-    if (shot && menu) {
+    const uint8_t *menu = asked;
+    if (shot) {
         size_t bad = 0, see_through = 0;
         for (uint32_t y = 0; y < h; y++)
             for (uint32_t x = 0; x < w; x++) {
@@ -766,5 +885,349 @@ TEST(menu_compact_bar_shows_with_a_presenter_that_draws_it_and_back_closes_it)
     rl_menu_open(RL_MENU_SETTINGS, false);
     CHECK(!rl_menu_compact());
     rl_menu_set_presenter(NULL);
+    cleanup();
+}
+
+TEST(menu_controls_page_without_bind_head_starts_at_the_first_binding)
+{
+    fresh(true, "bindhead");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Controls"));
+    int with = find("A");
+    CHECK(with >= 2);
+    static rl_menu_presenter p;
+    p = rl_menu_default_presenter;
+    p.no_bind_head = true;
+    rl_menu_set_presenter(&p);
+    rl_menu_close();
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Controls"));
+    CHECK_EQ(find("A"), with - 2);
+    CHECK_EQ(rl_menu_test_focus(), find("A"));
+    rl_menu_set_presenter(NULL);
+    cleanup();
+}
+
+TEST(menu_weak_laptop_row_shows_on_integrated_graphics_and_its_press_sets_the_light_settings)
+{
+    fresh(true, "laptop");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Set up for a weak laptop") < 0);
+    setenv("RELIFT_TEST_INTEGRATED_GPU", "1", 1);
+    CHECK(find("Set up for a weak laptop") >= 0);
+    CHECK(rl_settings_save("picture.aa", "smaa"));
+    CHECK(rl_settings_save("video.weak_laptop", "press"));
+    CHECK_EQ(rl_setting_enum("picture.aa"), 0u);
+    CHECK_EQ(rl_setting_choice("picture.upscaler", "game"), (int)rl_setting_enum("picture.upscaler"));
+    CHECK_EQ(rl_setting_enum("system.console_mode"), 0u);
+    unsetenv("RELIFT_TEST_INTEGRATED_GPU");
+    cleanup();
+}
+
+static bool fake_list(char *out, size_t n)
+{
+    const char *tmp = getenv("TMPDIR");
+    return snprintf(out, n, "%s/rl_fake_keys.bin", tmp && *tmp ? tmp : ".") < (int)n;
+}
+
+TEST(menu_save_my_pipeline_list_shows_with_a_guests_list_and_zips_it_into_downloads)
+{
+    fresh(true, "pipes");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Save my pipeline list") < 0);
+    char keys[600], dir[600], zip[1200];
+    CHECK(fake_list(keys, sizeof keys));
+    FILE *f = fopen(keys, "wb");
+    CHECK(f != NULL);
+    if (f) {
+        fwrite("RLPLK001keys", 1, 12, f);
+        fclose(f);
+    }
+    rl_pipeline_list_register(fake_list);
+    CHECK(find("Save my pipeline list") >= 0);
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/rl_dl_XXXXXX", tmp && *tmp ? tmp : ".");
+    CHECK(mkdtemp(dir) != NULL);
+    setenv("XDG_DOWNLOAD_DIR", dir, 1);
+    CHECK(rl_pipeline_list_save(zip, sizeof zip));
+    CHECK(!strncmp(zip, dir, strlen(dir)) && strstr(zip, "-pipelines-") && strstr(zip, ".zip"));
+    FILE *z = fopen(zip, "rb");
+    uint8_t buf[4096];
+    size_t n = z ? fread(buf, 1, sizeof buf, z) : 0;
+    if (z)
+        fclose(z);
+    CHECK(n > 100 && buf[0] == 'P' && buf[1] == 'K' && buf[2] == 3 && buf[3] == 4);
+    uint32_t crc = (uint32_t)buf[14] | (uint32_t)buf[15] << 8 | (uint32_t)buf[16] << 16 | (uint32_t)buf[17] << 24;
+    CHECK_EQ(crc, rl_zip_crc32((const uint8_t *)"RLPLK001keys", 12));
+    CHECK(!memcmp(buf + 30, "pipeline-keys.bin", 17) && !memcmp(buf + 47, "RLPLK001keys", 12));
+    unlink(zip);
+    rmdir(dir);
+    unlink(keys);
+    unsetenv("XDG_DOWNLOAD_DIR");
+    rl_pipeline_list_register(NULL);
+    cleanup();
+}
+
+TEST(menu_format_shows_values_through_a_template)
+{
+    char out[64];
+    rl_frame_reset();
+    CHECK(!strcmp(rl_menu_format("{value}%", "100", out, sizeof out), "100%"));
+    CHECK(!strcmp(rl_menu_format("{value:.2f}", "1", out, sizeof out), "1.00"));
+    CHECK(!strcmp(rl_menu_format("{value:.2f}", "0.5", out, sizeof out), "0.50"));
+    CHECK(!strcmp(rl_menu_format("Quality {percent}% ({size})", "0.67", out, sizeof out), "Quality 67% ()"));
+    rl_frame_set_picture(1920, 1080);
+    CHECK(!strcmp(rl_menu_format("Quality {percent}% ({size})", "0.67", out, sizeof out), "Quality 67% (1286x724)"));
+    CHECK(!strcmp(rl_menu_format("{percent}% ({size})", "0.5", out, sizeof out), "50% (960x540)"));
+    CHECK(!strcmp(rl_menu_format("{{value}} {other} {value:%n}", "2", out, sizeof out), "{value} {other} {value:%n}"));
+    CHECK(!strcmp(rl_menu_format("{value}", "123456789", out, 5), "1234"));
+    rl_frame_reset();
+}
+
+TEST(menu_opens_with_the_keys_and_button_the_settings_name)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_ESCAPE, false));
+    CHECK(rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false));
+    CHECK_EQ(rl_settings_set("menu.shortcut", "f1_insert_escape"), RL_SETTING_OK);
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_ESCAPE, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_ESCAPE, true));
+    CHECK_EQ(rl_settings_set("menu.pad_button", "paddle_right"), RL_SETTING_OK);
+    CHECK(!rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    CHECK(rl_menu_opens_with(RL_MENU_PAD_PADDLE_RIGHT, false));
+    CHECK_EQ(rl_settings_set("menu.pad_button", "none"), RL_SETTING_OK);
+    CHECK(!rl_menu_opens_with(RL_MENU_PAD_HOME, false) && !rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false));
+    rl_settings_reset();
+}
+
+TEST(frame_watched_programs_say_the_frame_they_last_ran_in)
+{
+    rl_frame_reset();
+    CHECK(!rl_frame_watch_program("3c3b"));
+    CHECK(!rl_frame_watch_program("3C3BBD6CC0E65ABD"));
+    CHECK(rl_frame_watch_program("3c3bbd6cc0e65abd"));
+    CHECK(rl_frame_watch_program("3c3bbd6cc0e65abd"));
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 0);
+    rl_frame_presented();
+    rl_frame_presented();
+    rl_frame_program_ran("3c3bbd6cc0e65abd00112233445566778899aabbccddeeff00112233445566");
+    rl_frame_program_ran("ffffffffffffffff00112233445566778899aabbccddeeff00112233445566");
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 2);
+    rl_frame_presented();
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 2);
+    CHECK(rl_frame_program_seen("ffffffffffffffff") == 0);
+    rl_frame_reset();
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 0);
+}
+static void mock_controls(void)
+{
+    static const rl_control_decl ctl[] = {
+        { "a", RL_CONTROL_BUTTON, "key:space,key:l,gamepad:south" },
+        { "b", RL_CONTROL_BUTTON, "key:k,key:escape,gamepad:east" },
+        { "x", RL_CONTROL_BUTTON, "key:i,gamepad:west" },
+        { "y", RL_CONTROL_BUTTON, "key:j,gamepad:north" },
+        { "lstick", RL_CONTROL_BUTTON, "key:w,key:a,key:s,key:d,gamepad:left_stick" },
+        { "rstick", RL_CONTROL_BUTTON, "mouse:look_x,mouse:look_y,gamepad:right_stick" },
+        { "l", RL_CONTROL_BUTTON, "key:q,gamepad:left_shoulder" },
+        { "r", RL_CONTROL_BUTTON, "key:e,gamepad:right_shoulder" },
+        { "zl", RL_CONTROL_BUTTON, "key:z,gamepad:left_trigger" },
+        { "zr", RL_CONTROL_BUTTON, "key:c,gamepad:right_trigger" },
+        { "minus", RL_CONTROL_BUTTON, "key:backspace,gamepad:back" },
+        { "plus", RL_CONTROL_BUTTON, "key:enter,gamepad:start" },
+    };
+    static const rl_port_decl port = { "p1", "pad", 12, ctl };
+    g_fresh_port = &port;
+}
+
+/** @brief The controls page drawn at a size with its first binding row selected. */
+static rl_menu_controls_info controls_page(uint32_t w, uint32_t h, float scale, bool dark, const char *shot_name)
+{
+    rl_menu_controls_info info;
+    rl_menu_view(w, h, scale);
+    rl_menu_set_dark(dark);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    rl_menu_show_page("Controls");
+    uint32_t pw, ph;
+    int32_t d[4];
+    rl_menu_pixels(&pw, &ph, d);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_pixels(&pw, &ph, d);
+    if (shot_name)
+        shot(shot_name);
+    rl_menu_test_controls(&info);
+    return info;
+}
+
+static float mid(const float *b, int axis) { return axis ? (b[1] + b[3]) / 2 : (b[0] + b[2]) / 2; }
+
+static bool inside_box(const float *b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; }
+
+TEST(menu_controls_page_puts_the_picture_left_of_the_rows_on_a_wide_window_and_over_them_on_a_narrow_one)
+{
+    mock_controls();
+    fresh(true, "layouts");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info wide = controls_page(1920, 1080, 0, true, NULL);
+    CHECK_EQ(wide.layout, 1);
+    CHECK_EQ(wide.model, RL_PAD_XBOXONE);
+    CHECK(wide.card[2] <= wide.first_row[0]);
+    CHECK(wide.card[1] < wide.first_row[1] + 10 && wide.card[3] > wide.first_row[1]);
+    rl_menu_controls_info narrow = controls_page(1024, 768, 0, true, NULL);
+    CHECK_EQ(narrow.layout, 2);
+    CHECK(narrow.card[3] <= narrow.first_row[1]);
+    CHECK(fabsf(narrow.card[0] - narrow.first_row[0]) < 2 && fabsf(narrow.card[2] - narrow.first_row[2]) < 2);
+    rl_menu_controls_info phone = controls_page(1080, 2400, 1.0f, false, NULL);
+    CHECK_EQ(phone.layout, 2);
+    CHECK(phone.card[3] <= phone.first_row[1]);
+    CHECK(phone.card[2] - phone.card[0] > 900);
+    /* the threshold is the content's width: 16:10 is wide, 3:2 is not */
+    CHECK_EQ(controls_page(1600, 1000, 0, true, NULL).layout, 1);
+    CHECK_EQ(controls_page(1500, 1000, 0, true, NULL).layout, 2);
+    cleanup();
+}
+
+TEST(menu_controls_page_lights_the_control_of_the_selected_row_with_a_callout_from_its_edge)
+{
+    mock_controls();
+    fresh(true, "callout");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info a = controls_page(1920, 1080, 0, true, NULL);
+    CHECK_EQ(a.highlighted, 1);
+    CHECK(a.callout);
+    CHECK(!strcmp(a.label_text, "A: Space, L"));
+    float cx = mid(a.control, 0), cy = mid(a.control, 1);
+    float half = fminf(a.control[2] - a.control[0], a.control[3] - a.control[1]) / 2;
+    float r = hypotf(a.line[0] - cx, a.line[1] - cy);
+    CHECK(r > half * 0.85f && r < half * 1.2f);
+    CHECK(!inside_box(a.label, a.line[0], a.line[1]));
+    CHECK(inside_box(a.card, a.label[0], a.label[1]) && inside_box(a.card, a.label[2], a.label[3]));
+    CHECK(a.label[2] - a.label[0] > 100);
+    /* the next row lights another control, and a stick row lights the stick */
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_controls_info b;
+    rl_menu_test_controls(&b);
+    CHECK(!strcmp(b.label_text, "B: K, Esc"));
+    CHECK(fabsf(mid(b.control, 0) - cx) > 20 || fabsf(mid(b.control, 1) - cy) > 20);
+    for (int i = 0; i < 3; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    uint32_t pw, ph;
+    int32_t d[4];
+    rl_menu_pixels(&pw, &ph, d);
+    rl_menu_test_controls(&b);
+    CHECK(!strncmp(b.label_text, "Left stick: W, A", 16));
+    CHECK_EQ(b.highlighted, 1);
+    CHECK(b.callout);
+    cleanup();
+}
+
+TEST(menu_controls_page_shows_the_keyboard_picture_to_keyboard_players_and_the_pad_in_use_otherwise)
+{
+    mock_controls();
+    fresh(true, "kbm");
+    rl_menu_controls_info k = controls_page(1920, 1080, 0, true, NULL);
+    CHECK_EQ(k.model, RL_PAD_KBM);
+    CHECK_EQ(k.highlighted, 2);
+    CHECK(k.callout && !strcmp(k.label_text, "A: Space, L"));
+    CHECK(!inside_box(k.label, k.line[0], k.line[1]));
+    static const struct {
+        const char *prompts;
+        int model;
+    } t[] = { { "playstation4", RL_PAD_DS4 }, { "playstation5", RL_PAD_DUALSENSE }, { "switch", RL_PAD_SWITCHPRO },
+              { "steam", RL_PAD_STEAM2026 }, { "xbox", RL_PAD_XBOXONE } };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        CHECK_EQ(rl_settings_set("input.prompts", t[i].prompts), RL_SETTING_OK);
+        rl_menu_controls_info p = controls_page(1920, 1080, 0, true, NULL);
+        CHECK_EQ(p.model, t[i].model);
+        CHECK_EQ(p.highlighted, 1);
+        CHECK(p.callout);
+    }
+    cleanup();
+}
+
+TEST(menu_controls_page_a_press_on_a_control_of_the_picture_opens_the_rebind_of_its_row)
+{
+    mock_controls();
+    fresh(true, "click");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info a = controls_page(1920, 1080, 0, true, NULL);
+    float x = mid(a.control, 0), y = mid(a.control, 1);
+    CHECK(!rl_menu_capturing());
+    rl_menu_pointer(0, x, y);
+    rl_menu_pointer(2, x, y);
+    CHECK(rl_menu_capturing());
+    char t[192];
+    uint32_t n = rl_menu_test_rows(t, sizeof t, g_rows, 64);
+    (void)n;
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK(!rl_menu_capturing());
+    cleanup();
+}
+
+TEST(menu_controls_page_keeps_the_picture_in_place_while_the_rows_scroll)
+{
+    mock_controls();
+    fresh(true, "scroll");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info first = controls_page(800, 600, 0, true, NULL);
+    CHECK_EQ(first.layout, 2);
+    for (int i = 0; i < 11; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    uint32_t pw, ph;
+    int32_t d[4];
+    rl_menu_pixels(&pw, &ph, d);
+    rl_menu_controls_info last;
+    rl_menu_test_controls(&last);
+    CHECK(fabsf(last.card[1] - first.card[1]) < 1 && fabsf(last.card[3] - first.card[3]) < 1);
+    CHECK(last.callout);
+    CHECK(!strncmp(last.label_text, "Plus", 4));
+    CHECK(last.first_row[1] < first.first_row[1] - 50);
+    CHECK(last.card[3] < (float)ph * 0.7f);
+    cleanup();
+}
+
+static void load_test_fonts(void)
+{
+    const char *dir = getenv("RELIFT_TEST_FONTS");
+    for (int i = 0; dir && *dir && i < 5; i++) {
+        char path[600];
+        snprintf(path, sizeof path, "%s/%d.ttf", dir, i);
+        FILE *f = fopen(path, "rb");
+        if (!f)
+            continue;
+        fseek(f, 0, SEEK_END);
+        long len = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        uint8_t *data = malloc((size_t)len);
+        if (data && fread(data, 1, (size_t)len, f) == (size_t)len)
+            rl_wu_add_font(data, (size_t)len);
+        fclose(f);
+    }
+}
+
+TEST(menu_controls_page_screenshots_wide_narrow_phone_light_dark_and_keyboard)
+{
+    mock_controls();
+    fresh(true, "shots");
+    load_test_fonts();
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    CHECK_EQ(controls_page(2400, 1350, 0, true, "controls-wide-dark").layout, 1);
+    CHECK_EQ(controls_page(2400, 1350, 0, false, "controls-wide-light").layout, 1);
+    CHECK_EQ(controls_page(1440, 1080, 0, true, "controls-narrow-dark").layout, 2);
+    CHECK_EQ(controls_page(1440, 1080, 0, false, "controls-narrow-light").layout, 2);
+    CHECK_EQ(controls_page(1080, 2400, 1.0f, true, "controls-phone-dark").layout, 2);
+    CHECK_EQ(controls_page(1080, 2400, 1.0f, false, "controls-phone-light").layout, 2);
+    CHECK_EQ(rl_settings_set("input.prompts", "playstation5"), RL_SETTING_OK);
+    CHECK_EQ(controls_page(2400, 1350, 0, true, "controls-wide-dualsense").layout, 1);
+    CHECK_EQ(rl_settings_set("input.prompts", "keyboard"), RL_SETTING_OK);
+    CHECK_EQ(controls_page(2400, 1350, 0, true, "controls-wide-keyboard").layout, 1);
+    CHECK_EQ(controls_page(1440, 1080, 0, false, "controls-narrow-keyboard").layout, 2);
+    rl_wu_reset_fonts();
     cleanup();
 }

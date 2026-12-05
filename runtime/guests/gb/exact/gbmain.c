@@ -737,7 +737,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
         rlgbd_audio_enable(H.h, 1);
 #ifdef RL_GB_LIFTED_ONLY
     if (check) {
-        fprintf(stderr, "relift-gb: --check needs the library's CPU interpreter, which a release build leaves out\n");
+        fprintf(stderr, "relift-gb: --check needs a development build\n");
         return 2;
     }
 #endif

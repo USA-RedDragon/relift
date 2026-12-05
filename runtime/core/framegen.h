@@ -1,0 +1,106 @@
+/**
+ * @file framegen.h
+ * @brief Frame generation (the `video.frame_generation` setting): frames the window presenter shows between two of
+ * the game's own, made from the motion the game's frame handed relift's upscaler (place 1, upscale.h: its motion
+ * vectors, or the camera's motion from depth). The game's own frames are shown unchanged; made frames are extra
+ * presents on the game's own timeline. Private to the core.
+ *
+ * The capture side runs where the upscaler records (a guest layer's replay thread, on the core's device): one compute
+ * pass writes a motion field per frame into a ring. The presenter's side makes the frames of a set from the frame
+ * before, the new frame and the new frame's field (shaders fg_splat.comp and fg_resolve.comp). Off, neither side
+ * records anything.
+ */
+#ifndef RELIFT_CORE_FRAMEGEN_H
+#define RELIFT_CORE_FRAMEGEN_H
+
+#include <relift/framegen.h>
+#include <relift/post.h>
+#include <relift/upscale.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/** @brief Choices of `video.frame_generation`: off, auto, then 2x (index 2) to 8x (index 8): the index is the count shown. */
+enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 9 };
+
+/** @brief Most frames made between two game frames (8x). */
+#define RL_FG_MADE_MAX 7u
+
+/** @brief Game frames further apart than this (a load, a hitch) get no made frames. */
+#define RL_FG_HITCH_NS 100000000ll
+
+/**
+ * @brief How many frames a set shows for one game frame (its made frames plus the game's): the choice's count for
+ * 2x to 8x; for auto, one for each refresh (refresh_ns, 0 for 60 Hz) the game frame (frame_ns, its smoothed time)
+ * spans, rounded, at most 8; 1 (none made) for off, an unknown frame time or a game at or above the refresh.
+ */
+uint32_t rl_fg_shown(uint32_t choice, int64_t frame_ns, int64_t refresh_ns);
+
+/**
+ * @brief How much later than the game frame's own time a set is shown, so its first made frame is not due before the
+ * game frame that it is made from came: frame_ns * made / shown.
+ */
+int64_t rl_fg_lead(int64_t frame_ns, uint32_t shown);
+
+/**
+ * @brief When each frame of a set of shown frames is due: frame k (the last one the game's) at its place between the
+ * game frame before (last) and this one (now), (k + 1) / shown of the way, lead later.
+ */
+void rl_fg_dues(int64_t last, int64_t now, int64_t lead, uint32_t shown, int64_t *due);
+
+/** @brief The smoothed game frame time: an eighth of the way to sample, samples clamped to 2 to 100 ms; 0 starts it. */
+int64_t rl_fg_smooth(int64_t avg, int64_t sample);
+
+/**
+ * @brief Records the motion field of the upscaler call in (the inputs the upscaler took: motion vectors or the
+ * camera's motion, depth) into cmd on device d, when frame generation is on and in has motion or depth. Called by the
+ * upscaler stage after its own work, on the thread that records.
+ */
+void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in);
+
+/** @brief The GPU has finished the captures recorded so far (rl_upscaler_retire). */
+void rl_fg_capture_retire(void);
+
+
+/** @brief rl_fg_make's field number for optical flow between the two frames, for frames with no field. */
+#define RL_FG_FLOW UINT64_MAX
+
+/** @brief Whether optical flow may stand in for a missing field (RELIFT_FG_FLOW=0 turns it off for an A/B). */
+bool rl_fg_flow_allowed(void);
+
+/** @brief A game frame for rl_fg_make: a VkImage in TRANSFER_SRC_OPTIMAL with SAMPLED usage, its format and size. */
+typedef struct rl_fg_frame {
+    uint64_t image;
+    int32_t format;
+    uint32_t width, height;
+} rl_fg_frame;
+
+/**
+ * @brief Records into cmd (device's, the presenter's, after its fence) the made frames k = 0..made-1 at times
+ * (k + 1) / (made + 1) between prev and cur from field number field (cur's). out[k] receives each made image, of cur's
+ * format and size, in TRANSFER_SRC_OPTIMAL; prev and cur end where they started. False when nothing was recorded (the
+ * field is gone or for a camera cut, another device, sizes that do not match, no memory): show the game's frame alone.
+ */
+bool rl_fg_make(const rl_post_device *device, uint64_t cmd, uint64_t field, const rl_fg_frame *prev,
+                const rl_fg_frame *cur, uint32_t made, uint64_t out[RL_FG_MADE_MAX]);
+
+/**
+ * @brief Notes a present for the stats line: made (true) or the game's, when it was due and when it was queued
+ * (rl_clock_ns). Every 5 s logs presents a second, made and game frames, sets made and skipped, the interval between
+ * presents (p50, p90, p99) and the share queued within 1 ms of due.
+ */
+void rl_fg_note_present(bool made, int64_t due, int64_t queued);
+
+/** @brief Notes a game frame that got no made frames, and why (for the stats line). */
+void rl_fg_note_skip(const char *why);
+
+/**
+ * @brief Makes frame generation's pipelines on d now, ahead of the first capture: building them there stalled the game
+ * for that frame (about half a second on MoltenVK), so the first made frame was skipped as after a hitch.
+ */
+void rl_fg_prepare(const rl_post_device *d);
+
+/** @brief Frees everything (the device must be idle); the next capture starts again. For tests and shutdown. */
+void rl_fg_reset(void);
+
+#endif

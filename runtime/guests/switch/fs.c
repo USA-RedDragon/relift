@@ -403,6 +403,12 @@ static rl_result open_file(rl_ipc_req *r)
     }
     f->fd = fd;
     f->mode = mode;
+    if (strstr(path, "/save/")) {
+        static unsigned save_opens;
+        const char *tail = strrchr(path, '/');
+        rl_log(RL_LOG_INFO, "fs", "save data: %s opened for %s (save open %u)", tail ? tail + 1 : path,
+               (mode & FS_MODE_WRITE) ? "writing" : "reading", ++save_opens);
+    }
     o = rl_ipc_object_new(&file_class, f);
     if (!o) {
         file_destroy(f);

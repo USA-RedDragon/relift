@@ -459,6 +459,7 @@ fn shards_declare_their_foreign_callees() {
             count_insns: false,
             write_marks: false,
             hooks: BTreeMap::new(),
+            alternatives: BTreeMap::new(),
         },
     );
     assert_eq!(out.files.len(), 4);
@@ -982,6 +983,7 @@ fn emit_with_reports_the_functions_done_after_each_shard() {
         count_insns: false,
         write_marks: false,
         hooks: BTreeMap::new(),
+        alternatives: BTreeMap::new(),
     };
     let mut seen = Vec::new();
     let out = emit_with(&Toy, &fns, &[], &opts, &mut |d, t| seen.push((d, t)));
@@ -2162,4 +2164,179 @@ fn in_trampoline_mode_an_indirect_call_misses_as_a_call_and_a_jump_as_a_jump() {
     let (s, _) = trampoline_emit(&code, &[(0x100, 0..2)]);
     assert!(s.contains("RL_CALL(r1, UINT64_C(0x100));"), "{s}");
     assert!(s.contains("RL_JUMP(r1, UINT64_C(0x104));"), "{s}");
+}
+
+/// Lifted blocks by instruction key.
+type Blocks = Vec<(u64, Block)>;
+
+/// The counted loop of `a_counted_loop_without_calls_has_no_preemption_point`
+/// with alternatives: at 0x104 switch 0 puts a call, which gives the loop
+/// work, and at 0x108 switch 1 a write of r3, which the return then stores.
+fn alternative_loop() -> (Blocks, Blocks) {
+    let code = [
+        word(0x0a, 2, 1),      // 0x100 ld r2, [r1]
+        word(0x09, 0, 0xffff), // 0x104 addi r0, -1
+        word(0x0d, 0, 0),      // 0x108 cmpz r0
+        branch(0x0e, 0, 2),    // 0x10c bz 0x114
+        branch(0x01, 0, -4),   // 0x110 b 0x100
+        word(0x03, 0, 0),      // 0x114 ret
+    ];
+    let blocks = lift_all(&code, 0x100);
+    let alts = vec![
+        (
+            alt_key(0x104, 1),
+            Toy.lift(&branch(0x02, 0, 5), 0x104).expect("bl 0x118"),
+        ),
+        (
+            alt_key(0x108, 1),
+            Toy.lift(&word(0x04, 3, 7), 0x108).expect("movi r3"),
+        ),
+    ];
+    (blocks, alts)
+}
+
+fn with_alternatives<'a>(blocks: &'a [(u64, Block)], alts: &'a [(u64, Block)]) -> Function<'a> {
+    let mut f = function(0x100, blocks);
+    for (k, b) in alts {
+        f.insts.insert(*k, Insn::Lifted { block: b, raw: 0 });
+    }
+    f
+}
+
+fn choice(switch: usize, pc: u64) -> Choice {
+    Choice::If {
+        switch,
+        on: Box::new(Choice::Key(alt_key(pc, 1))),
+        off: Box::new(Choice::Key(pc)),
+    }
+}
+
+#[test]
+fn alternatives_are_chosen_by_switches_and_merge_back_exactly() {
+    let (blocks, alts) = alternative_loop();
+    let f = with_alternatives(&blocks, &alts);
+    let opts = Options {
+        alternatives: BTreeMap::from([(
+            0x100,
+            Alternatives {
+                at: BTreeMap::from([(0x104, choice(0, 0x104)), (0x108, choice(1, 0x108))]),
+                prologue: "    const int rl_s0 = SW0, rl_s1 = SW1;\n".into(),
+                cond: vec!["rl_s0".into(), "rl_s1".into()],
+                extra: BTreeSet::new(),
+            },
+        )]),
+        ..Options::default()
+    };
+    let out = emit(&PREEMPT, &[f], &[], &opts);
+    let s = shard(&out);
+    let at = |pc: u64| {
+        let from = s.find(&format!("L_{pc:x}: {{")).expect("label");
+        &s[from..from + s[from..].find("\n}\n").expect("end")]
+    };
+    assert!(s.contains("const int rl_s0 = SW0, rl_s1 = SW1;\n"), "{s}");
+    let k104 = alt_key(0x104, 1);
+    assert!(
+        at(0x104).contains(&format!(
+            "if (RL_UNLIKELY(rl_s0)) {{\n    goto L_{k104:x};\n    }}"
+        )),
+        "{s}"
+    );
+    assert!(
+        at(0x110).contains("    if (rl_s0) {\n    if (RL_UNLIKELY(rl_time_spent(&c->time)))\n        rl_preempt(c);\n    }\n    RL_LOOP_FENCE();"),
+        "{s}"
+    );
+    assert_eq!(s.matches("rl_time_spent").count(), 2, "{s}");
+    let ver = |v: u64, pc: u64| (v << 52) | (1 << 63) | pc;
+    assert!(
+        at(0x100).contains(&format!(
+            "    if (rl_v1) goto L_{:x};\n    if (rl_v2) goto L_{:x};\n    if (rl_v3) goto L_{:x};",
+            ver(1, 0x100),
+            ver(2, 0x100),
+            ver(3, 0x100)
+        )),
+        "{s}"
+    );
+    assert!(s.contains("const int rl_v2 = rl_s0 && !(rl_s1);"), "{s}");
+    assert!(!at(ver(1, 0x110)).contains("rl_time_spent"), "{s}");
+    assert!(!at(ver(3, 0x110)).contains("rl_time_spent"), "{s}");
+    assert!(
+        at(ver(2, 0x110)).contains("rl_preempt(c);\n    RL_LOOP_FENCE();\n    goto L_"),
+        "{s}"
+    );
+    assert!(
+        at(ver(2, 0x100)).contains(&format!("goto L_{:x};", ver(2, alt_key(0x104, 1)))),
+        "{s}"
+    );
+    assert!(!at(ver(1, 0x104)).contains("rl_s"), "{s}");
+    assert!(s.contains("uint64_t r3 = rl_e_ld64(&c->x[3]);"), "{s}");
+    assert!(at(0x114).contains("c->x[3] = r3;"), "{s}");
+    assert!(
+        at(k104).contains("rc = rl_indirect(c, UINT64_C(0x118))(c, mem);"),
+        "{s}"
+    );
+    assert!(at(k104).contains("goto L_108;"), "{s}");
+    let plain = emit(
+        &PREEMPT,
+        &[function(0x100, &blocks)],
+        &[],
+        &Options::default(),
+    );
+    assert!(!shard(&plain).contains("rl_time_spent"));
+}
+
+#[test]
+fn a_loop_over_more_switches_than_are_walked_has_a_check_on_every_path() {
+    let (blocks, alts) = alternative_loop();
+    let f = with_alternatives(&blocks, &alts);
+    let mut c = Choice::Key(0x104);
+    for k in 0..=MAX_TEST_SWITCHES {
+        c = Choice::If {
+            switch: k,
+            on: Box::new(if k == 0 {
+                Choice::Key(alt_key(0x104, 1))
+            } else {
+                Choice::Key(0x104)
+            }),
+            off: Box::new(c),
+        };
+    }
+    let opts = Options {
+        alternatives: BTreeMap::from([(
+            0x100,
+            Alternatives {
+                at: BTreeMap::from([(0x104, c)]),
+                prologue: String::new(),
+                cond: (0..=MAX_TEST_SWITCHES).map(|k| format!("s{k}")).collect(),
+                extra: BTreeSet::new(),
+            },
+        )]),
+        ..Options::default()
+    };
+    let s = shard(&emit(&PREEMPT, &[f], &[], &opts)).to_string();
+    let check = "    if (RL_UNLIKELY(rl_time_spent(&c->time)))\n        rl_preempt(c);\n    RL_LOOP_FENCE();";
+    assert!(s.contains(check), "{s}");
+}
+
+/// One more switch than the emitter walks one combination at a time.
+const MAX_TEST_SWITCHES: usize = 12;
+
+#[test]
+fn a_plain_key_is_its_address_at_any_width() {
+    for pc in [0x100, 0xff_ffff_fffc, 0x100_0000_0000, 0xffff_8000_1234] {
+        assert_eq!(crate::key_pc(pc), pc);
+        assert_eq!(crate::base_key(pc), pc);
+        assert_eq!(crate::key_version(pc), 0);
+    }
+    let k = alt_key(0x104, 3);
+    assert_eq!(crate::key_pc(k), 0x104);
+    let v = crate::ver_key(k, 5);
+    assert_eq!(
+        (crate::key_pc(v), crate::key_version(v), crate::base_key(v)),
+        (0x104, 5, k)
+    );
+    let p = crate::ver_key(0x108, 2);
+    assert_eq!(
+        (crate::key_pc(p), crate::key_version(p), crate::base_key(p)),
+        (0x108, 2, 0x108)
+    );
 }

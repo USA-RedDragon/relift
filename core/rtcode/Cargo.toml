@@ -1,0 +1,18 @@
+[package]
+name = "relift-rtcode"
+description = "Code written at run time: decodes guest code through a CPU frontend into the IR and runs it with the reference interpreter, with a block cache checked against code page generations; knows no CPU and no guest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

@@ -3,7 +3,7 @@
 //! library of its `DT_NEEDED` closure, searched in the order `ld.so` uses
 //! (the path entry of the needing file and of the files that needed it, the
 //! run path, the directories of `ld.so.conf`, the default directories), in
-//! a sysroot: an arm64 Linux root file system or a cross toolchain's
+//! a sysroot: an arm64 or i386 Linux root file system or a cross toolchain's
 //! sysroot. Paths are guest paths; the sysroot is the guest's `/`.
 
 use std::collections::BTreeSet;
@@ -13,11 +13,15 @@ use relift_objfile::{Machine, Object, elf};
 
 /// The directories searched last, as `ld.so` does without a cache, in the
 /// order of its built-in list.
-const DEFAULT_DIRS: [&str; 6] = [
+const DEFAULT_DIRS: [&str; 10] = [
     "/lib/aarch64-linux-gnu",
     "/usr/lib/aarch64-linux-gnu",
+    "/lib/i386-linux-gnu",
+    "/usr/lib/i386-linux-gnu",
     "/lib",
     "/usr/lib",
+    "/lib32",
+    "/usr/lib32",
     "/lib64",
     "/usr/lib64",
 ];
@@ -62,6 +66,10 @@ pub struct Closure {
     pub interpreter: Option<Library>,
     /// The libraries in the order the loader loads them.
     pub libraries: Vec<Library>,
+    /// The sonames the program needs that the runtime wraps (the
+    /// `wrapped` argument of [`closure_with`]): not searched for, not part
+    /// of the closure; a generated stub stands in for each.
+    pub wrapped: Vec<String>,
 }
 
 /// Resolves guest paths in a sysroot.
@@ -282,18 +290,27 @@ fn matches(pattern: &str, name: &str) -> bool {
 
 /// Expands `$ORIGIN`, `$PLATFORM` and `$LIB` (and the braced forms) in a
 /// search path entry.
-fn expand(entry: &str, origin: &str) -> String {
+fn expand(entry: &str, origin: &str, machine: Machine) -> String {
+    let (platform, lib) = match machine {
+        Machine::X86 => ("i686", "lib"),
+        Machine::X86_64 => ("x86_64", "lib64"),
+        _ => ("aarch64", "lib64"),
+    };
     let mut s = entry.to_string();
-    for (name, value) in [
-        ("ORIGIN", origin),
-        ("PLATFORM", "aarch64"),
-        ("LIB", "lib64"),
-    ] {
+    for (name, value) in [("ORIGIN", origin), ("PLATFORM", platform), ("LIB", lib)] {
         s = s
             .replace(&format!("${{{name}}}"), value)
             .replace(&format!("${name}"), value);
     }
     s
+}
+
+fn machine_name(m: Machine) -> &'static str {
+    match m {
+        Machine::X86 => "i386",
+        Machine::X86_64 => "x86_64",
+        _ => "aarch64",
+    }
 }
 
 fn dir_of(path: &str) -> &str {
@@ -320,7 +337,7 @@ fn rpath_chain(nodes: &[Node], mut at: Option<usize>) -> Vec<String> {
             out.extend(
                 p.split(':')
                     .filter(|e| !e.is_empty())
-                    .map(|e| expand(e, &n.origin)),
+                    .map(|e| expand(e, &n.origin, n.object.machine)),
             );
         }
         at = n.parent;
@@ -337,15 +354,15 @@ fn run_path(node: &Node) -> Vec<String> {
         .map(|p| {
             p.split(':')
                 .filter(|e| !e.is_empty())
-                .map(|e| expand(e, &node.origin))
+                .map(|e| expand(e, &node.origin, node.object.machine))
                 .collect()
         })
         .unwrap_or_default()
 }
 
-fn is_aarch64(bytes: &[u8]) -> Option<Object> {
+fn is_of(bytes: &[u8], machine: Machine) -> Option<Object> {
     let o = elf::parse(bytes).ok()?;
-    (o.machine == Machine::Aarch64).then_some(o)
+    (o.machine == machine).then_some(o)
 }
 
 struct Found {
@@ -355,10 +372,10 @@ struct Found {
     object: Object,
 }
 
-fn find(sysroot: &Sysroot, candidates: &[String]) -> Option<Found> {
+fn find(sysroot: &Sysroot, candidates: &[String], machine: Machine) -> Option<Found> {
     candidates.iter().find_map(|c| {
         let (bytes, real) = sysroot.read(c)?;
-        let object = is_aarch64(&bytes)?;
+        let object = is_of(&bytes, machine)?;
         Some(Found {
             searched: c.clone(),
             real,
@@ -516,6 +533,9 @@ struct Walk {
     files: Vec<Vec<u8>>,
     seen_real: BTreeSet<String>,
     names: BTreeSet<String>,
+    /// The sonames the runtime wraps: no file of such a library (nor its
+    /// versioned names) joins the closure.
+    wrapped: Vec<String>,
     queue: std::collections::VecDeque<usize>,
 }
 
@@ -523,6 +543,7 @@ impl Walk {
     /// Adds every file under `dir` when it holds a shared object: the
     /// shared objects as libraries, the rest as data files.
     fn add_plugin_dir(&mut self, sysroot: &Sysroot, parent: usize, dir: &str) {
+        let machine = self.nodes[0].object.machine;
         let mut files = Vec::new();
         collect_files(sysroot, dir, 0, &mut files);
         let plugins: Vec<String> = files
@@ -531,7 +552,7 @@ impl Walk {
                 f.rsplit('/').next().is_some_and(|n| n.contains(".so"))
                     && sysroot
                         .read(f)
-                        .is_some_and(|(b, _)| is_aarch64(&b).is_some())
+                        .is_some_and(|(b, _)| is_of(&b, machine).is_some())
             })
             .cloned()
             .collect();
@@ -542,9 +563,11 @@ impl Walk {
             let Some((bytes, real)) = sysroot.read(&f) else {
                 continue;
             };
-            if let Some(object) = is_aarch64(&bytes) {
+            if let Some(object) = is_of(&bytes, machine) {
                 let name = file_name(&f);
-                if self.names.contains(&name) {
+                if self.names.contains(&name)
+                    || self.wrapped.iter().any(|w| name.starts_with(w.as_str()))
+                {
                     continue;
                 }
                 self.add(
@@ -616,31 +639,35 @@ pub fn closure(
     origin: &str,
     sysroot: &Sysroot,
 ) -> Result<Closure, String> {
-    closure_with(exe, exe_bytes, origin, sysroot, &[])
+    closure_with(exe, exe_bytes, origin, sysroot, &[], &[])
 }
 
 /// The files the guest paths `patterns` name in the sysroot, for
-/// [`closure_with`]: a file; a directory, for every aarch64 ELF file
+/// [`closure_with`]: a file; a directory, for every ELF file of `machine`
 /// below it; or a pattern whose last component holds `*` or `?`, for the
-/// aarch64 ELF files of its directory it matches.
+/// ELF files of `machine` in its directory it matches.
 ///
 /// # Errors
 ///
 /// A pattern names nothing in the sysroot, or a file that is not an
-/// aarch64 ELF file.
-pub fn expand_extra(sysroot: &Sysroot, patterns: &[String]) -> Result<Vec<String>, String> {
-    fn walk(sysroot: &Sysroot, dir: &str, depth: usize, out: &mut Vec<String>) {
+/// ELF file of `machine`.
+pub fn expand_extra(
+    sysroot: &Sysroot,
+    patterns: &[String],
+    machine: Machine,
+) -> Result<Vec<String>, String> {
+    fn walk(sysroot: &Sysroot, dir: &str, depth: usize, machine: Machine, out: &mut Vec<String>) {
         for (name, is_dir) in sysroot.list(dir) {
             let path = format!("{}/{name}", dir.trim_end_matches('/'));
             if !is_dir {
                 if sysroot
                     .read(&path)
-                    .is_some_and(|(b, _)| is_aarch64(&b).is_some())
+                    .is_some_and(|(b, _)| is_of(&b, machine).is_some())
                 {
                     out.push(path);
                 }
             } else if depth < 8 {
-                walk(sysroot, &path, depth + 1, out);
+                walk(sysroot, &path, depth + 1, machine, out);
             }
         }
     }
@@ -659,24 +686,30 @@ pub fn expand_extra(sysroot: &Sysroot, patterns: &[String]) -> Result<Vec<String
                 .filter(|p| {
                     sysroot
                         .read(p)
-                        .is_some_and(|(b, _)| is_aarch64(&b).is_some())
+                        .is_some_and(|(b, _)| is_of(&b, machine).is_some())
                 })
                 .collect();
             names.sort();
             out.extend(names);
         } else if let Some((bytes, _)) = sysroot.read(&pat) {
-            if is_aarch64(&bytes).is_none() {
-                return Err(format!("{pat} is not an aarch64 ELF file"));
+            if is_of(&bytes, machine).is_none() {
+                return Err(format!(
+                    "{pat} is not an {} ELF file",
+                    machine_name(machine)
+                ));
             }
             out.push(pat.clone());
         } else {
             let mut found = Vec::new();
-            walk(sysroot, &pat, 0, &mut found);
+            walk(sysroot, &pat, 0, machine, &mut found);
             found.sort();
             out.extend(found);
         }
         if out.len() == before {
-            return Err(format!("{pat} names no aarch64 ELF file in the sysroot"));
+            return Err(format!(
+                "{pat} names no {} ELF file in the sysroot",
+                machine_name(machine)
+            ));
         }
     }
     out.dedup();
@@ -686,7 +719,9 @@ pub fn expand_extra(sysroot: &Sysroot, patterns: &[String]) -> Result<Vec<String
 /// [`closure`], with the files `extra` (guest paths, as
 /// [`expand_extra`] gives them) added as libraries with their own
 /// closures: the files a program loads by a name it builds at run time
-/// (Python's extension modules), which no file spells.
+/// (Python's extension modules), which no file spells. The sonames in
+/// `wrapped` are not looked up: a needed library of one of them is listed
+/// in [`Closure::wrapped`] instead.
 ///
 /// # Errors
 ///
@@ -698,6 +733,7 @@ pub fn closure_with(
     origin: &str,
     sysroot: &Sysroot,
     extra: &[String],
+    wrapped: &[String],
 ) -> Result<Closure, String> {
     let mut w = Walk {
         out: Closure::default(),
@@ -711,14 +747,18 @@ pub fn closure_with(
         files: vec![exe_bytes.to_vec()],
         seen_real: BTreeSet::new(),
         names: BTreeSet::new(),
+        wrapped: wrapped.to_vec(),
         queue: std::collections::VecDeque::from([0usize]),
     };
     if let Some(interp) = &exe.interpreter {
         let (bytes, real) = sysroot
             .read(interp)
             .ok_or_else(|| format!("the program interpreter {interp} is not in the sysroot"))?;
-        let object = is_aarch64(&bytes).ok_or_else(|| {
-            format!("the program interpreter {interp} is not an aarch64 ELF file")
+        let object = is_of(&bytes, exe.machine).ok_or_else(|| {
+            format!(
+                "the program interpreter {interp} is not an {} ELF file",
+                machine_name(exe.machine)
+            )
         })?;
         let name = object
             .dynamic
@@ -758,8 +798,14 @@ pub fn closure_with(
                 if w.names.contains(&need) {
                     continue;
                 }
+                if wrapped.contains(&need) {
+                    if !w.out.wrapped.contains(&need) {
+                        w.out.wrapped.push(need);
+                    }
+                    continue;
+                }
                 let tried = candidates(&w.nodes, i, &need, &conf);
-                let Some(found) = find(sysroot, &tried) else {
+                let Some(found) = find(sysroot, &tried, exe.machine) else {
                     return Err(format!(
                         "{need} (needed by {}) is not in the sysroot; searched {}",
                         w.nodes[i]
@@ -777,8 +823,13 @@ pub fn closure_with(
         if let Some(path) = extra.next() {
             // After the closure the loader loads at start, as `dlopen`
             // adds a file after the libraries already in the search order.
-            let found = find(sysroot, std::slice::from_ref(path))
-                .ok_or_else(|| format!("{path} is not an aarch64 ELF file in the sysroot"))?;
+            let found =
+                find(sysroot, std::slice::from_ref(path), exe.machine).ok_or_else(|| {
+                    format!(
+                        "{path} is not an {} ELF file in the sysroot",
+                        machine_name(exe.machine)
+                    )
+                })?;
             let name = file_name(path);
             if !w.names.contains(&name) {
                 w.add(0, &name, found);
@@ -800,11 +851,11 @@ pub fn closure_with(
         let at = scanned;
         scanned += 1;
         for name in spelled_libraries(file) {
-            if w.names.contains(&name) {
+            if w.names.contains(&name) || wrapped.contains(&name) {
                 continue;
             }
             let tried = candidates(&w.nodes, at, &name, &conf);
-            if let Some(found) = find(sysroot, &tried) {
+            if let Some(found) = find(sysroot, &tried, exe.machine) {
                 w.add(at, &name, found);
             }
         }
@@ -816,7 +867,7 @@ pub fn closure_with(
                         continue;
                     }
                     let path = format!("{}/{n}", d.trim_end_matches('/'));
-                    if let Some(found) = find(sysroot, &[path]) {
+                    if let Some(found) = find(sysroot, &[path], exe.machine) {
                         w.add(at, &n, found);
                     }
                 }
@@ -927,6 +978,13 @@ mod tests {
         libs.iter().map(|l| l.name.as_str()).collect()
     }
 
+    /// A libc that spells `libz.so.1` the way a `dlopen` argument does.
+    fn spelling_libz() -> Vec<u8> {
+        let mut b = elf(&["ld.so.1"], None, None);
+        b.extend_from_slice(b"\0libz.so.1\0");
+        b
+    }
+
     #[test]
     fn extra_files_come_with_their_own_needed_libraries() {
         let exe = elf(&["libc.so.6"], None, None);
@@ -942,13 +1000,14 @@ mod tests {
         );
         let s = Sysroot::new(&dir).expect("sysroot");
         let o = elf::parse(&exe).expect("elf");
-        let all = expand_extra(&s, &["/usr/lib/py/dyn".into()]).expect("dir");
+        let all = expand_extra(&s, &["/usr/lib/py/dyn".into()], Machine::Aarch64).expect("dir");
         assert_eq!(all, ["/usr/lib/py/dyn/_json.so", "/usr/lib/py/dyn/_ssl.so"]);
-        let one = expand_extra(&s, &["/usr/lib/py/dyn/_s*.so".into()]).expect("glob");
+        let one =
+            expand_extra(&s, &["/usr/lib/py/dyn/_s*.so".into()], Machine::Aarch64).expect("glob");
         assert_eq!(one, ["/usr/lib/py/dyn/_ssl.so"]);
-        assert!(expand_extra(&s, &["/usr/lib/py/dyn/README".into()]).is_err());
-        assert!(expand_extra(&s, &["/usr/lib/none".into()]).is_err());
-        let c = closure_with(&o, &exe, "/", &s, &one).expect("closure");
+        assert!(expand_extra(&s, &["/usr/lib/py/dyn/README".into()], Machine::Aarch64).is_err());
+        assert!(expand_extra(&s, &["/usr/lib/none".into()], Machine::Aarch64).is_err());
+        let c = closure_with(&o, &exe, "/", &s, &one, &[]).expect("closure");
         assert_eq!(names(&c.libraries), ["libc.so.6", "_ssl.so", "libssl.so.3"]);
         let ssl = c
             .libraries
@@ -957,6 +1016,29 @@ mod tests {
             .expect("_ssl");
         assert!(ssl.paths.contains(&"/usr/lib/py/dyn/_ssl.so".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wrapped_library_is_listed_not_searched_for() {
+        let exe = elf(&["libz.so.1", "libc.so.6"], None, Some("/lib/ld.so.1"));
+        let dir = root(
+            "wrapped",
+            &[
+                ("/lib/ld.so.1", elf(&[], None, None)),
+                ("/lib/libc.so.6", spelling_libz()),
+                ("/lib/libz.so.1", elf(&[], None, None)),
+            ],
+        );
+        let sys = Sysroot::new(&dir).expect("sysroot");
+        let object = elf::parse(&exe).expect("parses");
+        let plain = closure(&object, &exe, "/app", &sys).expect("closure");
+        assert!(names(&plain.libraries).contains(&"libz.so.1"));
+        let wrapped = ["libz.so.1".to_string()];
+        let c = closure_with(&object, &exe, "/app", &sys, &[], &wrapped).expect("closure");
+        assert_eq!(names(&c.libraries), ["libc.so.6"]);
+        assert_eq!(c.wrapped, ["libz.so.1"]);
+        assert!(!names(&c.libraries).iter().any(|n| n.starts_with("libz")));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1173,8 +1255,12 @@ mod tests {
 
     #[test]
     fn the_origin_and_platform_expand_in_a_path_entry() {
-        assert_eq!(expand("$ORIGIN/../lib", "/a/b"), "/a/b/../lib");
-        assert_eq!(expand("${PLATFORM}/x", "/"), "aarch64/x");
+        assert_eq!(
+            expand("$ORIGIN/../lib", "/a/b", Machine::Aarch64),
+            "/a/b/../lib"
+        );
+        assert_eq!(expand("${PLATFORM}/x", "/", Machine::Aarch64), "aarch64/x");
+        assert_eq!(expand("${PLATFORM}/$LIB", "/", Machine::X86), "i686/lib");
     }
 
     #[test]

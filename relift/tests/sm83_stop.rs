@@ -112,7 +112,7 @@ fn clang(cc: &Path, args: &[String]) {
 #[test]
 fn a_lifted_rom_with_stop_links_and_runs() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

@@ -42,6 +42,11 @@ int32_t rl_present_mode_choose(uint32_t choice, int32_t base, const int32_t *ava
  * last one at last_ns (0 for none); a 2% slack keeps a game paced at the limit from ever waiting.
  */
 uint64_t rl_present_limit_wait_ns(uint64_t last_ns, uint64_t now_ns, uint32_t limit);
+/**
+ * @brief Frame pacing: how long a frame handed over at now_ns, the one before at last_ns, waits to keep the frames'
+ * average interval (*avg_ns, updated with this one's); 0 when it is not early, or after a pause or a burst.
+ */
+uint64_t rl_present_pace_wait_ns(uint64_t last_ns, uint64_t now_ns, uint64_t *avg_ns);
 
 /** @brief A VkPresentModeKHR's name for logs. */
 const char *rl_present_mode_name(int32_t mode);
@@ -157,6 +162,11 @@ void rl_present_slot_end_after(rl_present *p, const rl_present_slot *s, uint32_t
 /** @brief How slot pictures (the backend's own way, as rl_window_set_fit says) fill the window: to fit, or by whole multiples. */
 void rl_present_set_fit(rl_present *p, bool fit);
 /**
+ * @brief Tests: the clock that times game frames (when a slot is handed over) and frame generation's dues, so a test
+ * gives its frames fixed times whatever the host's load; NULL is the host's clock again.
+ */
+void rl_present_test_clock(uint64_t (*clock)(void));
+/**
  * @brief Where the presenter last drew its picture in the window's pixels, and that picture's size in the guest's
  * pixels (for mapping a pointer to a frame pixel); false before the first frame.
  */
@@ -167,6 +177,8 @@ bool rl_present_shown(rl_present *p, rl_present_rect *at, uint32_t *frame_w, uin
  * with rl_present_slot_begin.
  */
 rl_present *rl_window_presenter(rl_window *w);
+/** @brief The offscreen window backend (offscreen.c), which `video=offscreen` brings up. */
+const rl_window_backend *rl_offscreen_backend(void);
 /** @brief Gives a slot back that was not filled. */
 void rl_present_slot_abort(rl_present *p, const rl_present_slot *s);
 

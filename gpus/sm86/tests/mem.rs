@@ -1562,8 +1562,14 @@ fn stores_and_atomics_through_slots_and_bases_mark_where_memory_is_mirrored() {
             assert!(i.bound_stores, "{name}");
             assert!(!i.global_store, "{name}");
             assert_eq!(i.bound_stores_marked, mirrored, "{name}");
+            assert_eq!(i.word_mask, mirrored && !graphics, "{name}");
             let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count();
-            assert_eq!(marks, if mirrored { 2 } else { 0 }, "{name} page marks");
+            let expect = match (mirrored, graphics) {
+                (false, _) => 0,
+                (true, true) => 2,
+                (true, false) => 3,
+            };
+            assert_eq!(marks, expect, "{name} page and word marks");
         }
     }
     assert_eq!(seen, [true, true], "mirroring and importing presets");
@@ -2050,4 +2056,49 @@ fn compute_accesses_at_unknown_offsets_leave_their_base_unranged() {
     assert_eq!(compute_bases(&s), vec![0x110]);
     assert_eq!(base_range(&s, 0x110), None);
     assert!(s.interface.unranged_bases.contains(&0x110));
+}
+
+/// Where guest memory is mirrored, a compute program's word stores through
+/// a compute base (65585678's `LEA`, `IMAD.X`, `STG.E`) set their words'
+/// bits in the written-word mask: one more atomic OR per store, after the
+/// two page marks, inside a check against the window from the push
+/// constants. The program records the mask; elsewhere it neither marks nor
+/// records it.
+#[test]
+fn compute_word_stores_through_a_base_set_the_written_word_mask() {
+    use relift_gpu_nv::translate::HostProfile;
+    let words = [
+        hex_word(LOP3_P4_R8_8),
+        hex_word(LEA_P4_R2_P5_C0_110),
+        hex_word(IMADX_P4_R3_C0_114),
+        hex_word(STG_P4_R2_R9),
+    ];
+    let h = HostProfile::presets()
+        .into_iter()
+        .find(|h| h.mirror_writes && h.bda)
+        .expect("a mirroring preset");
+    let s = on(&words, h);
+    assert!(s.interface.word_mask);
+    assert!(!s.interface.word_mask_partial);
+    let ors = spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count();
+    assert_eq!(ors, 3, "two page marks and one word mark");
+    let decos = insts(&s.spirv, 72);
+    for at in [
+        32,
+        40,
+        48,
+        56,
+        relift_gpu_nv::translate::PUSH_WORD_MASK,
+        relift_gpu_nv::translate::PUSH_WORD_WINDOW,
+    ] {
+        assert!(
+            decos
+                .iter()
+                .any(|d| d.len() >= 5 && d[3] == 35 && d[4] == at),
+            "push member at {at}"
+        );
+    }
+    let s = on(&words, HostProfile::nvidia());
+    assert!(!s.interface.word_mask);
+    assert_eq!(spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count(), 0);
 }

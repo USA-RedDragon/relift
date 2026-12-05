@@ -286,7 +286,7 @@ type Case = (u64, u32, Vec<(u64, u32, Block)>);
 #[test]
 fn fz_tolerant_forms_match_the_exact_layer_under_fz() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

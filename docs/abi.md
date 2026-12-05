@@ -998,13 +998,15 @@ that the layers reading the marks never see. The same record
 describes statically linked code: the emitted program file holds the unit
 table and passes it to the loader in `rl_switch_program` (`units` and
 `unit_count`), and the runtime fills its table from it at start-up. Bundled code mods
-(`relift/mods.h`) add a `mods` table there: each function a bundled mod
-patches is registered as a switch that tail-calls through a slot, and at
-start the loader points every slot at the variant lifted for the mods whose
-bool settings (`mod.<name>`) are on, then writes the mods' data patches into
-guest memory. A function that holds a hook of a mod's C source
-(`relift/mod.h`) counts as patched by it: its variants with the mod on are
-emitted with the registers in the context (`regs_in_context`) and call
+(`relift/mods.h`) add a `mods` table there: each function bundled mods
+patch is lifted once, with each mod's code as alternative instructions at
+the addresses it writes, and registered in place of the plain lift. At its
+start it reads the mods' on flags once (`rl_mods_words`, published by the
+loader from the bool settings `mod.<name>`) and runs, for the whole call,
+the instructions the mods that are on make; the loader then writes the
+mods' data patches into guest memory. A function that holds a hook of a
+mod's C source (`relift/mod.h`) counts as patched by it: it is emitted
+with the registers in the context (`regs_in_context`) and calls
 `int rl_hook_<mod>_<kind>_<module>_<offset>(rl_ctx *c, uint8_t *mem)` at the
 start of the hooked instruction, with the budget stored before and the
 hoisted guards read again after. A nonzero result of an entry hook returns
@@ -1018,9 +1020,14 @@ shared library on every host.
 A miss writes a stop report (section 11, stop reports) and ends the guest
 with `RL_PEND_EXIT_PROCESS` and status `RL_EXIT_SOFTWARE` (<!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_EXIT_SOFTWARE -->`70`<!-- /docgen:const -->). Shipped
 builds never load code at run time. A release Game Boy build stops the
-same way at the first instruction without a lifted body (it has no CPU
-interpreter), and names the transfer site in the bank that was mapped;
-a `--dev` build runs it on the device library's CPU. [decided]
+same way at the first ROM instruction without a lifted body, and at RAM
+code that is the cartridge's own bytes (missed code) or untouched memory,
+and names the transfer site in the bank that was mapped; RAM code the
+program wrote at run time (its bytes are neither the machine's start-up
+bytes nor a run of the ROM nor one repeated byte) runs on the device
+library's CPU, counted by `--stats`, and so does RAM the analysis found
+filled from a ROM bank the program chooses as it runs (a copy of code it
+cannot name the source of) and anything in a `--dev` build. [decided]
 
 Computed transfers that leave no host frame are emitted as
 `RL_JUMP(target, site);` (`abi_core.h`): the CPU layer's `rl_jump_find`
@@ -1368,6 +1375,35 @@ runtime has no slow path for it, so it reports the instruction like an
 undefined one, where hardware raises an alignment fault (SIGBUS).
 [verified: unaligned states against QEMU and the M2]
 
+**Pointer authentication faults (`FEAT_FPAC`, `FEAT_FPACCOMBINE`):** on a
+CPU with `FEAT_FPAC` a failed `AUT*` leaves the block through slow path
+`SLOW_PAC` before it writes anything, and with `FEAT_FPACCOMBINE` so do
+the combined forms (`RETAA`, `RETAB`, `BRAA*`, `BLRAA*`, `LDRAA`,
+`LDRAB`): the instruction takes the pointer authentication fault, which
+the runtime reports as a stop (`rl_pac_fault`) where hardware raises a
+SIGILL. Without them the failed authentication leaves its error code in
+the pointer. The Switch 2's Cortex-A78C has neither
+(`ID_AA64ISAR1_EL1.APA` is 3: `HaveFPAC` and `HaveFPACCombined` are
+false, Arm Cortex-A78C TRM r0p2), so its programs keep the poisoned
+pointer. [verified: the Thor's failed authentications, which fault, in the
+known answers of `cpus/arm64/tests/kat`]
+
+**Branch target identification (`FEAT_BTI`):** with `FEAT_BTI` every
+indirect branch (`BR`, `BLR` and the authenticating forms) calls
+`rl_bti_fault` with its pc, its target and the `BTYPE` it sets (`BR`
+through x16 or x17: 0b01; another `BR`: 0b11 when the branch itself is in
+a guarded page, else 0b01; `BLR`: 0b10; `RET`: 0b00, no check) before it
+writes anything, and leaves through slow path `SLOW_BTI` when the target
+is in a guarded page and its instruction does not accept that `BTYPE`
+(`rl_bti_accepts`: `BTI` of the matching kind, `PACIASP` or `PACIBSP`; the
+runtime reports the branch target exception as a stop where hardware
+raises a SIGILL). The guarded pages are the guest layer's
+(`rl_arm64_set_guarded`; the Linux layer follows `PROT_BTI` of `mmap` and
+`mprotect` and the GNU property note of the executable or the program
+interpreter). Direct branches and calls cannot land on a `BTYPE`, so only
+indirect ones check. The WebAssembly emitter has no guarded pages and
+takes every target.
+
 ## 8.1 LSE atomics
 
 Switch code does not use them, but other A64 guests may, so the helpers are
@@ -1487,7 +1523,7 @@ are also call boundaries. [inferred]
   `g<fpcr>`, written as `RL_FPCR_GUARD(r)`. Once every module is lifted, the
   build (`relift/src/a64/fpcr.rs`) runs the proof of `cpus/arm64/src/fpcr.rs`:
   when every `MSR FPCR` of the program writes the default mode, lifted
-  code (hot and cold copies, mod variants) is compiled with
+  code (hot and cold copies, mods' patched functions) is compiled with
   `-DRL_FPCR_CONST`, which makes `RL_FPCR_GUARD` 0, so clang drops every
   guard, its slow path and the stores the slow path needed. Any write it
   cannot classify keeps every guard, as before.
@@ -1538,7 +1574,7 @@ are also call boundaries. [inferred]
     memory does. A callee reads its callers' frame records (through x29)
     only to unwind, so the frame pointer does not escape at a call.
   - A computed jump without known targets, a call to a resume point
-    (`setjmp`) or to a mod variant, or too much code stops a root without a
+    (`setjmp`) or to a mod's patched function, or too much code stops a root without a
     result, and the guards stay. An `MSR FPCR` in no function keeps them
     too (code that discovery missed is not covered).
   - The build log names how many writes, roots and climbed functions it
@@ -1771,7 +1807,7 @@ are also call boundaries. [inferred]
     - out of lifted code into host code that may compute in floating point:
       `rl_svc`, the preemption hook (the Switch scheduler's `preempted`),
       the safe point hook, the dispatch miss and cold paths, `rl_mrs_cntpct`,
-      `rl_brk`, `rl_undefined`, `rl_align_fault`, and every host override
+      `rl_brk`, `rl_undefined`, `rl_align_fault`, `rl_pac_fault`, `rl_bti_stop`, and every host override
       reached through dispatch (`RL_FN_OVERRIDE` entries without
       `RL_FN_LIFTED`: the NVN layer,
       Vulkan forwarding, loader hooks, the DLSS callbacks, which then
@@ -1786,13 +1822,13 @@ are also call boundaries. [inferred]
       handlers start on the kernel's default mode and the kernel restores
       the interrupted one.
     - Code mods add no host entries: a user mod patches guest code before
-      analysis, and a bundled mod's variants are lifted code too, so they
-      run on the guest's mode like the rest. A bundled mod's switch
-      (`rl_modsw_<module>_<entry>`, `mods.c`) is registered as an override
+      analysis, and a bundled mod's patched functions are lifted code too,
+      so they run on the guest's mode like the rest. A patched function
+      (`rl_modsw_<module>_<entry>`) is registered as an override
       so it replaces the lifted entry, with `RL_FN_LIFTED`, which keeps
       it out of the host funnel. A bundled mod's hooks (`source`,
       `relift/mod.h`) are host C that lifted code calls inside the
-      variant, like an inline helper: they run on the guest's mode, on the
+      patched function, like an inline helper: they run on the guest's mode, on the
       guest thread, and must not block or call into the runtime beyond
       `relift/mod.h` (whose settings reads take a lock once per call site,
       then read a word; frame time and pad reads are lock-free). A hook's

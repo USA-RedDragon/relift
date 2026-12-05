@@ -188,6 +188,7 @@ fn to_json(report: &Report, summary: bool, instructions: bool) -> Value {
             "live": report.ram_ops.live,
             "conflict_roots": report.ram_ops.roots.iter().map(|l| [l.bank, l.addr]).collect::<Vec<_>>(),
             "unbounded": report.ram_ops.unbounded,
+            "unbound": report.ram_ops.unbound,
             "max_keys": MAX_KEYS,
             "ops": report.ram_ops.ops.iter().map(|o| json!({
                 "addr": o.addr, "key": o.key, "class": o.class.name(),

@@ -5,6 +5,7 @@
  * signal state and process exit, all through rl_svc as a guest's `svc #0`
  * reaches it.
  */
+#include "arm64.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
@@ -224,6 +225,25 @@ TEST(unknown_system_calls_fail_with_enosys_and_errors_are_negated_linux_values)
     CHECK_EQ(sys(c, NR_lseek, 1, 0, 7, 0, 0, 0) < 0, 1);
     CHECK_EQ(sys(c, NR_mmap, 0, 0, L_PROT_READ, L_MAP_PRIVATE | L_MAP_ANONYMOUS, (uint64_t)-1, 0), -L_EINVAL);
     CHECK_EQ(sys(c, NR_unlinkat, (uint64_t)(int64_t)L_AT_FDCWD, 0x401000, 0, 0, 0, 0), -L_ENOENT);
+}
+
+TEST(prctl_keeps_dumpable_and_no_new_privs_and_reads_the_bounding_set)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_DUMPABLE, 0, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_DUMPABLE, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_DUMPABLE, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_DUMPABLE, 2, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_DUMPABLE, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_CAPBSET_READ, 0, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_CAPBSET_READ, L_CAP_LAST_CAP, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_CAPBSET_READ, L_CAP_LAST_CAP + 1, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, 0x53564d41, 0, 0, 0, 0, 0), -L_EINVAL);
 }
 
 TEST(host_errno_values_map_to_linux_values)
@@ -765,6 +785,34 @@ TEST(a_unix_socketpair_carries_bytes_and_a_descriptor_and_poll_sees_it)
     CHECK(memcmp(cstr(m + 0x900), "data", 4) == 0);
 }
 
+#if defined(__linux__)
+TEST(a_netlink_route_socket_binds_and_answers_a_link_dump)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t m = 0x401000;
+    int64_t s = net(c, NR_socket, 16, 3 | 02000000, 0, 0, 0, 0);
+    CHECK(s >= 3);
+    uint8_t nl[12] = { 16, 0 };
+    rl_vm_kernel_write(&lx.vm, m, nl, sizeof nl);
+    CHECK_EQ(net(c, NR_bind, (uint64_t)s, m, 12, 0, 0, 0), 0);
+    uint32_t len = 64;
+    rl_vm_kernel_write(&lx.vm, m + 0x40, &len, 4);
+    CHECK_EQ(net(c, NR_getsockname, (uint64_t)s, m + 0x20, m + 0x40, 0, 0, 0), 0);
+    CHECK_EQ(rl_ld16(rl_mem_base(), m + 0x20), 16);
+    CHECK_EQ(rl_ld32(rl_mem_base(), m + 0x40), 12u);
+    const uint8_t rtm_getlink = 18, nlm_f_request = 0x01, nlm_f_dump_hi = 0x03;
+    uint8_t req[32] = { 32, 0, 0, 0, rtm_getlink, 0, nlm_f_request, nlm_f_dump_hi };
+    rl_vm_kernel_write(&lx.vm, m + 0x100, req, sizeof req);
+    CHECK_EQ(net(c, NR_sendto, (uint64_t)s, m + 0x100, 32, 0, 0, 0), 32);
+    int64_t n = net(c, NR_recvfrom, (uint64_t)s, m + 0x200, 0xc00, 0, 0, 0);
+    CHECK(n >= 16);
+    uint16_t type = rl_ld16(rl_mem_base(), m + 0x204);
+    CHECK(type == 16 || type == 3);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)s, 0, 0, 0, 0, 0), 0);
+}
+#endif
+
 TEST(tcp_over_loopback_connects_accepts_and_honors_options_timeouts_and_signals)
 {
     rl_ctx *c = boot();
@@ -1096,6 +1144,39 @@ TEST(a_signal_interrupts_a_blocking_pipe_read_and_a_sleep)
     CHECK_EQ(sys(c, NR_write, (uint64_t)fds[1], 0x401100, 1, 0, 0, 0), 1);
     CHECK_EQ(lx_wait(lx_host_fd(fds[0]), L_POLLIN, 1000000000ll), L_POLLIN);
 }
+
+#if defined(__linux__)
+TEST(inotify_reports_a_file_made_in_a_watched_directory)
+{
+    char cwd[1024], dir[1200], p[1400];
+    CHECK(getcwd(cwd, sizeof cwd) != NULL);
+    snprintf(dir, sizeof dir, "%s/lxino.XXXXXX", cwd);
+    CHECK(mkdtemp(dir) != NULL);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t at = 0x401000, buf = 0x401800;
+    CHECK_EQ(sys(c, NR_inotify_init1, 0x1234, 0, 0, 0, 0, 0), -L_EINVAL);
+    int64_t fd = sys(c, NR_inotify_init1, 04000, 0, 0, 0, 0, 0);
+    CHECK(fd >= 3);
+    put_str(at, dir);
+    int64_t wd = sys(c, NR_inotify_add_watch, (uint64_t)fd, at, 0x100, 0, 0, 0);
+    CHECK(wd >= 1);
+    CHECK_EQ(sys(c, NR_read, (uint64_t)fd, buf, 256, 0, 0, 0), -L_EAGAIN);
+    snprintf(p, sizeof p, "%s/made", dir);
+    write_text(p, "x");
+    int64_t n = sys(c, NR_read, (uint64_t)fd, buf, 256, 0, 0, 0);
+    CHECK(n >= 16 + 5);
+    CHECK_EQ((int64_t)rl_ld32(rl_mem_base(), buf), wd);
+    CHECK_EQ(rl_ld32(rl_mem_base(), buf + 4), 0x100u);
+    CHECK(strcmp(cstr(buf + 16), "made") == 0);
+    CHECK_EQ(sys(c, NR_inotify_rm_watch, (uint64_t)fd, (uint64_t)wd, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_inotify_rm_watch, (uint64_t)fd, (uint64_t)wd, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_inotify_add_watch, 77, at, 0x100, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)fd, 0, 0, 0, 0, 0), 0);
+    unlink(p);
+    rmdir(dir);
+}
+#endif
 
 #ifndef _WIN32
 TEST(a_guest_root_holds_the_programs_paths_and_the_kernel_views_stay_the_hosts)

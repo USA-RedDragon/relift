@@ -232,6 +232,25 @@ pub enum Limit {
     /// The bytes all table copies hold together: the tables of code
     /// past it are not copied.
     TableCopies,
+    /// The constants a RAM word may hold: past them the word is taken as
+    /// one whose value is not known, and further constants stored to it
+    /// are not followed.
+    WordValues,
+    /// The bytes all rewrites of copies hold together: stores into code
+    /// past it make no rewrite.
+    Rewrites,
+}
+
+impl Limit {
+    /// The lowercase name.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Limit::TableCopies => "table-copies",
+            Limit::WordValues => "word-values",
+            Limit::Rewrites => "rewrites",
+        }
+    }
 }
 
 /// The analysis of one image.

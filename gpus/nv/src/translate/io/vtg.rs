@@ -251,6 +251,10 @@ impl Ctx {
     }
 
     pub(super) fn i32_in(&mut self, b: u32) -> u32 {
+        if self.gs_compute && matches!(b, B_PRIMITIVE_ID | B_INVOCATION_ID) {
+            let (prim, inv) = self.gs_ids();
+            return if b == B_PRIMITIVE_ID { prim } else { inv };
+        }
         let i = self.m.t_i32();
         self.iface.builtins.insert(b);
         let var = self.builtin(b, INPUT, i);
@@ -364,10 +368,14 @@ impl Ctx {
         let inb = self.m.emit(op::U_LESS_THAN, b, &[idx, count]);
         let zero = self.m.c_u32(0);
         let at = self.m.emit(op::SELECT, u, &[inb, idx, zero]);
-        let p = self.pv_ptr(k, class, at, sub)?;
-        let f = self.f32t();
-        let v = self.m.emit(op::LOAD, f, &[p]);
-        let bits = self.as_bits(v);
+        let bits = if self.gs_compute && class == INPUT {
+            self.gs_read_input(off, at)
+        } else {
+            let p = self.pv_ptr(k, class, at, sub)?;
+            let f = self.f32t();
+            let v = self.m.emit(op::LOAD, f, &[p]);
+            self.as_bits(v)
+        };
         Ok(self.m.emit(op::SELECT, u, &[inb, bits, zero]))
     }
 
@@ -565,11 +573,15 @@ pub(super) fn ald(c: &mut Ctx, i: &Inst) -> Res<()> {
                 c.pv_read(a, OUTPUT, idx, n)?
             }
             (_, false, false) if a == 0x60 => {
-                if c.stage == Stage::Geometry {
-                    c.cap(CAP_GEOMETRY);
+                if c.gs_compute {
+                    c.i32_in(B_PRIMITIVE_ID)
+                } else {
+                    if c.stage == Stage::Geometry {
+                        c.cap(CAP_GEOMETRY);
+                    }
+                    let s = c.int_slot(B_PRIMITIVE_ID, INPUT);
+                    c.load_slot(&s)
                 }
-                let s = c.int_slot(B_PRIMITIVE_ID, INPUT);
-                c.load_slot(&s)
             }
             (_, false, false) => {
                 let n = c.in_count();
@@ -669,10 +681,22 @@ pub(super) fn out(c: &mut Ctx, i: &Inst) -> Res<()> {
     };
     let emit = i.has("EMIT") || i.has("EMIT_THEN_CUT");
     let cut = i.has("CUT") || i.has("EMIT_THEN_CUT");
+    if c.gs_compute && stream != 0 && c.sph().output_topology() != 1 {
+        return bad("a geometry program as a compute shader that emits strips to another stream");
+    }
     if emit {
         c.xfb_emit(stream);
     }
-    if stream == 0 {
+    if c.gs_compute {
+        if stream == 0 {
+            if emit {
+                c.gs_emit()?;
+            }
+            if cut {
+                c.gs_cut();
+            }
+        }
+    } else if stream == 0 {
         if emit {
             c.m.emit_void(OP_EMIT_VERTEX, &[]);
         }
@@ -816,6 +840,16 @@ pub(crate) fn modes(c: &mut Ctx, main: u32) -> Res<()> {
                 TessOutput::Lines => {}
                 TessOutput::TrianglesCw => m(c, &[4]),
                 TessOutput::TrianglesCcw => m(c, &[5]),
+            }
+        }
+        Stage::Geometry if c.gs_compute => {
+            let sph = c.sph();
+            c.iface.output_vertices = sph.max_output_vertices().max(1);
+            if !matches!(sph.output_topology(), 1 | 6 | 7) {
+                return bad(format!(
+                    "a geometry program as a compute shader with output topology {}",
+                    sph.output_topology()
+                ));
             }
         }
         Stage::Geometry => {

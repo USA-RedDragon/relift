@@ -68,6 +68,13 @@ typedef struct nvn_pipe_key {
      */
     uint32_t raster_samples, coverage_modulation, coverage_to_color;
     /**
+     * @brief Coverage truncation (the color samples take the first raster samples' coverage, not the merged one), and
+     * the coverage modulation table: its entry count (raster samples over color samples, 0 for the linear default)
+     * and the entries in sixteenths, as the driver stores them (nvnCommandBufferBindCoverageModulationTable).
+     */
+    uint32_t coverage_truncate, modulation_count;
+    uint8_t modulation_table[16];
+    /**
      * @brief The samples of a draw with alpha to coverage, plus NVN_A2C_DITHER with the dither, 0 without: the
      * host's own where it is the console's (nvn_a2c_native), the fragment program's (A2C_SPEC) elsewhere.
      */
@@ -134,6 +141,9 @@ VkPipeline nvn_pipe_compute(nvn_shader_id m, uint32_t n, const VkSpecializationM
 
 /** @brief The compute pipeline of mesh pass module id m in the mesh pass layout, with n specialization constants (sorted by id). NULL when the driver refuses. */
 VkPipeline nvn_pipe_mesh_compute(nvn_shader_id m, uint32_t n, const VkSpecializationMapEntry *map, const uint32_t *vals);
+
+/** @brief The compute pipeline of module id m, a geometry program translated as a compute shader, in the graphics layout, with n specialization constants (sorted by id). NULL when the driver refuses. */
+VkPipeline nvn_pipe_gs_compute(nvn_shader_id m, uint32_t n, const VkSpecializationMapEntry *map, const uint32_t *vals);
 
 /** @brief Sets the dynamic state of graphics pipelines that k's pipeline leaves to the command buffer. */
 void nvn_pipe_set_dynamic(VkCommandBuffer cb, const nvn_pipe_key *k);

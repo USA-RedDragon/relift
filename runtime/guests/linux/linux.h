@@ -1,14 +1,15 @@
 /**
  * @file linux.h
  * @brief The Linux guest: what the generated program.c hands the runtime
- * and the entry point it calls. A program is an aarch64 Linux executable, with
+ * and the entry point it calls. A program is a Linux executable (aarch64, or i386 in the i386 build), with
  * its program interpreter and libraries when it is dynamically linked; the
  * runtime is the kernel it runs on.
  */
 #ifndef RL_LINUX_H
 #define RL_LINUX_H
 
-#include <relift/arm64/abi.h>
+#include <relift/abi_core.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 /** @brief What the pages of a segment are for, as the ELF program header says. */
@@ -46,7 +47,9 @@ enum rl_linux_role {
     /** @brief A library the interpreter maps from the file system. */
     RL_LINUX_LIBRARY = 2,
     /** @brief A file the program reads that is not code (a plugin directory's configuration): it opens by path and has no segments. */
-    RL_LINUX_DATA = 3
+    RL_LINUX_DATA = 3,
+    /** @brief The vDSO (i386): mapped at start like the executable, lifted with the program. */
+    RL_LINUX_VDSO = 4
 };
 
 /**
@@ -84,7 +87,19 @@ typedef struct rl_linux_module {
     uint32_t phent;
     /** @brief Number of program headers. */
     uint32_t phnum;
+    /** @brief The file's GNU property note asks for BTI: the kernel makes its executable pages guarded (arm64). */
+    bool bti;
 } rl_linux_module;
+
+/** @brief A symbol of a library the guest loads: its guest address. */
+typedef struct rl_linux_sym {
+    /** @brief The library's soname. */
+    const char *soname;
+    /** @brief The symbol. */
+    const char *name;
+    /** @brief Its guest address. */
+    uint64_t addr;
+} rl_linux_sym;
 
 /** @brief A program as the build describes it. */
 typedef struct rl_linux_program {
@@ -123,6 +138,24 @@ typedef struct rl_linux_program {
      * opens below it, except /proc, /dev, /sys, /tmp and /run.
      */
     const char *root;
+    /** @brief i386 only: the guest address of the vDSO page (vdso_i386.h), page aligned and inside the range the units cover; 0 for a program without one. */
+    uint64_t vdso_base;
+    /** @brief i386 only: the kernel's READ_IMPLIES_EXEC personality, set for an executable that asks for an executable stack: mmap and mprotect asking read access then also grant execute access. */
+    bool read_implies_exec;
+    /** @brief The guest address of the thunk slot window (16 bytes a slot, page aligned, inside the range the units cover), or 0 for none. */
+    uint64_t thunk_base;
+    /** @brief Number of slots in the window. */
+    uint32_t thunk_slots;
+    /** @brief Symbols of the guest's own copies of split libraries (a wrapped library that keeps some names lifted): what tg_guest_symbol answers, and where exported variables of a wrapped library live. */
+    const rl_linux_sym *syms;
+    /** @brief Number of entries in syms. */
+    uint32_t sym_count;
+    /** @brief The thunk stub files the guest's loader preloads, a space separated LD_PRELOAD value, or NULL. */
+    const char *preload;
+    /** @brief The wrapped host libraries (thunkgen's tg_lib tables), or NULL. */
+    const void *const *thunk_libs;
+    /** @brief Number of entries in thunk_libs. */
+    uint32_t thunk_lib_count;
 } rl_linux_program;
 
 /**

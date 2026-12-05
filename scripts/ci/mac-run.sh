@@ -12,8 +12,9 @@
 # are pruned, and while the cache holds more than CI_MAC_CACHE_GB gigabytes in
 # all (default 8), the least recently used dirs that no job of this run has
 # prepared are removed. This dir is wiped if it alone is over that. The job
-# then refuses to start when the home disk has under CI_MAC_MIN_FREE_GB
-# (default 20) GB free.
+# then refuses to start when the home disk has under CI_MAC_JOB_MIN_FREE_GB
+# (default 10) GB free: a run's own caches grow while it runs, so the run as
+# a whole is held to CI_MAC_MIN_FREE_GB (all.sh) and each job to this floor.
 set -euo pipefail
 
 job=${1:?usage: mac-run.sh JOB KIND COMMAND...}
@@ -75,8 +76,8 @@ rmdir "$lock"
 trap - EXIT
 
 free_gb=$(df -Pk "$HOME" | awk 'NR==2 {print int($4 / 1048576)}')
-if [ "$free_gb" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
-  echo "$job: only $free_gb GB free on this Mac, under CI_MAC_MIN_FREE_GB=${CI_MAC_MIN_FREE_GB:-20}: not starting" >&2
+if [ "$free_gb" -lt "${CI_MAC_JOB_MIN_FREE_GB:-10}" ]; then
+  echo "$job: only $free_gb GB free on this Mac, under CI_MAC_JOB_MIN_FREE_GB=${CI_MAC_JOB_MIN_FREE_GB:-10}: not starting" >&2
   exit 1
 fi
 
@@ -84,5 +85,8 @@ work="$CI_MAC_WORK/$job"
 rm -rf "$work"
 mkdir -p "$work"
 
-export CI_WORK=$work CARGO_TARGET_DIR=$cache/target CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0
+# Line tables only in dev builds: file and line in a panic, and a debug cache about half the
+# size of full debug info (the Mac has little disk to spare).
+export CI_WORK=$work CARGO_TARGET_DIR=$cache/target CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0 \
+  CARGO_PROFILE_DEV_DEBUG=${CARGO_PROFILE_DEV_DEBUG:-line-tables-only} CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-line-tables-only}
 exec "$@"

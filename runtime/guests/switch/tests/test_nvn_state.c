@@ -1054,3 +1054,25 @@ TEST(nvn_the_pool_table_update_holds_its_snapshot_until_written)
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, between_maker.pool, 0, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, heap + 0x100, 0, 0, 0), RET);
 }
+
+/* The sample location grid replays when the 16 stored slots already repeat as the driver writes them without it. */
+TEST(nvn_sample_location_grid_is_plain_when_the_slots_repeat)
+{
+    uint8_t loc[16];
+    for (unsigned i = 0; i < 16; i++)
+        loc[i] = (uint8_t)(i % 4 * 0x11 + 0x22);
+    CHECK(nvn_ms_grid_is_plain(loc, 4));
+    CHECK(nvn_ms_grid_is_plain(loc, 16));
+    CHECK(!nvn_ms_grid_is_plain(loc, 2));
+    CHECK(nvn_ms_grid_is_plain(loc, 8));
+    CHECK(!nvn_ms_grid_is_plain(loc, 1));
+    loc[13] = 0x88;
+    CHECK(!nvn_ms_grid_is_plain(loc, 4));
+    CHECK(!nvn_ms_grid_is_plain(loc, 8));
+    CHECK(nvn_ms_grid_is_plain(loc, 16));
+    for (unsigned i = 0; i < 16; i++)
+        loc[i] = 0x88;
+    CHECK(nvn_ms_grid_is_plain(loc, 1));
+    CHECK(nvn_ms_grid_is_plain(loc, 2));
+    CHECK(nvn_ms_grid_is_plain(loc, 6));
+}

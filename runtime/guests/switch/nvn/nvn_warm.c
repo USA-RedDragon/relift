@@ -27,7 +27,8 @@
  *   neither counted on the compile screen nor waited for by the first submit.
  *   A combat or scene the record has not seen then finds its programs made.
  *
- * RELIFT_PIPELINE_WARM is "registered" (the default: all of the above),
+ * RELIFT_PIPELINE_WARM is "registered" (the default: all of the above), "recorded" (as "registered" without the
+ * background pass over the rest of the table, so a measured window sees no compile of its own making),
  * "all" (the table counted and waited for like the record), "all-background"
  * (as "all", and the first submit does not wait at all) or "off".
  *
@@ -462,7 +463,10 @@ uint32_t nvn_gate_high_water(void) { return G.high; }
 /**
  * @brief Makes what the driver compiles of the program with key and stage
  * (negative: the stage its translation names; wg: a compute program's
- * workgroup size, all zero when the game has not said).
+ * workgroup size, all zero when the game has not said). A graphics program
+ * takes the stage its translation names, whatever the record says: launches
+ * before nvn_program_stage recorded task and mesh programs as vertex
+ * programs, whose pre-raster libraries the driver refused (VkResult -13).
  */
 static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
 {
@@ -473,7 +477,7 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
         ready = true;
     }
     char why[200];
-    nvn_module *m = nvn_module_get(key, stage, why, sizeof why);
+    nvn_module *m = nvn_module_get(key, stage == (int)NVN_STAGE_COMPUTE ? stage : -1, why, sizeof why);
     if (!m) {
         rl_log(RL_LOG_ERROR, "nvn", "warm-up: %s", why);
         fail_why(why);
@@ -546,7 +550,8 @@ nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t n
     bool all = mode && (!strcmp(mode, "all") || !strcmp(mode, "all-background"));
     p.table_counted = all || !nrecorded;
     p.total = nrecorded + (p.table_counted ? nshader : 0);
-    p.extra = p.table_counted ? 0 : nshader;
+    bool recorded_only = mode && !strcmp(mode, "recorded") && nrecorded;
+    p.extra = p.table_counted || recorded_only ? 0 : nshader;
     p.hold = !(mode && !strcmp(mode, "all-background"));
     return p;
 }
@@ -868,11 +873,21 @@ void nvn_warm_launch(void)
     pthread_once(&once, launch);
 }
 
+int nvn_program_stage(const uint8_t *mem, uint64_t code, uint64_t control)
+{
+    if (control && nvn_generation() != 1) {
+        uint8_t s = mem[control + NVN_GLSLC_STAGE_BYTE];
+        if (s == NVN_STAGE_TASK || s == NVN_STAGE_MESH)
+            return s;
+    }
+    return nvn_shader_stage(mem, code);
+}
+
 void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control)
 {
     job j;
     memset(&j, 0, sizeof j);
-    int stage = nvn_shader_stage(mem, code);
+    int stage = nvn_program_stage(mem, code, control);
     if (stage < 0 || stage > (int)NVN_STAGE_COMPUTE || (stage == (int)NVN_STAGE_COMPUTE && !control))
         return;
     if (!nvn_shader_key(mem, code, j.key, &(uint64_t){ 0 }))

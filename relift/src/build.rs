@@ -17,8 +17,8 @@ use relift_switch_formats::nso::Nso;
 
 use crate::hints::Hint;
 use crate::import::{BoxError, cache_root};
+use crate::mods::alts::ModulePlan;
 use crate::mods::stage::{Analyzed, Found, Input, Stage};
-use crate::mods::variants::ModulePlan;
 use crate::settings::Settings;
 use crate::switch::build::SWITCH_LAYERS;
 use crate::ui::Ui;
@@ -26,19 +26,6 @@ use crate::ui::Ui;
 /// The runtime sources this binary was built beside, used when the
 /// `runtime-dir` setting is empty.
 pub(crate) const RUNTIME_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime");
-
-/// The order the Switch loader maps exefs slots in.
-fn slot_rank(slot: &str) -> u32 {
-    match slot {
-        "rtld" => 0,
-        "main" => 1,
-        "sdk" => 20,
-        s => s
-            .strip_prefix("subsdk")
-            .and_then(|n| n.parse::<u32>().ok())
-            .map_or(30, |n| 2 + n),
-    }
-}
 
 fn read_toml(path: &Path) -> Result<toml::Table, BoxError> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -82,7 +69,7 @@ pub(crate) fn load_slots(
             nso,
         });
     }
-    mods.sort_by_key(|m| slot_rank(&m.slot));
+    mods.sort_by_key(|m| program::load_rank(&m.slot));
     Ok((mods, read_npdm(import)))
 }
 
@@ -362,15 +349,31 @@ fn emit_modules(
         }
         analyses.push((module, layout, visits));
     }
+    let mut plans: Vec<Option<(ModulePlan, Vec<String>)>> = Vec::with_capacity(placed.len());
+    for (j, (p, (module, layout, _))) in placed.iter().zip(&analyses).enumerate() {
+        plans.push(if stage.needs_plan(j) {
+            let known_overrides: BTreeMap<u64, String> = layout
+                .functions
+                .keys()
+                .filter_map(|&a| {
+                    Some((a, program::known(module.bytes_at(a)?)?.host_fn.to_string()))
+                })
+                .collect();
+            Some(stage.plan(&cpu, j, module, &p.nso.build_id, layout, &known_overrides)?)
+        } else {
+            None
+        });
+    }
     let names: Vec<BTreeMap<u64, relift_emit::Override>> = placed
         .iter()
         .zip(&analyses)
-        .enumerate()
-        .map(|(j, (p, (module, layout, _)))| {
-            if stage.needs_plan(j) {
-                return BTreeMap::new();
-            }
-            callable(p, module, layout)
+        .zip(&plans)
+        .map(|((p, (module, layout, _)), plan)| {
+            let swapped: BTreeSet<u64> = plan
+                .iter()
+                .flat_map(|(pl, _)| pl.swaps.iter().map(|s| s.entry))
+                .collect();
+            cross_module_names(callable(p, module, layout), &swapped)
         })
         .collect();
     for (i, ((p, &row), (module, layout, visits))) in
@@ -419,16 +422,7 @@ fn emit_modules(
             span: o.span(),
             pads: o.pads.clone(),
         };
-        let known_overrides: BTreeMap<u64, String> = layout
-            .functions
-            .keys()
-            .filter_map(|&a| Some((a, program::known(module.bytes_at(a)?)?.host_fn.to_string())))
-            .collect();
-        let (plan, notes) = if stage.needs_plan(i) {
-            stage.plan(&cpu, i, &module, &p.nso.build_id, &layout, &known_overrides)?
-        } else {
-            (ModulePlan::default(), Vec::new())
-        };
+        let (plan, notes) = plans[i].take().unwrap_or_default();
         for n in notes {
             ui.note(&Line::new().text(n));
         }
@@ -461,7 +455,7 @@ fn emit_modules(
             let mut names: BTreeMap<u64, String> =
                 heads.iter().map(|h| (h.entry, h.name.clone())).collect();
             for &e in &swapped {
-                let sw = crate::mods::variants::switch_name(i, e);
+                let sw = crate::mods::alts::switch_name(i, e);
                 names.insert(e, sw.clone());
                 overrides.retain(|o| o.entry != e);
                 overrides.push(relift_emit::Override {
@@ -473,8 +467,8 @@ fn emit_modules(
                     lifted_code: true,
                 });
             }
-            stage.emit_variants(
-                &crate::mods::variants::Variants {
+            let notes = stage.emit_patched(
+                &crate::mods::alts::Variants {
                     fe: &cpu,
                     index: i,
                     module: &module,
@@ -486,6 +480,9 @@ fn emit_modules(
                 },
                 &cdir.join("mods").join(i.to_string()),
             )?;
+            for n in notes {
+                ui.note(&Line::new().text(n));
+            }
         }
         let flags = fpsr.begin_module(i, &module, &layout, visits, &cpu, &overrides);
         if fpsr.has_linkage() {
@@ -683,6 +680,19 @@ fn emit_modules(
     drop(fpcr);
     done.fpsr = fpsr.finish()?;
     Ok(done)
+}
+
+/// The functions of a module another module's calls may name directly
+/// (`callable`): all but those a bundled mod swaps, whose lifted name is
+/// not the function a call reaches (the swap's switch picks the variant at
+/// start), so calls to them stay computed. A mod then changes the C of the
+/// shards that call a swapped function and of no other.
+fn cross_module_names(
+    mut names: BTreeMap<u64, relift_emit::Override>,
+    swapped: &BTreeSet<u64>,
+) -> BTreeMap<u64, relift_emit::Override> {
+    names.retain(|e, _| !swapped.contains(e));
+    names
 }
 
 /// The functions of module `p` (outlined as `layout`) by entry, as its own
@@ -1700,7 +1710,11 @@ fn lift_and_emit(
     relift_cache::write_if_changed(
         &settings_c,
         (crate::game_settings::generate_c(&game_settings)
-            + &crate::game_settings::defaults_c(&defaults))
+            + &crate::game_settings::defaults_c(&defaults)
+            + &crate::game_settings::places_c(&crate::game_settings::read_places(
+                Path::new("relift.toml"),
+                &doc.settings.runtime,
+            )?))
             .as_bytes(),
     )?;
     prog.push(settings_c);
@@ -3073,5 +3087,46 @@ mod fp_mxcsr_tests {
         for os in ["linux", "macos", "android", "ios"] {
             assert_eq!(fp_mxcsr_os_refusal(os), None, "{os}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lifted(entry: u64) -> relift_emit::Override {
+        relift_emit::Override {
+            entry,
+            host_fn: format!("F_{entry:x}"),
+            may_unwind: true,
+            resume_point: false,
+            declare: true,
+            lifted_code: true,
+        }
+    }
+
+    /// A bundled mod that swaps one function of a module takes only that
+    /// function out of the names other modules call directly: the rest stay,
+    /// so the shards that call them emit the same C as without the mod and
+    /// are reused, where before every module lost all of its names whenever
+    /// any bundled mod was declared (2,017 of 5,805 shards of a Switch 2 game
+    /// emitted again for one hook in main).
+    #[test]
+    fn a_swapped_function_is_the_only_name_other_modules_lose() {
+        let all: BTreeMap<u64, relift_emit::Override> = [0x1000, 0x2000, 0x3000]
+            .into_iter()
+            .map(|e| (e, lifted(e)))
+            .collect();
+        let none = cross_module_names(all.clone(), &BTreeSet::new());
+        assert_eq!(
+            none.keys().copied().collect::<Vec<_>>(),
+            vec![0x1000, 0x2000, 0x3000]
+        );
+        let one = cross_module_names(all, &BTreeSet::from([0x2000]));
+        assert_eq!(
+            one.keys().copied().collect::<Vec<_>>(),
+            vec![0x1000, 0x3000]
+        );
+        assert_eq!(one[&0x1000].host_fn, "F_1000");
     }
 }

@@ -68,6 +68,13 @@ RL_RUNTIME_API void relift_input_claim(const char *key);
 /** @brief Ends relift_input_claim: the inputs drive their controls again. */
 RL_RUNTIME_API void relift_input_unclaim(const char *key);
 /**
+ * @brief How far keys tilt the stick axes they drive, as a share of the whole way (a walk key: the movement keys
+ * then tilt the stick part of the way); controllers, the mouse and the other controls are not changed. 1 is the
+ * whole way. Holds until the next call, or until 30 presented frames pass with no other call: a hook that stops
+ * running lets go by itself.
+ */
+RL_RUNTIME_API void relift_input_key_tilt(float share);
+/**
  * @brief The mouse's motion since the last call, for a program that turns a
  * camera itself: x right and y up, scaled by `input.mouse.sensitivity` and
  * the inversion settings (a count at sensitivity 1 is 1.0). Returns false

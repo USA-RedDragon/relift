@@ -121,6 +121,7 @@ static void audren_destroy(void *p)
     free(ar->mixes);
     free(ar->sinks);
     free(ar->tmp);
+    rl_delay_free(&ar->tv_delay);
     pthread_mutex_destroy(&ar->lock);
     free(ar);
 }

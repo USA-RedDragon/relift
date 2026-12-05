@@ -1,0 +1,8 @@
+hello from a lifted Windows program
+argc 4
+argv[1] one
+argv[2] two words
+argv[3] 3
+RELIFT_CORPUS yes
+42-x-beef 9
+exit 3

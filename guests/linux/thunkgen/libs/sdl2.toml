@@ -1,0 +1,93 @@
+# SDL2's core surface. The host's SDL2 (or sdl2-compat over SDL3) does the
+# windowing, input, audio and GL context work. SDL allocates through guest
+# memory (sdl2_init in runtime/guests/linux/thunks/sdl2_hand.c), so pixels,
+# strings and buffers SDL returns are guest addressable as they are.
+
+[library]
+name = "sdl2"
+soname = "libSDL2-2.0.so.0"
+headers = ["SDL2/SDL.h"]
+own = ["SDL2/"]
+package = "sdl2-compat 2.32.74"
+# The headers of the sdl2-compat release (scripts/ci/thunkgen-headers.sh
+# unpacks them), so every machine generates from the same bytes.
+archive = { url = "https://github.com/libsdl-org/sdl2-compat/archive/refs/tags/release-2.32.74.tar.gz", sha256 = "155b80cd7ef64e5b10af08eed60b6eab146ea785367ff67e0d8cc8acd511a889", include = "sdl2-compat-release-2.32.74/include" }
+tree_sha256 = "48651842f3902a82bcb0cf95881dbb2a7c7e0ccdd1b24b70c2b4a42ebf80a441"
+defines = ["SDL_DISABLE_IMMINTRIN_H", "SDL_DISABLE_MMINTRIN_H", "SDL_DISABLE_XMMINTRIN_H", "SDL_DISABLE_EMMINTRIN_H", "SDL_DISABLE_PMMINTRIN_H"]
+init = "tg_sdl2_init"
+# Pure code from the guest's own SDL2, lifted: the math functions (x87
+# precision, as for libm) and the formatters that write only to the
+# caller's buffer.
+lifted = [
+    "SDL_acos", "SDL_acosf", "SDL_asin", "SDL_asinf", "SDL_atan", "SDL_atan2", "SDL_atan2f", "SDL_atanf",
+    "SDL_atof", "SDL_ceil", "SDL_ceilf", "SDL_copysign", "SDL_copysignf", "SDL_cos", "SDL_cosf",
+    "SDL_exp", "SDL_expf", "SDL_fabs", "SDL_fabsf", "SDL_floor", "SDL_floorf", "SDL_fmod", "SDL_fmodf",
+    "SDL_log", "SDL_log10", "SDL_log10f", "SDL_logf", "SDL_pow", "SDL_powf", "SDL_round", "SDL_roundf",
+    "SDL_scalbn", "SDL_scalbnf", "SDL_sin", "SDL_sinf", "SDL_sqrt", "SDL_sqrtf", "SDL_tan", "SDL_tanf",
+    "SDL_trunc", "SDL_truncf",
+    "SDL_strtod", "SDL_snprintf", "SDL_vsnprintf", "SDL_sscanf", "SDL_vsscanf",
+]
+
+[types]
+mirror = ["SDL_Surface", "SDL_PixelFormat", "SDL_Palette", "SDL_Finger", "SDL_AssertData", "SDL_hid_device_info"]
+# The guest reads and writes through SDL_RWread and friends, never through
+# the function pointers inside.
+opaque = ["SDL_RWops"]
+
+[types.tagged.SDL_Event]
+field = "type"
+cases = { "0x201" = "syswm", "0x305" = "editExt", "0x659" = "csensor", "0x700-0x702" = "tfinger", "0x800-0x801" = "dgesture", "0x802" = "mgesture", "0x1000-0x1003" = "drop", "0x1200" = "sensor", "0x8000-0xffff" = "user" }
+
+[fn.SDL_FreeSurface]
+ends = "surface"
+[fn.SDL_PollEvent]
+out = ["event"]
+[fn.SDL_WaitEvent]
+out = ["event"]
+[fn.SDL_WaitEventTimeout]
+out = ["event"]
+[fn.SDL_PeepEvents]
+len = { events = "numevents" }
+
+# Floating results through a thunk: exact only for stored values, which i386
+# code loads from memory with no excess precision. The math functions are
+# computed: i386 code leaves them in st(0) with x87 precision, so the guest's
+# own SDL2 provides them, lifted, as libm is.
+[fn.SDL_GameControllerGetSensorDataRate]
+float_exact = "returns the rate the controller reported, a stored float"
+[fn.SDL_GetWindowBrightness]
+float_exact = "returns the brightness last set, a stored float"
+[fn.SDL_hid_free_enumeration]
+ends = "devs"
+
+# Hand thunks (runtime/guests/linux/thunks/sdl2_hand.c).
+[fn.SDL_SetError]
+hand = true
+[fn.SDL_Log]
+hand = true
+[fn.SDL_LogVerbose]
+hand = true
+[fn.SDL_LogDebug]
+hand = true
+[fn.SDL_LogInfo]
+hand = true
+[fn.SDL_LogWarn]
+hand = true
+[fn.SDL_LogError]
+hand = true
+[fn.SDL_LogCritical]
+hand = true
+[fn.SDL_LogMessage]
+hand = true
+[fn.SDL_LogMessageV]
+hand = true
+[fn.SDL_asprintf]
+hand = true
+[fn.SDL_vasprintf]
+hand = true
+[fn.SDL_GetPreferredLocales]
+hand = true
+[fn.SDL_RWFromFP]
+hand = true
+[fn.SDL_GL_GetProcAddress]
+hand = true

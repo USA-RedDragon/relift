@@ -1,0 +1,42 @@
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c b/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c
+index ae73426..47c897d 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c
+@@ -4746,9 +4746,35 @@ visit_load_global(struct lp_build_nir_soa_context *bld,
+    if (!lp_value_is_divergent(addr)) {
+       addr = global_addr_to_ptr(gallivm, addr, instr->def.bit_size);
+ 
++      /* A uniform address may sit under a uniform condition that the
++       * execution mask carries (no real branch), such as a check that the
++       * address is not null: load only when some invocation is active.
++       */
++      LLVMValueRef exec = mask_vec_with_helpers(bld);
++      if (!exec) {
++         for (unsigned c = 0; c < instr->def.num_components; c++) {
++            result[c] = lp_build_pointer_get2(builder, res_bld->elem_type,
++                                              addr, lp_build_const_int32(gallivm, c));
++         }
++         return;
++      }
++
++      LLVMValueRef tmp[NIR_MAX_VEC_COMPONENTS];
++      for (unsigned c = 0; c < instr->def.num_components; c++) {
++         tmp[c] = lp_build_alloca(gallivm, res_bld->elem_type, "");
++      }
++      LLVMValueRef any = lp_build_any_true_range(&bld->uint_bld, bld->uint_bld.type.length, exec);
++      struct lp_build_if_state ifthen;
++      lp_build_if(&ifthen, gallivm, any);
++      for (unsigned c = 0; c < instr->def.num_components; c++) {
++         LLVMBuildStore(builder,
++                        lp_build_pointer_get2(builder, res_bld->elem_type,
++                                              addr, lp_build_const_int32(gallivm, c)),
++                        tmp[c]);
++      }
++      lp_build_endif(&ifthen);
+       for (unsigned c = 0; c < instr->def.num_components; c++) {
+-         result[c] = lp_build_pointer_get2(builder, res_bld->elem_type,
+-                                           addr, lp_build_const_int32(gallivm, c));
++         result[c] = LLVMBuildLoad2(builder, res_bld->elem_type, tmp[c], "");
+       }
+       return;
+    }

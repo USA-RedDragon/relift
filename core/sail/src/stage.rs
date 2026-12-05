@@ -17,9 +17,9 @@ pub trait Form {
     fn name(&self) -> String;
     /// The word bits fixed for every word of the encoding, plus any bits the
     /// CPU layer fixes while generating.
-    fn mask(&self) -> u32;
+    fn mask(&self) -> u64;
     /// Their values.
-    fn value(&self) -> u32;
+    fn value(&self) -> u64;
     /// The width of the instruction word in bits (32 or 16).
     fn word_bits(&self) -> u32 {
         32
@@ -28,7 +28,7 @@ pub trait Form {
     fn group(&self) -> Option<&'static str>;
     /// Whether some word with the `known` bits `value` decodes to this
     /// encoding.
-    fn reachable(&self, known: u32, value: u32) -> bool;
+    fn reachable(&self, known: u64, value: u64) -> bool;
     /// Checks the decode clause chosen for the words (by its raw text);
     /// a CPU that restricts decoding to a profile refuses clauses outside it.
     /// A refused clause fails the template when it takes every word of the
@@ -39,7 +39,7 @@ pub trait Form {
     /// Whether the clause with fixed bits `mask` and `value` can take the
     /// encoding's words at all; a CPU whose clause guards exclude some
     /// words (the A32 condition field 1111 from ARMv5) skips the rest.
-    fn takes_clause(&self, _mask: u32, _value: u32) -> bool {
+    fn takes_clause(&self, _mask: u64, _value: u64) -> bool {
         true
     }
 }
@@ -67,8 +67,13 @@ const PURE_CALLS: &[&str] = &[
 pub trait Stage: Cpu {
     /// The most bits a template may split on.
     const MAX_SPLIT: u32 = 8;
+    /// The Rust type of the template word the generated functions take.
+    const WORD_TYPE: &'static str = "u32";
     /// State reads of the CPU's `St` without effects.
     const PURE_READS: &'static [&'static str] = &[];
+    /// Whether split arms with the same code become one arm with every
+    /// pattern; the code each word runs is the same either way.
+    const MERGE_ARMS: bool = false;
     /// Checks a finished run; a CPU layer refuses a run that left work undone.
     fn finish_run(_g: &Gen<'_, Self>) -> Result<(), String> {
         Ok(())
@@ -83,9 +88,9 @@ pub struct DecodeClause {
     /// The clause index within it.
     pub index: usize,
     /// The fixed bits.
-    pub mask: u32,
+    pub mask: u64,
     /// Their values.
-    pub value: u32,
+    pub value: u64,
 }
 
 /// The bit patterns of every clause of `group`, in order, for words of
@@ -106,7 +111,11 @@ pub fn clauses(m: &Model, group: &str, bits: u32) -> Vec<DecodeClause> {
             pat_bits(p, bits)
         };
         if let Some((mask, value)) = clause_bits(raw, bits).or_else(from_ast) {
-            out.push(DecodeClause { index, mask, value });
+            out.push(DecodeClause {
+                index,
+                mask: u64::from(mask),
+                value: u64::from(value),
+            });
         }
     }
     out
@@ -219,9 +228,9 @@ fn clause_for(
     enc: &dyn Form,
     cls: &[DecodeClause],
     from: usize,
-    known: u32,
-    value: u32,
-) -> Result<Option<usize>, u32> {
+    known: u64,
+    value: u64,
+) -> Result<Option<usize>, u64> {
     for (i, c) in cls.iter().enumerate().skip(from) {
         if !enc.takes_clause(c.mask, c.value) {
             continue;
@@ -255,7 +264,7 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
         None => return Err("no decode function".into()),
     };
     let raws = &m.funcs[group];
-    let mut split = 0u32;
+    let mut split = 0u64;
     'outer: loop {
         if split.count_ones() > C::MAX_SPLIT {
             return Err(format!(
@@ -269,7 +278,7 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
         let mut good = 0u32;
         let mut cut = std::collections::BTreeSet::new();
         for i in 0..combos {
-            let val = deposit(i, split);
+            let val = deposit(u64::from(i), split);
             let (known, value) = (enc.mask() | split, enc.value() | val);
             if split != 0 && !enc.reachable(known, value) {
                 arms.push((
@@ -363,7 +372,8 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
         );
         let _ = writeln!(
             code,
-            "pub(super) fn {name}(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {{"
+            "pub(super) fn {name}(word: {}, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {{",
+            C::WORD_TYPE
         );
         let _ = writeln!(code, "const ENC: Encoding = Encoding::{name};");
         let _ = writeln!(code, "let w = u128::from(word);");
@@ -375,8 +385,19 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
             let _ = writeln!(code, "Ok(())");
         } else {
             let _ = writeln!(code, "match word & {split:#010x} {{");
+            let mut groups: Vec<(Vec<u64>, &Vec<String>)> = Vec::new();
             for (val, lines) in &arms {
-                let _ = writeln!(code, "{val:#010x} => {{");
+                match groups
+                    .iter_mut()
+                    .find(|(_, l)| C::MERGE_ARMS && *l == lines)
+                {
+                    Some((vals, _)) => vals.push(*val),
+                    None => groups.push((vec![*val], lines)),
+                }
+            }
+            for (vals, lines) in groups {
+                let pats: Vec<String> = vals.iter().map(|v| format!("{v:#010x}")).collect();
+                let _ = writeln!(code, "{} => {{", pats.join(" | "));
                 for l in lines {
                     let _ = writeln!(code, "{l}");
                 }
@@ -511,10 +532,10 @@ fn dead_lines<C: Stage>(lines: Vec<String>) -> Vec<String> {
 }
 
 /// Spreads the low bits of `x` over the set bits of `m`.
-pub fn deposit(x: u32, m: u32) -> u32 {
+pub fn deposit(x: u64, m: u64) -> u64 {
     let mut out = 0;
     let mut k = 0;
-    for b in 0..32 {
+    for b in 0..64 {
         if m >> b & 1 == 1 {
             if x >> k & 1 == 1 {
                 out |= 1 << b;

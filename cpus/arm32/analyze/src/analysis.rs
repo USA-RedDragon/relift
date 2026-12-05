@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::config::Config;
@@ -23,6 +24,17 @@ const MAX_RUNS_PER_FUNCTION: usize = 1024;
 /// code a writer copies to RAM ([`CopyKind::Table`]) past it are dropped
 /// and the report says so ([`Limit::TableCopies`]).
 const MAX_TABLE_BYTES: u32 = 1 << 20;
+/// The most constants one RAM word is followed with ([`Limit::WordValues`]):
+/// a word stored a value computed from its own (a counter, a cursor) holds
+/// a new constant after every run of its writer, and each one runs its
+/// readers again.
+const MAX_WORD_VALUES: usize = 64;
+/// The most bytes all rewrites of a run hold together: stores into code
+/// in RAM past it make no rewrite ([`CopyKind::Rewrite`]) and the report
+/// says so ([`Limit::Rewrites`]).
+const MAX_REWRITE_BYTES: u32 = 1 << 22;
+/// How many calls down [`Driver::next_queued`] follows queued callees.
+const MAX_CALLEE_HOPS: usize = 64;
 
 /// Finds the functions of the code on `platform` reachable from the
 /// roots of `config`, and from its seeds: entries when they open a stack
@@ -43,6 +55,15 @@ pub fn discover(platform: &dyn Platform, config: &Config) -> Report {
         }
     }
     run(image, &roots, &config.hints)
+}
+
+/// Whether the instruction at `l` only goes on to the next one.
+fn falls_through(env: &Env<'_>, l: Loc) -> bool {
+    let Some(w) = env.image.fetch(l) else {
+        return false;
+    };
+    env.lift_uncached(l, w)
+        .is_ok_and(|lifted| func::falls_through(&lifted.1, l))
 }
 
 /// A code address candidate: the address, the state, the RAM copy that
@@ -131,10 +152,40 @@ fn run(mut image: Image<'_>, roots: &[Loc], hints: &[Loc]) -> Report {
     d.report()
 }
 
+/// Facts that changed: the summaries of these functions, the constants
+/// stored at these RAM words, these image bytes becoming variables, and
+/// new copies (destination and length).
+#[derive(Default)]
+struct Changes {
+    summaries: HashSet<Loc>,
+    words: HashSet<u32>,
+    bytes: HashSet<u32>,
+    copies: Vec<(u32, u32)>,
+}
+
+impl Changes {
+    /// Whether a run that used `d` may find more now.
+    fn touch(&self, d: &func::Deps) -> bool {
+        d.callees.iter().any(|l| self.summaries.contains(l))
+            || d.reads.iter().any(|a| self.words.contains(a))
+            || d.data
+                .iter()
+                .any(|&(a, n)| (0..u32::from(n)).any(|i| self.bytes.contains(&a.wrapping_add(i))))
+            || !self.copies.is_empty()
+                && (d.ram_no_copy
+                    || d.ram.iter().any(|&a| {
+                        self.copies
+                            .iter()
+                            .any(|&(dst, len)| a.wrapping_sub(dst) < len)
+                    }))
+    }
+}
+
 struct Driver<'a> {
     image: Image<'a>,
     roots: BTreeMap<Loc, Origin>,
     origins: HashMap<Loc, Origin>,
+    arm_copies: RefCell<HashMap<u16, bool>>,
     entries: HashSet<Loc>,
     runs: HashMap<Loc, FnRun>,
     run_count: HashMap<Loc, usize>,
@@ -146,12 +197,6 @@ struct Driver<'a> {
     moves: HashMap<u32, BTreeSet<u32>>,
     specials: RefCell<func::Specials>,
     boots: RefCell<func::Boots>,
-    /// The bytes of all table copies so far ([`MAX_TABLE_BYTES`]).
-    table_bytes: u32,
-    /// The bounds the run reached.
-    limits: BTreeSet<Limit>,
-    /// Counts the changes of summaries, copies and RAM constants.
-    version: u64,
     callers: HashMap<Loc, BTreeSet<Loc>>,
     /// The mode, masks, SPSRs and banked registers at each call site of a
     /// function, by function and site.
@@ -166,6 +211,21 @@ struct Driver<'a> {
     conc: RefCell<crate::func::Runs>,
     no_tables: BTreeSet<Loc>,
     rejected: BTreeSet<Loc>,
+    /// Instructions from which every run reaches a dead end of a rejected
+    /// candidate.
+    doomed: HashSet<Loc>,
+    /// Runs of instructions that only go on to the next one too long for
+    /// a candidate ([`func::Probe::straight`]).
+    straight_runs: RefCell<BTreeMap<(bool, u32), u32>>,
+    /// The bytes of all table copies so far ([`MAX_TABLE_BYTES`]).
+    table_bytes: u32,
+    /// The bytes of all rewrites so far ([`MAX_REWRITE_BYTES`]).
+    rewrite_bytes: u32,
+    /// The bounds the run reached.
+    limits: BTreeSet<Limit>,
+    /// The facts changed since the runs on callers' constants were last
+    /// brought up to date.
+    changes: Changes,
     stops: BTreeSet<u32>,
     /// The address-taken tables found: base and the address after the last
     /// word read.
@@ -183,6 +243,7 @@ impl<'a> Driver<'a> {
             image,
             roots: BTreeMap::new(),
             origins: HashMap::new(),
+            arm_copies: RefCell::new(HashMap::new()),
             entries: HashSet::new(),
             runs: HashMap::new(),
             run_count: HashMap::new(),
@@ -192,9 +253,6 @@ impl<'a> Driver<'a> {
             moves: HashMap::new(),
             specials: RefCell::new(HashMap::new()),
             boots: RefCell::new(HashMap::new()),
-            table_bytes: 0,
-            limits: BTreeSet::new(),
-            version: 0,
             callers: HashMap::new(),
             site_psr: HashMap::new(),
             entry_psr: HashMap::new(),
@@ -205,6 +263,12 @@ impl<'a> Driver<'a> {
             conc,
             no_tables: BTreeSet::new(),
             rejected: BTreeSet::new(),
+            doomed: HashSet::new(),
+            straight_runs: RefCell::new(BTreeMap::new()),
+            table_bytes: 0,
+            rewrite_bytes: 0,
+            limits: BTreeSet::new(),
+            changes: Changes::default(),
             stops,
             scans: Vec::new(),
         }
@@ -295,11 +359,21 @@ impl<'a> Driver<'a> {
             }
         }
         let mut code: HashMap<u32, (u32, bool)> = HashMap::new();
+        let mut ram_code: HashMap<u32, Vec<(u16, u32, bool)>> = HashMap::new();
         for r in self.runs.values() {
             for (l, n) in &r.body {
-                if l.copy.is_none() {
-                    for i in 0..u32::from(*n) {
-                        code.insert(l.addr.wrapping_add(i), (l.addr, l.thumb));
+                for i in 0..u32::from(*n) {
+                    let a = l.addr.wrapping_add(i);
+                    match l.copy {
+                        None => {
+                            code.insert(a, (l.addr, l.thumb));
+                        }
+                        Some(c) => {
+                            let at = ram_code.entry(a).or_default();
+                            if !at.contains(&(c, l.addr, l.thumb)) {
+                                at.push((c, l.addr, l.thumb));
+                            }
+                        }
                     }
                 }
             }
@@ -402,6 +476,8 @@ impl<'a> Driver<'a> {
         self.scans.extend(scans);
         let mut added = false;
         let mut seen: HashSet<Loc> = HashSet::new();
+        let callees = RefCell::new(HashMap::new());
+        let lifts = RefCell::new(HashMap::new());
         let reached = self.reached();
         for c in cands {
             let l = c.loc();
@@ -424,6 +500,14 @@ impl<'a> Driver<'a> {
                 self.rejected.insert(l);
                 continue;
             }
+            if c.scanned
+                && c.thumb
+                && l.copy
+                    .is_some_and(|k| self.arm_copy(k) || self.arm_around(l))
+            {
+                self.rejected.insert(l);
+                continue;
+            }
             if c.far && !func::opens_frame(&self.image, l) {
                 continue;
             }
@@ -441,23 +525,23 @@ impl<'a> Driver<'a> {
                     depth: 0,
                     specials: &self.specials,
                     boots: &self.boots,
-                    version: self.version,
                 };
-                func::run(&env, l, State::entry(c.thumb), &self.no_tables)
+                let probe = func::Probe {
+                    data: &data,
+                    code: &code,
+                    ram_code: &ram_code,
+                    doomed: &self.doomed,
+                    callees: &callees,
+                    depth: 0,
+                    lifts: &lifts,
+                    straight: &self.straight_runs,
+                };
+                func::probe(&env, l, &self.no_tables, &probe)
             };
-            let bad_insn = run.unresolved.iter().any(|u| {
-                matches!(
-                    u.kind,
-                    UnresolvedKind::Undefined | UnresolvedKind::OutsideCode
-                )
-            });
-            let overlap = run.body.iter().any(|(b, n)| {
-                (0..u32::from(*n)).any(|i| {
-                    let a = b.addr.wrapping_add(i);
-                    data.contains(&a) || code.get(&a).is_some_and(|c| *c != (b.addr, b.thumb))
-                })
-            });
-            if bad_insn || overlap || c.scanned && c.thumb && self.covers_arm(&run) {
+            if let Some(d) = run.dead_end {
+                self.doom(d);
+            }
+            if run.rejected || c.scanned && c.thumb && self.covers_arm(&run) {
                 self.rejected.insert(l);
                 continue;
             }
@@ -496,8 +580,8 @@ impl<'a> Driver<'a> {
             }
         }
         for t in twins {
+            self.changes.copies.push((t.dst, t.len()));
             self.image.copies.push(t);
-            self.version += 1;
         }
     }
 
@@ -534,12 +618,39 @@ impl<'a> Driver<'a> {
             .collect()
     }
 
+    /// Whether at least four of the five words around `l` in its copy
+    /// lift as ARM instructions that run whatever the flags are: ARM code in a copy
+    /// that also holds Thumb code, where a halfword a ROM word names is
+    /// not the start of Thumb code.
+    fn arm_around(&self, l: Loc) -> bool {
+        let w = l.addr & !3;
+        let n = (0..5u32)
+            .filter(|i| {
+                w.checked_add(4 * i)
+                    .and_then(|a| a.checked_sub(8))
+                    .is_some_and(|addr| {
+                        self.always_runs(Loc {
+                            addr,
+                            thumb: false,
+                            ..l
+                        })
+                    })
+            })
+            .count();
+        n >= 4
+    }
+
     /// The functions the roots reach through edges: those a report lists.
     fn reached(&self) -> BTreeSet<Loc> {
+        self.reached_skipping(self.roots.keys().copied().collect(), &HashSet::new())
+    }
+
+    /// The functions `work` reaches through edges, never entering those in
+    /// `skip`.
+    fn reached_skipping(&self, mut work: Vec<Loc>, skip: &HashSet<Loc>) -> BTreeSet<Loc> {
         let mut seen: BTreeSet<Loc> = BTreeSet::new();
-        let mut work: Vec<Loc> = self.roots.keys().copied().collect();
         while let Some(l) = work.pop() {
-            if !seen.insert(l) {
+            if skip.contains(&l) || !seen.insert(l) {
                 continue;
             }
             if let Some(r) = self.runs.get(&l) {
@@ -563,8 +674,23 @@ impl<'a> Driver<'a> {
             depth: 0,
             specials: &self.specials,
             boots: &self.boots,
-            version: self.version,
         }
+    }
+
+    /// Marks `end` and the instructions before it that can only fall
+    /// through to the next one as doomed.
+    fn doom(&mut self, end: Loc) {
+        let env = self.env();
+        let mut doomed = vec![end];
+        let mut l = end;
+        while let Some(addr) = l.addr.checked_sub(l.size()) {
+            l = Loc { addr, ..l };
+            if self.doomed.contains(&l) || !falls_through(&env, l) {
+                break;
+            }
+            doomed.push(l);
+        }
+        self.doomed.extend(doomed);
     }
 
     /// Whether the instruction at `l` runs whatever the flags are, as a
@@ -588,6 +714,31 @@ impl<'a> Driver<'a> {
         out.may_run && !out.may_skip
     }
 
+    /// Whether most words of copy `c` lift as ARM instructions that run
+    /// whatever the flags are: ARM code, where a halfword a ROM word names
+    /// is not the start of Thumb code. In Thumb code few words are.
+    fn arm_copy(&self, c: u16) -> bool {
+        if let Some(&v) = self.arm_copies.borrow().get(&c) {
+            return v;
+        }
+        let Some(copy) = self.image.copies.get(usize::from(c)) else {
+            return false;
+        };
+        let (dst, words) = (copy.dst, copy.len() / 4);
+        let arm = (0..words)
+            .filter(|i| {
+                self.always_runs(Loc {
+                    addr: dst + 4 * i,
+                    thumb: false,
+                    copy: Some(c),
+                })
+            })
+            .count();
+        let v = words >= 4 && 4 * arm >= 3 * words as usize;
+        self.arm_copies.borrow_mut().insert(c, v);
+        v
+    }
+
     /// Whether a Thumb run covers ARM code: half or more of its halfwords
     /// at 2 mod 4 (at least four) are the upper half of a word that lifts
     /// as an ARM instruction that runs whatever the flags are. In Thumb
@@ -597,7 +748,11 @@ impl<'a> Driver<'a> {
             .body
             .keys()
             .filter(|b| b.thumb && b.addr % 4 == 2)
-            .map(|b| Loc::rom(b.addr - 2, false))
+            .map(|b| Loc {
+                addr: b.addr - 2,
+                thumb: false,
+                copy: b.copy,
+            })
             .collect();
         let arm = tops.iter().filter(|l| self.always_runs(**l)).count();
         tops.len() >= 4 && 2 * arm >= tops.len()
@@ -608,6 +763,9 @@ impl<'a> Driver<'a> {
     fn settle(&mut self) {
         loop {
             self.solve();
+            while self.refresh_specials() {
+                self.solve();
+            }
             if !self.address_taken() && !self.rewritten() {
                 break;
             }
@@ -804,7 +962,13 @@ impl<'a> Driver<'a> {
         {
             return u16::try_from(i).ok();
         }
+        let len = bytes.len() as u32;
+        if self.rewrite_bytes + len > MAX_REWRITE_BYTES {
+            self.limits.insert(Limit::Rewrites);
+            return None;
+        }
         let i = u16::try_from(self.image.copies.len()).ok()?;
+        self.rewrite_bytes += len;
         self.image.copies.push(RamCopy {
             site,
             kind: CopyKind::Rewrite(b),
@@ -812,12 +976,86 @@ impl<'a> Driver<'a> {
             dst,
             bytes: Arc::from(bytes),
         });
-        self.version += 1;
+        self.changes.copies.push((dst, len));
         Some(i)
     }
 
+    /// Runs again the runs on callers' constants that used older facts,
+    /// until none changes; queues the functions that took the findings of
+    /// one that changed. Whether any was queued.
+    fn refresh_specials(&mut self) -> bool {
+        let changes = std::mem::take(&mut self.changes);
+        for s in self.specials.borrow_mut().values_mut() {
+            s.stale |= changes.touch(&s.deps);
+        }
+        let mut changed: HashSet<func::SpecialKey> = HashSet::new();
+        loop {
+            let stale: Vec<(func::SpecialKey, crate::val::Psr, u8)> = self
+                .specials
+                .borrow()
+                .iter()
+                .filter(|(_, s)| s.stale)
+                .map(|(k, s)| (*k, s.psr.clone(), s.depth))
+                .collect();
+            if stale.is_empty() {
+                break;
+            }
+            let mut round: HashSet<func::SpecialKey> = HashSet::new();
+            for (k, psr, depth) in stale {
+                let (sp, deps) = func::run_special(&self.env(), k, &psr, depth, &self.no_tables);
+                let mut map = self.specials.borrow_mut();
+                let Some(e) = map.get_mut(&k) else { continue };
+                e.stale = false;
+                e.deps = deps;
+                if *e.special != sp {
+                    e.special = Rc::new(sp);
+                    round.insert(k);
+                }
+            }
+            if round.is_empty() {
+                break;
+            }
+            for e in self.specials.borrow_mut().values_mut() {
+                if e.special.uses.iter().any(|u| round.contains(u)) {
+                    e.stale = true;
+                }
+            }
+            changed.extend(round);
+        }
+        let users: Vec<Loc> = self
+            .runs
+            .iter()
+            .filter(|(_, r)| r.specials_used.iter().any(|k| changed.contains(k)))
+            .map(|(l, _)| *l)
+            .collect();
+        let any = !users.is_empty();
+        self.queue.extend(users);
+        any
+    }
+
+    /// The next function to run: the first queued one, or a queued
+    /// function it calls, followed down at most [`MAX_CALLEE_HOPS`]
+    /// calls, so that callees settle before their callers run again.
+    fn next_queued(&mut self) -> Option<Loc> {
+        let mut f = self.queue.pop_first()?;
+        for _ in 0..MAX_CALLEE_HOPS {
+            let Some(c) = self.runs.get(&f).and_then(|r| {
+                r.edges
+                    .iter()
+                    .map(|e| e.target)
+                    .find(|t| *t != f && self.queue.contains(t))
+            }) else {
+                break;
+            };
+            self.queue.remove(&c);
+            self.queue.insert(f);
+            f = c;
+        }
+        Some(f)
+    }
+
     fn solve(&mut self) {
-        while let Some(f) = self.queue.pop_first() {
+        while let Some(f) = self.next_queued() {
             let n = self.run_count.entry(f).or_insert(0);
             *n += 1;
             if *n > MAX_RUNS_PER_FUNCTION {
@@ -837,7 +1075,6 @@ impl<'a> Driver<'a> {
                     depth: 0,
                     specials: &self.specials,
                     boots: &self.boots,
-                    version: self.version,
                 };
                 let mut st = State::entry(f.thumb);
                 let edges_only =
@@ -869,9 +1106,13 @@ impl<'a> Driver<'a> {
             self.queue.insert(f);
             return;
         }
-        let sum = run.summary.clone().unwrap_or_else(Summary::unknown);
+        let new = run.summary.clone().unwrap_or_else(Summary::unknown);
+        let sum = match self.summaries.get(&f) {
+            Some(old) => old.join(&new),
+            None => new,
+        };
         if self.summaries.get(&f) != Some(&sum) {
-            self.version += 1;
+            self.changes.summaries.insert(f);
             self.summaries.insert(f, sum);
             if let Some(cs) = self.callers.get(&f) {
                 self.queue.extend(cs.iter().copied());
@@ -884,7 +1125,11 @@ impl<'a> Driver<'a> {
         }
         for (e, p) in run.edges.iter().zip(&run.edge_psr) {
             let site_psr = self.site_psr.entry(e.target).or_default();
-            if site_psr.insert(e.site, p.clone()) != Some(p.clone()) {
+            let p = match site_psr.get(&e.site) {
+                Some(old) => old.iter().zip(p).map(|(x, y)| x.join(*y)).collect(),
+                None => p.clone(),
+            };
+            if site_psr.insert(e.site, p.clone()) != Some(p) {
                 let joined = site_psr
                     .values()
                     .cloned()
@@ -942,7 +1187,7 @@ impl<'a> Driver<'a> {
                     });
                 }
                 self.image.copies.push(c.clone());
-                self.version += 1;
+                self.changes.copies.push((c.dst, c.len()));
                 new_copy = true;
                 new_ranges.push((c.dst, c.len()));
                 for (i, w) in c.bytes.as_chunks::<4>().0.iter().enumerate() {
@@ -959,7 +1204,7 @@ impl<'a> Driver<'a> {
         }
         for &a in &run.ptr_open {
             if self.open.insert(a) {
-                self.version += 1;
+                self.changes.words.insert(a);
                 if let Some(rs) = self.readers.get(&a) {
                     self.queue.extend(rs.iter().copied());
                 }
@@ -1010,7 +1255,7 @@ impl<'a> Driver<'a> {
         if new.is_empty() {
             return;
         }
-        self.version += 1;
+        self.changes.bytes.extend(new.iter().copied());
         let readers: Vec<Loc> = self
             .runs
             .iter()
@@ -1028,10 +1273,22 @@ impl<'a> Driver<'a> {
     /// RAM-to-RAM copies; runs the readers of every word that changes.
     fn learn(&mut self, mut work: Vec<(u32, u32)>) {
         while let Some((a, v)) = work.pop() {
-            if !self.ptrs.entry(a).or_default().insert(v) {
+            let vals = self.ptrs.entry(a).or_default();
+            if vals.contains(&v) {
                 continue;
             }
-            self.version += 1;
+            if vals.len() >= MAX_WORD_VALUES {
+                self.limits.insert(Limit::WordValues);
+                if self.open.insert(a) {
+                    self.changes.words.insert(a);
+                    if let Some(rs) = self.readers.get(&a) {
+                        self.queue.extend(rs.iter().copied());
+                    }
+                }
+                continue;
+            }
+            vals.insert(v);
+            self.changes.words.insert(a);
             if let Some(rs) = self.readers.get(&a) {
                 self.queue.extend(rs.iter().copied());
             }
@@ -1041,8 +1298,91 @@ impl<'a> Driver<'a> {
         }
     }
 
+    /// The functions a report lists: those the roots reach, less the ones
+    /// that read instructions across the bounds of instructions of code
+    /// that is more certain, in the same copy: where the two disagree on
+    /// what is code, the less certain one is wrong, and so are the
+    /// functions only it calls. From most certain: code the entries, hints
+    /// and interrupt handlers reach; code a call or jump of any discovered
+    /// function reaches; a function only a guess (a word that names an
+    /// address, code in RAM that may be rewritten) made.
+    fn listed(&self) -> BTreeSet<Loc> {
+        let guess = |l: &Loc| {
+            matches!(
+                self.roots.get(l),
+                Some(Origin::AddressTaken | Origin::Rewritten)
+            )
+        };
+        let mut wrong: HashSet<Loc> = HashSet::new();
+        for _ in 0..8 {
+            let all: Vec<Loc> = self.roots.keys().copied().collect();
+            let reach = self.reached_skipping(all, &wrong);
+            let solid = self.reached_skipping(
+                self.roots.keys().filter(|l| !guess(l)).copied().collect(),
+                &wrong,
+            );
+            let mut fed: HashSet<Loc> = HashSet::new();
+            for l in &reach {
+                if let Some(r) = self.runs.get(l) {
+                    fed.extend(r.edges.iter().map(|e| e.target).filter(|t| t != l));
+                }
+            }
+            let mut fed_in: HashSet<Loc> = HashSet::new();
+            for l in &reach {
+                if let Some(r) = self.runs.get(l) {
+                    fed_in.extend(
+                        r.edges
+                            .iter()
+                            .filter(|e| e.site.copy == e.target.copy && e.target != *l)
+                            .map(|e| e.target),
+                    );
+                }
+            }
+            let bytes = |keep: &dyn Fn(&Loc) -> bool| {
+                let mut m: HashMap<(Option<u16>, u32), (bool, u32)> = HashMap::new();
+                for l in reach.iter().filter(|l| keep(l)) {
+                    for (b, n) in self.runs.get(l).iter().flat_map(|r| r.body.iter()) {
+                        for i in 0..u32::from(*n) {
+                            m.insert((b.copy, b.addr.wrapping_add(i)), (b.thumb, b.addr));
+                        }
+                    }
+                }
+                m
+            };
+            let strong = bytes(&|l| solid.contains(l));
+            let medium = bytes(&|l| !solid.contains(l) && (!guess(l) || fed.contains(l)));
+            let crosses = |l: &Loc, m: &HashMap<(Option<u16>, u32), (bool, u32)>| {
+                self.runs.get(l).is_some_and(|r| {
+                    r.body.iter().any(|(b, n)| {
+                        (0..u32::from(*n)).any(|i| {
+                            m.get(&(b.copy, b.addr.wrapping_add(i)))
+                                .is_some_and(|&o| o != (b.thumb, b.addr))
+                        })
+                    })
+                })
+            };
+            let fresh: Vec<Loc> = reach
+                .iter()
+                .filter(|l| !solid.contains(l))
+                .filter(|l| {
+                    (guess(l) || !fed_in.contains(l))
+                        && l.thumb
+                        && l.copy.is_some_and(|c| self.arm_copy(c))
+                        || crosses(l, &strong)
+                        || guess(l) && !fed.contains(l) && crosses(l, &medium)
+                })
+                .copied()
+                .collect();
+            if fresh.is_empty() {
+                break;
+            }
+            wrong.extend(fresh);
+        }
+        self.reached_skipping(self.roots.keys().copied().collect(), &wrong)
+    }
+
     fn report(&self) -> Report {
-        let seen = self.reached();
+        let seen = self.listed();
         let mut rep = Report {
             copies: self.image.copies.clone(),
             limits: self.limits.clone(),

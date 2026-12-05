@@ -4,7 +4,9 @@
   python3 -I release_guard.py [--sources DIR] [--objects DIR]... [--binary FILE]...
 
 - sources: no file under DIR (the runtime, tests excluded) maps executable
-  memory (PROT_EXEC, MAP_JIT, PAGE_EXECUTE*, FILE_MAP_EXECUTE) or calls
+  memory (PROT_EXEC, MAP_JIT, PAGE_EXECUTE*, FILE_MAP_EXECUTE; a test of a
+  queried protection, `<x>.Protect & PAGE_EXECUTE...`, reads one and maps
+  nothing, so it passes) or calls
   dlopen, LoadLibrary or adrenotools_open_libvulkan, except hostlib.c and its
   header (host libraries such as the Vulkan loader), devload.c (the
   hot-load path, built only with RL_HOTLOAD) and the N64 renderer's
@@ -38,6 +40,10 @@ import struct
 import sys
 
 EXEC_API = re.compile(rb"\b(PROT_EXEC|MAP_JIT|PAGE_EXECUTE\w*|FILE_MAP_EXECUTE|VirtualProtect\w*Exec\w*)\b")
+# A protection VirtualQuery returned, masked with PAGE_EXECUTE* constants:
+# `mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ ...)`. The constants in it
+# are a test, not a mapping.
+PROTECT_TEST = re.compile(rb"\.Protect\s*&\s*\(?\s*PAGE_EXECUTE\w*(?:\s*\|\s*PAGE_EXECUTE\w*)*\s*\)?")
 LOAD_API = re.compile(rb"\b(dlopen|LoadLibrary[AWX]?(?:Ex[AW]?)?|LoadPackagedLibrary|adrenotools_open_libvulkan)\b")
 ALLOWED_LOAD = {"hostlib.c", "hostlib.h", "devload.c", "noload.h"}
 HOTLOAD = b"RELIFT_DEV_SOCKET"
@@ -82,7 +88,10 @@ def scan_sources(root):
             path = os.path.join(dp, fn)
             with open(path, "rb") as f:
                 data = player_source(f.read())
+            tested = [(t.start(), t.end()) for t in PROTECT_TEST.finditer(data)]
             for m in EXEC_API.finditer(data):
+                if any(a <= m.start() and m.end() <= b for a, b in tested):
+                    continue
                 bad.append(f"{path}: maps executable memory ({m.group(0).decode()})")
             if fn not in ALLOWED_LOAD:
                 for m in LOAD_API.finditer(data):

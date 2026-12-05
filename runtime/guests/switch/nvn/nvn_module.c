@@ -760,6 +760,13 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
         if (m->recs[i].kind == NVN_IFACE_XFB_MEMORY) {
             m->xfb_record = m->recs[i].bank;
             m->xfb_slots = m->recs[i].offset;
+            m->xfb_topology = m->recs[i].spec;
+        }
+        if (m->recs[i].kind == NVN_IFACE_GS_COMPUTE) {
+            m->gs_row_words = m->recs[i].bank;
+            m->gs_max_vertices = m->recs[i].offset;
+            m->gs_topology = m->recs[i].spec & 0xff;
+            m->gs_invocations = m->recs[i].spec >> 8;
         }
         if (m->recs[i].kind == NVN_IFACE_XFB_SELECT && m->recs[i].bank < 4 && m->recs[i].offset + 4 <= 512)
             memcpy(&m->xfb_select[m->recs[i].bank][m->recs[i].offset], &m->recs[i].spec, 4);
@@ -881,6 +888,18 @@ VkShaderModule nvn_module_acquire(nvn_shader_id id)
     if (have != made)
         VK(vkDestroyShaderModule)(g.dev, made, NULL);
     return have;
+}
+
+bool nvn_module_key(nvn_shader_id id, char key[65])
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    if (m)
+        memcpy(key, m->key, 65);
+    pthread_mutex_unlock(&g_lock);
+    return m && !m->external;
 }
 
 void nvn_module_release(nvn_shader_id id)

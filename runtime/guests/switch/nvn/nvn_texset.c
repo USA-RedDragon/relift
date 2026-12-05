@@ -20,6 +20,11 @@
 #include "nvn_vk.h"
 #include "nvn_slots.h"
 
+#include <relift/frame.h>
+#include <relift/settings.h>
+#include <relift/upscale.h>
+
+#include <math.h>
 #include <stdlib.h>
 
 #define SAMPLERS 4096u
@@ -432,6 +437,14 @@ static bool dims_shadow_on(void)
 
 void nvn_texset_layout_only(void) { g_layout_only = true; }
 
+/**
+ * @brief The most sampled image descriptors, and the most storage image descriptors, the texture set holds. The
+ * NVIDIA driver's own limit (1048572) is what the set was sized for; a driver that reports far more (Mesa's Intel
+ * driver, 33554432 a stage) gives a pool its device memory cannot hold (the Arc A380 fails the pool with
+ * VK_ERROR_OUT_OF_DEVICE_MEMORY), and a console texture pool has far fewer ids than either.
+ */
+#define TEXSET_DESCRIPTORS 1048572u
+
 static bool make(void)
 {
     if (t.tried)
@@ -443,12 +456,16 @@ static bool make(void)
     uint32_t budget = p12.maxDescriptorSetUpdateAfterBindSampledImages;
     if (p12.maxPerStageDescriptorUpdateAfterBindSampledImages < budget)
         budget = p12.maxPerStageDescriptorUpdateAfterBindSampledImages;
+    if (budget > TEXSET_DESCRIPTORS)
+        budget = TEXSET_DESCRIPTORS;
     t.ntex = budget / (KINDS * DIMS);
     if (t.ntex > 1u << 20)
         t.ntex = 1u << 20;
     uint32_t images = p12.maxDescriptorSetUpdateAfterBindStorageImages;
     if (p12.maxPerStageDescriptorUpdateAfterBindStorageImages < images)
         images = p12.maxPerStageDescriptorUpdateAfterBindStorageImages;
+    if (images > TEXSET_DESCRIPTORS)
+        images = TEXSET_DESCRIPTORS;
     if (!nvn_shader_image_arrays(&t.img_used))
         t.img_used = (1ull << (IMAGE_KINDS * IMAGE_DIMS)) - 1;
     uint32_t arrays = (uint32_t)__builtin_popcountll(t.img_used);
@@ -505,14 +522,20 @@ static bool make(void)
                                        .maxSets = 1,
                                        .poolSizeCount = 4,
                                        .pPoolSizes = ps };
-    if (VK(vkCreateDescriptorPool)(g.dev, &pci, NULL, &t.pool) != VK_SUCCESS)
+    VkResult pool_rc = VK(vkCreateDescriptorPool)(g.dev, &pci, NULL, &t.pool);
+    if (pool_rc != VK_SUCCESS) {
+        rl_log(RL_LOG_WARN, "nvn", "texture set: the descriptor pool failed (%d)", (int)pool_rc);
         return false;
+    }
     VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                        .descriptorPool = t.pool,
                                        .descriptorSetCount = 1,
                                        .pSetLayouts = &t.layout };
-    if (VK(vkAllocateDescriptorSets)(g.dev, &ai, &t.set) != VK_SUCCESS)
+    VkResult set_rc = VK(vkAllocateDescriptorSets)(g.dev, &ai, &t.set);
+    if (set_rc != VK_SUCCESS) {
+        rl_log(RL_LOG_WARN, "nvn", "texture set: the descriptor set failed (%d)", (int)set_rc);
         return false;
+    }
     if (!nvn_vk_staging_new(&t.dims, 4ull * t.ntex))
         return false;
     memset(t.dims.map, 0, 4ull * t.ntex);
@@ -557,6 +580,8 @@ static bool make(void)
     t.sampler_bytes = calloc(SAMPLERS, sizeof *t.sampler_bytes);
     t.sampler_info = calloc(SAMPLERS, sizeof *t.sampler_info);
     bool filled = fill_samplers();
+    if (!filled)
+        rl_log(RL_LOG_WARN, "nvn", "texture set: the descriptors could not be filled");
     t.ok = filled && t.tex_img && t.tex_guest && t.tex_epoch && t.bound && t.tex_kind && t.tex_view && t.tex_views && t.img_views && t.tex_level && t.tex_target && t.tex_layer && t.tex_layers && t.img_done && t.img_surface && t.is_synced && slots_ok && t.samplers && t.sampler_bytes;
     return t.ok;
 }
@@ -646,6 +671,14 @@ static VkSamplerAddressMode wrap(uint32_t m)
 /** @brief The create info of the last sampler make_sampler made, for nvn_texset_sampler_info. */
 static nvn_sampler_info made_info;
 
+/**
+ * @brief The texture LOD bias a temporal upscaler adds to samplers the game biases below 0 (rl_upscale_lod_bias,
+ * relift/scene_upscale.h), read once per guest frame, and the bias each sampler was made with.
+ */
+static float g_lod_extra;
+static uint64_t g_lod_frame;
+static float sampler_extra[SAMPLERS];
+
 /** @brief A host sampler for the NVNsamplerBuilder bytes b, read through the SDK driver's getters. */
 static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
 {
@@ -666,11 +699,21 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
     if (rc == RL_OK)
         rc = nvn_vk_getter(r, "nvnSamplerBuilderGetLodBias", b, 128, NULL, 0, 0, NULL, &ret);
     bias = r->fret;
+    if (bias < 0.0f)
+        bias += g_lod_extra;
     if (rc == RL_OK)
         rc = nvn_vk_getter(r, "nvnSamplerBuilderGetMaxAnisotropy", b, 128, NULL, 0, 0, NULL, &ret);
     aniso = r->fret;
     if (rc != RL_OK)
         return rc;
+    /* The resolution-share bias applies only when the scene upscale's bias (g_lod_extra) adds none, never both. */
+    if (bias < 0.0f && g_lod_extra == 0.0f && rl_setting_bool("picture.upscale_lod_bias")) {
+        rl_render_size sizes[16];
+        size_t ns = rl_render_sizes(sizes, 16);
+        uint32_t now = rl_render_resolution_lines(), full = ns ? sizes[0].lines : 0;
+        if (now && full && now != full)
+            bias += rl_upscale_lod_bias_share(rl_setting_enum("picture.upscaler"), (float)now / (float)full);
+    }
     uint32_t min = mm[0], mag = mm[1];
     if (min > 5 || mag > 1 || (uint32_t)red > 2 || cmp[0] > 1 || (cmp[0] && (cmp[1] < 1 || cmp[1] > 8)))
         return nvn_vk_stop(r, "sampler state min %u mag %u reduction %u compare %u/%u", min, mag, (uint32_t)red,
@@ -747,6 +790,17 @@ static int bind_sampler(replay *r, uint32_t id)
 {
     if (id >= SAMPLERS)
         return nvn_vk_stop(r, "sampler id %u is past the layer's %u", id, SAMPLERS);
+    uint64_t frame = rl_frame_count();
+    if (frame != g_lod_frame) {
+        g_lod_frame = frame;
+        float extra = roundf(rl_upscale_lod_bias() * 64.0f) / 64.0f;
+        if (extra != g_lod_extra) {
+            rl_log(RL_LOG_INFO, "nvn", "samplers the game biases get %+.2f more texture LOD bias for the upscaler",
+                   (double)extra);
+            g_lod_extra = extra;
+            memset(sampler_gen, 0, sizeof sampler_gen);
+        }
+    }
     if (!sampler_valid_on())
         return bind_sampler_checked(r, id);
     uint64_t vg = nvn_valid_key();
@@ -763,7 +817,8 @@ static int bind_sampler_checked(replay *r, uint32_t id)
     static const uint8_t zero[128];
     bool none = !nvn_sampler_registered(id, found);
     const uint8_t *bytes = none ? zero : found;
-    if (t.samplers[id] && !memcmp(t.sampler_bytes[id], bytes, 128) && (!none || t.samplers[id] == t.fallback))
+    if (t.samplers[id] && !memcmp(t.sampler_bytes[id], bytes, 128) && (!none || t.samplers[id] == t.fallback) &&
+        sampler_extra[id] == g_lod_extra)
         return RL_OK;
     nvn_texset_touch();
     nvn_texset_touch_rare();
@@ -793,6 +848,7 @@ static int bind_sampler_checked(replay *r, uint32_t id)
     }
     t.samplers[id] = s;
     memcpy(t.sampler_bytes[id], bytes, 128);
+    sampler_extra[id] = g_lod_extra;
     if (t.sampler_info) {
         t.sampler_info[id] = made_info;
         if (none)

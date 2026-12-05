@@ -263,6 +263,36 @@ uint64_t lx_guest_alloc(uint64_t size);
 /** @brief Unmaps what lx_guest_alloc returned. */
 void lx_guest_free(uint64_t addr, uint64_t size);
 
+/** @brief Registers every wrapped library function's slot in the dispatch table (thunks.c). 0, or -1 when the tables do not fit the window. */
+int lx_thunks_init(void);
+/** @brief The guest address of the slot of function name of the wrapped library soname, or 0 when the library or function is not wrapped. The loader binds a wrapped soname's imports, and dlsym answers, with these. */
+uint64_t lx_thunk_lookup(const char *soname, const char *name);
+/** @brief Whether the program wraps the library soname, so the loader skips lifting it. */
+bool lx_thunk_lib_wrapped(const char *soname);
+
+/** @brief Applies READ_IMPLIES_EXEC to a protection: read access also grants execute access when the program's personality says so. */
+uint32_t lx_prot_implied(uint32_t prot);
+
+/**
+ * @brief A page-aligned range of n bytes (rounded up to pages) of guest
+ * memory that a host mapping may be placed into: the host address is
+ * rl_mem_base() + the result, and a host mmap(MAP_FIXED) of the same size
+ * there (Vulkan's VK_EXT_map_memory_placed) becomes what the guest sees at
+ * that address. 0 when out of space. The range is reserved in the guest's
+ * mmap area, so the guest's own mmap never hands it out.
+ */
+uint32_t tg_guest_range(size_t n);
+/** @brief Returns a range from tg_guest_range (placed mappings first unmapped or not: the pages go back to zeroed guest memory). */
+void tg_guest_range_free(uint32_t g, size_t n);
+
+/** @brief Binds the code watch and registers the executable segments of the executable and the program interpreter as lifted code (code.c). Returns 0 or -1. */
+int lx_code_init(const rl_linux_program *p);
+/** @brief After a map of [at, at+size) with prot, its bytes from offset off of from (NULL for anonymous or a file that was not lifted): registers its code pages. */
+void lx_code_mapped(uint64_t at, uint64_t size, uint32_t prot, const rl_linux_module *from, uint64_t off);
+/** @brief After mprotect of [addr, addr+size) to prot: pages that become executable hold code written at run time unless they hold lifted code already. */
+void lx_code_protect(uint64_t addr, uint64_t size, uint32_t prot);
+/** @brief After munmap: the pages hold no code. */
+void lx_code_unmapped(uint64_t addr, uint64_t size);
 int64_t lx_sys_brk(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);

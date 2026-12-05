@@ -117,6 +117,15 @@ void lx_arch_redirect(rl_ctx *c, uint64_t resume_from);
 int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6]);
 /** @brief The clone argument that holds the child tid address: index into a. */
 unsigned lx_arch_clone_ctid_arg(void);
+/** @brief A fork-style clone's child, in place: the new TLS (CLONE_SETTLS) and stack (a[1] when nonzero) of the calling
+ * context; 0 or a negative errno. */
+int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6]);
+/** @brief Whether this CPU has guarded pages, so mmap and mprotect take PROT_BTI (L_PROT_BTI): arm64 with FEAT_BTI. */
+bool lx_arch_has_guarded_pages(const rl_linux_program *p);
+/** @brief Marks the pages of [addr, addr + size) guarded (on) or not (BTI branch target checks), as the guest's PROT_BTI says; a no-op where the CPU has none. */
+void lx_arch_set_guarded(uint64_t addr, uint64_t size, bool on);
+/** @brief Copies the guarded state of the pages of [src, src + size) to dst (mremap moving a mapping). */
+void lx_arch_copy_guarded(uint64_t dst, uint64_t src, uint64_t size);
 /** @brief Sets the initial stack pointer. */
 void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry);
 
@@ -129,5 +138,12 @@ const struct rl_gdb_cpu *lx_arch_gdb(void);
 int lx_syscall_entry(rl_ctx *c, uint8_t *mem);
 /** @brief The neutral dispatcher: nr is an enum rl_linux_nr value. */
 int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6]);
+
+/** @brief `int 0x80` (i386 only): the system call with the registers in c and eip after the instruction; the trap hook of the CPU layer calls it. */
+int rl_int80(rl_ctx *c, uint8_t *mem);
+/** @brief `syscall` (x86-64 only): the system call with the registers in c and rip after the instruction; the trap hook of the CPU layer calls it. */
+int rl_syscall(rl_ctx *c, uint8_t *mem);
+/** @brief `sysenter` (i386 only): as rl_int80, with the sixth argument read from the user stack at ebp and the return at the vDSO's return label. */
+int rl_sysenter(rl_ctx *c, uint8_t *mem);
 
 #endif

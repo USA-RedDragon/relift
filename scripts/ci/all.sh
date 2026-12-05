@@ -17,7 +17,9 @@
 # target directory under ~/relift-ci/cache on the Mac, kept between runs like
 # rust-cache, and pruned when they grow past CI_MAC_CACHE_GB (default 8)
 # gigabytes in all. The mac jobs fail without starting when the Mac's home
-# disk has under CI_MAC_MIN_FREE_GB (default 20) GB free. One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
+# disk has under CI_MAC_MIN_FREE_GB (default 20) GB free, counting the cache
+# above its budget as free (each job prunes it before its own check), and
+# each job when under CI_MAC_JOB_MIN_FREE_GB (default 10). One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
 # for the whole mac phase, so two runs of this script never share the Mac and
 # the second waits for the first.
 #
@@ -84,7 +86,7 @@ main() {
   mkdir -p "$logs"
   rm -f "$logs"/*.status "$logs"/*.pgid
 
-  jobs=(lint tests-workspace tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift tests-relift-e2e-slow tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-rest mesh-kat nds-timing-sdk docs gb-corpus z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
+  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb tests-relift-e2e-n64 tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 i386-corpus-cold mesh-kat windows-lavapipe windows-corpus nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
   if [ "$(uname -s)" = Linux ]; then
     jobs+=(appimage cross-windows-x64 cross-windows-arm64 cross-android-arm64)
@@ -94,8 +96,8 @@ main() {
     jobs+=(cross-nds-windows-x64 cross-nds-windows-arm64 cross-nds-android-arm64)
     for t in "${image_targets[@]}"; do jobs+=("image-$t"); done
   fi
-  jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift)
-  jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-rest mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
+  jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-tests-workspace-x86 mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift)
+  jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-gb mac-tests-relift-e2e-tiny mac-tests-relift-e2e-tools mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
   jobs+=(mac-cross-n64-ios-arm64 mac-cross-sms-ios-arm64 mac-cross-macos-x64 mac-cross-gba-macos-x64)
   jobs+=(mac-cross-n64-macos-x64 mac-cross-sms-macos-x64 mac-runtime-tests)
 
@@ -122,6 +124,22 @@ main() {
   done
 
   CI_MAC=${CI_MAC-mac}
+  # mac_clear_scratch: the test scratch every cache dir's target holds (test
+  # programs, lifted projects and their builds) and every tree copy's work
+  # folder (each mac job's CI_WORK, which mac-run.sh clears only when the same
+  # job runs again) go before this run counts
+  # the Mac's free space, so what an earlier run left (one whose mac jobs
+  # refused to start too) never keeps this one out. It takes the mac lock the
+  # mac phase holds for its whole length: no run's mac job is using it then.
+  # The cargo builds stay.
+  mac_clear_scratch() {
+    local lock=${CI_MAC_LOCK:-$HOME/.cache/relift/mac.lock}
+    mkdir -p "$(dirname "$lock")"
+    (
+      flock 7
+      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; true'
+    ) 7>"$lock"
+  }
   mac_dir="relift-ci/$(basename "$ROOT")-$(printf %s "$ROOT" | sha256sum | cut -c1-8)"
   mac_skip=
   mac_refuse=
@@ -132,7 +150,10 @@ main() {
     mac_skip="CI_MAC is empty"
   elif ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$CI_MAC" true 2>/dev/null; then
     mac_skip="ssh $CI_MAC is unreachable"
-  elif mac_free=$(ssh -o BatchMode=yes "$CI_MAC" 'df -Pk "$HOME"' | awk 'NR==2 {print int($4 / 1048576)}') &&
+  elif ! mac_clear_scratch; then
+    mac_skip="could not clear the test scratch on $CI_MAC"
+  elif mac_free=$(ssh -o BatchMode=yes "$CI_MAC" 'df -Pk "$HOME" | awk "NR==2 {print \$4}"; du -sk "$HOME/relift-ci/cache" 2>/dev/null | cut -f1' |
+    awk -v budget="${CI_MAC_CACHE_GB:-8}" 'NR==1 {free=$1} NR==2 {over=$1 - budget * 1048576} END {if (over > 0) free += over; print int(free / 1048576)}') &&
     [ "${mac_free:-0}" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
     mac_refuse="$CI_MAC has ${mac_free:-0} GB free, under CI_MAC_MIN_FREE_GB=${CI_MAC_MIN_FREE_GB:-20}: not starting"
   elif ! ssh -o BatchMode=yes "$CI_MAC" "mkdir -p $mac_dir/src" || ! git ls-files -z | rsync -a --from0 --files-from=- "$ROOT/" "$CI_MAC:$mac_dir/src/"; then
@@ -164,7 +185,9 @@ main() {
     local wf=
     case $1 in
       tests-relift-e2e-*) wf=ci.yaml:tests-relift-e2e ;;
-      lint | tests-workspace | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | nds-timing-sdk | docs | gb-corpus | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
+      tests-relift-[12]) wf=ci.yaml:tests-relift ;;
+      tests-i386-corpus-*) wf=ci.yaml:tests-i386-corpus ;;
+      lint | tests-workspace | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
       mac-runtime-tests) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
       mac-tests-*) wf=ci.yaml:macos-${1#mac-tests-} ;;
@@ -223,13 +246,19 @@ main() {
   mac_run=$mac_dir-$$-$(date +%s)
   on_mac() {
     ssh -tt -o BatchMode=yes "$CI_MAC" "eval \"\$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)\"
-      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_MIN_FREE_GB:+CI_MAC_MIN_FREE_GB=$CI_MAC_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
+      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_JOB_MIN_FREE_GB:+CI_MAC_JOB_MIN_FREE_GB=$CI_MAC_JOB_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
   }
 
   # job NAME: run one job; exit 77 means skipped, with the reason on stdout.
   job() {
     case $1 in
       tests-relift-e2e-*) "$ROOT/scripts/ci/tests-relift-e2e.sh" "${1#tests-relift-e2e-}" ;;
+      tests-relift-[12]) "$ROOT/scripts/ci/tests-relift.sh" "${1#tests-relift-}" ;;
+      tests-i386-corpus-*) "$ROOT/scripts/ci/tests-i386-corpus.sh" "${1#tests-i386-corpus-}" ;;
+      # Local only: every i386 program in the cold mode, one part (no hosted job: it takes longer than 15 minutes).
+      i386-corpus-cold) I386_MODES=cold "$ROOT/scripts/ci/tests-i386-corpus.sh" 1 1 ;;
+      windows-lavapipe) "$ROOT/scripts/ci/windows-corpus-docker.sh" lavapipe ;;
+      windows-corpus) "$ROOT/scripts/ci/windows-corpus-docker.sh" all ;;
       cross-gba-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-gba-}" --guest gba --jobs 4 ;;
       cross-n64-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-n64-}" --guest n64 --jobs 4 ;;
       cross-sms-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-sms-}" --guest sms --jobs 4 ;;
@@ -251,7 +280,11 @@ main() {
           mac-tests-workspace-*) on_mac "$1" debug "scripts/ci/tests.sh workspace ${1#mac-tests-workspace-}" ;;
           mac-tests-relift) on_mac "$1" debug "scripts/ci/tests.sh relift" ;;
           mac-tests-relift-e2e-slow) on_mac "$1" debug "scripts/ci/tests.sh e2e-slow" ;;
+          mac-tests-relift-e2e-gb) on_mac "$1" debug "scripts/ci/tests.sh e2e-gb" ;;
+          mac-tests-relift-e2e-tiny) on_mac "$1" debug "scripts/ci/tests.sh e2e-tiny" ;;
+          mac-tests-relift-e2e-tools) on_mac "$1" debug "scripts/ci/tests.sh e2e-tools" ;;
           mac-tests-relift-e2e-rest) on_mac "$1" debug "scripts/ci/tests.sh e2e-rest" ;;
+          mac-tests-relift-e2e-linux) on_mac "$1" debug "scripts/ci/tests.sh e2e-linux" ;;
           mac-cross-gba-*) on_mac "$1" debug "scripts/ci/gbcross.sh ${1#mac-cross-gba-} --guest gba --jobs 4" ;;
           mac-cross-n64-*) on_mac "$1" debug "scripts/ci/gbcross.sh ${1#mac-cross-n64-} --guest n64 --jobs 4" ;;
           mac-cross-sms-*) on_mac "$1" debug "scripts/ci/gbcross.sh ${1#mac-cross-sms-} --guest sms --jobs 4" ;;
@@ -310,6 +343,11 @@ main() {
       while kill -0 "$$" 2>/dev/null && [ "$(find "$logs" -name 'mac-*.status' | wc -l)" -lt "$mac_total" ]; do
         sleep 1
       done
+      # Every mac job of this run has ended and the lock keeps the next run
+      # out: the test scratch the jobs left in the cache's target dirs (test
+      # programs, lifted projects and their builds; 6 GB after one run) goes,
+      # as on a runner. The cargo builds stay.
+      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; true' || true
     ) &
     mac_holder=$!
   fi

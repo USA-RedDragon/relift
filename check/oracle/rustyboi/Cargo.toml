@@ -1,0 +1,23 @@
+[package]
+name = "relift-gb-oracle"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/USA-RedDragon/relift"
+publish = false
+description = "rustyboi-core as the test oracle of relift's Game Boy devices, behind a C ABI"
+
+[workspace]
+
+[lib]
+name = "relift_gb_oracle"
+crate-type = ["staticlib"]
+
+[dependencies]
+rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "b6687f38120bd81c2251519e54f1c40f6002c9ef", default-features = false, features = ["interpreter"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

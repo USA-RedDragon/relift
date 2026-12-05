@@ -25,6 +25,8 @@
  * removes. Any other program finds nothing (ENOENT), and the path is
  * logged.
  */
+#include "arch.h"
+#include "compat.h"
 #include "hostio.h"
 #include "linux_priv.h"
 
@@ -33,7 +35,6 @@
 #include <string.h>
 
 enum {
-    L_CLONE_VFORK = 0x4000,
     FORK_FLAGS = 0xff | L_CLONE_VM | L_CLONE_VFORK | L_CLONE_SETTLS | L_CLONE_PARENT_SETTID | L_CLONE_CHILD_CLEARTID |
                  L_CLONE_DETACHED | L_CLONE_CHILD_SETTID,
     PATH_CAP = 4096,
@@ -220,15 +221,13 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     if (vfork)
         hio_close(vp[0]);
     int32_t t32 = me->tid;
+    unsigned ct = lx_arch_clone_ctid_arg();
     if (flags & L_CLONE_CHILD_SETTID)
-        lx_put(a[4], &t32, 4);
+        lx_put(a[ct], &t32, 4);
     if (flags & L_CLONE_CHILD_CLEARTID)
-        me->clear_child_tid = a[4];
-    if (flags & L_CLONE_SETTLS)
-        c->tpidr_el0 = a[3];
-    if (a[1])
-        c->sp = a[1];
-    return 0;
+        me->clear_child_tid = a[ct];
+    int rc = lx_arch_fork_regs(c, flags, a);
+    return rc < 0 ? rc : 0;
 }
 
 /** @brief Reads the NULL-terminated array of guest strings at addr into a host array; NULL on a bad address or too much. */
@@ -239,9 +238,9 @@ static char **read_strings(uint64_t addr, int64_t *err)
     char **out = calloc(cap, sizeof *out);
     if (!out)
         return NULL;
-    for (uint64_t at = addr; addr; at += 8) {
+    for (uint64_t at = addr; addr; at += lx_arch_word) {
         uint64_t p;
-        if (!lx_get(&p, at, 8))
+        if (!lx_get_ptr(at, &p))
             goto bad;
         if (!p)
             break;
@@ -370,12 +369,12 @@ static int64_t sys_wait4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             if (a[1] && !lx_put(a[1], &st, 4))
                 return -L_EFAULT;
             if (a[3]) {
-                uint64_t ru[18] = { 0 };
-                ru[0] = (uint64_t)(cpu[0] / 1000000000);
-                ru[1] = (uint64_t)((cpu[0] % 1000000000) / 1000);
-                ru[2] = (uint64_t)(cpu[1] / 1000000000);
-                ru[3] = (uint64_t)((cpu[1] % 1000000000) / 1000);
-                if (!lx_put(a[3], ru, sizeof ru))
+                int64_t ru[18] = { 0 };
+                ru[0] = cpu[0] / 1000000000;
+                ru[1] = (cpu[0] % 1000000000) / 1000;
+                ru[2] = cpu[1] / 1000000000;
+                ru[3] = (cpu[1] % 1000000000) / 1000;
+                if (!lx_put_longs(a[3], ru, 18))
                     return -L_EFAULT;
             }
             return r;

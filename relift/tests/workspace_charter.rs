@@ -70,17 +70,20 @@ const NONE: &[&str] = &[];
 const STANDALONE: &[&str] = &[
     "relift-cpu-arm32",
     "relift-cpu-mips",
+    "relift-cpu-x86",
     "relift-cpu-z80",
     "relift-cpu-rsp",
     "relift-emit-wasm",
     "relift-gb-analyze",
     "relift-gb-tools",
     "relift-gba-tools",
+    "relift-linux-thunkgen",
     "relift-n64-tools",
     "relift-nds-tools",
     "relift-sms-tools",
     "relift-switch-shaders",
     "relift-switch-tools",
+    "relift-windows-thunkgen",
 ];
 
 const CHARTERS: &[Charter] = &[
@@ -165,6 +168,13 @@ const CHARTERS: &[Charter] = &[
         member: "relift-analyze",
         why: "analysis generic over a CPU frontend; knows no CPU and no guest",
         normal: &["relift-guest", "relift-ir", "relift-proc"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-rtcode",
+        why: "code written at run time: decodes through a CPU frontend into the IR and runs it with the reference interpreter; knows no CPU and no guest",
+        normal: &["relift-guest", "relift-ir"],
         dev: NONE,
         build: NONE,
     },
@@ -314,6 +324,90 @@ const CHARTERS: &[Charter] = &[
         ],
         dev: NONE,
         build: &["sha2"],
+    },
+    Charter {
+        member: "relift-cpu-x86",
+        why: "the IA-32 decoder, lifter and frontend over the templates generated from the MIT Sail x86 model; the i386 Linux guest wires it in",
+        normal: &[
+            "relift-cpu-x86-rt",
+            "relift-cpu-x86-t32-base-0",
+            "relift-cpu-x86-t32-base-1",
+            "relift-cpu-x86-t32-base-2",
+            "relift-cpu-x86-t32-m0f-0",
+            "relift-cpu-x86-t32-m0f-1",
+            "relift-cpu-x86-t32-m0f-2",
+            "relift-cpu-x86-t32-m0f38-0",
+            "relift-cpu-x86-t32-m0f3a-0",
+            "relift-cpu-x86-t32-v0f-0",
+            "relift-cpu-x86-t32-v0f-1",
+            "relift-cpu-x86-t32-v0f-2",
+            "relift-cpu-x86-t32-v0f38-0",
+            "relift-cpu-x86-t32-v0f38-1",
+            "relift-cpu-x86-t32-v0f3a-0",
+            "relift-cpu-x86-t64-base-0",
+            "relift-cpu-x86-t64-base-1",
+            "relift-cpu-x86-t64-base-2",
+            "relift-cpu-x86-t64-base-3",
+            "relift-cpu-x86-t64-m0f-0",
+            "relift-cpu-x86-t64-m0f-1",
+            "relift-cpu-x86-t64-m0f-2",
+            "relift-cpu-x86-t64-m0f-3",
+            "relift-cpu-x86-t64-m0f38-0",
+            "relift-cpu-x86-t64-m0f3a-0",
+            "relift-cpu-x86-t64-v0f-0",
+            "relift-cpu-x86-t64-v0f-1",
+            "relift-cpu-x86-t64-v0f-2",
+            "relift-cpu-x86-t64-v0f38-0",
+            "relift-cpu-x86-t64-v0f38-1",
+            "relift-cpu-x86-t64-v0f3a-0",
+            "relift-guest",
+            "relift-ir",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-rt",
+        why: "what the x86 frontend shares with its generated template crates: the decoder, the register files and the template runtime",
+        normal: &["relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-t32-shared",
+        why: "the statements the generated 32-bit x86 templates share (cpus/x86/gen/src/outline.rs), over the template runtime only",
+        normal: &["relift-cpu-x86-rt", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-t64-shared",
+        why: "the statements the generated 64-bit mode x86 templates share (cpus/x86/gen/src/outline.rs), over the template runtime only",
+        normal: &["relift-cpu-x86-rt", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: X86_TEMPLATES_32,
+        why: "a crate of generated 32-bit x86 templates (cpus/x86/templates), over the template runtime and their shared statements; the generator makes and names them",
+        normal: &[
+            "relift-cpu-x86-rt",
+            "relift-cpu-x86-t32-shared",
+            "relift-ir",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: X86_TEMPLATES_64,
+        why: "a crate of generated 64-bit mode x86 templates (cpus/x86/templates), over the template runtime and their shared statements; the generator makes and names them",
+        normal: &[
+            "relift-cpu-x86-rt",
+            "relift-cpu-x86-t64-shared",
+            "relift-ir",
+        ],
+        dev: NONE,
+        build: NONE,
     },
     Charter {
         member: "relift-cpu-z80",
@@ -543,6 +637,44 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-linux-thunkgen",
+        why: "generates the i386 Linux guest's library thunks from headers (zig's clang) and registries; writes through relift-cache, runs clang through relift-proc",
+        normal: &[
+            "clap",
+            "relift-cache",
+            "relift-proc",
+            "roxmltree",
+            "serde",
+            "serde_json",
+            "sha2",
+            "toml",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-windows-thunkgen",
+        why: "generates the Windows guest's callback table from the Win32 metadata (a pinned winmd file it reads itself)",
+        normal: &["relift-cache", "sha2"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-windows",
+        why: "the Windows guest: x86-64 PE images lifted and written back as host PE images, over the PE reader, the x86 frontend, discovery and the C emitter",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-x86",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "relift-objfile",
+            "relift-proc",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-names",
         why: "guest symbols as host names (Switch today, any Itanium C++ guest), over the guest contract's naming trait only",
         normal: &["relift-guest"],
@@ -569,6 +701,7 @@ const CHARTERS: &[Charter] = &[
         normal: &[
             "relift-analyze",
             "relift-cpu-arm64",
+            "relift-cpu-x86",
             "relift-emit",
             "relift-guest",
             "relift-ir",
@@ -589,7 +722,7 @@ const CHARTERS: &[Charter] = &[
             "relift-guest",
             "relift-ir",
         ],
-        dev: NONE,
+        dev: &["relift-build", "relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
@@ -690,6 +823,19 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-cpu-x86-gen",
+        why: "the IA-32 template generator and known-answer recorder over the Sail x86 model and the Sail frontend, run by hand; nothing links it",
+        normal: &[
+            "relift-cache",
+            "relift-cpu-x86",
+            "relift-ir",
+            "relift-proc",
+            "relift-sail",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-cpu-z80-gen",
         why: "the Z80 template generator over the lifter's template groups and the Sail frontend, run by hand; nothing links it",
         normal: &["relift-cpu-z80", "relift-sail"],
@@ -747,6 +893,7 @@ const CHARTERS: &[Charter] = &[
             "relift-names",
             "relift-switch-shaders",
             "relift-testguest",
+            "relift-windows",
             "serde",
             "serde_json",
             "sha2",
@@ -754,8 +901,8 @@ const CHARTERS: &[Charter] = &[
             "uds_windows",
             "zstd",
         ],
-        dev: &["relift-cpu-z80"],
-        build: NONE,
+        dev: &["relift-cpu-x86", "relift-cpu-z80"],
+        build: &["sha2"],
     },
     Charter {
         member: "relift-override-macros",
@@ -803,6 +950,7 @@ impl Folder {
             ["override", _] => Folder::Override,
             ["relift"] => Folder::Tool,
             ["cpus", _, "gen"] => Folder::Generator,
+            ["cpus", _, "templates", _] => Folder::Cpus,
             ["cpus", _, _] => Folder::Cpus,
             _ => {
                 panic!("member at {rel} sits in no folder the charter knows; add it to Folder::of")
@@ -1071,7 +1219,29 @@ impl Workspace {
     }
 }
 
+/// The row of every generated 32-bit x86 template crate
+/// (`cpus/x86/templates/32-*`, named `relift-cpu-x86-t32-<map>-<k>`): the
+/// generator fixes how many there are, so they share one row.
+const X86_TEMPLATES_32: &str = "relift-cpu-x86-t32-*";
+
+/// The row of every generated 64-bit mode x86 template crate.
+const X86_TEMPLATES_64: &str = "relift-cpu-x86-t64-*";
+
+/// The charter row name of member `name`.
+fn row_name(name: &str) -> &str {
+    if name.ends_with("-shared") {
+        name
+    } else if name.starts_with("relift-cpu-x86-t32-") {
+        X86_TEMPLATES_32
+    } else if name.starts_with("relift-cpu-x86-t64-") {
+        X86_TEMPLATES_64
+    } else {
+        name
+    }
+}
+
 fn charter(member: &str) -> &'static Charter {
+    let member = row_name(member);
     CHARTERS
         .iter()
         .find(|c| c.member == member)
@@ -1093,7 +1263,7 @@ fn report(what: &str, broken: Vec<String>) {
 #[test]
 fn every_member_has_a_charter_row() {
     let ws = workspace();
-    let members: BTreeSet<&str> = ws.members.values().map(|m| m.name.as_str()).collect();
+    let members: BTreeSet<&str> = ws.members.values().map(|m| row_name(&m.name)).collect();
     let rows: BTreeSet<&str> = CHARTERS.iter().map(|c| c.member).collect();
     assert_eq!(rows.len(), CHARTERS.len(), "a member has two charter rows");
     assert_eq!(
@@ -1260,9 +1430,11 @@ fn core_reaches_no_cpu_and_no_guest() {
     report("core/ reaches no CPU and no guest", broken);
 }
 
-/// `cpus/` crates reach only `core/ir` and `core/guest` among the members;
-/// a crate in a folder under `cpus/<cpu>/` (the generator aside) may also
-/// reach its own frontend `cpus/<cpu>`, and no other CPU's.
+/// `cpus/` crates reach only `core/ir` and `core/guest` among the members,
+/// and the crates of their own CPU: a crate in a folder under `cpus/<cpu>/`
+/// (the generator aside) its frontend `cpus/<cpu>`, the frontend its parts
+/// (the x86 frontend dispatches to its generated template crates), and no
+/// other CPU's.
 #[test]
 fn cpus_reach_only_ir_and_guest() {
     let ws = workspace();
@@ -1284,9 +1456,15 @@ fn cpus_reach_only_ir_and_guest() {
         let part = m.rel != own;
         let reached: Vec<_> = ws.members_reached(id);
         if part {
+            let from_frontend = cpus
+                .iter()
+                .find(|(_, f)| f.rel == own)
+                .is_some_and(|(fid, _)| {
+                    ws.members_reached(fid).iter().any(|(r, _)| r.rel == m.rel)
+                });
             assert!(
-                reached.iter().any(|(r, _)| r.rel == own),
-                "control: {} does not reach its frontend {own}, so the exception is not needed",
+                from_frontend || reached.iter().any(|(r, _)| r.rel == own),
+                "control: {} and its frontend {own} do not reach each other, so the exception is not needed",
                 m.name
             );
         }
@@ -1301,7 +1479,8 @@ fn cpus_reach_only_ir_and_guest() {
             );
         }
         for (r, route) in reached {
-            if !allowed.contains(&r.rel.as_str()) && !(part && r.rel == own) {
+            let mine = r.rel == own || r.rel.starts_with(&format!("{own}/"));
+            if !allowed.contains(&r.rel.as_str()) && !mine {
                 broken.push(format!(
                     "{} reaches {}: {}",
                     m.name,
@@ -1312,7 +1491,7 @@ fn cpus_reach_only_ir_and_guest() {
         }
     }
     report(
-        "cpus/ reach only core/ir, core/guest and their own frontend",
+        "cpus/ reach only core/ir, core/guest and their own CPU's crates",
         broken,
     );
 }

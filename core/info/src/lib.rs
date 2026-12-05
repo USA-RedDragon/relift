@@ -417,6 +417,19 @@ pub struct SettingUi {
     /// The bundled mod that owns it: shown only while that mod is on; empty for none.
     #[serde(default, rename = "mod", skip_serializing_if = "String::is_empty")]
     pub owner: String,
+    /// `<setting key>=<value>`: shown only while that setting has that value (a choice's name, `true` or `false`, a
+    /// number); empty for always.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shown_when: String,
+    /// `<setting key>=<value>` or `<setting key>!=<value>`: the row is locked while that holds; empty for never.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub locked_when: String,
+    /// What a locked row shows in place of its value; empty keeps the value.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub locked_note: String,
+    /// How a number row's value reads: digits then a unit ("0.0x", "0.00", "0"); empty for the plain number.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub number_format: String,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -461,6 +474,9 @@ pub enum SettingKind {
         /// The word on the button (such as `Record`); empty for the screen's own.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         button: String,
+        /// The page of the game's a press opens (an editor of its own rows); empty for none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        opens: String,
     },
 }
 
@@ -757,6 +773,7 @@ mod tests {
             (
                 SettingKind::Action {
                     button: String::new(),
+                    opens: String::new(),
                 },
                 "action",
             ),

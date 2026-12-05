@@ -1535,6 +1535,110 @@ fn texture_sources_leave_a_uniform_loop_counter_uniform() {
     assert!(spirv_has(&s.spirv, 224), "no OpControlBarrier");
 }
 
+/// UNIFORM_LOOP with its loop's first LDS made `HMMA.16816.F16 R8, R2,
+/// R12, R8`: a matrix operation writes only its destination, not the
+/// registers after its sources (R2 to R5 hold the counter R4), so the
+/// counter stays uniform and the BAR still runs where the whole workgroup
+/// does. Ocarina's d6cbdf3c (a loop of BARs whose HMMA sources sit next to
+/// its block's index) was refused for this.
+#[test]
+fn matrix_sources_leave_a_uniform_loop_counter_uniform() {
+    let mut words = UNIFORM_LOOP;
+    words[13] = 0x000f_f600_0000_0808_0000_000c_0208_723c;
+    let p = cuda(&words);
+    let t = text(&p);
+    assert!(
+        t.iter()
+            .any(|l| l.contains("HMMA.16816.F16 R8, R2, R12, R8")),
+        "{t:?}"
+    );
+    let s = translate(&p).unwrap_or_else(|e| panic!("{e}"));
+    assert!(spirv_has(&s.spirv, 224), "no OpControlBarrier");
+}
+
+/// `if (v % 7 == 0) return; c = __syncthreads_count(v & 1); a =
+/// __syncthreads_and(v & 2); o = __syncthreads_or((v & 0x1f0) == 0x100);`
+/// stored per thread, from nvcc -arch=sm_86 -O3: BAR.RED.POPC, .AND and
+/// .OR, each read by B2R.RESULT, after a varying EXIT. Run with 4 groups of
+/// 64 on llvmpipe, its translation gave every word the RTX 3090 gave the
+/// CUDA kernel (scratch replay of the lane oot-gpu-bugs).
+const BAR_REDUCTIONS: [u128; 37] = [
+    0x000fe400_078e00ff_00000a00_ff017624,
+    0x000e2200_00002500_00000000_00007919,
+    0x000fe200_078e00ff_00000004_ff0b7424,
+    0x000fe400_00000a00_00004600_00047ab9,
+    0x000e2400_00002100_00000000_00037919,
+    0x001fc800_078e0203_00000000_00007a24,
+    0x000fcc00_078e000b_00005800_00027625,
+    0x000ea400_0c1e1900_00000004_02037981,
+    0x004fc800_078e00ff_24924925_03047825,
+    0x000fca00_078e0a05_00000001_03047824,
+    0x000fc800_078ff8ff_00000005_04047211,
+    0x000fca00_00011604_00000002_ff047819,
+    0x000fca00_078e0203_fffffff9_04047824,
+    0x000fda00_03f05270_000000ff_0400720c,
+    0x000fea00_03800000_00000000_0000894d,
+    0x040fe400_00000000_00000003_03007804,
+    0x000fe400_078ec0ff_000001f0_03037812,
+    0x040fe400_07ffe0ff_00000100_00027810,
+    0x000fce00_07ffe0ff_00000200_00047810,
+    0x000fe200_00014000_00000000_00007b1d,
+    0x000fe200_078410ff_00005a00_00067a11,
+    0x000fc600_078e000b_00005a00_04047625,
+    0x000fe200_010f14ff_00005b00_00077a11,
+    0x000e2800_000e4000_00000000_0009731c,
+    0x000fe200_00814400_00000000_00007b1d,
+    0x000fe200_03f25270_00000100_0300780c,
+    0x000fc800_078e000b_00005a00_02027625,
+    0x000e7000_00004000_00000000_00ff731c,
+    0x000fe200_04814800_00000000_00007b1d,
+    0x002fca00_04000000_00000001_ff0b7807,
+    0x000e6800_00024000_00000000_00ff731c,
+    0x001fe800_0c101904_00000009_06007986,
+    0x000fe200_0c101904_0000000b_02007986,
+    0x002fca00_04800000_00000001_ff0d7807,
+    0x000fe200_0c101904_0000000d_04007986,
+    0x000fea00_03800000_00000000_0000794d,
+    0x000fc000_0383ffff_fffffff0_00007947,
+];
+
+#[test]
+fn bar_reductions_translate_to_a_counted_workgroup_word() {
+    let p = cuda(&BAR_REDUCTIONS);
+    let t = text(&p);
+    for m in [
+        "BAR.RED.POPC",
+        "BAR.RED.AND",
+        "BAR.RED.OR",
+        "B2R.RESULT R9",
+        "B2R.RESULT RZ, P0",
+    ] {
+        assert!(t.iter().any(|l| l.contains(m)), "{m}: {t:?}");
+    }
+    let s = translate(&p).unwrap_or_else(|e| panic!("{e}"));
+    assert!(spirv_has(&s.spirv, 224), "no OpControlBarrier");
+    assert!(spirv_has(&s.spirv, 234), "no OpAtomicIAdd");
+}
+
+/// The B2R forms that read a barrier's own state have no host counterpart.
+#[test]
+fn b2r_of_barrier_state_is_refused() {
+    let mut words = UNIFORM_EXIT;
+    let k = text(&cuda(&words))
+        .iter()
+        .position(|l| l.contains("BAR.SYNC"))
+        .expect("a BAR");
+    words[k] = 0x000f_e200_0000_0000_0000_0000_0005_731c;
+    let p = cuda(&words);
+    assert!(
+        text(&p).iter().any(|l| l.contains("B2R R5, 0x0")),
+        "{:?}",
+        text(&p)
+    );
+    let e = translate(&p).err().map(|e| e.0);
+    assert_eq!(e.as_deref(), Some("B2R of a barrier's state"));
+}
+
 fn bra_not(at: usize, to: usize, p: u64) -> [u8; 16] {
     let mut w = bra(at, to, Some(p));
     w[1] |= 0x80;

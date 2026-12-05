@@ -143,6 +143,7 @@ impl<'a> Driver<'a> {
             inline_bodies: FxMap::default(),
             summaries: FxMap::default(),
             cells: FxMap::default(),
+            shadows: FxSet::default(),
             known: FxSet::default(),
             dependents: FxMap::default(),
             cell_dependents: FxMap::default(),
@@ -214,6 +215,7 @@ struct Driver<'a> {
     inline_bodies: FxMap<Loc, FxMap<Loc, FxMap<Loc, u8>>>,
     summaries: FxMap<Loc, Summary>,
     cells: FxMap<u16, CellInfo>,
+    shadows: FxSet<u16>,
     known: FxSet<Loc>,
     dependents: FxMap<Loc, BTreeSet<Loc>>,
     cell_dependents: FxMap<u16, BTreeSet<Loc>>,
@@ -385,6 +387,7 @@ impl Driver<'_> {
             image: &self.image,
             summaries: &self.summaries,
             cells: &self.cells,
+            shadows: &self.shadows,
             known: &self.known,
             limits: self.limits,
             cache: RefCell::new(FxMap::default()),
@@ -434,6 +437,11 @@ impl Driver<'_> {
         for o in std::iter::once(&alone).chain(root.iter()) {
             for c in &o.calls {
                 new_calls.push((c.target, Origin::Call(c.kind)));
+            }
+            for x in &o.shadows {
+                if self.shadows.insert(*x) {
+                    changed_cells.push(*x);
+                }
             }
             for s in &o.stores {
                 match s {
@@ -778,7 +786,10 @@ impl Driver<'_> {
             .filter(|t| t.target.is_none_or(|l| !known.contains(&l)))
             .collect();
         let roots: Vec<Loc> = functions.keys().copied().collect();
-        let targets: Vec<u16> = ram_code.iter().map(|c| c.transfer.target).collect();
+        let mut targets: Vec<u16> = ram_code.iter().map(|c| c.transfer.target).collect();
+        targets.extend(window_ram_targets(rom, &lift_banks));
+        targets.sort_unstable();
+        targets.dedup();
         let code: FxSet<Loc> = functions
             .values()
             .flat_map(|f| f.body.keys().copied())
@@ -806,6 +817,38 @@ impl Driver<'_> {
             lift_banks,
         }
     }
+}
+
+/// The RAM addresses that a direct jump or call at any address of the fixed
+/// window (past its header) or of a lifted bank goes to: the build lifts every decodable
+/// address there, whether or not discovery reached it, so the code such a
+/// transfer runs from RAM is predicted too.
+fn window_ram_targets(rom: &[u8], banks: &BTreeSet<u16>) -> Vec<u16> {
+    let mut out = BTreeSet::new();
+    let mut scan = |base: usize| {
+        let Some(win) = rom.get(base..(base + ROM_BANK_SIZE).min(rom.len())) else {
+            return;
+        };
+        for (i, w) in win.windows(3).enumerate() {
+            if base == 0 && (0x100..0x150).contains(&i) {
+                continue;
+            }
+            if matches!(
+                w[0],
+                0xC3 | 0xCD | 0xC2 | 0xCA | 0xD2 | 0xDA | 0xC4 | 0xCC | 0xD4 | 0xDC
+            ) {
+                let t = u16::from_le_bytes([w[1], w[2]]);
+                if t >= 0xC000 {
+                    out.insert(t);
+                }
+            }
+        }
+    };
+    scan(0);
+    for &b in banks.iter().filter(|&&b| b > 0) {
+        scan(usize::from(b) * ROM_BANK_SIZE);
+    }
+    out.into_iter().collect()
 }
 
 /// The HALT-bug forms at `$8000` after a `HALT` or `STOP` in `code` at a

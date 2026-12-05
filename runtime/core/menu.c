@@ -5,7 +5,12 @@
  * (menu_int.h) draws it: by default the approved mockups (menu_draw.c).
  */
 #include <relift/appinfo.h>
+#include <relift/frame.h>
+#include <relift/audio.h>
 #include <relift/menu.h>
+#include <relift/post.h>
+#include <relift/padart.h>
+#include <relift/padview.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
@@ -92,6 +97,9 @@ static bool guest_in(const char *list)
 /** @brief The key of the graphics card setting, a row only where there are 2 or more devices to choose from. */
 #define CARD_KEY "vk.device"
 
+/** @brief The key of the sound device setting, a choice of the audio backend's outputs. */
+#define OUTPUT_KEY "audio.output"
+
 static bool shown_here(const rl_setting_def *d)
 {
     char names[2][128];
@@ -152,6 +160,18 @@ static const char *page_of(const rl_setting_def *d)
     return d->page && *d->page ? d->page : NULL;
 }
 
+/** @brief True when an action row opens page p (its def_str names it): the page is no tab of its own. */
+static bool opened_by_action(const char *p)
+{
+    size_t n = rl_settings_count();
+    for (size_t i = 0; i < n; i++) {
+        const rl_setting_def *d = rl_settings_def_at(i);
+        if (d && d->type == RL_SETTING_ACTION && d->def_str && !strcmp(d->def_str, p))
+            return true;
+    }
+    return false;
+}
+
 static bool has_page(const char *names[], int n, const char *p)
 {
     for (int i = 0; i < n; i++)
@@ -168,7 +188,7 @@ static int pages(const char *names[], int max)
     size_t n = rl_settings_count();
     for (size_t i = 0; i < n; i++) {
         const char *p = page_of(rl_settings_def_at(i));
-        if (p && ns < 64 && !has_page(seen, ns, p))
+        if (p && ns < 64 && !has_page(seen, ns, p) && !opened_by_action(p))
             seen[ns++] = p;
     }
     for (uint32_t i = 0; i < g.nextras; i++) {
@@ -272,6 +292,15 @@ static void sentence(char *out, size_t n, const char *s)
 static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], uint32_t max)
 {
     uint32_t n = g.host && g.host->choices ? g.host->choices(key, v, l, max) : 0;
+    if (!n && !strcmp(key, OUTPUT_KEY) && max >= 2) {
+        /* the sound devices: the system's default (empty), then each output the audio backend names */
+        snprintf(v[0], 128, "%s", "");
+        snprintf(l[0], 128, "%s", "System default");
+        n = 1 + rl_audio_outputs(v + 1, max - 1);
+        for (uint32_t i = 1; i < n; i++)
+            snprintf(l[i], 128, "%s", v[i]);
+        return n;
+    }
     if (n || strcmp(key, CARD_KEY) || max < 2)
         return n;
     /* the graphics cards: Automatic (the first that can present), then each device by name */
@@ -319,6 +348,70 @@ static int runtime_choice_index(const char (*cv)[128], uint32_t n, const char *v
         }
     }
     return want ? at : 0;
+}
+
+/** @brief Whether the condition `key=value` or `key!=value` of length n holds now. */
+static bool condition_holds(const char *cond, size_t n)
+{
+    const char *eq = memchr(cond, '=', n);
+    if (!eq)
+        return false;
+    bool not = eq > cond && eq[-1] == '!';
+    char key[160], v[256], want[256];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - cond - (not ? 1 : 0)), cond);
+    snprintf(want, sizeof want, "%.*s", (int)(cond + n - eq - 1), eq + 1);
+    if (!rl_settings_def(key))
+        return false;
+    rl_setting_text(key, RL_SOURCE_ENV, v, sizeof v);
+    return not ? strcmp(v, want) != 0 : !strcmp(v, want);
+}
+
+/** @brief Whether d's shown_when (`key=value`) holds now; true without one. */
+static bool shown_when_holds(const rl_setting_def *d)
+{
+    if (!d->shown_when || !strchr(d->shown_when, '='))
+        return true;
+    return condition_holds(d->shown_when, strlen(d->shown_when));
+}
+
+/** @brief d's locked note while a locked_when condition holds (the note of the first one that does; "" with no note),
+ * NULL when d is not locked. */
+static const char *locked_note_of(const rl_setting_def *d, char *out, size_t cap)
+{
+    if (!d || !d->locked_when || !*d->locked_when)
+        return NULL;
+    const char *c = d->locked_when, *n = d->locked_note ? d->locked_note : "";
+    for (;;) {
+        const char *ce = strchr(c, ';'), *ne = strchr(n, ';');
+        size_t cl = ce ? (size_t)(ce - c) : strlen(c), nl = ne ? (size_t)(ne - n) : strlen(n);
+        if (condition_holds(c, cl)) {
+            snprintf(out, cap, "%.*s", (int)nl, n);
+            return out;
+        }
+        if (!ce)
+            return NULL;
+        c = ce + 1;
+        n = ne ? ne + 1 : n + strlen(n);
+    }
+}
+
+/** @brief The text of number x as d's number_format asks: digits after the point as the format has zeros, then its
+ * unit; "%g" without a format. */
+static void number_text(const rl_setting_def *d, double x, char *out, size_t cap)
+{
+    const char *f = d->number_format;
+    if (!f || !*f) {
+        snprintf(out, cap, "%g", x);
+        return;
+    }
+    const char *dot = strchr(f, '.');
+    int decimals = 0;
+    const char *end = dot ? dot + 1 : f;
+    while (dot && *end == '0')
+        decimals++, end++;
+    while (!dot && *end == '0')
+        end++;
+    snprintf(out, cap, "%.*f%s", decimals, x, end);
 }
 
 /** @brief Fills r for the setting d on a page. */
@@ -379,7 +472,7 @@ static void setting_row(row *r, const rl_setting_def *d)
         else if (d->type == RL_SETTING_INT && lo >= 50 && hi <= 200)
             snprintf(r->value, sizeof r->value, "%d%%", (int)x);
         else
-            snprintf(r->value, sizeof r->value, "%g", x);
+            number_text(d, x, r->value, sizeof r->value);
         sentence(r->sub, sizeof r->sub, d->help);
         break;
     }
@@ -407,6 +500,12 @@ static void setting_row(row *r, const rl_setting_def *d)
         add_pill(r, PL_ALL);
     if (d->apply == RL_APPLY_START && !g.launcher)
         add_pill(r, pending_change(d) ? PL_PENDING : PL_NEXT);
+    char note[96];
+    if (locked_note_of(d, note, sizeof note)) {
+        r->locked = true;
+        if (*note)
+            snprintf(r->value, sizeof r->value, "%s", note);
+    }
 }
 
 typedef struct entry {
@@ -421,9 +520,12 @@ static int by_order(const void *a, const void *b)
     return (x->order > y->order) - (x->order < y->order);
 }
 
-/** @brief Whether d shows: a mod's own row only while its mod (the setting mod.<owner>) is on. */
+/** @brief Whether d shows: a mod's own row only while its mod (the setting mod.<owner>) is on, and a row with
+ * shown_when only while that setting has that value. */
 static bool owner_on(const rl_setting_def *d)
 {
+    if (!shown_when_holds(d))
+        return false;
     if (!d->owner || !*d->owner)
         return true;
     char key[160];
@@ -442,7 +544,9 @@ static int page_rows(const char *page, row *rows, int max)
         const char *p = page_of(d);
         char sv[1][128], sl[1][128];
         if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) &&
-            (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)) && owner_on(d))
+            (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)) &&
+            (strcmp(d->key, "video.weak_laptop") || rl_vkdev_integrated()) &&
+            (strcmp(d->key, "video.save_pipeline_list") || rl_pipeline_list_available()) && owner_on(d))
             e[n++] = (entry){ d->order, d, NULL };
     }
     for (uint32_t i = 0; i < g.nextras && n < ROWS_MAX; i++)
@@ -498,41 +602,6 @@ static int page_rows(const char *page, row *rows, int max)
 
 /* ---- bindings */
 
-static const char *pad_word(const char *n, char *buf, size_t size)
-{
-    static const struct {
-        const char *n, *w;
-    } t[] = {
-        { "south", "A (south)" },
-        { "east", "B (east)" },
-        { "west", "X (west)" },
-        { "north", "Y (north)" },
-        { "left_shoulder", "LB" },
-        { "right_shoulder", "RB" },
-        { "left_trigger", "LT" },
-        { "right_trigger", "RT" },
-        { "start", "Start" },
-        { "back", "Back" },
-        { "guide", "Home" },
-        { "dpad_up", "D-pad up" },
-        { "dpad_down", "D-pad down" },
-        { "dpad_left", "D-pad left" },
-        { "dpad_right", "D-pad right" },
-        { "left_stick", "Left stick press" },
-        { "right_stick", "Right stick press" },
-        { "left_x", "Left stick" },
-        { "left_y", "Left stick" },
-        { "right_x", "Right stick" },
-        { "right_y", "Right stick" },
-    };
-    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
-        if (!strncmp(n, t[i].n, strlen(t[i].n)) && (!n[strlen(t[i].n)] || n[strlen(t[i].n)] == '+' ||
-                                                    n[strlen(t[i].n)] == '-'))
-            return t[i].w;
-    snprintf(buf, size, "%s", n);
-    return buf;
-}
-
 static void key_word(const char *n, char *out, size_t size)
 {
     static const struct {
@@ -555,8 +624,15 @@ static void key_word(const char *n, char *out, size_t size)
             *c = ' ';
 }
 
-/** @brief Splits a binding into its keyboard words and its controller words. */
-static void binding_words(const char *b, char *keys, size_t kn, char *pads, size_t pn)
+/** @brief The pad whose names the controller column uses: the picture's, or the Xbox One's with the keyboard's. */
+static unsigned words_model(void)
+{
+    unsigned m = rl_pad_model_in_use();
+    return m == RL_PAD_KBM ? RL_PAD_XBOXONE : m;
+}
+
+/** @brief Splits a binding into its keyboard words and its controller words (in the names of model's pad). */
+static void binding_words(unsigned model, const char *b, char *keys, size_t kn, char *pads, size_t pn)
 {
     keys[0] = pads[0] = 0;
     const char *s = b ? b : "";
@@ -574,11 +650,14 @@ static void binding_words(const char *b, char *keys, size_t kn, char *pads, size
                 key_word(name, w, sizeof w);
                 if (!strstr(keys, w))
                     snprintf(keys + strlen(keys), kn - strlen(keys), "%s%s", *keys ? ", " : "", w);
+            } else if (!strcmp(tok, "mouse")) {
+                rl_padview_mouse_word(name, w, sizeof w);
+                if (!strstr(keys, w))
+                    snprintf(keys + strlen(keys), kn - strlen(keys), "%s%s", *keys ? ", " : "", w);
             } else if (!strncmp(tok, "gamepad", 7)) {
-                char buf[96];
-                const char *pw = pad_word(name, buf, sizeof buf);
-                if (!strstr(pads, pw))
-                    snprintf(pads + strlen(pads), pn - strlen(pads), "%s%s", *pads ? ", " : "", pw);
+                rl_padview_pad_word(model, name, w, sizeof w);
+                if (!strstr(pads, w))
+                    snprintf(pads + strlen(pads), pn - strlen(pads), "%s%s", *pads ? ", " : "", w);
             }
         }
         s = e ? e + 1 : s + n;
@@ -603,10 +682,15 @@ static void control_word(const char *id, char *out, size_t n)
 static int controls_rows(row *rows, int max)
 {
     int k = 0;
-    row *t = &rows[k++];
-    memset(t, 0, sizeof *t);
-    t->kind = K_TABS;
-    t->col = 0;
+    if (pr->no_bind_head) {
+        g.player = 1;
+    } else {
+        row *t = &rows[k++];
+        memset(t, 0, sizeof *t);
+        t->kind = K_TABS;
+        t->col = 0;
+    }
+    unsigned wm = words_model();
     size_t count = rl_settings_count();
     char prefix[32];
     snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
@@ -620,10 +704,20 @@ static int controls_rows(row *rows, int max)
             sentence(r->sub, sizeof r->sub, g.extras[i].sub);
             sentence(r->sub2, sizeof r->sub2, g.extras[i].sub2);
         }
-    row *h = &rows[k++];
-    memset(h, 0, sizeof *h);
-    h->kind = K_BINDHEAD;
-    h->col = 0;
+    if (k < max) {
+        row *p = &rows[k++];
+        memset(p, 0, sizeof *p);
+        p->kind = K_PICTURE;
+        p->col = 0;
+        p->art = (int)rl_pad_model_in_use();
+        sentence(p->title, sizeof p->title, rl_padview_name((unsigned)p->art));
+    }
+    if (!pr->no_bind_head) {
+        row *h = &rows[k++];
+        memset(h, 0, sizeof *h);
+        h->kind = K_BINDHEAD;
+        h->col = 0;
+    }
     for (size_t i = 0; i < count && k < max; i++) {
         const rl_setting_def *d = rl_settings_def_at(i);
         if (!d || strncmp(d->key, prefix, strlen(prefix)))
@@ -639,7 +733,7 @@ static int controls_rows(row *rows, int max)
         r->d = d;
         r->col = 0;
         control_word(id, r->title, sizeof r->title);
-        binding_words(rl_setting_binding(d->key), r->sub, sizeof r->sub, r->sub2, sizeof r->sub2);
+        binding_words(wm, rl_setting_binding(d->key), r->sub, sizeof r->sub, r->sub2, sizeof r->sub2);
     }
     if (k < max) {
         row *r = &rows[k++];
@@ -806,6 +900,8 @@ static int about_rows(row *rows, int max)
 }
 
 /** @brief The rows of the view that shows now, and its title. */
+static int filtered(row *rows, int n);
+
 static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
 {
     const char *names[PAGES_MAX];
@@ -815,6 +911,7 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     if (g.page < 0)
         g.page = 0;
     *two_col_ok = false;
+    g.nfilters = 0;
     if (*g.choice_key) {
         const rl_setting_def *d = rl_settings_def(g.choice_key);
         if (d)
@@ -823,7 +920,12 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     }
     if (*g.sub) {
         snprintf(title, tn, "%s", g.sub);
-        return page_rows(g.sub, rows, max);
+        if (!strcmp(g.sub, "Controls")) {
+            *two_col_ok = true;
+            return controls_rows(rows, max);
+        }
+        int n = page_rows(g.sub, rows, max);
+        return pr->filters && pr->filters(&g, g.sub) ? filtered(rows, n) : n;
     }
     const char *p = names[g.page];
     snprintf(title, tn, "%s", page_title(p));
@@ -841,17 +943,42 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     return k;
 }
 
+/**
+ * @brief Keeps the rows of the section the filter chooses (g.filter: 0 all, k the k-th section of the page), and
+ * notes the page's sections in g.filters for the presenter's tabs (lock held).
+ */
+static int filtered(row *rows, int n)
+{
+    g.nfilters = 0;
+    for (int i = 0; i < n; i++)
+        if (rows[i].kind == K_LABEL && g.nfilters < FILTERS_MAX)
+            snprintf(g.filters[g.nfilters++], sizeof g.filters[0], "%s", rows[i].title);
+    if (g.filter > g.nfilters)
+        g.filter = 0;
+    if (!g.filter)
+        return n;
+    int k = 0, section = 0;
+    for (int i = 0; i < n; i++) {
+        if (rows[i].kind == K_LABEL)
+            section++;
+        if (section == g.filter && rows[i].kind != K_LABEL)
+            rows[k++] = rows[i];
+    }
+    return k;
+}
+
 static bool focusable(const row *r)
 {
     return r->kind != K_NOTE && r->kind != K_LABEL && r->kind != K_BANNER && r->kind != K_HERO &&
-           r->kind != K_BINDHEAD && !(r->kind == K_PLAIN && !r->d);
+           r->kind != K_BINDHEAD && r->kind != K_PICTURE && !(r->kind == K_PLAIN && !r->d);
 }
 
 /* ---- actions (lock held; settings are written after it is released) */
 
 static void queue(const char *key, const char *val, bool all)
 {
-    if (g.ntodo >= PENDING_MAX)
+    char note[96];
+    if (g.ntodo >= PENDING_MAX || locked_note_of(rl_settings_def(key), note, sizeof note))
         return;
     pending *p = &g.todo[g.ntodo++];
     snprintf(p->key, sizeof p->key, "%s", key);
@@ -860,12 +987,20 @@ static void queue(const char *key, const char *val, bool all)
     p->all = all;
 }
 
+/** @brief Ends an edit step and forgets the cards' layout (a view change; lock held). */
+static void view_changed(void)
+{
+    g.editing = false;
+    g.grid_cols = g.grid_per_page = 0;
+}
+
 static void close_screen(int next)
 {
     g.state = RL_MENU_CLOSED;
     g.dialog = false;
     g.compact = false;
     g.capture = false;
+    view_changed();
     g.choice_key[0] = g.sub[0] = 0;
     g.scroll = 0;
     if (next == RL_MENU_NEXT_PAUSE)
@@ -961,6 +1096,14 @@ static void activate(const row *r, int index)
     case K_BUTTON:
         if (r->d && r->d->type == RL_SETTING_ACTION) {
             queue(r->d->key, "press", false);
+            if (r->d->def_str && *r->d->def_str) {
+                snprintf(g.sub, sizeof g.sub, "%s", r->d->def_str);
+                view_changed();
+                g.opener_focus = index;
+                g.filter = 0;
+                g.focus = 0;
+                g.scroll = 0;
+            }
         } else if (!strcmp(r->id, "reset_player")) {
             char prefix[32];
             snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
@@ -1005,7 +1148,7 @@ static void activate(const row *r, int index)
         g.dlg_focus = 0;
         {
             char keys[256], pads[256], all[600];
-            binding_words(rl_setting_binding(r->d->key), keys, sizeof keys, pads, sizeof pads);
+            binding_words(words_model(), rl_setting_binding(r->d->key), keys, sizeof keys, pads, sizeof pads);
             snprintf(all, sizeof all, "%s%s%s", keys, *keys && *pads ? ", " : "", pads);
             snprintf(g.dlg_title, sizeof g.dlg_title, "Press a key or button for %s", r->title);
             snprintf(g.dlg_body, sizeof g.dlg_body, "Player %d. It adds to what %s already has%s%s.%s", g.player,
@@ -1353,7 +1496,9 @@ static void back(void)
         g.scroll = 0;
     } else if (*g.sub) {
         g.sub[0] = 0;
-        g.focus = 0;
+        view_changed();
+        g.focus = g.opener_focus;
+        g.opener_focus = 0;
         g.scroll = 0;
     } else if (portrait() && !g.home) {
         g.home = true;
@@ -1389,6 +1534,40 @@ static void dialog_choose(int i)
     wake();
 }
 
+/**
+ * @brief An edit step's change of number row r: dir steps of one (or of its setting's step), never to a value the
+ * presenter makes unavailable (RL_MENU_ENTER_NONE).
+ */
+static void edit_step(const row *r, int dir)
+{
+    const rl_setting_def *d = r->d;
+    if (!d || d->type != RL_SETTING_INT) {
+        if (d)
+            slider_step(d, dir, 0);
+        return;
+    }
+    int64_t step = d->step_int > 1 ? d->step_int : 1, x = atoll(r->value) + dir * step;
+    x = x < d->min_int ? d->min_int : x > d->max_int ? d->max_int : x;
+    row next = *r;
+    snprintf(next.value, sizeof next.value, "%lld", (long long)x);
+    if (pr->enter_does && pr->enter_does(&g, &next) == RL_MENU_ENTER_NONE)
+        return;
+    queue(d->key, next.value, false);
+}
+
+/** @brief Moves the focus by step places among the focusable rows, kept to the first and last (cards). */
+static void move_in_grid(int step)
+{
+    int at = 0;
+    for (int i = 0; i < g.nfocus; i++)
+        if (g.focusable[i] == g.focus)
+            at = i;
+    at += step;
+    at = at < 0 ? 0 : at >= g.nfocus ? g.nfocus - 1 : at;
+    if (at >= 0 && g.nfocus)
+        g.focus = g.focusable[at];
+}
+
 static void move_focus(int dir)
 {
     int at = -1;
@@ -1411,6 +1590,7 @@ static void change_page(int dir)
     int to = pr->next_page ? pr->next_page(&g, dir) : -1;
     g.page = to >= 0 && to < np ? to : (g.page + dir + np) % np;
     g.choice_key[0] = g.sub[0] = 0;
+    view_changed();
     g.focus = 0;
     g.scroll = 0;
     if (portrait())
@@ -1462,6 +1642,22 @@ void rl_menu_nav(int nav)
             leave_screen();
         } else if (nav == RL_MENU_BACK) {
             back();
+        } else if (g.editing) {
+            const row *r = g.focus >= 0 && g.focus < n ? &rows[g.focus] : NULL;
+            if (nav == RL_MENU_ACCEPT || nav == RL_MENU_BACK || !r)
+                g.editing = false;
+            else if (nav == RL_MENU_NEXT || nav == RL_MENU_PREV) {
+                g.editing = false;
+                g.filter = (g.filter + (nav == RL_MENU_NEXT ? 1 : g.nfilters)) % (g.nfilters + 1);
+                g.focus = 0;
+            } else if (nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT)
+                edit_step(r, nav == RL_MENU_LEFT ? -1 : 1);
+            wake();
+        } else if ((nav == RL_MENU_NEXT || nav == RL_MENU_PREV) && *g.sub && g.nfilters) {
+            g.filter = (g.filter + (nav == RL_MENU_NEXT ? 1 : g.nfilters)) % (g.nfilters + 1);
+            g.focus = 0;
+            g.scroll = 0;
+            wake();
         } else if (nav == RL_MENU_NEXT || nav == RL_MENU_PREV) {
             change_page(nav == RL_MENU_NEXT ? 1 : -1);
             wake();
@@ -1480,7 +1676,16 @@ void rl_menu_nav(int nav)
             wake();
         } else {
             const row *r = g.focus >= 0 && g.focus < n ? &rows[g.focus] : NULL;
-            if (nav == RL_MENU_UP)
+            int enter = r && pr->enter_does ? pr->enter_does(&g, r) : RL_MENU_ENTER_DEFAULT;
+            if (g.grid_cols > 0 && *g.sub && (nav == RL_MENU_UP || nav == RL_MENU_DOWN))
+                move_in_grid(nav == RL_MENU_UP ? -g.grid_cols : g.grid_cols);
+            else if (g.grid_cols > 0 && *g.sub && (nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT))
+                move_in_grid(nav == RL_MENU_LEFT ? -1 : 1);
+            else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_EDIT)
+                g.editing = true;
+            else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_TOGGLE)
+                queue(r->d->key, atoll(r->value) > 0 ? "0" : "1", false);
+            else if (nav == RL_MENU_UP)
                 move_focus(-1);
             else if (nav == RL_MENU_DOWN)
                 move_focus(1);
@@ -1530,7 +1735,7 @@ void rl_menu_nav(int nav)
                             break;
                     }
                 }
-            } else if (nav == RL_MENU_ACCEPT && r) {
+            } else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_DEFAULT) {
                 activate(r, g.focus);
             }
             wake();
@@ -1556,7 +1761,8 @@ void rl_menu_pointer(int phase, float x, float y)
         g.down_kind = kind;
         g.down_index = index;
     }
-    bool slide = g.down && g.down_kind == H_ROW && g.down_index < n && rows[g.down_index].kind == K_SLIDER;
+    bool cards = g.grid_cols > 0 && *g.sub;
+    bool slide = !cards && g.down && g.down_kind == H_ROW && g.down_index < n && rows[g.down_index].kind == K_SLIDER;
     if (slide && phase <= 2) {
         const row *r = &rows[g.down_index];
         float f = pr->slider_at(&g, r, x);
@@ -1581,8 +1787,13 @@ void rl_menu_pointer(int phase, float x, float y)
             g.focus = 0;
             g.scroll = 0;
             g.choice_key[0] = g.sub[0] = 0;
+            view_changed();
         } else if (kind == H_TAB) {
             g.player = index;
+        } else if (kind == H_ROW && index < n && !g.dialog && cards) {
+            /* a card: chosen, not changed */
+            g.focus = index;
+            g.editing = false;
         } else if (kind == H_ROW && index < n && !g.dialog) {
             g.focus = index;
             g.sidebar = false;
@@ -1708,6 +1919,7 @@ bool rl_menu_show_page(const char *title)
         g.scroll = 0;
         g.choice_key[0] = g.sub[0] = 0;
         g.dialog = false;
+        view_changed();
         wake();
     }
     after();
@@ -1766,12 +1978,31 @@ int rl_menu_test_next_start(const char *title)
     return r;
 }
 
+int rl_menu_test_row_value(const char *title, char *value, size_t cap)
+{
+    pthread_mutex_lock(&g.lock);
+    static row rows[ROWS_MAX];
+    char t[192];
+    bool two;
+    int n = g.state == RL_MENU_SETTINGS ? view_rows(rows, t, sizeof t, &two) : 0, r = -1;
+    for (int i = 0; i < n; i++)
+        if (!strcmp(rows[i].title, title)) {
+            snprintf(value, cap, "%s", rows[i].value);
+            r = rows[i].locked;
+        }
+    pthread_mutex_unlock(&g.lock);
+    return r;
+}
+
 static rl_menu_window_shot_fn g_window_shot;
 
 void rl_menu_set_window_shot(rl_menu_window_shot_fn fn) { __atomic_store_n(&g_window_shot, fn, __ATOMIC_RELEASE); }
 
 /** @brief The path of the headless window shot waiting for the guest's next frame; empty for none. */
 static char g_shot_wait[4096];
+/** @brief The menu's pixels when the waiting shot was asked for (the next frame may show a later menu). */
+static uint8_t *g_shot_menu;
+static uint32_t g_shot_w, g_shot_h;
 static pthread_mutex_t g_shot_lock = PTHREAD_MUTEX_INITIALIZER;
 
 bool rl_menu_window_shot(const char *path, uint32_t timeout_ms)
@@ -1787,8 +2018,24 @@ bool rl_menu_window_shot(const char *path, uint32_t timeout_ms)
         if (img)
             return ok;
     }
+    uint32_t mw, mh;
+    int32_t d[4];
+    const uint8_t *px = rl_menu_pixels(&mw, &mh, d);
+    uint8_t *copy = px ? malloc((size_t)mw * mh * 4) : NULL;
+    pthread_mutex_lock(&g.lock);
+    if (copy && g.cv.px == px && g.cv.w == mw && g.cv.h == mh)
+        memcpy(copy, px, (size_t)mw * mh * 4);
+    else if (copy) {
+        free(copy);
+        copy = NULL;
+    }
+    pthread_mutex_unlock(&g.lock);
     pthread_mutex_lock(&g_shot_lock);
     snprintf(g_shot_wait, sizeof g_shot_wait, "%s", path);
+    free(g_shot_menu);
+    g_shot_menu = copy;
+    g_shot_w = copy ? mw : 0;
+    g_shot_h = copy ? mh : 0;
     pthread_mutex_unlock(&g_shot_lock);
     return false;
 }
@@ -1834,42 +2081,63 @@ void rl_menu_window_shot_frame(const uint8_t *px, uint32_t w, uint32_t h, size_t
     pthread_mutex_lock(&g_shot_lock);
     memcpy(path, g_shot_wait, sizeof path);
     g_shot_wait[0] = 0;
+    uint8_t *menu = g_shot_menu;
+    uint32_t ww = g_shot_w, wh = g_shot_h;
+    g_shot_menu = NULL;
     pthread_mutex_unlock(&g_shot_lock);
-    if (!path[0] || !px || !w || !h)
+    if (!path[0] || !px || !w || !h) {
+        free(menu);
         return;
-    uint32_t ww, wh;
-    int32_t d[4];
-    const uint8_t *menu = rl_menu_pixels(&ww, &wh, d);
+    }
     if (!ww || !wh) {
-        ww = w;
-        wh = h;
+        uint32_t vw, vh;
+        int32_t d[4];
+        rl_menu_pixels(&vw, &vh, d);
+        ww = vw ? vw : w;
+        wh = vh ? vh : h;
     }
     uint32_t *out = malloc((size_t)ww * wh * 4);
     if (!out) {
+        free(menu);
         rl_log(RL_LOG_WARN, "menu", "window shot %s: out of memory", path);
         return;
     }
     rl_present_rect at;
     rl_present_place(w, h, ww, wh, false, &at);
-    pthread_mutex_lock(&g.lock);
     for (uint32_t y = 0; y < wh; y++)
         for (uint32_t x = 0; x < ww; x++) {
             uint32_t c = 0xff000000u;
             if (x >= at.x && x < at.x + at.w && y >= at.y && y < at.y + at.h)
                 c = frame_sample(px, w, h, stride, bgra, ((float)(x - at.x) + 0.5f) * (float)w / (float)at.w - 0.5f,
                                  ((float)(y - at.y) + 0.5f) * (float)h / (float)at.h - 0.5f);
-            if (menu && g.cv.px == menu && g.cv.w == ww && g.cv.h == wh) {
-                const uint8_t *m = menu + ((size_t)y * ww + x) * 4;
-                c = rl_present_overlay_blend(c, (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 |
-                                                    (uint32_t)m[3] << 24);
-            }
             out[(size_t)y * ww + x] = c;
         }
-    pthread_mutex_unlock(&g.lock);
+    if (at.w && at.h)
+        rl_post_sides_apply((uint8_t *)(out + (size_t)at.y * ww + at.x), at.w, at.h, (size_t)ww * 4, false);
+    for (uint32_t y = 0; menu && y < wh; y++)
+        for (uint32_t x = 0; x < ww; x++) {
+            const uint8_t *m = menu + ((size_t)y * ww + x) * 4;
+            uint32_t *c = &out[(size_t)y * ww + x];
+            *c = rl_present_overlay_blend(*c, (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 |
+                                                  (uint32_t)m[3] << 24);
+        }
+    free(menu);
     bool ok = rl_png_write_rgb(path, ww, wh, (const uint8_t *)out, (size_t)ww * 4, false);
     free(out);
     rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "menu", "window shot %s (%ux%u, the game's %ux%u frame at %u,%u %ux%u): %s",
            path, ww, wh, w, h, at.x, at.y, at.w, at.h, ok ? "written" : "could not be written");
+}
+
+void rl_menu_test_controls(rl_menu_controls_info *info)
+{
+    uint32_t w, h;
+    int32_t d[4];
+    rl_menu_pixels(&w, &h, d);
+    memset(info, 0, sizeof *info);
+    pthread_mutex_lock(&g.lock);
+    if (g.state == RL_MENU_SETTINGS && pr->test_controls)
+        pr->test_controls(&g, info);
+    pthread_mutex_unlock(&g.lock);
 }
 
 int rl_menu_test_pause_hint_lines(void)
@@ -1938,4 +2206,79 @@ void rl_menu_reset(void)
     g.dirty = false;
     g_nstarts = 0;
     pthread_mutex_unlock(&g.lock);
+}
+/** @brief Appends text to out at *at, as much as fits in n bytes with the terminator. */
+static void put_text(char *out, size_t n, size_t *at, const char *text, size_t len)
+{
+    while (len-- && *at + 1 < n)
+        out[(*at)++] = *text++;
+    out[*at] = 0;
+}
+
+char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n)
+{
+    if (!out || !n)
+        return out;
+    size_t at = 0;
+    out[0] = 0;
+    const char *v = value ? value : "";
+    double x = strtod(v, NULL);
+    for (const char *p = tmpl ? tmpl : ""; *p;) {
+        if ((p[0] == '{' && p[1] == '{') || (p[0] == '}' && p[1] == '}')) {
+            put_text(out, n, &at, p, 1);
+            p += 2;
+            continue;
+        }
+        const char *end = p[0] == '{' ? strchr(p, '}') : NULL;
+        if (!end) {
+            put_text(out, n, &at, p, 1);
+            p++;
+            continue;
+        }
+        char tok[48], buf[96];
+        size_t len = (size_t)(end - p - 1);
+        if (len >= sizeof tok) {
+            put_text(out, n, &at, p, (size_t)(end - p + 1));
+            p = end + 1;
+            continue;
+        }
+        memcpy(tok, p + 1, len);
+        tok[len] = 0;
+        buf[0] = 0;
+        if (!strcmp(tok, "value")) {
+            snprintf(buf, sizeof buf, "%s", v);
+        } else if (!strncmp(tok, "value:", 6) && strspn(tok + 6, "0123456789.") == strlen(tok + 6) - 1 &&
+                   strchr("fgeFGE", tok[len - 1]) && len > 7) {
+            char fmt[24];
+            snprintf(fmt, sizeof fmt, "%%%s", tok + 6);
+            snprintf(buf, sizeof buf, fmt, x);
+        } else if (!strcmp(tok, "percent")) {
+            snprintf(buf, sizeof buf, "%.0f", round(x * 100.0));
+        } else if (!strcmp(tok, "size")) {
+            uint32_t w, h;
+            rl_frame_picture(&w, &h);
+            if (w && h)
+                snprintf(buf, sizeof buf, "%ux%u", (unsigned)lround((double)w * x), (unsigned)lround((double)h * x));
+        } else {
+            snprintf(buf, sizeof buf, "{%s}", tok);
+        }
+        put_text(out, n, &at, buf, strlen(buf));
+        p = end + 1;
+    }
+    return out;
+}
+
+bool rl_menu_opens_with(int what, bool open)
+{
+    uint32_t keys = rl_settings_def("menu.shortcut") ? rl_setting_enum("menu.shortcut") : 0;
+    uint32_t pad = rl_settings_def("menu.pad_button") ? rl_setting_enum("menu.pad_button") : 0;
+    switch (what) {
+    case RL_MENU_KEY_F1: return true;
+    case RL_MENU_KEY_INSERT: return keys >= 1;
+    case RL_MENU_KEY_ESCAPE: return keys == 2 && !open;
+    case RL_MENU_PAD_HOME: return pad == 0;
+    case RL_MENU_PAD_PADDLE_LEFT: return pad == 2;
+    case RL_MENU_PAD_PADDLE_RIGHT: return pad == 3;
+    default: return false;
+    }
 }

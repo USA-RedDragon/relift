@@ -7,6 +7,7 @@
  */
 #include "arm64.h"
 
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -169,6 +170,107 @@ const rl_cpu_desc *rl_arm64_cpu(void) { return &g_arm64; }
 void rl_arm64_set_va_bits(unsigned bits) { g_va_bits = bits < 64 ? bits : 64; }
 
 static int canonical(uint64_t a) { return g_va_bits >= 64 || a >> g_va_bits == 0; }
+
+/** @brief Guest 4 KiB pages per chunk of the guarded-page bitmap. */
+#define BTI_CHUNK_PAGES (1u << 12)
+
+static _Atomic(uint64_t *) *g_bti_chunks;
+static uint64_t g_bti_nchunks;
+static _Atomic int g_bti_any;
+
+static int bti_page_guarded(uint64_t page)
+{
+    uint64_t ci = page / BTI_CHUNK_PAGES;
+    if (ci >= g_bti_nchunks)
+        return 0;
+    uint64_t *ck = atomic_load_explicit(&g_bti_chunks[ci], memory_order_acquire);
+    if (!ck)
+        return 0;
+    uint32_t k = (uint32_t)(page % BTI_CHUNK_PAGES);
+    return (int)(atomic_load_explicit((_Atomic uint64_t *)&ck[k / 64], memory_order_relaxed) >> (k % 64) & 1);
+}
+
+int rl_arm64_guarded(uint64_t addr)
+{
+    return atomic_load_explicit(&g_bti_any, memory_order_relaxed) && canonical(addr) && bti_page_guarded(addr >> 12);
+}
+
+void rl_arm64_set_guarded(uint64_t addr, uint64_t size, int on)
+{
+    if (!size || !canonical(addr) || (g_va_bits < 64 && size > (1ull << g_va_bits) - addr))
+        return;
+    uint64_t first = addr >> 12, end = (addr + size + 4095) >> 12;
+    if (!g_bti_chunks) {
+        if (!on)
+            return;
+        uint64_t n = g_va_bits >= 64 ? 1ull << 40 : (1ull << g_va_bits) / 4096 / BTI_CHUNK_PAGES;
+        g_bti_chunks = calloc((size_t)n, sizeof *g_bti_chunks);
+        if (!g_bti_chunks)
+            return;
+        g_bti_nchunks = n;
+    }
+    for (uint64_t p = first; p < end; p++) {
+        uint64_t ci = p / BTI_CHUNK_PAGES;
+        if (ci >= g_bti_nchunks)
+            return;
+        uint64_t *ck = atomic_load_explicit(&g_bti_chunks[ci], memory_order_acquire);
+        if (!ck) {
+            if (!on)
+                continue;
+            ck = calloc(BTI_CHUNK_PAGES / 64, sizeof *ck);
+            if (!ck)
+                return;
+            atomic_store_explicit(&g_bti_chunks[ci], ck, memory_order_release);
+        }
+        uint32_t k = (uint32_t)(p % BTI_CHUNK_PAGES);
+        _Atomic uint64_t *w = (_Atomic uint64_t *)&ck[k / 64];
+        if (on)
+            atomic_fetch_or_explicit(w, 1ull << (k % 64), memory_order_relaxed);
+        else
+            atomic_fetch_and_explicit(w, ~(1ull << (k % 64)), memory_order_relaxed);
+    }
+    if (on)
+        atomic_store_explicit(&g_bti_any, 1, memory_order_relaxed);
+}
+
+int rl_bti_accepts(uint32_t insn, unsigned btype)
+{
+    if (btype == 0)
+        return 1;
+    if ((insn & 0xFFFFFF3Fu) == 0xD503241Fu) {
+        switch (insn >> 6 & 3u) {
+        case 0: return 0;
+        case 1: return btype != 3;
+        case 2: return btype != 2;
+        default: return 1;
+        }
+    }
+    if (insn == 0xD503233Fu || insn == 0xD503237Fu)
+        return 1;
+    return 0;
+}
+
+int rl_bti_fault(const uint8_t *mem, uint64_t pc, uint64_t target, uint32_t kind)
+{
+    if (!atomic_load_explicit(&g_bti_any, memory_order_relaxed) || !canonical(target) || (target & 3) || !bti_page_guarded(target >> 12))
+        return 0;
+    unsigned btype = kind == RL_BTI_BLR ? 2u : kind == RL_BTI_BR_X16 ? 1u : rl_arm64_guarded(pc) ? 3u : 1u;
+    uint32_t insn;
+    memcpy(&insn, mem + target, sizeof insn);
+    return !rl_bti_accepts(insn, btype);
+}
+
+int rl_bti_stop(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
+{
+    (void)mem;
+    uint32_t mode = rl_arm64_host_enter();
+    int r = rl_guest_stop_at(c, "branch target exception", pc,
+                             "branch target exception: the indirect branch 0x%08x at guest pc 0x%llx lands on an instruction of a guarded page "
+                             "that is not a matching BTI",
+                             insn, (unsigned long long)pc);
+    rl_arm64_host_leave(mode);
+    return r;
+}
 
 static int abort_report(rl_ctx *c, uint64_t to, uint64_t from, int how)
 {
@@ -440,6 +542,17 @@ int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
                              "alignment fault: the atomic, ordered or exclusive access 0x%08x through %s = 0x%llx is not "
                              "naturally aligned, at guest pc 0x%llx",
                              insn, reg, (unsigned long long)base, (unsigned long long)pc);
+    rl_arm64_host_leave(mode);
+    return r;
+}
+
+int rl_pac_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
+{
+    (void)mem;
+    uint32_t mode = rl_arm64_host_enter();
+    int r = rl_guest_stop_at(c, "pointer authentication fault", pc,
+                             "pointer authentication fault: the authentication 0x%08x failed on a CPU with FEAT_FPAC, at guest pc 0x%llx", insn,
+                             (unsigned long long)pc);
     rl_arm64_host_leave(mode);
     return r;
 }

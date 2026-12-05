@@ -6,9 +6,11 @@
 //! sail-arm model by `relift-check --pac-states` (`check/README.md`).
 
 use relift_cpu_arm64::cpu::{Cpu, Va};
-use relift_cpu_arm64::decode::Features;
+use relift_cpu_arm64::decode::{Feature, Features};
+use relift_cpu_arm64::lift::sail::SLOW_PAC;
 use relift_cpu_arm64::lift::{LiftError, lift};
 use relift_cpu_arm64::regs::{self, CHECK_PAC_KEYS, PacKey, SP};
+use relift_ir::Flow;
 use relift_ir::interp::{self, FlatMemory, NoIntrinsics, State};
 
 const PC: u64 = 0x4000;
@@ -146,5 +148,82 @@ fn top_byte_ignore_is_refused_for_every_form() {
             matches!(lift(w, PC, &tbi), Err(LiftError::Layout { .. })),
             "{w:#x}"
         );
+    }
+}
+
+const RETAA: u32 = 0xd65f_0bff;
+const LDRAA: u32 = 0xf820_0401;
+
+/// Runs `word` lifted for `cpu` on `s` and returns the block's flow, or `None` when it faulted on memory.
+fn flow_on(cpu: &Cpu, word: u32, s: &mut State) -> Option<Flow> {
+    let b = lift(word, PC, cpu).expect("lifts");
+    let mut m = FlatMemory {
+        base: 0x1_0000,
+        bytes: vec![0; 0x1000],
+    };
+    interp::run(&b, s, &mut m, &mut NoIntrinsics)
+        .ok()
+        .map(|o| o.flow)
+}
+
+/// x1 signed by PACIA with modifier x2 = 0x1000, then its PAC changed by a flipped bit at `flip`.
+fn tampered(flip: u32) -> State {
+    let mut s = state();
+    s.regs[regs::x(1).index()] = u128::from(0x0000_0012_3456_7890u64);
+    s.regs[regs::x(2).index()] = 0x1000;
+    run(PACIA, &mut s);
+    let signed = x(&s, 1) ^ (1u64 << flip);
+    s.regs[regs::x(1).index()] = u128::from(signed);
+    s
+}
+
+/// A failed authentication faults on a CPU with FEAT_FPAC and leaves the error code on one without; the combined
+/// forms (RETAA, LDRAA) fault only with FEAT_FPACCOMBINE. A good authentication never faults.
+#[test]
+fn a_failed_authentication_faults_with_fpac_and_poisons_without() {
+    let plain = A78C;
+    let fpac = Cpu::new(Features::CORTEX_A78C.with(Feature::FPAC), Va::BITS39);
+    let combine = Cpu::new(
+        Features::CORTEX_A78C
+            .with(Feature::FPAC)
+            .with(Feature::FPACCOMBINE),
+        Va::BITS39,
+    );
+    for flip in [39, 47, 54] {
+        let bad = tampered(flip);
+        let mut s = bad.clone();
+        assert_ne!(flow_on(&plain, AUTIA, &mut s), Some(Flow::Trap(SLOW_PAC)));
+        assert!(!canonical(x(&s, 1)), "the error code poisons the pointer");
+        for cpu in [&fpac, &combine] {
+            let mut s = bad.clone();
+            assert_eq!(
+                flow_on(cpu, AUTIA, &mut s),
+                Some(Flow::Trap(SLOW_PAC)),
+                "{flip}"
+            );
+            assert_eq!(x(&s, 1), x(&bad, 1), "a fault writes nothing");
+        }
+    }
+    let mut good = tampered(0);
+    good.regs[regs::x(1).index()] ^= 1;
+    for cpu in [&plain, &fpac, &combine] {
+        let mut s = good.clone();
+        assert_ne!(flow_on(cpu, AUTIA, &mut s), Some(Flow::Trap(SLOW_PAC)));
+        assert_eq!(x(&s, 1), 0x0000_0012_3456_7890);
+    }
+    let mut bad_ret = tampered(41);
+    bad_ret.regs[regs::x(30).index()] = bad_ret.regs[regs::x(1).index()];
+    bad_ret.regs[regs::SP.index()] = 0x1000;
+    let mut bad_ldr = tampered(41);
+    bad_ldr.regs[regs::x(0).index()] = 0x0000_0012_3456_7890;
+    for (word, base) in [(RETAA, bad_ret), (LDRAA, bad_ldr)] {
+        for (cpu, faults) in [(&plain, false), (&fpac, false), (&combine, true)] {
+            let mut s = base.clone();
+            assert_eq!(
+                flow_on(cpu, word, &mut s) == Some(Flow::Trap(SLOW_PAC)),
+                faults,
+                "{word:#x}"
+            );
+        }
     }
 }

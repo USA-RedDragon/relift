@@ -69,7 +69,7 @@ static const rl_linux_module *module_of(const rl_linux_program *p, uint32_t role
  * bytes from the file at its address, the rest zero, with the segment's
  * permissions. Returns the end of the mapping, 0 after logging why not.
  */
-static uint64_t load_module(const rl_linux_module *m)
+static uint64_t load_module(const rl_linux_module *m, bool guard)
 {
     uint64_t lo = UINT64_MAX, hi = 0;
     for (uint32_t i = 0; i < m->segment_count; i++) {
@@ -105,6 +105,8 @@ static uint64_t load_module(const rl_linux_module *m)
         }
         if (slo < shi && rl_vm_set(&lx.vm, slo, shi - slo, perm, 1, RL_VM_KEEP) != 0)
             return log_fail("cannot protect the program"), 0;
+        if (guard && (s->perm == RL_LINUX_RX || s->perm == RL_LINUX_RWX))
+            lx_arch_set_guarded(lx_page_down(s->addr), shi - lx_page_down(s->addr), true);
         prev_hi = shi;
         prev_perm = perm;
     }
@@ -119,9 +121,15 @@ static uint64_t load_module(const rl_linux_module *m)
 static int load_image(const rl_linux_program *p)
 {
     uint64_t hi = p->code_hi;
-    for (uint32_t i = 0; i < p->module_count; i++)
-        if ((p->modules[i].role == RL_LINUX_MAIN || p->modules[i].role == RL_LINUX_INTERPRETER) && !load_module(&p->modules[i]))
+    bool interp = module_of(p, RL_LINUX_INTERPRETER) != NULL, bti = lx_arch_has_guarded_pages(p);
+    for (uint32_t i = 0; i < p->module_count; i++) {
+        const rl_linux_module *m = &p->modules[i];
+        if (m->role != RL_LINUX_MAIN && m->role != RL_LINUX_INTERPRETER && m->role != RL_LINUX_VDSO)
+            continue;
+        bool guard = bti && m->bti && (m->role == RL_LINUX_INTERPRETER || (m->role == RL_LINUX_MAIN && !interp));
+        if (!load_module(m, guard))
             return 1;
+    }
     lx.lib_lo = 0;
     lx.lib_hi = 0;
     for (uint32_t i = 0; i < p->module_count; i++) {
@@ -175,12 +183,26 @@ static int build_stack(rl_ctx *c, const rl_linux_program *p, int argc, char **ar
     int envn = 0;
     while (host_environ && host_environ[envn])
         envn++;
-    uint64_t *envp = calloc((size_t)envn + 1, 8);
+    char preload[512];
+    if (p->preload)
+        snprintf(preload, sizeof preload, "LD_PRELOAD=%s", p->preload);
+    uint64_t *envp = calloc((size_t)envn + 2, 8);
     uint64_t *argp = calloc((size_t)argc + 1, 8);
     if (!envp || !argp)
         return log_fail("out of memory");
-    for (int i = envn - 1; i >= 0; i--)
-        envp[i] = push_str(&sp, host_environ[i]);
+    int total = envn;
+    envn = 0;
+    for (int i = 0; i < total; i++)
+        if (!p->preload || strncmp(host_environ[i], "LD_PRELOAD=", 11) != 0)
+            envn++;
+    if (p->preload)
+        envn++;
+    int k = envn - 1;
+    for (int i = total - 1; i >= 0; i--)
+        if (!p->preload || strncmp(host_environ[i], "LD_PRELOAD=", 11) != 0)
+            envp[k--] = push_str(&sp, host_environ[i]);
+    if (p->preload)
+        envp[k--] = push_str(&sp, preload);
     for (int i = argc - 1; i >= 0; i--)
         argp[i] = push_str(&sp, i == 0 && lx.root && strchr(argv[0], '/') ? p->exec_path : argv[i]);
     uint64_t platform = push_str(&sp, lx_arch_platform);
@@ -354,12 +376,12 @@ static int finish(rl_ctx *c, int rc)
 {
     if (rc != RL_PENDING)
         return 0;
-    switch (c->pend.kind) {
+    switch (rl_common(c)->pend.kind) {
     case RL_PEND_EXIT_PROCESS:
-        return (int)c->pend.code;
+        return (int)rl_common(c)->pend.code;
     case RL_PEND_UNWIND:
-        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry", (unsigned long long)c->pend.pc,
-               (unsigned long long)c->pend.sp);
+        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry", (unsigned long long)rl_common(c)->pend.pc,
+               (unsigned long long)rl_common(c)->pend.sp);
         return RL_EXIT_SOFTWARE;
     default:
         return 0;
@@ -399,10 +421,14 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
     rl_dispatch_set_image(p->image_id);
     if (rl_dispatch_reserve(p->code_lo, p->code_hi) != 0)
         return log_fail("cannot allocate the dispatch table");
+    if (lx_thunks_init() != 0)
+        return log_fail("the wrapped libraries do not fit the program's thunk window");
     if (p->unit_count && rl_units_register(p->units, p->unit_count) != 0)
         return log_fail("a lifted unit was refused");
     if (p->code_map_count && rl_code_maps_register(p->code_maps, p->code_map_count, NULL) != 0)
         return log_fail("the code maps disagree with the lifted units");
+    if (lx_code_init(p) != 0)
+        return log_fail("cannot watch the program's code");
     describe_program(p);
     struct rl_thread *t = rl_thread_alloc();
     if (!t)
@@ -483,7 +509,7 @@ int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
 #endif
     int rc = lx_arch_call_guest(c, rl_mem_base(), start->entry);
     int status = finish(c, rc);
-    if (rc == RL_PENDING && c->pend.kind == RL_PEND_EXIT_THREAD) {
+    if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_EXIT_THREAD) {
         lx_thread_end(lx_cur());
         lx_wait_others();
         status = (int)lx.exit_status;

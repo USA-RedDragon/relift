@@ -391,6 +391,9 @@ pub(crate) struct State {
     pub cp: Option<(u16, u8)>,
     /// The zero flag tests the byte loaded from this RAM address into A.
     pub zcell: Option<(u16, u16)>,
+    /// The zero flag tells whether the byte loaded from this RAM address
+    /// into A equals the value: `ld a, (cell)` and `cp n` or `cp r`.
+    pub zeq: Option<(u16, u16, Val)>,
     /// The carry flag is the carry out of the low byte of this indexed
     /// value, whose high byte without the carry is the second field.
     pub carry: Option<(Sym, Val)>,
@@ -418,6 +421,7 @@ impl State {
             c: None,
             cp: None,
             zcell: None,
+            zeq: None,
             carry: None,
             zword: None,
             nonzero: None,
@@ -493,6 +497,9 @@ impl State {
         }
         if self.zcell != other.zcell {
             self.zcell = None;
+        }
+        if self.zeq != other.zeq {
+            self.zeq = None;
         }
         if self.carry != other.carry {
             self.carry = None;
@@ -589,6 +596,7 @@ impl State {
         self.c = None;
         self.cp = None;
         self.zcell = None;
+        self.zeq = None;
         self.carry = None;
         self.zword = None;
         self.nonzero = None;
@@ -912,6 +920,7 @@ fn step_inner(cx: &Ctx<'_>, st: &mut State, ins: &Instruction, events: &mut Vec<
     }
     if !matches!(op.flags.z, FlagEffect::Keep) {
         st.zcell = None;
+        st.zeq = None;
         st.zword = None;
     }
     let carry = st.carry;
@@ -1350,6 +1359,14 @@ fn step_alu(
                 st.z = None;
                 st.c = None;
                 st.cp = src.konst().map(|n| (st.ver[A], n));
+                if let Val::At(s) = a
+                    && s.base == Base::Abs
+                    && s.step == 0
+                    && plain_ram(s.off)
+                    && matches!(src, Val::Const(_) | Val::Entry(_))
+                {
+                    st.zeq = Some((st.ver[A], s.off, src));
+                }
             }
             Mnemonic::And => {
                 let n = src.konst().map(|n| u16::from(n) + 1);
@@ -1506,12 +1523,15 @@ fn step_ld(cx: &Ctx<'_>, st: &mut State, ins: &Instruction, events: &mut Vec<Wri
             st.z = Some(false);
             st.c = None;
         }
-        (Operand::R16(Reg16::Sp), Operand::R16(Reg16::Hl), _) => {
-            st.sp = match st.word(Reg16::Hl) {
-                Word::Sym(s) if s.base == Base::Sp && s.step == 0 => Some(s.off as i16),
-                _ => None,
-            };
-        }
+        (Operand::R16(Reg16::Sp), Operand::R16(Reg16::Hl), _) => match st.word(Reg16::Hl) {
+            Word::Sym(s) if s.base == Base::Sp && s.step == 0 => st.sp = Some(s.off as i16),
+            Word::Const(_) => {
+                st.sp = Some(STACK_HI - 2);
+                st.clear_stack();
+                st.switched = true;
+            }
+            _ => st.sp = None,
+        },
         (Operand::R16(Reg16::Sp), Operand::Imm16, _) => {
             st.sp = Some(STACK_HI - 2);
             st.clear_stack();

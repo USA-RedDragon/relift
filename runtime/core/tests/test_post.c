@@ -12,12 +12,16 @@
 
 #include "fxaa_ref.h"
 #include "hostlib.h"
+#include "postgpu.h"
 #include "vkmin.h"
 
+#include <relift/frame.h>
+#include <relift/grade.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -272,6 +276,89 @@ TEST(post_fxaa_matches_the_c_reference)
     rl_settings_reset();
 }
 
+/** @brief One pixel of the colour vision correction in C: linear light, the error moved onto the opponent axis at 0.75,
+ * chroma compressed into the gamut, luminance kept. */
+static void cv_ref(const uint8_t *in, uint8_t *out, int mode)
+{
+    const float wr = 0.2126f, wg = 0.7152f, wb = 0.0722f, yellow = -wb / (1.0f - wb);
+    float c[3];
+    for (int i = 0; i < 3; i++) {
+        float v = in[i] / 255.0f;
+        c[i] = v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
+    }
+    float r = c[0], g = c[1], b = c[2];
+    float error = mode == 1 ? 0.847714f * (r - g) + 0.204868f * (b - g)
+                : mode == 2 ? 0.632678f * (r - g) + 0.227968f * (b - g)
+                            : -0.004733f * (r - g) + 0.696100f * (b - g);
+    float axis[3] = { yellow, yellow, 1.0f };
+    if (mode == 3)
+        axis[0] = 1.0f, axis[1] = -wr / wg, axis[2] = 0.0f;
+    float y = wr * r + wg * g + wb * b, low = 1e9f, high = -1e9f;
+    for (int i = 0; i < 3; i++) {
+        c[i] += 0.75f * error * axis[i] - y;
+        low = c[i] < low ? c[i] : low;
+        high = c[i] > high ? c[i] : high;
+    }
+    float scale = fminf(1.0f, fminf(y / fmaxf(-low, 1e-9f), (1.0f - y) / fmaxf(high, 1e-9f)));
+    for (int i = 0; i < 3; i++) {
+        float v = fminf(fmaxf(y + fmaxf(scale, 0.0f) * c[i], 0.0f), 1.0f);
+        v = v <= 0.0031308f ? 12.92f * v : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
+        out[i] = (uint8_t)(v * 255.0f + 0.5f);
+    }
+}
+
+TEST(post_colour_vision_matches_the_c_reference_alone_and_after_fxaa)
+{
+    if (!have_vulkan())
+        return;
+    static uint8_t in[W * H * 3], want[W * H * 3];
+    for (int mode = 1; mode <= 3; mode++) {
+        rl_settings_reset();
+        rl_settings_declare_runtime();
+        scene(in);
+        for (size_t i = 0; i < sizeof in; i += 3)
+            cv_ref(in + i, want + i, mode);
+        CHECK(memcmp(in, want, sizeof in) != 0);
+        CHECK(rl_settings_set("picture.colour_vision", mode == 1 ? "protan" : mode == 2 ? "deutan" : "tritan") ==
+              RL_SETTING_OK);
+        const uint8_t *got = apply(in);
+        CHECK(got != in);
+        int worst = 0;
+        for (size_t i = 0; i < sizeof in; i++) {
+            int d = abs((int)got[i] - (int)want[i]);
+            worst = d > worst ? d : worst;
+        }
+        printf("    colour vision %d vs reference: at most %d off\n", mode, worst);
+        CHECK(worst <= 2);
+        CHECK(rl_settings_set("picture.aa", "fxaa") == RL_SETTING_OK);
+        CHECK(apply(in) != in);
+    }
+    rl_settings_reset();
+}
+
+TEST(post_colour_vision_keeps_greys_and_is_off_by_default)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    static uint8_t rgb[W * H * 3];
+    for (size_t i = 0; i < sizeof rgb; i++)
+        rgb[i] = (uint8_t)(i / 3 % 251);
+    CHECK_EQ(rl_setting_enum("picture.colour_vision"), RL_POST_CV_OFF);
+    CHECK(apply(rgb) == rgb);
+    if (have_vulkan()) {
+        CHECK(rl_settings_set("picture.colour_vision", "protan") == RL_SETTING_OK);
+        const uint8_t *out = apply(rgb);
+        CHECK(out != rgb);
+        int worst = 0;
+        for (size_t i = 0; i < sizeof rgb; i++) {
+            int d = abs((int)out[i] - (int)rgb[i]);
+            worst = d > worst ? d : worst;
+        }
+        CHECK(worst <= 1);
+    }
+    rl_settings_reset();
+}
+
 TEST(post_smaa_keeps_flat_pictures_and_softens_only_edges)
 {
     if (!have_vulkan())
@@ -385,5 +472,213 @@ TEST(post_an_upscaler_runs_first_and_sets_the_size)
     CHECK(rl_post_apply(rgb, W, H, &w, &h) == rgb);
     CHECK_EQ(w, W);
     CHECK_EQ(h, H);
+    rl_settings_reset();
+}
+
+/** @brief A w by h RGBA picture of vertical stripes, 2 pixels red and 2 blue, rows stride w * 4. */
+static uint8_t *stripes(uint32_t w, uint32_t h)
+{
+    uint8_t *px = malloc((size_t)w * h * 4);
+    for (uint32_t i = 0; px && i < w * h; i++) {
+        bool red = (i % w) / 2 % 2 == 0;
+        px[i * 4] = red ? 255 : 0;
+        px[i * 4 + 1] = 0;
+        px[i * 4 + 2] = red ? 0 : 255;
+        px[i * 4 + 3] = 255;
+    }
+    return px;
+}
+
+TEST(post_sides_black_and_blurred_cover_only_the_sides)
+{
+    const uint32_t w = 64, h = 16;
+    float x0 = 1.0f;
+    rl_post_sides(0.0f, RL_SIDES_BLACK);
+    CHECK_EQ(rl_post_sides_now(&x0), RL_SIDES_OFF);
+    CHECK(x0 == 0.0f);
+    rl_post_sides(0.9f, RL_SIDES_BLACK);
+    CHECK_EQ(rl_post_sides_now(&x0), RL_SIDES_BLACK);
+    CHECK(x0 == 0.5f);
+    CHECK_EQ(rl_post_sides_width(0.25f, 64), 16u);
+    CHECK_EQ(rl_post_sides_width(0.5f, 7), 3u);
+    uint8_t *ref = stripes(w, h), *px = stripes(w, h);
+    CHECK(ref && px);
+    if (!ref || !px)
+        goto out;
+    rl_post_sides(0.0f, RL_SIDES_OFF);
+    rl_post_sides_apply(px, w, h, w * 4, false);
+    CHECK(!memcmp(px, ref, (size_t)w * h * 4));
+    rl_post_sides(0.25f, RL_SIDES_BLACK);
+    rl_post_sides_apply(px, w, h, w * 4, false);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            const uint8_t *a = px + ((size_t)y * w + x) * 4, *b = ref + ((size_t)y * w + x) * 4;
+            if (x < 16 || x >= 48)
+                CHECK(a[0] == 0 && a[1] == 0 && a[2] == 0);
+            else
+                CHECK(!memcmp(a, b, 4));
+        }
+    memcpy(px, ref, (size_t)w * h * 4);
+    rl_post_sides(0.25f, RL_SIDES_BLUR);
+    rl_post_sides_apply(px, w, h, w * 4, false);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            const uint8_t *a = px + ((size_t)y * w + x) * 4, *b = ref + ((size_t)y * w + x) * 4;
+            if (x < 16 || x >= 48) {
+                CHECK(a[0] > 100 && a[0] < 155 && a[2] > 100 && a[2] < 155);
+                CHECK(a[3] == 255);
+            } else {
+                CHECK(!memcmp(a, b, 4));
+            }
+        }
+out:
+    rl_post_sides(0.0f, RL_SIDES_OFF);
+    free(ref);
+    free(px);
+}
+
+/** @brief grade.comp in C: one picture of w by h RGB888 pixels, the neighbours clamped at the edges. */
+static void grade_ref(const uint8_t *in, uint8_t *out, int w, int h, const rl_grade *g)
+{
+    static const float wt[3] = { 0.2126f, 0.7152f, 0.0722f };
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float c[3];
+            for (int k = 0; k < 3; k++)
+                c[k] = (float)in[((size_t)y * (size_t)w + (size_t)x) * 3 + (size_t)k] / 255.0f;
+            if (g->sharpness > 0.0f) {
+                float avg[3] = { 0, 0, 0 };
+                static const int dx[4] = { 1, -1, 0, 0 }, dy[4] = { 0, 0, 1, -1 };
+                for (int n = 0; n < 4; n++) {
+                    int nx = x + dx[n] < 0 ? 0 : x + dx[n] >= w ? w - 1 : x + dx[n];
+                    int ny = y + dy[n] < 0 ? 0 : y + dy[n] >= h ? h - 1 : y + dy[n];
+                    for (int k = 0; k < 3; k++)
+                        avg[k] += (float)in[((size_t)ny * (size_t)w + (size_t)nx) * 3 + (size_t)k] / 255.0f;
+                }
+                float d = 0;
+                for (int k = 0; k < 3; k++)
+                    d += (c[k] - 0.25f * avg[k]) * wt[k];
+                d = fminf(fmaxf(d * g->sharpness, -0.045f), 0.045f);
+                for (int k = 0; k < 3; k++)
+                    c[k] += d;
+            }
+            for (int k = 0; k < 3; k++) {
+                float v = fminf(fmaxf(c[k], 0.0f), 1.0f);
+                v = v * g->exposure / (1.0f + (g->exposure - 1.0f) * v);
+                v = fminf(fmaxf((255.0f * v - g->levels[0]) / (g->levels[1] - g->levels[0]), 0.0f), 1.0f);
+                v = fminf(fmaxf((v + 0.5f * (g->lift[k] - 1.0f) * (1.0f - v)) * g->gain[k], 0.0f), 1.0f);
+                c[k] = powf(v, 1.0f / g->gamma[k]);
+            }
+            float luma = c[0] * wt[0] + c[1] * wt[1] + c[2] * wt[2], centered = luma - 0.5f;
+            float contrast_luma = 0.5f + centered / (0.5f + fabsf(centered));
+            float film_luma = luma * luma * (3.0f - 2.0f * luma);
+            for (int k = 0; k < 3; k++)
+                c[k] += (contrast_luma - luma) * g->contrast + (film_luma - luma) * g->film;
+            luma = c[0] * wt[0] + c[1] * wt[1] + c[2] * wt[2];
+            float hi = fmaxf(c[0], fmaxf(c[1], c[2])), lo = fminf(c[0], fminf(c[1], c[2]));
+            float s = g->saturation * (1.0f + g->vibrance * (1.0f - fminf(fmaxf(hi - lo, 0.0f), 1.0f)));
+            for (int k = 0; k < 3; k++) {
+                float v = fminf(fmaxf(luma + (c[k] - luma) * s, 0.0f), 1.0f);
+                out[((size_t)y * (size_t)w + (size_t)x) * 3 + (size_t)k] = (uint8_t)(v * 255.0f + 0.5f);
+            }
+        }
+}
+
+static int worst_diff(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    int worst = 0;
+    for (size_t i = 0; i < n; i++) {
+        int d = abs((int)a[i] - (int)b[i]);
+        worst = d > worst ? d : worst;
+    }
+    return worst;
+}
+
+TEST(post_grade_is_off_by_default_and_neutral_numbers_change_nothing)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_grade_drop();
+    static uint8_t in[W * H * 3];
+    scene(in);
+    CHECK_EQ(rl_setting_enum("picture.grade"), RL_GRADE_OFF);
+    CHECK(apply(in) == in);
+    rl_grade neutral;
+    rl_grade_neutral(&neutral);
+    rl_grade_ask(&neutral);
+    CHECK(apply(in) == in);
+    rl_grade_drop();
+    rl_settings_reset();
+}
+
+TEST(post_grade_matches_the_c_reference_for_built_in_looks_and_a_mods_grade)
+{
+    if (!have_vulkan())
+        return;
+    static uint8_t in[W * H * 3], want[W * H * 3];
+    scene(in);
+    for (int look = 0; look < 4; look++) {
+        rl_settings_reset();
+        rl_settings_declare_runtime();
+        rl_grade_drop();
+        rl_grade g;
+        rl_grade_neutral(&g);
+        if (look < 2) {
+            CHECK(rl_settings_set("picture.grade", look ? "cool" : "warm") == RL_SETTING_OK);
+            g.gain[look ? 2 : 0] = look ? 1.04f : 1.04f;
+            if (look) {
+                g.gain[0] = 0.95f;
+                g.gain[2] = 1.04f;
+                g.saturation = 0.88f;
+            } else {
+                g.gain[2] = 0.94f;
+                g.saturation = 1.12f;
+            }
+        } else {
+            g.exposure = look == 2 ? 1.06f : 0.92f;
+            g.levels[0] = look == 2 ? 5.0f : 2.0f;
+            g.levels[1] = look == 2 ? 232.0f : 285.0f;
+            g.lift[0] = g.lift[1] = g.lift[2] = 0.98f;
+            g.gamma[0] = 0.91f;
+            g.gamma[1] = look == 2 ? 0.91f : 1.0f;
+            g.gamma[2] = 0.99f;
+            g.gain[0] = 1.06f;
+            g.contrast = look == 2 ? 0.2f : -0.35f;
+            g.saturation = 0.95f;
+            g.vibrance = 0.45f;
+            g.film = 0.22f;
+            g.sharpness = look == 2 ? 0.45f : 0.0f;
+            rl_grade_ask(&g);
+        }
+        grade_ref(in, want, W, H, &g);
+        CHECK(memcmp(in, want, sizeof in) != 0);
+        const uint8_t *got = apply(in);
+        CHECK(got != in);
+        int worst = worst_diff(got, want, sizeof in);
+        printf("    grade look %d vs reference: at most %d off\n", look, worst);
+        CHECK(worst <= 2);
+        CHECK(rl_settings_set("picture.aa", "fxaa") == RL_SETTING_OK);
+        CHECK(apply(in) != in);
+        CHECK(rl_settings_set("picture.colour_vision", "protan") == RL_SETTING_OK);
+        CHECK(apply(in) != in);
+    }
+    rl_grade_drop();
+    rl_settings_reset();
+}
+
+TEST(post_grade_ask_lapses_after_thirty_frames)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_frame_reset();
+    rl_grade g;
+    rl_grade_neutral(&g);
+    g.saturation = 1.3f;
+    rl_grade_ask(&g);
+    CHECK(rl_post_gpu_wanted());
+    for (int i = 0; i < 31; i++)
+        rl_frame_presented();
+    CHECK(!rl_post_gpu_wanted());
+    rl_grade_drop();
     rl_settings_reset();
 }

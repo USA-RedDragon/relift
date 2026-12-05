@@ -32,6 +32,7 @@
 #include "crash.h"
 #include "nvn_probe_spv.h"
 
+#include <relift/frame.h>
 #include <relift/input.h>
 #include <relift/menu.h>
 #include <relift/upscale.h>
@@ -915,7 +916,7 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
 
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
 static struct {
-    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond;
+    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond, cr;
     VkPhysicalDeviceVulkan13Features f13;
     VkPhysicalDeviceVulkan12Features f12;
     VkPhysicalDeviceVulkan11Features f11;
@@ -1029,7 +1030,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     for (uint32_t i = 0; nvn_pipe_stats_on() && exts && i < next; i++)
         if (strstr(exts[i].extensionName, "performance_query"))
             rl_log(RL_LOG_INFO, "nvn", "the host driver has %s", exts[i].extensionName);
-    bool map2 = false, placed = false;
+    bool map2 = false, placed = false, cr_on = false;
     for (uint32_t i = 0; exts && i < next; i++) {
         map2 |= !strcmp(exts[i].extensionName, "VK_KHR_map_memory2");
         placed |= !strcmp(exts[i].extensionName, "VK_EXT_map_memory_placed");
@@ -1051,6 +1052,12 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         } else if (!strcmp(exts[i].extensionName, "VK_NV_framebuffer_mixed_samples")) {
             rl_vkdev_add_ext(b, "VK_NV_framebuffer_mixed_samples");
             g.mixed_samples = true;
+        } else if (!strcmp(exts[i].extensionName, "VK_NV_coverage_reduction_mode")) {
+            rl_vkdev_add_ext(b, "VK_NV_coverage_reduction_mode");
+            feat.cr = (ext_features){ .sType = (VkStructureType)1000250000 };
+            feat.cr.pNext = f13->pNext;
+            f13->pNext = &feat.cr;
+            cr_on = true;
         } else if (!strcmp(exts[i].extensionName, "VK_NV_fragment_coverage_to_color")) {
             rl_vkdev_add_ext(b, "VK_NV_fragment_coverage_to_color");
             g.coverage_to_color = true;
@@ -1109,6 +1116,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     /* conditionalRendering; inheritedConditionalRendering is not needed (no secondary command buffers). */
     g.cond_render = cond_on && feat.cond.b[0] && feat.f12.bufferDeviceAddress;
     feat.cond.b[1] = VK_FALSE;
+    g.coverage_reduction = cr_on && feat.cr.b[0];
     g.pipe_exec = nvn_pipe_stats_on() && feat.pexec.b[0];
     g.perf_query = getenv("RELIFT_GPU_COUNTERS") && feat.pq.b[0];
     feat.pq.b[1] = VK_FALSE;
@@ -1195,6 +1203,7 @@ static void bring_up(void)
     nvn_rec_wrap_ext();
     g.queue = (VkQueue)(uintptr_t)core->guest_queue;
     VK(vkGetPhysicalDeviceMemoryProperties)(g.phys, &g.memprops);
+    nvn_memsites_wrap();
     {
         VkPhysicalDeviceProperties dp;
         VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
@@ -5657,43 +5666,12 @@ int nvn_vk_lock_poll_check(void)
     return rc;
 }
 
-int nvn_vk_async_check(void)
-{
-    pthread_once(&g.once, bring_up);
-    if (!g.ok)
-        return -1;
-    nvn_lock();
-    staging big, out;
-    const uint64_t bytes = 64ull << 20;
-    int rc = 0;
-    if (!nvn_vk_staging_new(&big, bytes) || !nvn_vk_readback_new(&out, 4096)) {
-        nvn_unlock();
-        return 1;
-    }
-    memset(out.map, 0, 4096);
-    replay r = { 0 };
-    uint64_t before = nvn_vk_finished();
-    nvn_vk_begin(&r);
-    for (uint32_t i = 0; i < 64; i++) {
-        VK(vkCmdFillBuffer)(g.cb, big.buf, 0, bytes, i);
-        nvn_vk_barrier(g.cb);
-    }
-    VK(vkCmdFillBuffer)(g.cb, out.buf, 0, 4096, 0x5a5a5a5au);
-    nvn_vk_barrier(g.cb);
-    VkFence f = g.fence;
-    if (!nvn_vk_submit(&r))
-        rc = 2;
-    else if (VK(vkGetFenceStatus)(g.dev, f) != VK_NOT_READY || nvn_vk_finished() != before)
-        rc = 3;
-    else if (!nvn_vk_settle() || nvn_vk_finished() != nvn_vk_submitted())
-        rc = 4;
-    else if (((uint32_t *)out.map)[1023] != 0x5a5a5a5au)
-        rc = 5;
-    nvn_vk_staging_free(&big);
-    nvn_vk_staging_free(&out);
-    nvn_unlock();
-    return rc;
-}
+/**
+ * @brief How long a check waits for the host device before it gives up: only a guard against a hang, never a timing
+ * margin (a check whose answer depends on a duration is wrong), so it is far above any load the tests meet.
+ */
+#define CHECK_GUARD_MS 300000
+#define CHECK_GUARD_NS (120ll * 1000000000ll)
 
 /** @brief Records a batch of n 64 MiB fills of big (long GPU work) and submits it; its fence, or NULL. */
 static VkFence long_batch(replay *r, staging *big, uint32_t n, int writer)
@@ -5743,7 +5721,7 @@ int nvn_vk_done_word_check(void)
         uint32_t last = __atomic_load_n((const uint32_t *)(const void *)out.map + 1023, __ATOMIC_ACQUIRE);
         early |= done && last != 0x5a5a5a5au;
         seen_running |= !done;
-        if (now_ns() - t0 > 10000000000ll)
+        if (now_ns() - t0 > CHECK_GUARD_NS)
             rc = 4;
     }
     if (!rc && !slot_done(s))
@@ -5766,7 +5744,7 @@ int nvn_vk_done_word_check(void)
 /**
  * @brief A batch the GPU cannot finish until the host sets its event (hb.ev), so a check knows it is unfinished
  * however loaded the machine is. A timer thread sets the event at hb.deadline: 30 s after the submit (so a wait for
- * the batch fails its check instead of hanging), or sooner by held_release_in.
+ by held_release_in.
  */
 static struct {
     VkEvent ev;
@@ -5842,22 +5820,28 @@ static void held_release_in(int64_t ms)
 }
 
 /**
- * @brief Records and submits a held batch (marked as long_batch's writer says); its fence, or NULL. Only one is held
- * at a time; held_end lets it go.
+ * @brief Starts recording a held batch: the batch waits on a host-set event first. The caller records what runs after
+ * the wait and ends with held_submit.
  */
-static VkFence held_batch(replay *r, int writer, held_run *h)
+static bool held_begin(replay *r, held_run *h)
 {
     h->timing = false;
     VkEventCreateInfo eci = { .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO };
     hb.released = false;
-    deadline_in(&hb.deadline, 30000);
+    deadline_in(&hb.deadline, CHECK_GUARD_MS);
     if (VK(vkCreateEvent)(g.dev, &eci, NULL, &hb.ev) != VK_SUCCESS) {
         hb.ev = NULL;
-        return NULL;
+        return false;
     }
     nvn_vk_begin(r);
     VK(vkCmdWaitEvents)(g.cb, 1, &hb.ev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, NULL, 0,
                         NULL, 0, NULL);
+    return true;
+}
+
+/** @brief Submits the batch held_begin started (marked as long_batch's writer says); its fence, or NULL. */
+static VkFence held_submit(replay *r, int writer, held_run *h)
+{
     if (writer == 1)
         nvn_vk_mark_write();
     else if (writer == 2)
@@ -5870,6 +5854,15 @@ static VkFence held_batch(replay *r, int writer, held_run *h)
     if (!h->timing)
         held_release();
     return nvn_vk_submit(r) && h->timing ? f : NULL;
+}
+
+/**
+ * @brief Records and submits a held batch (marked as long_batch's writer says); its fence, or NULL. Only one is held
+ * at a time; held_end lets it go.
+ */
+static VkFence held_batch(replay *r, int writer, held_run *h)
+{
+    return held_begin(r, h) ? held_submit(r, writer, h) : NULL;
 }
 
 /** @brief Lets the held batch go and waits for its timer; the caller settles before the event is destroyed. */
@@ -5889,6 +5882,48 @@ static void held_free(void)
     hb.ev = NULL;
 }
 
+int nvn_vk_async_check(void)
+{
+    pthread_once(&g.once, bring_up);
+    if (!g.ok)
+        return -1;
+    nvn_lock();
+    staging out;
+    int rc = 0;
+    if (!nvn_vk_readback_new(&out, 4096)) {
+        nvn_unlock();
+        return 1;
+    }
+    memset(out.map, 0, 4096);
+    replay r = { 0 };
+    held_run h;
+    uint64_t before = nvn_vk_finished();
+    /* The batch is held on the GPU until the check lets it go, so the device is unfinished when the submit returns
+     * however slowly the host runs. */
+    VkFence f = NULL;
+    if (!held_begin(&r, &h)) {
+        rc = 2;
+    } else {
+        VK(vkCmdFillBuffer)(g.cb, out.buf, 0, 4096, 0x5a5a5a5au);
+        nvn_vk_barrier(g.cb);
+        f = held_submit(&r, 0, &h);
+        if (!f)
+            rc = 2;
+        else if (held_out() || VK(vkGetFenceStatus)(g.dev, f) != VK_NOT_READY || nvn_vk_finished() != before)
+            rc = 3;
+    }
+    if (f)
+        held_end(&h);
+    if (!rc && (!nvn_vk_settle() || nvn_vk_finished() != nvn_vk_submitted()))
+        rc = 4;
+    else if (!rc && ((uint32_t *)out.map)[1023] != 0x5a5a5a5au)
+        rc = 5;
+    held_free();
+    nvn_vk_staging_free(&out);
+    nvn_unlock();
+    return rc;
+}
+
 /** @brief The guest timeline's value now. */
 static uint64_t tl_value(void)
 {
@@ -5903,7 +5938,7 @@ int nvn_vk_timeline_check(void)
     if (!g.ok || !g.timeline_ok)
         return -1;
     for (int64_t t0 = now_ns(); __atomic_load_n(&tl.found, __ATOMIC_ACQUIRE) == TL_UNKNOWN;)
-        if (now_ns() - t0 > 5000000000ll)
+        if (now_ns() - t0 > CHECK_GUARD_NS)
             return 1;
     int found = __atomic_load_n(&tl.found, __ATOMIC_ACQUIRE);
     printf("  timeline probe: %s, the second signal returned in %.3f ms\n", found == TL_GPU ? "GPU signals" : "host signals",
@@ -5938,7 +5973,7 @@ int nvn_vk_timeline_check(void)
         if (VK(vkGetFenceStatus)(g.dev, a) == VK_NOT_READY && now >= va)
             rc = 6;
         seen_running = true;
-        if (now_ns() - t0 > 10000000000ll)
+        if (now_ns() - t0 > CHECK_GUARD_NS)
             rc = 7;
     }
     if (!rc && !seen_running)
@@ -5946,7 +5981,7 @@ int nvn_vk_timeline_check(void)
     /* Then the host reaches both values. */
     VkSemaphoreWaitInfo wi = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
                                .pSemaphores = &g.timeline, .pValues = &vb };
-    if (!rc && VK(vkWaitSemaphores)(g.dev, &wi, 10000000000ull) != VK_SUCCESS)
+    if (!rc && VK(vkWaitSemaphores)(g.dev, &wi, CHECK_GUARD_NS) != VK_SUCCESS)
         rc = 8;
     /* The move to GPU signals: not while a host signal is still to come, then in order. */
     if (!rc) {
@@ -5970,8 +6005,20 @@ int nvn_vk_timeline_check(void)
     }
     if (!nvn_vk_settle() && !rc)
         rc = 13;
-    if (!rc && tl_value() != g.timeline_value)
-        rc = 14;
+    /* The batch's fence and its GPU timeline signal are two signal operations of one submit: a fence wait that
+     * returned does not make the counter's new value visible to the host at that instant (lavapipe under load showed
+     * the counter one behind in 35 of 200 runs). Wait for the value, bounded; then it must be exactly the last signal, never past it. */
+    if (!rc) {
+        uint64_t want = g.timeline_value;
+        VkSemaphoreWaitInfo last = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
+                                     .pSemaphores = &g.timeline, .pValues = &want };
+        uint64_t got = VK(vkWaitSemaphores)(g.dev, &last, CHECK_GUARD_NS) == VK_SUCCESS ? tl_value() : 0;
+        if (got != want) {
+            printf("  timeline: %llu after the last signal, which was %llu\n", (unsigned long long)got,
+                   (unsigned long long)want);
+            rc = 14;
+        }
+    }
     if (made)
         nvn_vk_staging_free(&big);
     __atomic_store_n(&tl.found, saved_found, __ATOMIC_RELEASE);
@@ -6292,6 +6339,8 @@ VkImageView nvn_vk_rate_view(vimg *v)
 static uint64_t image_bytes_live;
 /** @brief Of image_bytes_live, the bytes in system memory (vimg.sysmem). */
 static uint64_t image_bytes_sysmem;
+/** @brief Host images retired because a newer image took over their storage (nvn_vk_retire_superseded), and their memory. */
+static uint64_t superseded_images, superseded_bytes;
 
 
 static void image_free(vimg *v)
@@ -7774,7 +7823,7 @@ void nvn_vk_written(vimg *v)
      * next write (cpu_superseded), an image nothing was made over has none and costs nothing here. */
     if (v->alias_armed) {
         /* pages a CPU write opened since the last draw are armed again, or the next CPU write to them goes unseen */
-        if (!v->watch.on || !v->watch.exact || nvn_watch_cpu_after(v->storage, v->d.size, v->gpu_wstamp))
+        if (!v->watch.on || !v->watch.exact || nvn_watch_cpu_opened_after(v->storage, v->d.size, v->gpu_wstamp))
             watch_storage_exact(v);
         v->gpu_wstamp = nvn_watch_now();
     }
@@ -7896,6 +7945,116 @@ void nvn_vk_retire_images(void)
 }
 
 uint32_t nvn_vk_retired_count(void) { return g.nretired; }
+
+/** @brief Presents between sweeps for superseded host images, and the presents one must have gone unused. */
+#define SUPERSEDE_EVERY 30u
+#define SUPERSEDE_IDLE 120u
+
+/** @brief One host image in a superseded sweep: its pool, the guest range it covers, when it was made, its index. */
+typedef struct span_row {
+    uint64_t pool, lo, hi, made, written;
+    uint32_t i;
+} span_row;
+
+static int span_order(const void *a, const void *b)
+{
+    const span_row *x = a, *y = b;
+    if (x->pool != y->pool)
+        return x->pool < y->pool ? -1 : 1;
+    return x->lo < y->lo ? -1 : x->lo > y->lo ? 1 : 0;
+}
+
+/** @brief Whether v holds no bytes its guest storage lacks: the GPU never wrote it, or its last write went back. */
+static bool image_bytes_in_guest(const vimg *v) { return !v->written || nvn_vk_wb_current(v); }
+
+uint32_t nvn_vk_retire_superseded(uint64_t idle)
+{
+    uint32_t n = g.nimages;
+    if (!n)
+        return 0;
+    span_row *rows = malloc((size_t)n * sizeof *rows);
+    bool *gone = calloc(n, sizeof *gone);
+    if (!rows || !gone) {
+        free(rows);
+        free(gone);
+        return 0;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        const vimg *v = g.images[i];
+        rows[i] = (span_row){ v->d.pool, v->storage, v->storage + (v->d.size ? v->d.size : 1), v->made_present,
+                              v->written, i };
+    }
+    qsort(rows, n, sizeof *rows, span_order);
+    /* Each pair of images of one pool whose storage overlaps: the one made first is superseded by the other. An image the
+     * GPU wrote is superseded only when a single image of the pool written after it covers all its storage: the alias
+     * syncs (sync_from) take the newer image's bytes over every one of the older's, so nothing reads them again. */
+    bool *covered = calloc(n, sizeof *covered);
+    if (!covered) {
+        free(rows);
+        free(gone);
+        return 0;
+    }
+    for (uint32_t a = 0; a < n; a++)
+        for (uint32_t b = a + 1; b < n && rows[b].pool == rows[a].pool && rows[b].lo < rows[a].hi; b++) {
+            if (rows[b].made > rows[a].made)
+                gone[rows[a].i] = true;
+            else if (rows[a].made > rows[b].made)
+                gone[rows[b].i] = true;
+            const span_row *x = &rows[a], *y = &rows[b];
+            if (x->written && y->written > x->written && y->lo <= x->lo && y->hi >= x->hi)
+                covered[x->i] = true;
+            if (y->written && x->written > y->written && x->lo <= y->lo && x->hi >= y->hi)
+                covered[y->i] = true;
+        }
+    /* An image starting before a covered one is visited from it only in the loop above when the covering one starts no
+     * later; an image that starts earlier and covers it is found here. */
+    for (uint32_t b = 0; b < n; b++)
+        for (uint32_t a = b; a-- > 0 && rows[a].pool == rows[b].pool;) {
+            if (rows[a].hi >= rows[b].hi && rows[b].written && rows[a].written > rows[b].written)
+                covered[rows[b].i] = true;
+            if (rows[a].lo + (1ull << 31) < rows[b].lo)
+                break;
+        }
+    free(rows);
+    uint64_t next = nvn_vk_submitted() + 1;
+    uint32_t kept = 0, retired = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        vimg *v = g.images[i];
+        bool go = gone[i] && g.presents - v->used_present >= idle && (image_bytes_in_guest(v) || covered[i]) &&
+                  !image_named(v);
+        if (go && g.nretired == g.capretired) {
+            uint32_t cap = g.capretired ? 2 * g.capretired : 64;
+            vimg **grown = realloc(g.retired, cap * sizeof *grown);
+            if (grown) {
+                g.retired = grown;
+                g.capretired = cap;
+            } else {
+                go = false;
+            }
+        }
+        if (!go) {
+            g.images[kept++] = v;
+            continue;
+        }
+        v->retire_after = next;
+        unlist_written(v);
+        g.retired[g.nretired++] = v;
+        superseded_bytes += v->memory_size;
+        retired++;
+    }
+    free(gone);
+    free(covered);
+    if (retired) {
+        g.nimages = kept;
+        g.image_epoch++;
+        g.alias_epoch++;
+        superseded_images += retired;
+        /* Slots and memoized handle sets naming a retired image look their textures up again before the next draw. */
+        nvn_texset_touch();
+        nvn_texset_touch_rare();
+    }
+    return retired;
+}
 
 bool nvn_vk_can_image(const nvn_tex_desc *d)
 {
@@ -10737,7 +10896,7 @@ bool nvn_vk_lock_held(void) { return t_lock_held; }
 
 /** @brief One host image as images_report groups them: its pool, storage address and device memory. */
 typedef struct img_row {
-    uint64_t pool, storage, bytes;
+    uint64_t pool, storage, bytes, size, made, used;
 } img_row;
 
 static int img_row_order(const void *a, const void *b)
@@ -10754,8 +10913,13 @@ static int img_row_order(const void *a, const void *b)
  * @brief Logs the device memory the host images hold, in all and for the three memory pools whose images hold the
  * most: images, storage addresses they cover, and the bytes of images that share a storage address with a larger one
  * (each such image has memory of its own, so a pool whose storage the game places many textures over costs the sum
- * of those textures, not its own size).
+ * of those textures, not its own size). Per pool also the guest bytes the images' storage covers (overlaps counted
+ * once), the device memory of images whose storage a later-made image overlaps (the game reused the memory), and of
+ * images no lookup took in the last REPORT_IDLE_PRESENTS presents.
  */
+/** @brief An image no lookup took in this many presents counts as idle in images_report. */
+#define REPORT_IDLE_PRESENTS 600u
+
 static void images_report(void)
 {
     bool take = !lock_held_here();
@@ -10766,7 +10930,9 @@ static void images_report(void)
     uint32_t k = 0;
     for (uint32_t i = 0; rows && i < n; i++)
         if (g.images[i])
-            rows[k++] = (img_row){ g.images[i]->d.pool, g.images[i]->storage, g.images[i]->memory_size };
+            rows[k++] = (img_row){ g.images[i]->d.pool, g.images[i]->storage, g.images[i]->memory_size,
+                                   g.images[i]->d.size, g.images[i]->made_present, g.images[i]->used_present };
+    uint64_t now = g.presents;
     uint64_t live = image_bytes_live, sys = image_bytes_sysmem;
     uint32_t retired = g.nretired;
     if (take)
@@ -10775,7 +10941,7 @@ static void images_report(void)
         return;
     qsort(rows, k, sizeof *rows, img_row_order);
     struct {
-        uint64_t pool, bytes, shared;
+        uint64_t pool, bytes, shared, covered, overlapped, idle, end;
         uint32_t images, addresses;
     } top[3] = { { 0 } }, cur = { 0 };
     for (uint32_t i = 0; i <= k; i++) {
@@ -10794,24 +10960,49 @@ static void images_report(void)
         cur.pool = rows[i].pool;
         cur.images++;
         cur.bytes += rows[i].bytes;
+        uint64_t lo = rows[i].storage, hi = rows[i].storage + rows[i].size;
+        if (hi > cur.end) {
+            cur.covered += hi - (lo > cur.end ? lo : cur.end);
+            cur.end = hi;
+        }
+        if (now - rows[i].used >= REPORT_IDLE_PRESENTS)
+            cur.idle += rows[i].bytes;
+        /* Rows are by storage: an image overlapped by one made later is found among the rows that start inside it. */
+        for (uint32_t j = i + 1; j < k && rows[j].pool == rows[i].pool && rows[j].storage < hi; j++)
+            if (rows[j].made > rows[i].made) {
+                cur.overlapped += rows[i].bytes;
+                break;
+            }
+        for (uint32_t j = i; j-- > 0 && rows[j].pool == rows[i].pool;)
+            if (rows[j].storage + rows[j].size > lo && rows[j].made > rows[i].made) {
+                cur.overlapped += rows[i].bytes;
+                break;
+            } else if (rows[j].storage + (1ull << 31) < lo) {
+                break;
+            }
         if (i && rows[i].pool == rows[i - 1].pool && rows[i].storage == rows[i - 1].storage)
             cur.shared += rows[i].bytes;
         else
             cur.addresses++;
     }
     free(rows);
-    char by_pool[400] = "";
+    char by_pool[900] = "";
     size_t used = 0;
     for (uint32_t t = 0; t < 3 && top[t].images && used < sizeof by_pool; t++)
         used += (size_t)snprintf(by_pool + used, sizeof by_pool - used,
-                                 "%spool 0x%llx: %u images over %u addresses, %.1f MiB (%.1f MiB sharing an address)",
+                                 "%spool 0x%llx: %u images over %u addresses, %.1f MiB (%.1f MiB sharing an address) "
+                                 "over %.1f MiB of storage, %.1f MiB overlapped by a newer image, %.1f MiB idle",
                                  t ? "; " : "", (unsigned long long)top[t].pool, top[t].images, top[t].addresses,
-                                 (double)top[t].bytes / 1048576.0, (double)top[t].shared / 1048576.0);
+                                 (double)top[t].bytes / 1048576.0, (double)top[t].shared / 1048576.0,
+                                 (double)top[t].covered / 1048576.0, (double)top[t].overlapped / 1048576.0,
+                                 (double)top[t].idle / 1048576.0);
     rl_log(RL_LOG_INFO, "nvn",
            "host images: %u holding %.1f MiB of device memory, %.1f MiB of it in system memory (%llu moved to the device, "
-           "%.1f MiB; %u retired, waiting to be freed); %s",
+           "%.1f MiB; %u retired, waiting to be freed; %llu superseded by a newer image over their storage so far, "
+           "%.1f MiB); %s",
            k, (double)live / 1048576.0, (double)sys / 1048576.0, (unsigned long long)moved_images,
-           (double)moved_bytes / 1048576.0, retired, by_pool);
+           (double)moved_bytes / 1048576.0, retired, (unsigned long long)superseded_images,
+           (double)superseded_bytes / 1048576.0, by_pool);
 }
 
 static void lock_waited(int64_t ns);
@@ -12780,6 +12971,7 @@ static void present_rate(uint64_t total)
     nvn_drain_stats_report(frames);
     nvn_render_thread_report(frames);
     images_report();
+    nvn_memsites_report();
     up0 = up;
     down0 = down;
     syncs0 = syncs;
@@ -12945,6 +13137,9 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     uint64_t n = g.presents++;
     bound_tick();
     nvn_vk_arm_idle();
+    /* Every SUPERSEDE_EVERY presents: host images whose storage a newer image took over, idle a while, go. */
+    if (n % SUPERSEDE_EVERY == 0)
+        (void)nvn_vk_retire_superseded(SUPERSEDE_IDLE);
     if (tline_on()) {
         tline.cal = nvn_vk_calibrate(&tline.cal_gpu, &tline.cal_ns);
         tline_put("P %llu %lld %ld\n", (unsigned long long)n, (long long)pres_t0, tline_tid());
@@ -12963,6 +13158,8 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     uint64_t frame;
     bool capture = cropped && vkf_capture_due(&frame);
     bool counted = false;
+    if (cropped)
+        rl_frame_set_picture(rect[2], rect[3]);
     if (cropped && b && b->open) {
         pthread_mutex_unlock(&g.lock);
         if (rl_warmup_active())
@@ -12975,6 +13172,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         shown = v != NULL;
     }
     if (shown && cropped && pres) {
+        nvn_motion_present(&r);
         rl_present_slot slot;
         shown = rl_present_slot_begin(pres, rect[2], rect[3], &slot);
         uint64_t after = 0;

@@ -5,6 +5,7 @@
  * rest of what a libc asks the kernel at start-up.
  */
 #include "hostio.h"
+#include "arch.h"
 #include "compat.h"
 #include "linux_priv.h"
 
@@ -333,7 +334,7 @@ static int64_t sys_uname(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     hio_nodename(u.nodename, sizeof u.nodename);
     strcpy(u.release, "6.1.0-relift");
     strcpy(u.version, "#1 SMP relift");
-    strcpy(u.machine, "aarch64");
+    strcpy(u.machine, lx_arch_platform);
     strcpy(u.domainname, "(none)");
     return lx_put(a[0], &u, sizeof u) ? 0 : -L_EFAULT;
 }
@@ -440,6 +441,12 @@ static int64_t sys_sysinfo(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_put_sysinfo(a[0], rl_clock_ns() / 1000000000, rl_os_memory_bytes(), 1) ? 0 : -L_EFAULT;
 }
 
+/** @brief The process's dumpable flag (PR_SET_DUMPABLE), 1 as a new process has it. */
+static int g_dumpable = 1;
+/** @brief The no_new_privs bit (PR_SET_NO_NEW_PRIVS): kept for PR_GET_NO_NEW_PRIVS, it changes nothing relift does. */
+static int g_no_new_privs;
+
+/** @brief prctl(2): the thread name, the dumpable flag, the capability bounding set (every capability up to CAP_LAST_CAP, as an unprivileged process sees it) and no_new_privs; other options are EINVAL, as a kernel without them answers. */
 static int64_t sys_prctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -458,6 +465,22 @@ static int64_t sys_prctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     case L_PR_GET_NAME:
         return lx_put(a[1], g_comm, sizeof g_comm) ? 0 : -L_EFAULT;
+    case L_PR_GET_DUMPABLE:
+        return g_dumpable;
+    case L_PR_SET_DUMPABLE:
+        if (a[1] > 1)
+            return -L_EINVAL;
+        g_dumpable = (int)a[1];
+        return 0;
+    case L_PR_CAPBSET_READ:
+        return a[1] <= L_CAP_LAST_CAP ? 1 : -L_EINVAL;
+    case L_PR_SET_NO_NEW_PRIVS:
+        if (a[1] != 1 || a[2] || a[3] || a[4])
+            return -L_EINVAL;
+        g_no_new_privs = 1;
+        return 0;
+    case L_PR_GET_NO_NEW_PRIVS:
+        return (a[1] || a[2] || a[3] || a[4]) ? -L_EINVAL : g_no_new_privs;
     default:
         return -L_EINVAL;
     }

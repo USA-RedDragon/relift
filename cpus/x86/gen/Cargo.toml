@@ -1,0 +1,21 @@
+[package]
+name = "relift-cpu-x86-gen"
+description = "Generates the IA-32 lifting templates from the MIT Sail x86 model (shina-lab/sail-x86): the x86 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cache = { workspace = true }
+relift-cpu-x86 = { workspace = true }
+relift-ir = { workspace = true }
+relift-proc = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true

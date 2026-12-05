@@ -24,6 +24,7 @@
 #define PENDING_MAX 8
 #define LINES_MAX 8
 #define LINE_LEN 256
+#define FILTERS_MAX 12
 
 enum kind {
     K_ENUM,
@@ -43,7 +44,8 @@ enum kind {
     K_NOTE,
     K_LABEL,
     K_BANNER,
-    K_HERO
+    K_HERO,
+    K_PICTURE
 };
 
 enum pillkind { PL_NEXT, PL_ALL, PL_USE, PL_DEFAULT, PL_PENDING };
@@ -59,9 +61,15 @@ typedef struct rl_menu_row {
     char title[128], sub[LINE_LEN], sub2[LINE_LEN], value[96];
     int pills[3], npills;
     bool on, selected;
+    /** @brief A locked_when holds: the row takes no input and its value is the locked note. */
+    bool locked;
     float frac;
     /** @brief The column on a two-column page (-1: flow). */
     int col;
+    /** @brief K_PICTURE: the enum rl_pad_model of the picture. */
+    int art;
+    /** @brief Stays where it is when the page scrolls (the controls page's tabs and picture). */
+    bool pin;
     /** @brief Layout in content units (before scrolling). */
     float x, y, w, h;
 } rl_menu_row;
@@ -72,6 +80,18 @@ typedef struct rl_menu_pending {
     bool null;
     bool all;
 } rl_menu_pending;
+
+/** @brief What Enter does on a row (rl_menu_presenter.enter_does). */
+enum {
+    /** @brief The row's own action. */
+    RL_MENU_ENTER_DEFAULT,
+    /** @brief Starts an edit step on a number row (Left and Right change it while it lasts; Enter or Back ends it). */
+    RL_MENU_ENTER_EDIT,
+    /** @brief Turns a number row between 0 and 1. */
+    RL_MENU_ENTER_TOGGLE,
+    /** @brief Nothing: the row's value is not available now. */
+    RL_MENU_ENTER_NONE
+};
 
 /** @brief The controls a presenter reports under a pointer (rl_menu_presenter.hit). */
 enum { H_ROW, H_PAGE, H_TOP, H_PAUSE, H_DLG, H_TAB, H_BACKARROW };
@@ -117,6 +137,18 @@ struct rl_menu_model {
     int pause_focus;
     /** @brief The compact bar shows: the focused row alone over the game (a presenter without one draws the screen). */
     bool compact;
+    /** @brief On a page the presenter filters (rl_menu_presenter.filters): its sections, and the one shown (0: all). */
+    char filters[FILTERS_MAX][64];
+    int nfilters, filter;
+    /**
+     * @brief On a page the presenter draws as cards (pages of them, grid_cols to a row and grid_per_page to a page:
+     * written by the presenter as it draws, 0 elsewhere): Up and Down move by a row of cards, Left and Right by one.
+     */
+    int grid_cols, grid_per_page;
+    /** @brief An edit step runs on the focused row (RL_MENU_ENTER_EDIT): Left and Right change its value. */
+    bool editing;
+    /** @brief The focus on the page an action row opened a page from, given back when that page is left. */
+    int opener_focus;
     /* the message over the screen */
     bool dialog;
     char dlg_title[192], dlg_body[384];
@@ -178,8 +210,22 @@ typedef struct rl_menu_presenter {
     /** @brief The page the next (dir 1) or previous (-1) tab shows (a look with tabs of its own), -1 for the page
      * order's; NULL: the page order's. */
     int (*next_page)(const rl_menu_model *m, int dir);
+    /**
+     * @brief Whether page shows one section at a time, chosen with the page keys (Q and E, the shoulders) from tabs
+     * of its sections (rl_menu_model.filters); NULL: no page does.
+     */
+    bool (*filters)(const rl_menu_model *m, const char *page);
     /** @brief Whether it draws the compact bar (rl_menu_model.compact); RL_MENU_COMPACT does nothing otherwise. */
     bool compact_bar;
+    /** @brief What Enter does on row r (RL_MENU_ENTER_*); NULL: the row's own action everywhere. */
+    int (*enter_does)(const rl_menu_model *m, const rl_menu_row *r);
+    /**
+     * @brief Whether the Controls page leaves out its player tabs and the bindings' column head (a look that draws
+     * neither): its bindings are then player 1's.
+     */
+    bool no_bind_head;
+    /** @brief Tests: what the last drawing of the controls page laid out (zeroed when it drew none). NULL: nothing. */
+    void (*test_controls)(const rl_menu_model *m, rl_menu_controls_info *info);
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */

@@ -25,15 +25,18 @@ pub fn key(tool: &[u8; 32], m: &Module) -> String {
         .collect()
 }
 
-/// The SHA-256 of the running relift, so a cache from another build of
-/// relift is never read.
+/// The key of every cache that holds what the analyzer and the lifter made:
+/// the SHA-256 of their sources (`relift/lift_hash.rs`),
+/// so a cache from a relift whose lifting code differs is never read, and
+/// one from a relift that only differs elsewhere is.
 ///
 /// # Errors
 ///
-/// The executable cannot be read.
+/// Never fails; the signature is kept for the callers that propagate.
 pub fn tool_hash() -> Result<[u8; 32], BoxError> {
-    let exe = std::env::current_exe()?;
-    Ok(relift_switch_formats::sha256(&std::fs::read(exe)?))
+    Ok(relift_switch_formats::sha256(
+        env!("RELIFT_LIFT_HASH").as_bytes(),
+    ))
 }
 
 /// The cached layout at `path` when its key is `key`.

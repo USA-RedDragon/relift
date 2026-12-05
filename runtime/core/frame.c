@@ -4,11 +4,14 @@
  */
 #include "core.h"
 
+#include <relift/control.h>
+#include <relift/fps.h>
 #include <relift/frame.h>
 #include <relift/mods.h>
 #include <relift/pad.h>
 #include <relift/settings.h>
 
+#include <pthread.h>
 #include <string.h>
 
 static uint64_t g_last_ns;
@@ -36,6 +39,8 @@ void rl_frame_presented(void)
     rl_mods_frame();
     uint64_t now = rl_guest_clock_ns();
     uint64_t prev = __atomic_exchange_n(&g_last_ns, now, __ATOMIC_ACQ_REL);
+    rl_fps_frame(now);
+    rl_control_start();
     __atomic_fetch_add(&g_frames, 1, __ATOMIC_RELAXED);
     if (prev && now > prev)
         __atomic_store_n(&g_seconds_bits, bits_of((float)((double)(now - prev) * 1e-9)), __ATOMIC_RELAXED);
@@ -57,6 +62,69 @@ float rl_frame_seconds(void)
 
 uint64_t rl_frame_count(void) { return __atomic_load_n(&g_frames, __ATOMIC_RELAXED); }
 
+/** @brief Watched program prefixes (rl_frame_watch_program) and the frame each last ran in, plus 1. */
+static char g_watch[RL_FRAME_WATCHES][65];
+static uint64_t g_watch_seen[RL_FRAME_WATCHES];
+static uint32_t g_nwatch;
+static pthread_mutex_t g_watch_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int watch_find(const char *prefix, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (!strcmp(g_watch[i], prefix))
+            return (int)i;
+    return -1;
+}
+
+bool rl_frame_watch_program(const char *prefix)
+{
+    size_t len = prefix ? strlen(prefix) : 0;
+    if (len < 8 || len > 64 || strspn(prefix, "0123456789abcdef") != len)
+        return false;
+    if (watch_find(prefix, __atomic_load_n(&g_nwatch, __ATOMIC_ACQUIRE)) >= 0)
+        return true;
+    pthread_mutex_lock(&g_watch_lock);
+    uint32_t n = g_nwatch;
+    bool ok = watch_find(prefix, n) >= 0;
+    if (!ok && n < RL_FRAME_WATCHES) {
+        memcpy(g_watch[n], prefix, len + 1);
+        __atomic_store_n(&g_nwatch, n + 1, __ATOMIC_RELEASE);
+        ok = true;
+    }
+    pthread_mutex_unlock(&g_watch_lock);
+    return ok;
+}
+
+uint64_t rl_frame_program_seen(const char *prefix)
+{
+    int i = prefix ? watch_find(prefix, __atomic_load_n(&g_nwatch, __ATOMIC_ACQUIRE)) : -1;
+    uint64_t v = i >= 0 ? __atomic_load_n(&g_watch_seen[i], __ATOMIC_RELAXED) : 0;
+    return v ? v - 1 : 0;
+}
+
+void rl_frame_program_ran(const char *key)
+{
+    uint32_t n = __atomic_load_n(&g_nwatch, __ATOMIC_ACQUIRE);
+    for (uint32_t i = 0; i < n && key; i++)
+        if (!strncmp(key, g_watch[i], strlen(g_watch[i])))
+            __atomic_store_n(&g_watch_seen[i], rl_frame_count() + 1, __ATOMIC_RELAXED);
+}
+
+/** @brief The guest's picture size: width in the low word, height above. */
+static uint64_t g_picture;
+
+void rl_frame_set_picture(uint32_t width, uint32_t height)
+{
+    __atomic_store_n(&g_picture, (uint64_t)height << 32 | width, __ATOMIC_RELAXED);
+}
+
+void rl_frame_picture(uint32_t *width, uint32_t *height)
+{
+    uint64_t v = __atomic_load_n(&g_picture, __ATOMIC_RELAXED);
+    *width = (uint32_t)v;
+    *height = (uint32_t)(v >> 32);
+}
+
 double rl_time_seconds(void) { return (double)rl_guest_clock_ns() * 1e-9; }
 
 void rl_frame_reset(void)
@@ -65,6 +133,11 @@ void rl_frame_reset(void)
     __atomic_store_n(&g_seconds_bits, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_frames, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_cap_bits, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_picture, 0, __ATOMIC_RELAXED);
+    pthread_mutex_lock(&g_watch_lock);
+    __atomic_store_n(&g_nwatch, 0, __ATOMIC_RELEASE);
+    memset(g_watch_seen, 0, sizeof g_watch_seen);
+    pthread_mutex_unlock(&g_watch_lock);
 }
 
 typedef struct pad_slot {

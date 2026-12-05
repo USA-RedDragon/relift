@@ -509,6 +509,16 @@ pub struct Call {
     pub args: Vec<Value>,
 }
 
+impl Call {
+    /// Whether the intrinsic has no effect: the last segment of its name starts with `pure_`.
+    pub fn is_pure(&self) -> bool {
+        self.name
+            .rsplit('.')
+            .next()
+            .is_some_and(|s| s.starts_with("pure_"))
+    }
+}
+
 /// One IR operation. Operands are earlier [`Value`]s of the same block.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Op {
@@ -588,6 +598,9 @@ pub enum Op {
     Guard(Value, u32),
     /// A call to a named intrinsic the frontend and runtime define, giving
     /// the instruction's width, or nothing when the instruction has none.
+    /// An intrinsic whose name's last segment starts with `pure_`
+    /// ([`Call::is_pure`]) only reads runtime state and gives a value: it has
+    /// no effect, so a [`Op::Guard`] may use its result, and an unused one is dropped.
     Intrinsic(Box<Call>),
     /// Advances the guest clock by this many cycles, in the unit the CPU
     /// frontend defines (Game Boy: T-cycles). The clock moves at this
@@ -872,10 +885,29 @@ impl Op {
         }
     }
 
+    /// Whether the operation is a call of an arithmetic intrinsic: one that
+    /// only computes its result from its arguments (the x86 floating-point
+    /// and conversion helpers, `x86.f32_*`, `x86.f64_*`, `x86.f80_*`,
+    /// `x86.int32_*` and `x86.int64_*`). A guard may follow it, since the
+    /// slow path that restarts the instruction computes it again.
+    pub fn is_arithmetic_intrinsic(&self) -> bool {
+        const PREFIXES: [&str; 5] = [
+            "x86.f32_",
+            "x86.f64_",
+            "x86.f80_",
+            "x86.int32_",
+            "x86.int64_",
+        ];
+        matches!(self, Op::Intrinsic(call) if PREFIXES.iter().any(|p| call.name.starts_with(p)))
+    }
+
     /// Whether the operation has an effect besides its result: state, memory,
     /// the monitor, the guest clock, devices, or an intrinsic the IR cannot
-    /// see into.
+    /// see into (one that is not pure).
     pub fn has_effect(&self) -> bool {
+        if let Op::Intrinsic(call) = self {
+            return !call.is_pure();
+        }
         matches!(
             self,
             Op::Set(..)
@@ -885,7 +917,6 @@ impl Op {
                 | Op::StoreExclusive { .. }
                 | Op::ClearExclusive
                 | Op::Fence(_)
-                | Op::Intrinsic(..)
                 | Op::Guard(..)
                 | Op::Tick(_)
                 | Op::TickIf(..)

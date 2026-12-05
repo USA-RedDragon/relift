@@ -77,6 +77,18 @@ typedef struct img_layer {
     uint64_t data_off;
 } img_layer;
 
+/**
+ * @brief A damaged file served from a copy of another one placed after the image's end: its metadata record
+ * (image offset), the copy's place (image offset and offset in the data area) and the stand-in's bytes and size.
+ */
+typedef struct img_subst {
+    uint64_t rec_at;
+    uint64_t new_off;
+    uint64_t new_rel;
+    uint64_t with_data;
+    uint64_t with_size;
+} img_subst;
+
 struct rl_romfs_image {
     img_layer *layers;
     uint32_t nlayers;
@@ -91,6 +103,9 @@ struct rl_romfs_image {
     uint64_t size;
     img_store *pass;
     uint32_t pass_files;
+    img_subst *subst;
+    uint32_t nsubst;
+    uint64_t base_size;
 };
 
 typedef struct scan_ent {
@@ -980,6 +995,7 @@ void rl_romfs_image_close(rl_romfs_image *img)
     free(img->dirs);
     free(img->files);
     free(img->meta);
+    free(img->subst);
     layers_free(img->layers, img->nlayers);
     store_close(img->pass);
     free(img);
@@ -1034,10 +1050,11 @@ static int read_host(const rl_romfs_image *img, uint32_t f, uint64_t at, uint8_t
     return 0;
 }
 
-int rl_romfs_image_read(const rl_romfs_image *img, uint64_t off, void *dst, uint64_t n)
+static int plain_read(const rl_romfs_image *img, uint64_t off, void *dst, uint64_t n)
 {
     uint8_t *out = dst;
-    if (off > img->size || n > img->size - off)
+    uint64_t limit = img->nsubst ? img->base_size : img->size;
+    if (off > limit || n > limit - off)
         return RL_ROMFS_RANGE;
     if (img->pass)
         return store_read(img->pass, off, dst, n);
@@ -1067,4 +1084,219 @@ int rl_romfs_image_read(const rl_romfs_image *img, uint64_t off, void *dst, uint
         n -= take;
     }
     return 0;
+}
+
+int rl_romfs_image_read(const rl_romfs_image *img, uint64_t off, void *dst, uint64_t n)
+{
+    uint8_t *out = dst;
+    uint64_t base = img->base_size;
+    int rc;
+    if (!img->nsubst)
+        return plain_read(img, off, dst, n);
+    if (off > img->size || n > img->size - off)
+        return RL_ROMFS_RANGE;
+    if (off < base) {
+        uint64_t take = base - off < n ? base - off : n;
+        rc = plain_read(img, off, out, take);
+        if (rc)
+            return rc;
+        for (uint32_t i = 0; i < img->nsubst; i++) {
+            const img_subst *s = &img->subst[i];
+            uint8_t field[16];
+            put64(field, s->new_rel);
+            put64(field + 8, s->with_size);
+            for (uint64_t k = s->rec_at + 8; k < s->rec_at + 24; k++)
+                if (k >= off && k < off + take)
+                    out[k - off] = field[k - s->rec_at - 8];
+        }
+    }
+    for (uint64_t k = off > base ? off : base; k < off + n;) {
+        uint64_t take = off + n - k;
+        const img_subst *hit = NULL;
+        for (uint32_t i = 0; i < img->nsubst; i++)
+            if (k >= img->subst[i].new_off && k < img->subst[i].new_off + img->subst[i].with_size)
+                hit = &img->subst[i];
+        if (hit) {
+            uint64_t rel = k - hit->new_off;
+            if (take > hit->with_size - rel)
+                take = hit->with_size - rel;
+            rc = plain_read(img, hit->with_data + rel, out + (k - off), take);
+            if (rc)
+                return rc;
+        } else {
+            uint64_t next = off + n;
+            for (uint32_t i = 0; i < img->nsubst; i++)
+                if (img->subst[i].new_off > k && img->subst[i].new_off < next)
+                    next = img->subst[i].new_off;
+            take = next - k;
+            memset(out + (k - off), 0, (size_t)take);
+        }
+        k += take;
+    }
+    return 0;
+}
+
+static bool plain_u32(const rl_romfs_image *img, uint64_t at, uint32_t *v)
+{
+    uint8_t b[4];
+    if (rl_romfs_image_read(img, at, b, 4))
+        return false;
+    *v = get32(b);
+    return true;
+}
+
+/** @brief The file or directory record named name (len bytes) under the directory whose record is at parent. */
+static bool find_entry(const rl_romfs_image *img, const uint64_t *hdr, bool dir, uint32_t parent, const char *name,
+                       size_t len, uint64_t *rec)
+{
+    uint64_t hash_off = dir ? hdr[1] : hdr[5], hash_size = dir ? hdr[2] : hdr[6];
+    uint64_t meta_off = dir ? hdr[3] : hdr[7], meta_size = dir ? hdr[4] : hdr[8];
+    uint32_t count = (uint32_t)(hash_size / 4), at;
+    uint32_t next_at = dir ? 0x10 : 0x18, len_at = dir ? 0x14 : 0x1c, rec_size = dir ? DIR_REC : FILE_REC;
+    if (count == 0 || !plain_u32(img, hash_off + 4ull * name_hash(parent, name, len, count), &at))
+        return false;
+    for (uint32_t hops = 0; at != NONE && at < meta_size && hops < 1u << 20; hops++) {
+        uint8_t r[0x20];
+        char nm[256];
+        uint32_t nlen;
+        if (rl_romfs_image_read(img, meta_off + at, r, rec_size))
+            return false;
+        nlen = get32(r + len_at);
+        if (get32(r) == parent && nlen == len && len < sizeof nm &&
+            !rl_romfs_image_read(img, meta_off + at + rec_size, nm, len) && memcmp(nm, name, len) == 0) {
+            *rec = meta_off + at;
+            return true;
+        }
+        at = get32(r + next_at);
+    }
+    return false;
+}
+
+/** @brief Finds the file at path: the image offsets of its record, its data and its size. */
+static bool find_file(const rl_romfs_image *img, const uint64_t *hdr, const char *path, uint64_t *rec, uint64_t *data,
+                      uint64_t *size)
+{
+    uint32_t dir = 0;
+    uint8_t r[0x20];
+    while (*path == '/')
+        path++;
+    for (;;) {
+        const char *slash = strchr(path, '/');
+        size_t len = slash ? (size_t)(slash - path) : strlen(path);
+        uint64_t at;
+        if (len == 0)
+            return false;
+        if (!slash) {
+            if (!find_entry(img, hdr, false, dir, path, len, &at) || rl_romfs_image_read(img, at, r, FILE_REC))
+                return false;
+            *rec = at;
+            *data = hdr[9] + get64(r + 8);
+            *size = get64(r + 0x10);
+            return true;
+        }
+        if (!find_entry(img, hdr, true, dir, path, len, &at))
+            return false;
+        dir = (uint32_t)(at - hdr[3]);
+        path = slash + 1;
+    }
+}
+
+/** @brief Whether the first bytes of the file (size bytes at image offset data) are damaged by the test when. */
+static int file_damaged(const rl_romfs_image *img, uint64_t data, uint64_t size, rl_romfs_when when)
+{
+    uint8_t b[16];
+    uint64_t n = size < sizeof b ? size : sizeof b;
+    if (when == RL_ROMFS_ALWAYS)
+        return 1;
+    if (rl_romfs_image_read(img, data, b, n))
+        return -1;
+    if (when == RL_ROMFS_ZERO_START) {
+        for (uint64_t i = 0; i < n; i++)
+            if (b[i])
+                return 0;
+        return 1;
+    }
+    if (n < 4)
+        return 1;
+    if (b[0] == 0x28 && b[1] == 0xb5 && b[2] == 0x2f && b[3] == 0xfd)
+        return 0;
+    return !((b[0] & 0xf0) == 0x50 && b[1] == 0x2a && b[2] == 0x4d && b[3] == 0x18);
+}
+
+uint8_t *rl_romfs_image_load(const rl_romfs_image *img, const char *path, uint64_t *size)
+{
+    uint64_t hdr[10], rec, data, n;
+    uint8_t h[HEADER_SIZE];
+    if (rl_romfs_image_read(img, 0, h, sizeof h))
+        return NULL;
+    for (int i = 0; i < 10; i++)
+        hdr[i] = get64(h + 8 * i);
+    if (!find_file(img, hdr, path, &rec, &data, &n) || n > (UINT64_C(1) << 31))
+        return NULL;
+    uint8_t *out = malloc(n ? n : 1);
+    if (!out || rl_romfs_image_read(img, data, out, n)) {
+        free(out);
+        return NULL;
+    }
+    *size = n;
+    return out;
+}
+
+void rl_romfs_image_list(const rl_romfs_image *img, const char *dir, void (*each)(void *user, const char *path),
+                         void *user)
+{
+    char rel[4096];
+    size_t dn = strlen(dir);
+    if (img->pass)
+        return;
+    for (uint32_t f = 0; f < img->nfiles; f++) {
+        if (!rel_path(img, img->files[f].parent, rel, sizeof rel))
+            continue;
+        size_t used = strlen(rel);
+        if (snprintf(rel + used, sizeof rel - used, "/%s", img->files[f].name) < 0)
+            continue;
+        const char *p = rel + 1;
+        if (dn && (strncmp(p, dir, dn) || p[dn] != '/'))
+            continue;
+        each(user, p);
+    }
+}
+
+rl_romfs_stand_in_result rl_romfs_image_stand_in(rl_romfs_image *img, const char *path, const char *with,
+                                                 rl_romfs_when when)
+{
+    uint64_t hdr[10], rec, data, size, with_rec, with_data, with_size;
+    uint8_t h[HEADER_SIZE];
+    img_subst *grown;
+    int bad;
+    if (rl_romfs_image_read(img, 0, h, sizeof h))
+        return RL_ROMFS_STAND_IN_IO;
+    for (int i = 0; i < 10; i++)
+        hdr[i] = get64(h + 8 * i);
+    if (!find_file(img, hdr, path, &rec, &data, &size))
+        return RL_ROMFS_STAND_IN_NO_FILE;
+    bad = file_damaged(img, data, size, when);
+    if (bad < 0)
+        return RL_ROMFS_STAND_IN_IO;
+    if (!bad)
+        return RL_ROMFS_STAND_IN_WHOLE;
+    if (!find_file(img, hdr, with, &with_rec, &with_data, &with_size))
+        return RL_ROMFS_STAND_IN_NO_STAND_IN;
+    bad = file_damaged(img, with_data, with_size, when == RL_ROMFS_ALWAYS ? RL_ROMFS_NOT_ZSTD : when);
+    if (bad < 0)
+        return RL_ROMFS_STAND_IN_IO;
+    if (bad && when != RL_ROMFS_ALWAYS)
+        return RL_ROMFS_STAND_IN_DAMAGED;
+    grown = realloc(img->subst, (img->nsubst + 1) * sizeof *grown);
+    if (!grown)
+        return RL_ROMFS_STAND_IN_IO;
+    img->subst = grown;
+    if (!img->nsubst)
+        img->base_size = img->size;
+    {
+        uint64_t at = align_up(img->size, FILE_ALIGN);
+        img->subst[img->nsubst++] = (img_subst) { rec, at, at - hdr[9], with_data, with_size };
+        img->size = at + with_size;
+    }
+    return RL_ROMFS_STAND_IN_USED;
 }

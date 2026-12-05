@@ -298,6 +298,18 @@ pub const RECORD_STORE_RANGE: u32 = 19;
 /// (`Interface::base_ranges`). A base with no such record may be accessed
 /// anywhere past it.
 pub const RECORD_BASE_RANGE: u32 = 20;
+/// An interface record: the translation is a geometry program running as a
+/// compute shader (`Interface::gs_compute`): words of one output row in the
+/// second field, the vertices an invocation may emit in the third, and in
+/// the fourth the output topology (1 point list, 6 line strip, 7 triangle
+/// strip) in the low byte and the invocations per input primitive over it.
+pub const RECORD_GS_COMPUTE: u32 = 21;
+
+/// Record kind: every store and atomic of the compute program through its
+/// compute bases sets the bits of the words it writes in the written-word
+/// mask (`Interface::word_mask`; the push constant layout at
+/// `PUSH_WORD_MASK`). Absent when one writes less than a word.
+pub const RECORD_WORD_MASK: u32 = 21;
 
 /// The transform feedback layout of each program the scan's xfb JSON names
 /// (empty for none), as the driver programs it ([`XfbLayout::from_glslc`]).
@@ -411,6 +423,35 @@ pub fn host_of(device: &[u8]) -> Result<HostProfile, BoxError> {
     Ok(HostProfile::from_device("device", &caps))
 }
 
+/// What decides the translation of a device `device` describes (the
+/// runtime's `device.json`): the translator's profile of it, with what the
+/// profile reads but this device never lets matter left out. Two device
+/// descriptions with the same key give byte-identical tables, whatever else
+/// they differ in (sample locations, framebuffer sample counts, member order,
+/// white space), so a table made for one fits the other.
+///
+/// # Errors
+///
+/// `device` is not capabilities JSON.
+pub fn device_key(device: &[u8]) -> Result<String, BoxError> {
+    let mut host = host_of(device)?;
+    host.name.clear();
+    if host.fused_fma {
+        host.glsl_fma = false;
+    }
+    Ok(format!("{host:?}"))
+}
+
+/// The SHA-256 of [`device_key`], the form the runtime compares.
+///
+/// # Errors
+///
+/// As [`device_key`].
+pub fn device_key_hash(device: &[u8]) -> Result<[u8; 32], BoxError> {
+    use sha2::{Digest as _, Sha256};
+    Ok(Sha256::digest(device_key(device)?.as_bytes()).into())
+}
+
 /// What a table holds.
 #[derive(Debug, Default)]
 pub struct Built {
@@ -491,6 +532,10 @@ pub struct Translator {
     trace: Option<TraceSel>,
     /// The GPU the programs are for.
     arch: Arch,
+    /// The vertex programs also get the translation that stashes their
+    /// outputs for a geometry program running as a compute shader: the
+    /// host has no geometry shaders and the game has a geometry program.
+    stash: bool,
 }
 
 impl Translator {
@@ -517,6 +562,17 @@ impl Translator {
         let pipes = mesh::Pipelines::read(programs, &host)?;
         let xfb = xfb_layouts(programs.xfb())?;
         let shared = kernel_shared(programs.kernels())?;
+        let mut stash = false;
+        if !host.geometry_shader {
+            for k in programs.keys() {
+                if let Some(code) = programs.code(k)?
+                    && is_stage(&code, 4)
+                {
+                    stash = true;
+                    break;
+                }
+            }
+        }
         Ok(Translator {
             host,
             pipes,
@@ -525,6 +581,7 @@ impl Translator {
             math,
             trace: None,
             arch: programs.arch(),
+            stash,
         })
     }
 
@@ -580,10 +637,23 @@ impl Translator {
         code: Vec<u8>,
         gs_input: Option<GsInput>,
     ) -> Result<(Vec<u32>, Interface), String> {
+        self.raw_opts(key, code, gs_input, false)
+    }
+
+    /// As [`Translator::raw_with`], for a vertex program with `stash` its
+    /// translation that stashes its outputs.
+    fn raw_opts(
+        &self,
+        key: [u8; 32],
+        code: Vec<u8>,
+        gs_input: Option<GsInput>,
+        stash: bool,
+    ) -> Result<(Vec<u32>, Interface), String> {
         let mut options = Options {
             math: self.math,
             trace: self.trace.as_ref().and_then(|t| t.of(&key)),
             xfb: self.xfb.get(&key).cloned(),
+            vs_stash: stash,
             shared_declared: self.shared.get(&key).map(|k| k.shared),
             externs: self
                 .shared
@@ -613,10 +683,19 @@ impl Translator {
         let Some(code) = programs.code(&key)? else {
             return Ok(Item::Skipped);
         };
-        let geometry = self.arch == Arch::Sm86
-            && code.len() >= 4
-            && (u32::from_le_bytes([code[0], code[1], code[2], code[3]]) >> 10) & 0xf == 4;
+        let geometry = self.arch == Arch::Sm86 && is_stage(&code, 4);
         let mut variants = Vec::new();
+        if self.stash
+            && is_stage(&code, 1)
+            && let Ok((w, i)) = self.raw_opts(key, code.clone(), None, true)
+        {
+            variants.push((
+                lead_key(VS_STASH, &key),
+                compress(&w)?,
+                w.len() as u32,
+                records(&i),
+            ));
+        }
         if geometry {
             for (name, input) in GS_INPUTS {
                 if let Ok((w, i)) = self.raw_with(key, code.clone(), Some(input)) {
@@ -636,6 +715,12 @@ impl Translator {
         let mut records = records(&interface);
         records.extend(self.kernel_records(&key));
         let mut helpers = Vec::new();
+        if let Some(g) = &interface.gs_compute {
+            match relift_gpu_nv::translate::gs_pass_vertex(&g.sph, &self.host) {
+                Ok(w) => helpers.push((lead_key(GS_PASS, &key), compress(&w)?, w.len() as u32)),
+                Err(why) => return Ok(Item::Failed(why.0)),
+            }
+        }
         if let Some(m) = self.pipes.member(&key) {
             records.extend(mesh::records(
                 m,
@@ -662,6 +747,27 @@ impl Translator {
             variants,
         })
     }
+}
+
+/// What the key of a vertex program's translation that stashes its outputs
+/// is the SHA-256 of, ahead of the program's key (the runtime makes it
+/// alike, nvn_shader_helper_key).
+const VS_STASH: &[u8] = b"relift vs stash";
+/// What the key of the vertex program that draws a geometry program's
+/// rasterized output is the SHA-256 of, ahead of the program's key.
+const GS_PASS: &[u8] = b"relift gs pass";
+
+/// The key of a variant of program `key`: the SHA-256 of `lead` and `key`.
+fn lead_key(lead: &[u8], key: &[u8; 32]) -> [u8; 32] {
+    let mut b = lead.to_vec();
+    b.extend_from_slice(key);
+    sha256(&b)
+}
+
+/// Whether `code` is a program of SPH stage `stage` (1 vertex, 4 geometry).
+fn is_stage(code: &[u8], stage: u32) -> bool {
+    code.len() >= 4
+        && (u32::from_le_bytes([code[0], code[1], code[2], code[3]]) >> 10) & 0xf == stage
 }
 
 /// The input primitives a geometry program is translated for besides the
@@ -997,6 +1103,9 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
     if i.bound_stores {
         recs.push([RECORD_BOUND_STORE, u32::from(i.bound_stores_marked), 0, 0]);
     }
+    if i.word_mask && !i.word_mask_partial {
+        recs.push([RECORD_WORD_MASK, 0, 0, 0]);
+    }
     if i.bindless {
         recs.push([RECORD_BINDLESS, 0, 0, 0]);
     }
@@ -1022,8 +1131,21 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
     for (k, &(stride, stream)) in i.xfb.iter().enumerate() {
         recs.push([RECORD_XFB, k as u32, stride, stream]);
     }
+    if let Some(g) = &i.gs_compute {
+        recs.push([
+            RECORD_GS_COMPUTE,
+            g.row_words,
+            g.max_vertices,
+            g.topology | g.invocations << 8,
+        ]);
+    }
     if let Some(m) = &i.xfb_memory {
-        recs.push([RECORD_XFB_MEMORY, m.record_bytes, m.slots_per_primitive, 0]);
+        recs.push([
+            RECORD_XFB_MEMORY,
+            m.record_bytes,
+            m.slots_per_primitive,
+            m.topology,
+        ]);
         for (b, sel) in m.select.iter().enumerate() {
             for (w, four) in sel.chunks(4).enumerate() {
                 let mut v = [0xff_u8; 4];
@@ -1198,13 +1320,14 @@ pub(crate) mod tests {
                 record_bytes: 28,
                 slots_per_primitive: 1,
                 select: vec![vec![32, 33, 34, 36, 40, 41]],
+                topology: 1,
             }),
             ..Interface::default()
         };
         assert_eq!(
             records(&m)[1..],
             [
-                [RECORD_XFB_MEMORY, 28, 1, 0],
+                [RECORD_XFB_MEMORY, 28, 1, 1],
                 [RECORD_XFB_SELECT, 0, 0, 0x2422_2120],
                 [RECORD_XFB_SELECT, 0, 4, 0xffff_2928]
             ]
@@ -1221,6 +1344,52 @@ pub(crate) mod tests {
 
     const CAPS: &str =
         r#"{"capabilities": {"device": {"extensions": {}, "features": {}, "properties": {}}}}"#;
+
+    fn caps(properties: &str, features: &str, extensions: &str) -> Vec<u8> {
+        format!(
+            r#"{{"capabilities": {{"device": {{"extensions": {{{extensions}}}, "features": {{{features}}}, "properties": {{{properties}}}}}}}}}"#
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn the_device_key_ignores_what_the_translator_does_not_read() {
+        let base = device_key(&caps(r#""maxComputeSharedMemorySize": 49152"#, "", "")).unwrap();
+        let other = device_key(&caps(
+            r#""maxComputeSharedMemorySize": 49152, "standardSampleLocations": true, "framebufferColorSampleCounts": 31"#,
+            "",
+            "",
+        ))
+        .unwrap();
+        assert_eq!(base, other);
+        let spaced =
+            device_key(&caps(r#"  "maxComputeSharedMemorySize":   49152 "#, "", "")).unwrap();
+        assert_eq!(base, spaced);
+        let changed = device_key(&caps(r#""maxComputeSharedMemorySize": 32768"#, "", "")).unwrap();
+        assert_ne!(base, changed);
+        let feature = device_key(&caps(
+            r#""maxComputeSharedMemorySize": 49152"#,
+            r#""shaderInt64": true"#,
+            "",
+        ))
+        .unwrap();
+        assert_ne!(base, feature);
+    }
+
+    #[test]
+    fn glsl_fma_matters_only_without_a_fused_fma_extension() {
+        let fma = |glsl: u8, ext: &str, feat: &str| {
+            device_key(&caps(&format!(r#""glslFmaFused32": {glsl}"#), feat, ext)).unwrap()
+        };
+        let fused = (r#""VK_KHR_shader_fma": 1"#, r#""shaderFmaFloat32": true"#);
+        assert_eq!(fma(0, fused.0, fused.1), fma(1, fused.0, fused.1));
+        assert_ne!(fma(0, "", ""), fma(1, "", ""));
+    }
+
+    #[test]
+    fn the_device_key_of_something_else_is_an_error() {
+        assert!(device_key(b"{}").is_err());
+    }
 
     fn exit() -> u128 {
         0x14d | (4 << 9) | (7 << 12) | (7 << 87) | (7 << 110) | (7 << 113)

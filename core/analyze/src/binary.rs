@@ -20,6 +20,7 @@ fn kind_code(k: EntryKind) -> u8 {
         EntryKind::Root(RootKind::Unwind) => 2,
         EntryKind::Root(RootKind::Pointer) => 3,
         EntryKind::Root(RootKind::Hint) => 4,
+        EntryKind::Root(RootKind::Table) => 7,
         EntryKind::Called => 5,
         EntryKind::AddressTaken => 6,
     }
@@ -32,6 +33,7 @@ fn kind_of(c: u8) -> Result<EntryKind, BinError> {
         2 => EntryKind::Root(RootKind::Unwind),
         3 => EntryKind::Root(RootKind::Pointer),
         4 => EntryKind::Root(RootKind::Hint),
+        7 => EntryKind::Root(RootKind::Table),
         5 => EntryKind::Called,
         6 => EntryKind::AddressTaken,
         _ => return Err(BinError("bad entry kind")),

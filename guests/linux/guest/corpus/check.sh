@@ -14,7 +14,12 @@
 # imports with SYSROOT, the arm64 root file system or toolchain sysroot that
 # holds its libraries (default: the sysroot of AARCH64_GCC,
 # aarch64-linux-gnu-gcc), plus the program's `etc` directory when it has
-# one. Exit status 1 when any differs.
+# one. TARGET=x86-linux-musl checks the i386 builds against expected.i386.*
+# (record_i386.sh), TARGET=x86_64-linux-musl the x86-64 builds against
+# expected.x86_64.* (record_x64.sh); a `.dyn` build whose libc prints
+# something else than musl does has its own expected.x86_64.dyn.stdout. For
+# x86-64 SYSROOT is the amd64 root file system the `.dyn` programs load
+# their libraries from. Exit status 1 when any differs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: check.sh OUT_DIR WORK_DIR [NAME[.VARIANT]...]}
@@ -27,6 +32,13 @@ if [ $# -eq 0 ]; then
     list=$(ls "$out" | grep -E '\.(static|pie|gnu|dyn)$')
 else
     list=$*
+fi
+sfx=
+if [ "${TARGET:-}" != "" ] && [ "${TARGET#x86-linux}" != "$TARGET" ]; then
+    sfx=.i386
+fi
+if [ "${TARGET:-}" != "" ] && [ "${TARGET#x86_64-linux}" != "$TARGET" ]; then
+    sfx=.x86_64
 fi
 modes=${RELIFT_CHECK_MODES:-auto trampoline cold}
 failed=0
@@ -64,6 +76,10 @@ for b in $list; do
     esac
     if ! (cd "$proj" && rm -f relift.toml && "$relift" import $flags "$out/$b" >import.log 2>&1 && RELIFT_EMIT_TRAMPOLINE=$forced RELIFT_EMIT_COLD=$cold "$relift" build ${RELIFT_BUILD_FLAGS:-} >build.log 2>&1); then
         echo "FAIL $tag: build (see $proj/build.log)"
+        # A work folder is often gone by the time someone reads the
+        # failure (CI keeps none, local runs clear it): the end of the
+        # logs is the record.
+        tail -n 30 "$proj/import.log" "$proj/build.log" 2>/dev/null | sed "s/^/    /"
         failed=1
         continue
     fi
@@ -79,10 +95,12 @@ for b in $list; do
     mkdir -p "$tmp"
     (cd "$tmp" && env TMPDIR="$tmp" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
     code=$?
-    if cmp -s "$proj/stdout" "$dir/expected.stdout" && [ "$code" = "$(cat "$dir/expected.exit")" ]; then
+    want=$dir/expected$sfx.stdout
+    [ "$sfx" = .x86_64 ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.x86_64.dyn.stdout" ] && want=$dir/expected.x86_64.dyn.stdout
+    if cmp -s "$proj/stdout" "$want" && [ "$code" = "$(cat "$dir/expected$sfx.exit")" ]; then
         echo "ok   $tag"
     else
-        echo "FAIL $tag: exit $code, expected $(cat "$dir/expected.exit"); diff $proj/stdout $dir/expected.stdout"
+        echo "FAIL $tag: exit $code, expected $(cat "$dir/expected$sfx.exit"); diff $proj/stdout $want"
         failed=1
     fi
 done

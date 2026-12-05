@@ -29,6 +29,10 @@ SPIRV_HEADERS_COMMIT=496543121ce6419f23d6fa5d7194ba66c36212d2
 SPIRV_HEADERS_SHA256=a9bb9c48713245eacf97cc539b6f1d45405a92d8813f8b82e635f0a085ee9898
 ZIG_VERSION=0.17.1
 ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+ZIG_SHA256_AARCH64_MACOS=75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+# WineHQ's wine-stable for the Windows corpus (its apt repository keeps old versions).
+WINEHQ_VERSION=11.0.0.0~noble-1
+WINEHQ_KEY_SHA256=d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8
 VULKAN_HEADERS_VERSION=1.4.363
 VULKAN_HEADERS_SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68
 
@@ -85,9 +89,13 @@ spirv_val_dir() {
 
 # Lavapipe from a pinned Mesa release, for the GPU translator's known answers.
 # Distribution packages lag: before 26.2 lavapipe draws nothing for the
-# translated native mesh pipelines.
-MESA_VERSION=26.3.0
-MESA_SHA256=91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a
+# translated native mesh pipelines. scripts/ci/patches/mesa-*.patch apply on
+# top: mesa-lvp-uniform-global-load makes a uniform global load in task and
+# mesh code run only when some invocation is active, so a load behind a
+# null check no longer reads address 0 on CPUs without AVX-512 (every mesh
+# case crashed there, on 26.3.0, 26.3.1 and main 3cab3758c alike).
+MESA_VERSION=26.3.1
+MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
 MESON_VERSION=1.9.1
 MESON_SHA256=f824ab770c041a202f532f69e114c971918ed2daff7ea56583d80642564598d0
 MESON_URL=https://files.pythonhosted.org/packages/9c/07/b48592d325cb86682829f05216e4efb2dc881762b8f1bafb48b57442307a/meson-$MESON_VERSION-py3-none-any.whl
@@ -96,13 +104,19 @@ MESON_URL=https://files.pythonhosted.org/packages/9c/07/b48592d325cb86682829f052
 # manifest. Needs LLVM, ninja, bison, flex, glslang, python3 with mako and
 # pyyaml, and the zlib, expat and zstd headers.
 lavapipe_icd() {
-  local dir="$CI_WORK/lavapipe-$MESA_SHA256"
+  local patches
+  patches=$(cat "$ROOT"/scripts/ci/patches/mesa-*.patch | sha256sum | cut -c1-16)
+  local dir="$CI_WORK/lavapipe-$MESA_SHA256-$patches"
   if [ ! -f "$dir/lvp_icd.json" ]; then
     fetch "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz" "$MESA_SHA256" "$dir/mesa.tar.xz" >&2
     fetch "$MESON_URL" "$MESON_SHA256" "$dir/meson.whl" >&2
     rm -rf "$dir/src" "$dir/build" "$dir/lib"
     mkdir -p "$dir/src" "$dir/lib"
     tar -xJf "$dir/mesa.tar.xz" -C "$dir/src" --strip-components=1
+    local pf
+    for pf in "$ROOT"/scripts/ci/patches/mesa-*.patch; do
+      patch -d "$dir/src" -p1 --quiet <"$pf" || return 1
+    done
     printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "%s")\nfrom mesonbuild.mesonmain import main\nsys.exit(main())\n' \
       "$dir/meson.whl" >"$dir/meson"
     chmod +x "$dir/meson"
@@ -122,3 +136,96 @@ lavapipe_icd() {
   fi
   echo "$dir/lvp_icd.json"
 }
+
+# ci_tree_fresh: on a GitHub runner, a restored target dir (rust-cache with
+# cache-workspace-crates, or the macOS release crates) is used as it is: a
+# fresh checkout gives every source file the time of the checkout, newer than
+# every cached build, so cargo would rebuild every workspace crate and all
+# that depend on them (the generated x86 templates among them, minutes on a
+# cold runner). The target dir keeps a record of the tracked files (`git
+# ls-files -s`) whose content its builds come from; each tracked file whose
+# content matches the record gets an old time, so cargo takes the cached
+# build as current, and any other file keeps the checkout's time and rebuilds
+# what depends on it. While a job runs the record holds only the matching
+# files. The outermost scripts/ci script of the job records the whole tree
+# only when it ends with status 0 after a cargo build, test, check or run of
+# its own (or of a script it ran) succeeded: a failed or cancelled job, whose
+# cache is still saved, a helper script that builds nothing, and a workflow
+# step that only sources this file never vouch for files they did not build.
+# Never on a developer's tree, where an edit must rebuild.
+ci_tree_fresh() {
+  [ "${GITHUB_ACTIONS:-}" = true ] && [ -z "${CI_TREE_FRESH:-}" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  local target=${CARGO_TARGET_DIR:-$ROOT/target}
+  mkdir -p "$target"
+  CI_TREE_RECORD="$target/.tree-files-2"
+  git -c core.quotepath=off ls-files -s >"$CI_TREE_RECORD.now"
+  if [ -f "$CI_TREE_RECORD" ]; then
+    awk -F'\t' 'NR == FNR { old[$0] = 1; next } $0 in old' "$CI_TREE_RECORD" "$CI_TREE_RECORD.now" >"$CI_TREE_RECORD.keep"
+    cut -f2- "$CI_TREE_RECORD.keep" | tr '\n' '\0' | xargs -0 touch -h -t 200001010000 2>/dev/null || true
+    mv "$CI_TREE_RECORD.keep" "$CI_TREE_RECORD"
+  else
+    : >"$CI_TREE_RECORD"
+  fi
+  rm -f "$CI_TREE_RECORD.built"
+  echo "ci_tree_fresh: $(wc -l <"$CI_TREE_RECORD" | tr -d ' ') of $(wc -l <"$CI_TREE_RECORD.now" | tr -d ' ') tracked files match the cached builds" >&2
+  case ${BASH_SOURCE[${#BASH_SOURCE[@]} - 1]} in
+    */lib.sh | lib.sh) ;;
+    "$ROOT"/scripts/ci/*.sh | scripts/ci/*.sh)
+      export CI_TREE_FRESH=1 CI_TREE_RECORD
+      trap 'ci_tree_record $?' EXIT
+      ;;
+  esac
+}
+# ci_tree_record STATUS: after a successful job that built, the record keeps
+# the files that already matched and adds each changed file that no build
+# left over from before the job reads (by the target dir's dep-info files).
+# A changed file such a build reads keeps its new time next run, so that
+# build is redone then.
+# ci_skips_print: the tests that could not run in this job (relift_build::
+# skip_test writes them to RELIFT_SKIP_LOG), printed where the job log shows
+# them; cargo test hides a passing test's own output.
+ci_skips_print() {
+  [ -n "${RELIFT_SKIP_LOG:-}" ] && [ -s "$RELIFT_SKIP_LOG" ] || return 0
+  echo "::group::tests that could not run here ($(wc -l <"$RELIFT_SKIP_LOG" | tr -d ' '))"
+  sort "$RELIFT_SKIP_LOG" | uniq -c
+  echo "::endgroup::"
+}
+ci_tree_record() {
+  ci_skips_print
+  if [ "$1" -eq 0 ] && [ -f "$CI_TREE_RECORD.built" ]; then
+    local target=${CI_TREE_RECORD%/*}
+    # The sources of every build this job did not redo (its dep-info file
+    # is older than the job): a changed file one of them reads is stale there.
+    find "$target" -maxdepth 5 -path '*/deps/*.d' -type f ! -newer "$CI_TREE_RECORD.now" -print0 2>/dev/null |
+      xargs -0 cat 2>/dev/null |
+      awk -v root="$ROOT/" '
+        /^[^#].*: / { sub(/^[^:]*: /, ""); gsub(/\\ /, "\001"); n = split($0, f, " ")
+          for (i = 1; i <= n; i++) { p = f[i]; gsub("\001", " ", p); if (index(p, root) == 1) print substr(p, length(root) + 1) } }
+      ' | LC_ALL=C sort -u >"$CI_TREE_RECORD.stale"
+    awk -F'\t' '
+      FILENAME == ARGV[1] { stale[$0] = 1; next }
+      FILENAME == ARGV[2] { keep[$0] = 1; print; next }
+      !($0 in keep) && !($2 in stale) { print }
+    ' "$CI_TREE_RECORD.stale" "$CI_TREE_RECORD" "$CI_TREE_RECORD.now" >"$CI_TREE_RECORD.new"
+    rm -f "$CI_TREE_RECORD.stale"
+    mv "$CI_TREE_RECORD.new" "$CI_TREE_RECORD"
+  fi
+  rm -f "$CI_TREE_RECORD.built" "$CI_TREE_RECORD.now"
+}
+# cargo: marks a successful build, test, check or run for ci_tree_record.
+cargo() {
+  command cargo "$@" || return
+  [ -n "${CI_TREE_RECORD:-}" ] || return 0
+  local a
+  for a in "$@"; do
+    case $a in
+      +* | -*) ;;
+      build | b | test | t | check | c | clippy | run | r | rustc | doc | d | bench)
+        touch "$CI_TREE_RECORD.built"
+        return 0
+        ;;
+      *) return 0 ;;
+    esac
+  done
+}
+ci_tree_fresh

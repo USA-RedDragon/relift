@@ -13,6 +13,7 @@
 #include <relift/settings.h>
 #include <relift/warmup.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -261,6 +262,21 @@ TEST(ports_extras_may_be_declared_before_the_native_ports)
     CHECK_EQ(rl_ports_control_count("p1"), 5);
     CHECK(rl_ports_find("p1", "turbo") != RL_PORT_NONE);
     CHECK(rl_ports_find("p1", "a") != RL_PORT_NONE);
+}
+
+TEST(script_frame_gives_the_input_scripts_frame)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_set_script("10:p1.a"));
+    CHECK_EQ(rl_script_frame(), 0ull);
+    rl_ports_script_frame(7);
+    CHECK_EQ(rl_script_frame(), 7ull);
+    rl_ports_script_frame(42);
+    CHECK_EQ(rl_script_frame(), 42ull);
+    rl_ports_script_reset();
+    CHECK_EQ(rl_script_frame(), 0ull);
 }
 
 TEST(ports_input_script_holds_controls_at_guest_frames)
@@ -640,4 +656,54 @@ TEST(input_a_source_or_published_snapshot_is_not_host_input)
     rl_input_sample(&s);
     rl_input_set_source(NULL, NULL);
     CHECK_EQ(rl_input_host_events(RL_INPUT_HOST_KINDS), all);
+}
+
+TEST(ports_a_key_tilt_scales_only_keys_on_axes_until_left)
+{
+    rl_ports_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 1));
+    CHECK(rl_ports_bind("p1", "stick_x", "gamepad:left_x,key:left-,key:right+"));
+    rl_control_ref x = rl_ports_find("p1", "stick_x"), a = rl_ports_find("p1", "a");
+    rl_input_snapshot s = blank();
+    s.keys[1] |= 1ull << (80 % 64);
+    s.keys[0] |= 1ull << 27;
+    relift_input_key_tilt(0.45f);
+    CHECK(fabsf(rl_ports_eval(x, &s) + 0.45f) < 1e-6f);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    CHECK(rl_ports_read_binding("key:left", 0) == 0.0f || rl_ports_read_binding("key:left", 0) == 1.0f);
+    s.pads[0].lx = 32767;
+    CHECK(rl_ports_eval(x, &s) == 1.0f);
+    s.pads[0].lx = 0;
+    for (int i = 0; i < 31; i++)
+        rl_frame_presented();
+    CHECK(rl_ports_eval(x, &s) == -1.0f);
+    relift_input_key_tilt(0.5f);
+    CHECK(rl_ports_eval(x, &s) == -0.5f);
+    relift_input_key_tilt(1.0f);
+    CHECK(rl_ports_eval(x, &s) == -1.0f);
+    rl_ports_reset();
+}
+
+TEST(input_stick_dead_zone_cuts_a_circle_of_each_stick)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_input_snapshot s = blank();
+    s.pads[0].lx = 3000;
+    s.pads[0].ly = -3000;
+    s.pads[0].rx = 9000;
+    s.pads[1].ly = 6000;
+    rl_input_dead_zone(&s);
+    CHECK(s.pads[0].lx == 3000 && s.pads[0].ly == -3000 && s.pads[0].rx == 9000);
+    CHECK_EQ(rl_settings_set("input.stick_dead_zone", "15"), RL_SETTING_OK);
+    rl_input_dead_zone(&s);
+    CHECK(s.pads[0].lx == 0 && s.pads[0].ly == 0);
+    CHECK(s.pads[0].rx == 9000 && s.pads[0].ry == 0);
+    CHECK(s.pads[1].ly == 6000);
+    s.pads[1].lx = 4000;
+    s.pads[1].ly = 4000;
+    rl_input_dead_zone(&s);
+    CHECK(s.pads[1].lx == 4000 && s.pads[1].ly == 4000);
+    rl_settings_reset();
 }

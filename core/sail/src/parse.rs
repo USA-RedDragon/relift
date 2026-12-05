@@ -224,6 +224,11 @@ pub(crate) fn tokenize(s: &str) -> PResult<Vec<Tok>> {
             pos += 4;
             continue;
         }
+        if rest(">>>") || rest("<<<") {
+            out.push(tok(K::Op, pos, pos + 3));
+            pos += 3;
+            continue;
+        }
         if rest("-->") {
             out.push(tok(K::Op, pos, pos + 3));
             pos += 3;
@@ -294,7 +299,14 @@ fn binop(op: &str) -> Option<(u8, char)> {
         "++" => (4, 'l'),
         "@" => (5, 'r'),
         "+" | "-" => (6, 'l'),
-        "*" | "/" | "%" | "<<" | ">>" => (7, if matches!(op, "<<" | ">>") { 'n' } else { 'l' }),
+        "*" | "/" | "%" | "<<" | ">>" | ">>>" | "<<<" => (
+            7,
+            if matches!(op, "<<" | ">>" | ">>>" | "<<<") {
+                'n'
+            } else {
+                'l'
+            },
+        ),
         "^" => (8, 'r'),
         _ => return None,
     })
@@ -684,7 +696,7 @@ impl Parser {
         let e = self.expr(0)?;
         if self.at("=") {
             self.skip()?;
-            let rhs = self.expr(0)?;
+            let rhs = self.expr_typed()?;
             return Ok(Stmt::Assign(e, rhs));
         }
         if self.at(":") {
@@ -704,7 +716,7 @@ impl Parser {
         let e = self.expr(0)?;
         if self.at("=") {
             self.skip()?;
-            let rhs = self.expr(0)?;
+            let rhs = self.expr_typed()?;
             return Ok(Expr::Block(vec![Stmt::Assign(e, rhs)]));
         }
         Ok(e)
@@ -914,6 +926,13 @@ impl Parser {
             self.skip()?;
             if self.peek(0).k == K::Id && self.at_k("with", 1) {
                 let base = Expr::Id(self.next()?.v);
+                self.skip()?;
+                let fs = self.fieldassigns()?;
+                return Ok(Expr::SUpdate(Box::new(base), fs));
+            }
+            if let Ok(base) = self.expr(0)
+                && self.at("with")
+            {
                 self.skip()?;
                 let fs = self.fieldassigns()?;
                 return Ok(Expr::SUpdate(Box::new(base), fs));

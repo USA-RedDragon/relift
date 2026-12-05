@@ -30,11 +30,19 @@
 #error "relift/mod.h is for the source of a bundled mod, which relift build compiles with its CPU's header"
 #endif
 
+#include <relift/appinfo.h>
+#include <relift/control.h>
 #include <relift/frame.h>
+#include <relift/grade.h>
 #include <relift/hud.h>
+#include <relift/hwprofile.h>
 #include <relift/jitter.h>
 #include <relift/override.h>
+#include <relift/pad_audio.h>
 #include <relift/pad.h>
+#include <relift/post.h>
+#include <relift/progconst.h>
+#include <relift/romfs.h>
 #include <relift/scene_upscale.h>
 #include <relift/settings.h>
 
@@ -126,6 +134,8 @@ static _Thread_local uint8_t *rl_hm;
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_);                                     \
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_)                                      \
     {                                                                                                                  \
+        if (!rl_mod_on(RL_MOD_ID))                                                                                     \
+            return 0;                                                                                                  \
         rl_hook_result r = { 0, 0, 0, 0, 0, 0 };                                                                        \
         rl_ctx *rl_c_was_ = rl_hc;                                                                                     \
         uint8_t *rl_m_was_ = rl_hm;                                                                                    \
@@ -236,6 +246,50 @@ static inline uint64_t rl_mod_alloc_(rl_hook_result *r, uint64_t sp, uint64_t n)
 #define rl_pad(player) rl_pad_read((uint32_t)(player))
 
 #include <relift/mods.h>
+
+/**
+ * @brief A patch of a constant a GPU program reads (relift/progconst.h): `RL_PROGRAM_CONST(reach, "stage:383a566958350efe", 3, 75)
+ * { return value > 0 ? value * 2.0f : value; }` makes word 75 of the program's constant bank c[3] read as the body
+ * returns for the program's draws and dispatches while the mod is on. The body is a function of `value`, the float
+ * the game wrote; it runs on a render thread for each draw that binds the bank, so it must be quick, not block and share
+ * state with the mod's hooks through atomics. name only has to differ from the mod's other patches.
+ */
+#define RL_PROGRAM_CONST(name, program, bank, word)                                                                    \
+    static float name(float value);                                                                                    \
+    __attribute__((constructor)) static void RL_MOD_CAT(rl_pcr_, name)(void)                                           \
+    {                                                                                                                  \
+        rl_prog_const_add(program, bank, word, name, RL_MOD_ID);                                                       \
+    }                                                                                                                  \
+    static float name(float value)
+
+/**
+ * @brief A stand-in of this mod for a damaged file of the game's RomFS (relift/romfs.h):
+ * `RL_ROMFS_STAND_IN(tex, "Tex/a.zs", "Tex/b.zs", RL_ROMFS_NOT_ZSTD)` serves Tex/b.zs's bytes as Tex/a.zs when the
+ * dump's Tex/a.zs is damaged by that test, while the mod is on, from the next start. name only has to differ from
+ * the mod's other stand-ins.
+ */
+#define RL_ROMFS_STAND_IN(name, path, with, when)                                                                      \
+    __attribute__((constructor)) static void RL_MOD_CAT(rl_rsi_, name)(void)                                           \
+    {                                                                                                                  \
+        rl_romfs_stand_in_add(path, with, when, RL_MOD_ID);                                                            \
+    }
+
+/**
+ * @brief The kinds of sound of this mod's game and the function that classes a wave (relift/pad_audio.h):
+ * `RL_SOUND_CLASSES(classify, { "pad_speaker_voice", "voice" }, { "pad_speaker_ui", "ui" })` declares two classes, each
+ * routed by the game setting it names (an enum with the choices tv, controller and both), while the mod is on.
+ * `static int32_t classify(void *user, rl_sound_read_fn *read, uint64_t addr, uint64_t size, uint32_t format,
+ * uint32_t *id)` (declared before the macro) returns the class's index, or -1; it runs on the audio thread, not in
+ * lifted code, and reads guest memory only through read.
+ */
+#define RL_SOUND_CLASSES(classify, ...)                                                                                \
+    static const rl_sound_class RL_MOD_CAT(rl_scl_, classify)[] = { __VA_ARGS__ };                                     \
+    __attribute__((constructor)) static void RL_MOD_CAT(rl_scr_, classify)(void)                                       \
+    {                                                                                                                  \
+        rl_pad_audio_classes(RL_MOD_CAT(rl_scl_, classify),                                                            \
+                             sizeof RL_MOD_CAT(rl_scl_, classify) / sizeof *RL_MOD_CAT(rl_scl_, classify), classify,  \
+                             NULL, RL_MOD_ID);                                                                         \
+    }
 
 /**
  * @brief A pad filter of this mod (relift/pad.h): `RL_PAD_FILTER(name) { if (flying) pad->buttons &= ~RL_PAD_B; }`

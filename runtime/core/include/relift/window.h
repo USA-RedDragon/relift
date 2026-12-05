@@ -106,6 +106,11 @@ struct rl_window_backend {
      * outside the frame is clamped to its edge); returns the count, at most max. Any thread.
      */
     uint32_t (*touches)(rl_window *w, rl_window_touch *out, uint32_t max);
+    /** @brief Optional. The size in pixels of the main display, before any window is open; any thread. Zeros when
+     * unknown. */
+    void (*desktop)(uint32_t *width, uint32_t *height);
+    /** @brief Optional. The refresh rate of the screen w is on, in millihertz; 0 when unknown. Any thread. */
+    uint32_t (*refresh_mhz)(rl_window *w);
 };
 
 /**

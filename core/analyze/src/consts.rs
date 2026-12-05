@@ -61,11 +61,16 @@ fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) 
     Some(r & w.mask())
 }
 
-/// Code addresses computed in `insts`.
+/// Code addresses computed in `insts`. A call's own return address is not
+/// one, and neither is the address a call to the next instruction stores
+/// (x86's `call 1f; 1: pop reg`, which reads the program counter): it is
+/// data the code pops, and an entry there would cut the function at the
+/// very instruction that needs what comes before it.
 pub(crate) fn code_addresses(
     module: &Module,
     granule: u64,
     insts: &BTreeMap<u64, Insn>,
+    bookkeeping: &[Reg],
 ) -> BTreeSet<u64> {
     let mut targets = BTreeSet::new();
     for (&pc, i) in insts {
@@ -102,6 +107,8 @@ pub(crate) fn code_addresses(
             Flow::Call { ret } => Some(ret),
             _ => None,
         };
+        let end = pc + u64::from(b.len);
+        let pc_get = matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(t)) if t == end);
         let mut vals = Vec::with_capacity(b.insts.len());
         let mut sets = Vec::new();
         for (n, inst) in b.insts.iter().enumerate() {
@@ -110,7 +117,13 @@ pub(crate) fn code_addresses(
             let get = |x: &Value| vals.get(x.index()).copied().flatten();
             match &inst.op {
                 Op::Set(r, x) => {
-                    let k = get(x);
+                    // A bookkeeping register's value is no code address and
+                    // is not followed into later reads.
+                    let k = if bookkeeping.contains(r) {
+                        None
+                    } else {
+                        get(x)
+                    };
                     if let Some(a) = k.and_then(is_addr)
                         && Some(a) != ret
                     {
@@ -119,7 +132,12 @@ pub(crate) fn code_addresses(
                     sets.push((*r, k));
                 }
                 Op::Store { value, .. } => {
-                    if let Some(a) = get(value).and_then(is_addr) {
+                    // A call that pushes its return address (x86) takes no
+                    // code address, as one that sets a link register does not.
+                    if let Some(a) = get(value).and_then(is_addr)
+                        && !(pc_get && a == end)
+                        && Some(a) != ret
+                    {
                         out.insert(a);
                     }
                 }
@@ -144,7 +162,6 @@ pub(crate) fn code_addresses(
         if matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_)) {
             known.clear();
         }
-        let end = pc + u64::from(b.len);
         let falls = match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => false,
             (Flow::Call { ret }, _) => ret == end,
@@ -246,13 +263,13 @@ pub(crate) fn in_states(
     ins
 }
 
-/// Where [`stack_slots`] puts the stack pointer at the function's entry:
+/// Where [`stack_frames`] puts the stack pointer at the function's entry:
 /// far from any module, with room below for any frame.
 const STACK: u128 = 1 << 61;
 
 /// Constant registers and stack slots when one instruction starts.
 #[derive(Clone, Default)]
-struct Frame {
+pub(crate) struct Frame {
     regs: HashMap<Reg, u128>,
     /// By address relative to [`STACK`]-based `sp`, the bytes stored there.
     slots: BTreeMap<u128, Vec<u8>>,
@@ -263,6 +280,59 @@ fn meet_frame(into: &mut Frame, from: &Frame) -> bool {
     let before = into.slots.len();
     into.slots.retain(|a, v| from.slots.get(a) == Some(v));
     changed || into.slots.len() != before
+}
+
+/// What [`stack_frames`] knows of a function: by instruction, its constant
+/// registers and stack slots, with the stack pointer's value at the entry and
+/// how far from it an address still counts as the stack.
+#[derive(Default)]
+pub(crate) struct Frames {
+    pub(crate) at: HashMap<u64, Frame>,
+    stack: u128,
+    reach: u128,
+    mask: u128,
+}
+
+impl Frames {
+    fn near(&self, a: u128) -> bool {
+        self.reach != 0 && a.abs_diff(self.stack) < self.reach
+    }
+
+    /// The constant stack slots when `at` starts, by offset from register
+    /// `r` wrapping at the stack pointer's width, as a load's address offset
+    /// does: `r` must point into the stack there (the stack pointer, or a
+    /// frame pointer copied from it, whose slots lie below it).
+    pub(crate) fn slots(&self, r: Reg, at: u64) -> BTreeMap<u64, Vec<u8>> {
+        let Some(f) = self.at.get(&at) else {
+            return BTreeMap::new();
+        };
+        let Some(&base) = f.regs.get(&r).filter(|v| self.near(**v)) else {
+            return BTreeMap::new();
+        };
+        f.slots
+            .iter()
+            .filter_map(|(a, v)| {
+                let off = u64::try_from(a.wrapping_sub(base) & self.mask).ok()?;
+                Some((off, v.clone()))
+            })
+            .collect()
+    }
+
+    /// The registers known constant when `at` starts, leaving out those that
+    /// point into the stack: what `pop` loads from a slot a call to the next
+    /// instruction stored (x86's `call 1f; 1: pop reg`, the program counter).
+    pub(crate) fn regs(&self, at: u64) -> HashMap<Reg, u128> {
+        self.at
+            .get(&at)
+            .map(|f| {
+                f.regs
+                    .iter()
+                    .filter(|(_, v)| !self.near(**v))
+                    .map(|(r, v)| (*r, *v))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 /// The constant stack slots of the function at `entry` when each
@@ -276,17 +346,31 @@ fn meet_frame(into: &mut Frame, from: &Frame) -> bool {
 /// one is caught (jump table targets must be code). Unlike
 /// [`frame_slots`], a slot reused for other values counts where the paths
 /// that reach the instruction all stored the same one.
-pub(crate) fn stack_slots(
+pub(crate) fn stack_frames(
     insts: &BTreeMap<u64, Insn>,
     tables: &BTreeMap<u64, Vec<u64>>,
     entry: u64,
     preserved: &[Reg],
     sp: Reg,
-) -> HashMap<u64, BTreeMap<u64, Vec<u8>>> {
-    let near = |a: u128| a.abs_diff(STACK) < 1 << 32;
+) -> Frames {
+    let bits = insts
+        .get(&entry)
+        .and_then(|i| match i {
+            Insn::Lifted(b) => Some(b.regs.width(sp).bits()),
+            Insn::Failed(_) => None,
+        })
+        .unwrap_or(64)
+        .clamp(8, 64);
+    let (stack, reach): (u128, u128) = if bits >= 64 {
+        (STACK, 1 << 32)
+    } else {
+        let top = (1u128 << bits) - 1;
+        (top - (top >> 3), 1 << (bits - 8))
+    };
+    let near = |a: u128| a.abs_diff(stack) < reach;
     let mut ins: HashMap<u64, Frame> = HashMap::new();
     let mut start = Frame::default();
-    start.regs.insert(sp, STACK);
+    start.regs.insert(sp, stack);
     ins.insert(entry, start);
     let mut work = BTreeSet::from([entry]);
     let mut steps = 0usize;
@@ -393,17 +477,16 @@ pub(crate) fn stack_slots(
             }
         }
     }
-    ins.into_iter()
-        .filter_map(|(pc, f)| {
-            let at = *f.regs.get(&sp)?;
-            let slots: BTreeMap<u64, Vec<u8>> = f
-                .slots
-                .into_iter()
-                .filter_map(|(a, v)| Some((u64::try_from(a.checked_sub(at)?).ok()?, v)))
-                .collect();
-            (!slots.is_empty()).then_some((pc, slots))
-        })
-        .collect()
+    Frames {
+        at: ins,
+        stack,
+        reach,
+        mask: if bits >= 64 {
+            u128::from(u64::MAX)
+        } else {
+            (1 << bits) - 1
+        },
+    }
 }
 
 /// The register and constant offset that make up address `v`: a register

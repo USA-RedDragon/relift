@@ -386,6 +386,51 @@ impl Ctx {
         let span = self.m.c_u32(bytes - 1);
         let last = self.m.emit(op::I_ADD, u, &[first, span]);
         self.mark_written_lo(last);
+        if matches!(r.view, View::Binding(_)) && self.word_mask_on() {
+            if bytes < 4 {
+                self.iface.word_mask_partial = true;
+                self.iface.word_mask = false;
+            } else {
+                if !self.iface.word_mask_partial {
+                    self.iface.word_mask = true;
+                }
+                self.mark_written_words(first, bytes);
+            }
+        }
+    }
+
+    /// Sets the bits of the `bytes / 4` words from the byte whose address
+    /// has low word `first` (aligned to `bytes`, a power of two of 4 to 16)
+    /// in the written-word mask, where they lie in its window (see
+    /// [`super::super::io::PUSH_WORD_MASK`]). The words share one mask
+    /// word: 16 aligned bytes are 4 aligned words of its 32.
+    fn mark_written_words(&mut self, first: u32, bytes: u32) {
+        let u = self.u32t();
+        let (mlo, mhi, wlo, wsize) = self.push_word_mask();
+        let off = self.m.emit(op::I_SUB, u, &[first, wlo]);
+        let b = self.m.t_bool();
+        let inside = self.m.emit(op::U_LESS_THAN, b, &[off, wsize]);
+        let set = self.m.id();
+        let merge = self.m.id();
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[inside, set, merge]);
+        self.m.emit_void(op::LABEL, &[set]);
+        let word = self.sh(op::SHIFT_RIGHT_LOGICAL, off, 2);
+        let shift = self.and_k(word, 31);
+        let ones = self.kc((1u32 << (bytes / 4)) - 1);
+        let bits = self.ib(op::SHIFT_LEFT_LOGICAL, ones, shift);
+        let index = self.sh(op::SHIFT_RIGHT_LOGICAL, word, 5);
+        let at = self.sh(op::SHIFT_LEFT_LOGICAL, index, 2);
+        let base = self.addr_pair(mlo, mhi);
+        let at = self.addr_zext(at);
+        let at = self.addr_add(base, at);
+        let p = self.global_ptr(at, u);
+        let scope = self.m.c_u32(1);
+        let sem = self.m.c_u32(0);
+        self.m.emit(op::ATOMIC_OR, u, &[p, scope, sem, bits]);
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
     }
 
     /// A pointer to `ty` at `addr` through `view` (slot array element `k`

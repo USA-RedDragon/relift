@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use relift_cpu_sm83::{HALF, decode};
-use relift_emit::{Function, Insn, Options, Output};
+use relift_emit::{File, Function, Insn, Options, Output};
 use relift_gb_analyze::{Loc, Report};
 use relift_guest::{Frontend, LiftFailure};
 use relift_ir::{Block, Flow, Next};
@@ -217,6 +217,11 @@ pub fn halt_bug_bytes(rom: &[u8], l: Loc) -> Option<[u8; 3]> {
 /// The [`Unit::bank`] of a unit of instructions lifted at RAM addresses,
 /// which the runtime reaches through its RAM table rather than dispatch.
 pub const RAM_UNIT: u32 = u32::MAX - 1;
+
+/// The bank of a [`Lifted::sleds`] entry that is a RAM range whose code the
+/// program fills from a ROM bank it chooses as it runs (`RamOps::unbound`):
+/// the release runtime runs it on the interpreter.
+pub const RT_RANGE: u32 = u32::MAX - 4;
 
 /// What earlier runs recorded in the learned file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -572,6 +577,80 @@ pub fn lift(rom: &[u8], report: &Report, ram: &[(u16, u16)], image_id: [u8; 32])
     lift_superset(rom, report, ram, image_id, &[])
 }
 
+/// Every unit the cartridge `rom` can map: [`FIXED`] and each of its banks
+/// in the switchable window. Bank 0 is left out of the window for the
+/// mappers that turn a select of 0 into bank 1 and for a cartridge with
+/// no mapper.
+#[must_use]
+pub fn every_unit(rom: &[u8]) -> Vec<u32> {
+    use relift_gb_formats::MapperKind;
+    let banks = u32::try_from(rom.len().div_ceil(0x4000)).unwrap_or(u32::MAX);
+    let first = match relift_gb_formats::Cartridge::parse(rom).map(|c| c.mapper()) {
+        Ok(
+            MapperKind::None
+            | MapperKind::Mbc1
+            | MapperKind::Mbc1M
+            | MapperKind::Mbc2
+            | MapperKind::Mbc3,
+        ) => 1,
+        _ => 0,
+    };
+    std::iter::once(FIXED).chain(first..banks.max(2)).collect()
+}
+
+/// The instructions of the units `keys` whose operand bytes lie past the
+/// end of their window (an instruction at `$3FFF` reads its operand from
+/// the bank mapped at `$4000`, one at `$7FFF` from video RAM), each lifted
+/// alone with its operands read as it runs, as RAM code is.
+fn window_edges(
+    rom: &[u8],
+    groups: &BTreeMap<u32, Vec<(Loc, Lifts)>>,
+    keys: &[u32],
+) -> Vec<(Loc, Lifts)> {
+    let fe = Gb::live();
+    let mut out = Vec::new();
+    for &key in keys {
+        let (bank, hi) = if key == FIXED {
+            (0u16, 0x4000u16)
+        } else {
+            let Ok(b) = u16::try_from(key) else { continue };
+            (b, 0x8000)
+        };
+        let held: BTreeSet<u64> = groups
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, f)| f.blocks.iter().map(|(pc, ..)| *pc))
+            .collect();
+        for addr in hi - 2..hi {
+            let l = Loc { bank, addr };
+            let Some(&op) = bytes_at(rom, l).and_then(|b| b.first()) else {
+                continue;
+            };
+            if held.contains(&u64::from(addr))
+                || op == 0xCB
+                || addr + u16::from(relift_cpu_sm83::BASE[usize::from(op)].length) <= hi
+            {
+                continue;
+            }
+            let pc = u64::from(addr);
+            let blocks: Vec<_> = lift_one(
+                &fe,
+                &[op, 0, 0],
+                pc,
+                (key != FIXED).then_some(u64::from(key)),
+            )
+            .into_iter()
+            .filter(|(at, r, _)| *at == pc && r.is_ok())
+            .collect();
+            if !blocks.is_empty() {
+                out.push((l, Lifts { blocks, span: 1 }));
+            }
+        }
+    }
+    out
+}
+
 /// Functions over every address of the units `keys` (a bank, or [`FIXED`])
 /// that starts an instruction the bytes decode to and no function of the
 /// unit lifts: a superset of the code there, entered at any instruction.
@@ -668,6 +747,9 @@ pub fn lift_superset(
             groups.entry(unit_key(entry)).or_default().push((entry, l));
         }
     }
+    for (entry, l) in window_edges(rom, &groups, keys) {
+        groups.entry(unit_key(entry)).or_default().push((entry, l));
+    }
     for (key, addr) in sleds {
         match lifted.sleds.last_mut() {
             Some((k, _, end)) if *k == key && *end == addr => *end = addr + 1,
@@ -742,6 +824,7 @@ pub fn lift_superset(
             regs_in_context: true,
             image_id,
             enter_anywhere: Some(0xFFFF),
+            entry_ranges: true,
             ..Options::default()
         };
         let output = relift_emit::emit(&fe, &fns, &[], &opts);
@@ -1022,6 +1105,68 @@ fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
             output,
             functions: fns.len(),
         });
+    }
+    let first = lifted.units.len() - units.len();
+    pack_ram_units(&mut lifted.units[first..]);
+}
+
+/// Moves the C of the RAM units `units` into fewer files: each run of units
+/// with up to [`RAM_UNIT_FUNCTIONS`] functions in all becomes one file in
+/// the first unit's directory, next to its prelude header; the others keep
+/// their unit tables (each still has its own symbol) but no files. A slot the analysis completes
+/// ([`complete_ram_slots`]) gives 512 units of one function at one address,
+/// which unit by unit meant 512 compiler runs. The C of every unit is
+/// unchanged: its headers come first, once, and the two names a unit's
+/// files define as `static` (`fns`, `maps`) are made its own by a macro
+/// around its text.
+fn pack_ram_units(units: &mut [Unit]) {
+    let mut start = 0;
+    while start < units.len() {
+        let mut end = start;
+        let mut n = 0;
+        while end < units.len() && (end == start || n + units[end].functions <= RAM_UNIT_FUNCTIONS)
+        {
+            n += units[end].functions;
+            end += 1;
+        }
+        if end - start > 1 {
+            let mut text = String::new();
+            let mut fns = Vec::new();
+            for u in &units[start..end] {
+                for f in u.output.files.iter().filter(|f| f.name.ends_with(".c")) {
+                    for line in f.text.lines().filter(|l| l.starts_with("#include")) {
+                        if !text.contains(line) {
+                            text.push_str(line);
+                            text.push('\n');
+                        }
+                    }
+                }
+            }
+            for (i, u) in units[start..end].iter_mut().enumerate() {
+                let (c, rest): (Vec<File>, Vec<File>) = std::mem::take(&mut u.output.files)
+                    .into_iter()
+                    .partition(|f| f.name.ends_with(".c"));
+                if i == 0 {
+                    u.output.files = rest;
+                }
+                for f in c {
+                    let tag = format!("{}_{}", u.dir, f.name.trim_end_matches(".c"));
+                    let _ = writeln!(
+                        text,
+                        "#define fns rl_gb_{tag}_fns\n#define maps rl_gb_{tag}_maps"
+                    );
+                    text.push_str(&f.text);
+                    text.push_str("\n#undef fns\n#undef maps\n");
+                    fns.extend(f.fns);
+                }
+            }
+            units[start].output.files.push(File {
+                name: "ram.c".into(),
+                text,
+                fns,
+            });
+        }
+        start = end;
     }
 }
 
@@ -1378,6 +1523,91 @@ mod tests {
         let c = fixed(&all);
         assert!(c.contains("L_300: {"), "{c}");
         assert!(c.contains("L_301: {"), "{c}");
+    }
+
+    #[test]
+    fn every_bank_a_jump_through_hl_may_reach_is_lifted() {
+        let mut r = vec![0u8; 0x20000];
+        r[0x147] = 0x19;
+        r[0x148] = 0x02;
+        r[0x100..0x104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]);
+        let prog = [0xFA, 0x00, 0xC0, 0xEA, 0x00, 0x20, 0x2A, 0x66, 0x6F, 0xE9];
+        r[0x150..0x150 + prog.len()].copy_from_slice(&prog);
+        r[0x1C000..0x1C003].copy_from_slice(&[0x3E, 0x07, 0xC9]);
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        assert!(!report.lift_banks.contains(&7));
+        let units = every_unit(&r);
+        assert_eq!(units, [FIXED, 0, 1, 2, 3, 4, 5, 6, 7]);
+        let l = lift_superset(&r, &report, &[], [0; 32], &units);
+        let c: String = l
+            .units
+            .iter()
+            .flat_map(|u| &u.output.files)
+            .map(|f| f.text.as_str())
+            .collect();
+        assert!(c.contains("gb_b007_4000"), "{c}");
+        assert!(l.unlifted.is_empty());
+    }
+
+    #[test]
+    fn an_instruction_across_the_end_of_a_window_reads_its_operands_as_it_runs() {
+        let mut r = rom();
+        r[0x3FFF] = 0xE0;
+        r[0x7FFE] = 0xC3;
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        let l = lift_superset(&r, &report, &[], [0; 32], &every_unit(&r));
+        let text = |bank: u32| -> String {
+            l.units
+                .iter()
+                .filter(|u| u.bank == bank)
+                .flat_map(|u| &u.output.files)
+                .map(|f| f.text.as_str())
+                .collect()
+        };
+        let fixed = text(FIXED);
+        assert!(fixed.contains("L_3fff: {"), "{fixed}");
+        assert!(fixed.contains("rl_gb_operand(c, "), "{fixed}");
+        let bank = text(1);
+        assert!(bank.contains("L_7ffe: {"), "{bank}");
+    }
+
+    #[test]
+    fn a_bank_unit_lists_runs_of_superset_entries_as_ranges() {
+        let mut r = rom();
+        r[0x4100..0x4108].fill(0x3C);
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        let l = lift_superset(&r, &report, &[], [0; 32], &every_unit(&r));
+        let unit = l.units.iter().find(|u| u.bank == 1).expect("bank 1");
+        let c: String = unit.output.files.iter().map(|f| f.text.as_str()).collect();
+        assert!(c.contains("RL_FN_FRAGMENT | RL_FN_RANGE"), "{c}");
+        assert!(!c.contains("{ UINT64_C(0x4101), 0u,"), "{c}");
+    }
+
+    #[test]
+    fn every_instruction_syncs_with_no_test_of_the_budget() {
+        let r = rom();
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        let l = lift_superset(&r, &report, &[], [0; 32], &every_unit(&r));
+        let c: String = l
+            .units
+            .iter()
+            .flat_map(|u| &u.output.files)
+            .map(|f| f.text.as_str())
+            .collect();
+        assert!(c.contains("if (RL_UNLIKELY(rl_gb_sync(c, mem, "), "{c}");
+        assert!(!c.contains("    RL_E_SYNC("), "{c}");
+    }
+
+    #[test]
+    fn every_unit_leaves_out_bank_zero_where_a_select_of_zero_maps_bank_one() {
+        let mut r = vec![0u8; 0x10000];
+        r[0x147] = 0x01;
+        r[0x148] = 0x01;
+        assert_eq!(every_unit(&r), [FIXED, 1, 2, 3]);
+        r[0x147] = 0x00;
+        r[0x148] = 0x00;
+        r.truncate(0x8000);
+        assert_eq!(every_unit(&r), [FIXED, 1]);
     }
 
     #[test]

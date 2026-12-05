@@ -508,6 +508,31 @@ TEST(game_defaults_replace_the_declared_default_and_lose_to_the_player)
     CHECK_EQ(rl_setting_enum("mode"), 1u);
 }
 
+TEST(a_game_places_a_runtime_setting_on_its_own_page_before_or_after_it_is_declared)
+{
+    rl_settings_reset();
+    CHECK_EQ(rl_settings_place("mode", "Debug", "Developer", 300, NULL, NULL), 0);
+    CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
+    const rl_setting_def *d = rl_settings_def("mode");
+    CHECK(d && d->page && !strcmp(d->page, "Debug") && d->section && !strcmp(d->section, "Developer"));
+    CHECK_EQ(d->order, 300);
+    CHECK(!d->label && !d->description);
+    CHECK_EQ(rl_settings_declare(g_defs, NDEFS), 0);
+    CHECK_EQ(rl_settings_place("scale", "Debug", NULL, 5, "Game's scale", ""), 0);
+    d = rl_settings_def("scale");
+    CHECK(d && d->page && !strcmp(d->page, "Debug") && !d->section);
+    CHECK(d->label && !strcmp(d->label, "Game's scale") && !d->description);
+    CHECK_EQ(rl_settings_place("hud", "Debug", NULL, 6, NULL, "The game's words"), 0);
+    d = rl_settings_def("hud");
+    CHECK(d && d->label && !strcmp(d->label, "HUD") && d->description && !strcmp(d->description, "The game's words"));
+    CHECK_EQ(rl_setting_int("scale"), 3);
+    rl_settings_reset();
+    CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
+    d = rl_settings_def("mode");
+    CHECK(d && (!d->page || strcmp(d->page, "Debug")));
+    rl_settings_reset();
+}
+
 TEST(game_defaults_that_do_not_fit_are_ignored)
 {
     fresh();
@@ -817,4 +842,22 @@ TEST(settings_a_game_with_no_app_name_keeps_its_settings_in_relift_s_folder)
         setenv("XDG_DATA_HOME", oldx, 1);
     free(old);
     free(oldx);
+}
+
+TEST(a_placed_enum_shows_the_games_choice_words)
+{
+    rl_settings_reset();
+    static const char *const words[] = { "Gentle", "", "Wild" };
+    CHECK_EQ(rl_settings_place_choice_labels("mode", words, 3), -1);
+    CHECK_EQ(rl_settings_place("mode", "Debug", NULL, 1, NULL, NULL), 0);
+    CHECK_EQ(rl_settings_place_choice_labels("mode", words, 3), 0);
+    CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
+    const rl_setting_def *d = rl_settings_def("mode");
+    CHECK(d && d->choice_labels && !strcmp(d->choice_labels[0], "Gentle") &&
+          !strcmp(d->choice_labels[1], d->choices[1]) && !strcmp(d->choice_labels[2], "Wild"));
+    CHECK_EQ(rl_settings_place("scale", "Debug", NULL, 2, NULL, NULL), 0);
+    CHECK_EQ(rl_settings_place_choice_labels("scale", words, 2), 0);
+    d = rl_settings_def("scale");
+    CHECK(d && !d->choice_labels);
+    rl_settings_reset();
 }

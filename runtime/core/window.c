@@ -2,6 +2,7 @@
  * @file window.c
  * @brief The window backend in use, the event listener and rl_window_main.
  */
+#include <relift/hud.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
@@ -13,6 +14,7 @@
 #include "present.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #if defined(_WIN32)
 #include <windows.h>
@@ -107,6 +109,21 @@ void rl_window_size(rl_window *w, uint32_t *width, uint32_t *height)
     *width = *height = 0;
     if (w && w->b && w->b->size)
         w->b->size(w, width, height);
+}
+
+float rl_screen_aspect(void)
+{
+    uint32_t w = 0, h = 0;
+    const rl_window_backend *b = rl_window_backend_current();
+    if (b && b->desktop)
+        b->desktop(&w, &h);
+    if (!w || !h) {
+        const char *s = rl_settings_def("debug.headless_size") ? rl_setting_str("debug.headless_size") : NULL;
+        unsigned sw = 0, sh = 0;
+        if (s && sscanf(s, "%ux%u", &sw, &sh) == 2)
+            w = sw, h = sh;
+    }
+    return w && h ? (float)w / (float)h : 0.0f;
 }
 
 uint32_t rl_window_touches(rl_window *w, rl_window_touch *out, uint32_t max)
@@ -261,6 +278,8 @@ static const rl_window_backend *wanted(void)
     uint32_t v = rl_setting_enum("video");
     if (v == RL_VIDEO_HEADLESS || v == RL_VIDEO_NONE)
         return NULL;
+    if (v == RL_VIDEO_OFFSCREEN)
+        return rl_offscreen_backend();
     if (v == RL_VIDEO_SDL3) {
         const rl_window_backend *b = g_set ? g_set : host_backend();
         if (!b)

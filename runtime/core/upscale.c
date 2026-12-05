@@ -14,7 +14,9 @@
 #include "fsr3.h"
 #include "taa.h"
 #include "dlss.h"
+#include "vendorup.h"
 #include "scenein.h"
+#include "framegen.h"
 #include "hostlib.h"
 #include "post_data.h"
 #include "vkmin.h"
@@ -126,6 +128,7 @@ static bool is_fsr1(const rl_upscaler *u)
 
 static const char *const g_names[RL_UPSCALE_CHOICES] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
+    "fsr4", "xess",
 };
 
 const char *rl_upscale_name(uint32_t choice) { return choice < RL_UPSCALE_CHOICES ? g_names[choice] : "?"; }
@@ -133,7 +136,17 @@ const char *rl_upscale_name(uint32_t choice) { return choice < RL_UPSCALE_CHOICE
 bool rl_upscale_temporal(uint32_t choice)
 {
     return choice == RL_UPSCALE_FSR2 || choice == RL_UPSCALE_FSR3 || choice == RL_UPSCALE_TAA ||
-           choice == RL_UPSCALE_DLSS;
+           choice == RL_UPSCALE_DLSS || choice == RL_UPSCALE_FSR4 || choice == RL_UPSCALE_XESS;
+}
+
+float rl_upscale_lod_bias_share(uint32_t choice, float share)
+{
+    if (!(share > 0.0f) || (choice != RL_UPSCALE_FSR2 && choice != RL_UPSCALE_FSR3 && choice != RL_UPSCALE_DLSS))
+        return 0.0f;
+    float b = log2f(share / 0.75f);
+    if (choice == RL_UPSCALE_DLSS)
+        return b - 1.0f;
+    return b < 0.0f ? b : 0.0f;
 }
 
 uint32_t rl_upscale_spatial(uint32_t choice)
@@ -365,6 +378,16 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
         rl_log(RL_LOG_INFO, "upscale", "the dlss upscaler runs %s instead", g_names[RL_UPSCALE_FALLBACK_TEMPORAL]);
         u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
     }
+    if (u->choice == RL_UPSCALE_FSR4 || u->choice == RL_UPSCALE_XESS) {
+        rl_vendor_kind vk = u->choice == RL_UPSCALE_FSR4 ? RL_VENDOR_FSR4 : RL_VENDOR_XESS;
+        char why[400] = "";
+        bool loaded = rl_vendor_load(vk, why, sizeof why);
+        if (loaded && !rl_vendor_runs(vk))
+            snprintf(why, sizeof why, "its library is there, but relift does not record frames through it yet");
+        rl_log(RL_LOG_INFO, "upscale", "%s does not run (%s): the %s upscaler runs %s instead", rl_vendor_label(vk), why,
+               g_names[u->choice], g_names[RL_UPSCALE_FALLBACK_TEMPORAL]);
+        u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
+    }
     if (u->choice == RL_UPSCALE_FSR2 && !(u->fsr2 = rl_fsr2_new(device))) {
         rl_log(RL_LOG_WARN, "upscale", "the fsr2 upscaler runs %s instead", picked ? "taa" : "FSR 1");
         if (picked)
@@ -584,8 +607,13 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
         !rect_inside(&in->out_rect, &in->out) || u->used == SETS)
         return false;
     bool motion = in->camera_motion && in->depth.handle && !in->motion.handle && rl_upscale_temporal(u->choice);
-    if (!motion && !rl_scenein_decodes(in))
-        return record_choice(u, cmd, in);
+    if (!motion && !rl_scenein_decodes(in)) {
+        if (!record_choice(u, cmd, in))
+            return false;
+        if (u->kind == RL_UPSCALE_IMAGES && rl_upscale_temporal(u->choice))
+            rl_fg_capture(&u->dev, cmd, in);
+        return true;
+    }
     if (u->kind != RL_UPSCALE_IMAGES)
         return false;
     if (!u->scene && !(u->scene = rl_scenein_new(&u->dev)))
@@ -595,7 +623,15 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
     ask.camera_motion = motion;
     if (!rl_scenein_before(u->scene, cmd, &ask, &staged))
         return false;
-    return record_choice(u, cmd, &staged) && rl_scenein_after(u->scene, cmd, in);
+    if (!record_choice(u, cmd, &staged) || !rl_scenein_after(u->scene, cmd, in))
+        return false;
+    if (rl_upscale_temporal(u->choice)) {
+        /* The field maps onto the game's output (in's), not the decode pass's own picture. */
+        staged.out = in->out;
+        staged.out_rect = in->out_rect;
+        rl_fg_capture(&u->dev, cmd, &staged);
+    }
+    return true;
 }
 
 static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in)
@@ -699,6 +735,7 @@ void rl_upscaler_retire(rl_upscaler *u)
     rl_taa_retire(u->taa);
     rl_dlss_retire(u->dlss);
     rl_scenein_retire(u->scene);
+    rl_fg_capture_retire();
 }
 
 void rl_upscaler_free(rl_upscaler *u)

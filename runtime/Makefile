@@ -1,6 +1,6 @@
 # Builds the relift C runtime per layer and links the layers: core (no guest
 # OS, no guest CPU), cpus/arm64 (the ARM64 lifted-code ABI), cpus/sm83 (the
-# SM83 lifted-code ABI), cpus/z80 (the Z80 lifted-code ABI), cpus/arm32 (the ARMv4T lifted-code ABI), cpus/mips (the VR4300 lifted-code ABI), cpus/rsp (the RSP lifted-code ABI and its run), guests/switch (Horizon), guests/gb (the Game Boy
+# SM83 lifted-code ABI), cpus/z80 (the Z80 lifted-code ABI), cpus/x86 (the IA-32 lifted-code ABI), cpus/x64 (the x86-64 lifted-code ABI), cpus/arm32 (the ARMv4T lifted-code ABI), cpus/mips (the VR4300 lifted-code ABI), cpus/rsp (the RSP lifted-code ABI and its run), guests/switch (Horizon), guests/gb (the Game Boy
 # memory map, over the core only), guests/gba (the Game Boy Advance machine and BIOS, over the core only) and
 # guests/gba/run (the GBA program: the machine under the ARMv4T layer), guests/n64 (the Nintendo 64 machine, over the core
 # only), guests/n64/run (the N64 program: the machine under the VR4300 and RSP layers), guests/nds (the Nintendo DS
@@ -20,6 +20,8 @@
 #                              runs are headless and Vulkan presents to headless surfaces.
 #   make vk-present            run the synthetic Vulkan program (a window with VIDEO=sdl3 and a display)
 #   make gdb-test              check the gdb frame filter and the GDB server (skip without gdb)
+#   make host-check            compile every desktop host/*.c with its SDL3 and opus flags (as VIDEO=sdl3
+#                              AUDIO=real build them), so a break in a backend shows without a game build
 #   make sched-bench           run the device scheduler microbenchmark
 #   make libs                  only the libraries (static, shared and per layer), no tests: the
 #                              build for TARGET=x86_64-windows-gnu or aarch64-windows-gnu, whose
@@ -125,6 +127,8 @@ LINUX_INC := $(ARM64_INC) -Iguests/linux
 N64_INC := $(CORE_INC) -Iguests/n64
 SM83_INC := $(CORE_INC) -Icpus/sm83/include -Icpus/sm83
 Z80_INC := $(CORE_INC) -Icpus/z80/include -Icpus/z80
+X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
+X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
 ARM32_INC := $(CORE_INC) -Icpus/arm32/include -Icpus/arm32
 MIPS_INC := $(CORE_INC) -Icpus/mips/include -Icpus/mips
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
@@ -140,8 +144,12 @@ ARM64_SRCS := $(wildcard cpus/arm64/*.c)
 ARM64_HDRS := $(CORE_HDRS) $(wildcard cpus/arm64/include/relift/arm64/*.h cpus/arm64/*.h)
 SM83_SRCS := $(wildcard cpus/sm83/*.c)
 Z80_SRCS := $(wildcard cpus/z80/*.c)
+X86_SRCS := $(wildcard cpus/x86/*.c)
+X64_SRCS := $(wildcard cpus/x64/*.c)
 SM83_HDRS := $(CORE_HDRS) $(wildcard cpus/sm83/include/relift/sm83/*.h cpus/sm83/*.h)
 Z80_HDRS := $(CORE_HDRS) $(wildcard cpus/z80/include/relift/z80/*.h cpus/z80/*.h)
+X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
+X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
 ARM32_SRCS := $(wildcard cpus/arm32/*.c)
 ARM32_HDRS := $(CORE_HDRS) $(wildcard cpus/arm32/include/relift/arm32/*.h cpus/arm32/*.h)
 MIPS_SRCS := $(wildcard cpus/mips/*.c)
@@ -163,8 +171,18 @@ GBX_HDRS := $(SM83_HDRS) $(wildcard guests/gb/*.h guests/gb/exact/*.h guests/gb/
 GBAR_INC := $(ARM32_INC) -Iguests/gba -Iguests/gba/run -Iguests/gba/run/include
 GBAR_SRCS := $(wildcard guests/gba/run/*.c)
 GBAR_HDRS := $(ARM32_HDRS) $(GBA_HDRS) $(wildcard guests/gba/run/*.h guests/gba/run/include/relift/gba/*.h)
-LINUX_SRCS := $(wildcard guests/linux/*.c)
+LINUX_COMMON_SRCS := $(filter-out guests/linux/arch_arm64.c guests/linux/arch_i386.c guests/linux/vdso_i386.c guests/linux/arch_x64.c guests/linux/vdso_x64.c,$(wildcard guests/linux/*.c))
+LINUX_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_arm64.c
 LINUX_HDRS := $(ARM64_HDRS) $(wildcard guests/linux/*.h)
+LINUX_I386_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_i386.c guests/linux/vdso_i386.c $(X86_SRCS)
+LINUX_I386_INC := $(X86_INC) -Iguests/linux
+X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
+X64_SRCS := $(wildcard cpus/x64/*.c)
+X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
+LINUX_X64_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_x64.c guests/linux/vdso_x64.c $(X64_SRCS)
+LINUX_X64_INC := $(X64_INC) -Iguests/linux
+LINUX_X64_TEST_SRCS := $(wildcard guests/linux/tests/x64/*.c)
+LINUX_I386_TEST_SRCS := $(wildcard guests/linux/tests/i386/*.c) guests/linux/thunks/tg.c guests/linux/thunks/gen/z/tg_z.c
 SMS_SRCS := $(wildcard guests/sms/*.c)
 SMS_HDRS := $(CORE_HDRS) $(wildcard guests/sms/*.h)
 SMSR_INC := $(Z80_INC) -Iguests/sms -Iguests/sms/run -Iguests/sms/run/include
@@ -191,6 +209,8 @@ CORE_TEST_SRCS := $(filter-out $(RUNNER_SRCS),$(wildcard core/tests/*.c))
 ARM64_TEST_SRCS := $(wildcard cpus/arm64/tests/*.c)
 SM83_TEST_SRCS := $(wildcard cpus/sm83/tests/*.c)
 Z80_TEST_SRCS := $(wildcard cpus/z80/tests/*.c)
+X86_TEST_SRCS := $(wildcard cpus/x86/tests/*.c)
+X64_TEST_SRCS := $(wildcard cpus/x64/tests/*.c)
 ARM32_TEST_SRCS := $(wildcard cpus/arm32/tests/*.c)
 MIPS_TEST_SRCS := $(wildcard cpus/mips/tests/*.c)
 MIPS_TOOL_SRCS := cpus/mips/tools/fpu_cases.c
@@ -222,6 +242,8 @@ SCHED_OBJS := $(call obj,$(SCHED_SRCS)) $(FIBER_OBJS)
 ARM64_OBJS := $(call obj,$(ARM64_SRCS))
 SM83_OBJS := $(call obj,$(SM83_SRCS))
 Z80_OBJS := $(call obj,$(Z80_SRCS))
+X86_OBJS := $(call obj,$(X86_SRCS))
+X64_OBJS := $(call obj,$(X64_SRCS))
 ARM32_OBJS := $(call obj,$(ARM32_SRCS))
 MIPS_OBJS := $(call obj,$(MIPS_SRCS))
 RSP_OBJS := $(call obj,$(RSP_SRCS))
@@ -237,6 +259,12 @@ GBAR_OBJS := $(call obj,$(GBAR_SRCS))
 GBAR_TEST_OBJS := $(call obj,$(GBAR_TEST_SRCS))
 LINUX_OBJS := $(call obj,$(LINUX_SRCS))
 LINUX_TEST_OBJS := $(call obj,$(LINUX_TEST_SRCS))
+i386obj = $(patsubst %.c,$(BUILD)/obj-i386/%.o,$(1))
+x64obj = $(patsubst %.c,$(BUILD)/obj-x64/%.o,$(1))
+LINUX_I386_OBJS := $(call i386obj,$(LINUX_I386_SRCS))
+LINUX_I386_TEST_OBJS := $(call i386obj,$(LINUX_I386_TEST_SRCS))
+LINUX_X64_OBJS := $(call x64obj,$(LINUX_X64_SRCS))
+LINUX_X64_TEST_OBJS := $(call x64obj,$(LINUX_X64_TEST_SRCS))
 SMS_OBJS := $(call obj,$(SMS_SRCS))
 SMS_TEST_OBJS := $(call obj,$(SMS_TEST_SRCS))
 SMS_TOOL_OBJS := $(call obj,$(SMS_TOOL_SRCS))
@@ -254,6 +282,8 @@ CORE_TEST_OBJS := $(call obj,$(CORE_TEST_SRCS))
 ARM64_TEST_OBJS := $(call obj,$(ARM64_TEST_SRCS))
 SM83_TEST_OBJS := $(call obj,$(SM83_TEST_SRCS))
 Z80_TEST_OBJS := $(call obj,$(Z80_TEST_SRCS))
+X86_TEST_OBJS := $(call obj,$(X86_TEST_SRCS))
+X64_TEST_OBJS := $(call obj,$(X64_TEST_SRCS))
 ARM32_TEST_OBJS := $(call obj,$(ARM32_TEST_SRCS))
 MIPS_TEST_OBJS := $(call obj,$(MIPS_TEST_SRCS))
 MIPS_TOOL_OBJS := $(call obj,$(MIPS_TOOL_SRCS))
@@ -269,6 +299,8 @@ CORE_LIB := $(BUILD)/librelift_core.a
 ARM64_LIB := $(BUILD)/librelift_arm64.a
 SM83_LIB := $(BUILD)/librelift_sm83.a
 Z80_LIB := $(BUILD)/librelift_z80.a
+X86_LIB := $(BUILD)/librelift_x86.a
+X64_LIB := $(BUILD)/librelift_x64.a
 ARM32_LIB := $(BUILD)/librelift_arm32.a
 MIPS_LIB := $(BUILD)/librelift_mips.a
 RSP_LIB := $(BUILD)/librelift_rsp.a
@@ -291,6 +323,8 @@ CORE_TESTS := $(BUILD)/core_tests
 ARM64_TESTS := $(BUILD)/arm64_tests
 SM83_TESTS := $(BUILD)/sm83_tests
 Z80_TESTS := $(BUILD)/z80_tests
+X86_TESTS := $(BUILD)/x86_tests
+X64_TESTS := $(BUILD)/x64_tests
 ARM32_TESTS := $(BUILD)/arm32_tests
 MIPS_TESTS := $(BUILD)/mips_tests
 MIPS_FPU_CASES := $(BUILD)/mips_fpu_cases
@@ -301,6 +335,9 @@ GB_TESTS := $(BUILD)/gb_tests
 GBA_TESTS := $(BUILD)/gba_tests
 GBAR_TESTS := $(BUILD)/gba_run_tests
 LINUX_TESTS := $(BUILD)/linux_tests
+# The i386 layer's tests wrap glibc host libraries (tg.c uses dladdr1 and fopencookie): glibc Linux hosts only.
+LINUX_I386_TESTS := $(if $(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),$(BUILD)/linux_i386_tests)
+LINUX_X64_TESTS := $(BUILD)/linux_x64_tests
 SMS_TESTS := $(BUILD)/sms_tests
 SMS_PSG_SCRIPT := $(BUILD)/sms_psg_script
 SMS_YM2413_SCRIPT := $(BUILD)/sms_ym2413_script
@@ -310,7 +347,7 @@ NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -328,9 +365,21 @@ GBDEV_ROMS ?=
 GBDEV_FRAMES ?= 60
 GBDEV_LOCKSTEP := $(BUILD)/gb_lockstep
 
-.PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep test-portable charter gdb-test sched-bench vk-present clean
-all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
-libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
+# The device comparison against the rustyboi oracle (check/oracle/rustyboi):
+#   check/oracle/rustyboi/build.sh
+#   make GBORACLE_LIB=~/.cache/relift/gb-oracle/lib/librelift_gb_oracle.a gb-devcmp GBCMP_ROMS="a.gb b.gbc"
+GBORACLE_LIB ?=
+GBCMP_ROMS ?=
+GBCMP_FRAMES ?= 60
+GBCMP_MODEL ?= cgb
+GBCMP_SRCS := guests/gb/devtests/devcmp.c guests/gb/devtests/sm83.c
+GBCMP_OBJS := $(call obj,$(GBCMP_SRCS))
+GBCMP := $(BUILD)/gb_devcmp$(EXE)
+
+.PHONY: host-check
+.PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter gdb-test sched-bench vk-present clean
+all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
+libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
 portable: $(PORTABLE)
 
 $(filter-out $(CORE_ASM_OBJS),$(CORE_OBJS)): $(BUILD)/obj/%.o: %.c $(CORE_HDRS)
@@ -358,6 +407,22 @@ $(SM83_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SM83_HDRS) $(RUNNER_HDRS)
 $(Z80_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(Z80_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(Z80_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
+$(X86_OBJS): $(BUILD)/obj/%.o: %.c $(X86_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(X86_INC) $(CFLAGS) -c $< -o $@
+
+$(X86_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(X86_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(X86_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
+$(X64_OBJS): $(BUILD)/obj/%.o: %.c $(X64_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(X64_INC) $(CFLAGS) -c $< -o $@
+
+$(X64_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(X64_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(X64_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(ARM32_OBJS): $(BUILD)/obj/%.o: %.c $(ARM32_HDRS)
 	@mkdir -p $(dir $@)
@@ -421,6 +486,14 @@ $(LINUX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(LINUX_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(LINUX_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
+$(LINUX_I386_OBJS) $(LINUX_I386_TEST_OBJS): $(BUILD)/obj-i386/%.o: %.c $(wildcard guests/linux/*.h) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(LINUX_I386_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
+$(LINUX_X64_OBJS) $(LINUX_X64_TEST_OBJS): $(BUILD)/obj-x64/%.o: %.c $(wildcard guests/linux/*.h) $(X64_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(LINUX_X64_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
 $(SMS_OBJS): $(BUILD)/obj/%.o: %.c $(SMS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SMS_INC) $(CFLAGS) -c $< -o $@
@@ -481,6 +554,10 @@ $(GBDEV_OBJS): $(BUILD)/obj/%.o: %.c $(GB_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GB_INC) $(CFLAGS) -c $< -o $@
 
+$(GBCMP_OBJS): $(BUILD)/obj/%.o: %.c guests/gb/devtests/sm83.h ../check/oracle/rustyboi/rbo.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) -Iguests/gb/devtests -I../check/oracle/rustyboi $(CFLAGS) -c $< -o $@
+
 $(GBX_OBJS): $(BUILD)/obj/%.o: %.c $(GBX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GBX_INC) $(CFLAGS) -c $< -o $@
@@ -519,6 +596,8 @@ $(CORE_LIB): $(CORE_OBJS)
 $(ARM64_LIB): $(ARM64_OBJS)
 $(SM83_LIB): $(SM83_OBJS)
 $(Z80_LIB): $(Z80_OBJS)
+$(X86_LIB): $(X86_OBJS)
+$(X64_LIB): $(X64_OBJS)
 $(ARM32_LIB): $(ARM32_OBJS)
 $(MIPS_LIB): $(MIPS_OBJS)
 $(RSP_LIB): $(RSP_OBJS)
@@ -536,7 +615,7 @@ $(N64R_LIB): $(N64R_OBJS)
 $(NDS_LIB): $(NDS_OBJS)
 $(NDSR_LIB): $(NDSR_OBJS)
 $(STATIC): $(RT_OBJS)
-$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC):
+$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC):
 	@rm -f $@
 	$(AR) rcs $@ $^
 
@@ -548,6 +627,8 @@ $(CORE_TESTS): $(CORE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS)
 $(ARM64_TESTS): $(ARM64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS)
 $(SM83_TESTS): $(SM83_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SM83_OBJS)
 $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
+$(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
+$(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)
 $(MIPS_TESTS): $(MIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS)
 $(RSP_TESTS): $(RSP_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(RSP_OBJS)
@@ -556,6 +637,8 @@ $(VK_TESTS): $(VK_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS)
 $(GB_TESTS): $(GB_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GB_OBJS)
 $(GBA_TESTS): $(GBA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GBA_OBJS)
 $(LINUX_TESTS): $(LINUX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS) $(LINUX_OBJS)
+$(LINUX_I386_TESTS): $(LINUX_I386_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_I386_OBJS)
+$(LINUX_X64_TESTS): $(LINUX_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_X64_OBJS)
 $(SMS_TESTS): $(SMS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SMS_OBJS)
 $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
@@ -571,6 +654,13 @@ $(GBDEV_LOCKSTEP): $(GBDEV_OBJS) $(CORE_OBJS) $(GB_OBJS)
 gbdev-lockstep: $(GBDEV_LOCKSTEP)
 	$(GBDEV_LOCKSTEP) --frames $(GBDEV_FRAMES) $(GBDEV_ROMS)
 
+$(GBCMP): $(GBCMP_OBJS)
+	$(if $(GBORACLE_LIB),,$(error set GBORACLE_LIB to librelift_gb_oracle.a))
+	$(CC) $(TARGET_FLAGS) $^ $(GBORACLE_LIB) -o $@ $(LDLIBS) -lm -ldl
+
+gb-devcmp: $(GBCMP)
+	$(GBCMP) --model $(GBCMP_MODEL) --frames $(GBCMP_FRAMES) $(GBCMP_ROMS)
+
 $(VK_PRESENT): $(VK_DEMO_OBJS) $(TC_OBJS) $(RT_OBJS)
 
 # The shader table compile check (relift shaders --check-compile): not part of `all`, built on request.
@@ -578,6 +668,24 @@ $(VK_CHECK): $(VK_CHECK_OBJS) $(RT_OBJS)
 	$(CC) $(TARGET_FLAGS) $^ -o $@ $(LDLIBS)
 
 compile-check: $(VK_CHECK)
+
+# The desktop host backends, compiled (no link) with the flags VIDEO=sdl3 and AUDIO=real give them. The Android,
+# iOS, libvpx, dav1d and RmlUi glue need their platform or vendored builds and are checked where those build.
+# HOST_CHECK_HEADERS: a directory with SDL3/ and opus/ headers (scripts/ci/host-headers.sh) in place of
+# the pkg-config packages.
+HOST_CHECK_HEADERS ?=
+HOST_CHECK_SRCS := host/window_sdl3.c host/audio_sdl3.c host/data_sdl3.c host/opus_libopus.c
+host-check:
+	@if [ -n "$(HOST_CHECK_HEADERS)" ]; then flags="-I$(HOST_CHECK_HEADERS)"; \
+	elif pkg-config --exists sdl3 opus; then flags="$$(pkg-config --cflags sdl3 opus)"; \
+	else \
+		if [ -n "$${CI:-}" ]; then echo "error: host-check needs pkg-config packages sdl3 and opus, or HOST_CHECK_HEADERS" >&2; exit 1; fi; \
+		echo "skipped: host-check, no pkg-config sdl3 and opus"; exit 0; \
+	fi; \
+	for f in $(HOST_CHECK_SRCS); do \
+		$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -DRL_HOST_VIDEO -DRL_HOST_AUDIO -DRL_HOST_OPUS \
+			$$flags -fsyntax-only $$f || exit 1; \
+	done; echo "host-check: $(words $(HOST_CHECK_SRCS)) files compile"
 
 # The check tool's self-test (exit 77: no host Vulkan, skipped).
 compile-check-test: $(VK_CHECK)
@@ -619,7 +727,7 @@ test-portable: $(PORTABLE)
 	$(abspath $(CRASH_TEST))
 	$(abspath $(FIBER_TESTS))
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
 
 test: export RELIFT_VIDEO := headless
 test: export RELIFT_REPORT_DIR := $(abspath $(BUILD))/reports

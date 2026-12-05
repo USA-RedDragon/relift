@@ -1,0 +1,28 @@
+[package]
+name = "relift-linux-thunkgen"
+description = "`relift-thunkgen`: generates the thunks that let lifted i386 Linux programs call the host's 64-bit libraries, from headers or API registries; standalone (nothing depends on it)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+roxmltree = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-thunkgen"
+path = "src/main.rs"

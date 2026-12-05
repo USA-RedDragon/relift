@@ -1,0 +1,49 @@
+[package]
+name = "relift-cpu-x86"
+description = "IA-32 decoder and lifter to `relift-ir` over the templates generated from the MIT Sail x86 model (32-bit protected-mode user code: general purpose, x87, MMX, SSE, SSE2)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-cpu-x86-rt = { workspace = true }
+relift-cpu-x86-t32-base-0 = { path = "templates/32-base-0" }
+relift-cpu-x86-t32-base-1 = { path = "templates/32-base-1" }
+relift-cpu-x86-t32-base-2 = { path = "templates/32-base-2" }
+relift-cpu-x86-t32-m0f-0 = { path = "templates/32-m0f-0" }
+relift-cpu-x86-t32-m0f-1 = { path = "templates/32-m0f-1" }
+relift-cpu-x86-t32-m0f-2 = { path = "templates/32-m0f-2" }
+relift-cpu-x86-t32-m0f38-0 = { path = "templates/32-m0f38-0" }
+relift-cpu-x86-t32-m0f3a-0 = { path = "templates/32-m0f3a-0" }
+relift-cpu-x86-t32-v0f-0 = { path = "templates/32-v0f-0" }
+relift-cpu-x86-t32-v0f-1 = { path = "templates/32-v0f-1" }
+relift-cpu-x86-t32-v0f-2 = { path = "templates/32-v0f-2" }
+relift-cpu-x86-t32-v0f38-0 = { path = "templates/32-v0f38-0" }
+relift-cpu-x86-t32-v0f38-1 = { path = "templates/32-v0f38-1" }
+relift-cpu-x86-t32-v0f3a-0 = { path = "templates/32-v0f3a-0" }
+relift-cpu-x86-t64-base-0 = { path = "templates/64-base-0" }
+relift-cpu-x86-t64-base-1 = { path = "templates/64-base-1" }
+relift-cpu-x86-t64-base-2 = { path = "templates/64-base-2" }
+relift-cpu-x86-t64-base-3 = { path = "templates/64-base-3" }
+relift-cpu-x86-t64-m0f-0 = { path = "templates/64-m0f-0" }
+relift-cpu-x86-t64-m0f-1 = { path = "templates/64-m0f-1" }
+relift-cpu-x86-t64-m0f-2 = { path = "templates/64-m0f-2" }
+relift-cpu-x86-t64-m0f-3 = { path = "templates/64-m0f-3" }
+relift-cpu-x86-t64-m0f38-0 = { path = "templates/64-m0f38-0" }
+relift-cpu-x86-t64-m0f3a-0 = { path = "templates/64-m0f3a-0" }
+relift-cpu-x86-t64-v0f-0 = { path = "templates/64-v0f-0" }
+relift-cpu-x86-t64-v0f-1 = { path = "templates/64-v0f-1" }
+relift-cpu-x86-t64-v0f-2 = { path = "templates/64-v0f-2" }
+relift-cpu-x86-t64-v0f38-0 = { path = "templates/64-v0f38-0" }
+relift-cpu-x86-t64-v0f38-1 = { path = "templates/64-v0f38-1" }
+relift-cpu-x86-t64-v0f3a-0 = { path = "templates/64-v0f3a-0" }
+
+[lints]
+workspace = true

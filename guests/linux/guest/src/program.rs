@@ -6,17 +6,36 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use relift_guest::{Module, Pad, Root, RootKind, Section, SectionKind};
-use relift_objfile::{Image, Kind, Machine, Object, SeedKind, elf, unwind};
+use relift_objfile::{Image, Kind, Object, SeedKind, elf, unwind};
+
+use crate::cpu::Arch;
+use crate::thunks::{self, Wrapped};
 
 /// The page size of the guest.
 pub const PAGE: u64 = 0x1000;
 
-/// Where a position-independent executable loads: its lowest address.
+/// Where an aarch64 position-independent executable loads: its lowest
+/// address ([`Arch::pie_base`] gives the architecture's).
 pub const PIE_BASE: u64 = 0x4000_0000;
 
 /// The most address space a program's segments may span, so a file with
 /// segments far apart is refused instead of held in one block.
 pub const IMAGE_LIMIT: u64 = 1 << 30;
+
+/// A symbol of a split library that stays lifted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiftedSym {
+    /// The library's soname.
+    pub soname: String,
+    /// The symbol.
+    pub name: String,
+    /// Its guest address in the guest's copy of the library.
+    pub addr: u64,
+}
+
+/// The slots of the thunk window of an i386 program: one 16-byte slot per
+/// wrapped library function.
+pub const THUNK_SLOTS: u64 = 8192;
 
 /// The size the main stack gets when the file does not say.
 pub const DEFAULT_STACK: u64 = 8 << 20;
@@ -34,6 +53,9 @@ pub enum Role {
     Interpreter,
     /// A library the interpreter maps from the file system.
     Library,
+    /// The vDSO (i386): the kernel maps it into every process; the build
+    /// makes it from [`crate::thunks::vdso_so`] and lifts it with the rest.
+    Vdso,
 }
 
 /// A file of the program placed at its load address.
@@ -68,6 +90,27 @@ pub struct Data {
 /// The files of a program placed: the code, and the data it reads.
 #[derive(Clone, Debug)]
 pub struct Program {
+    /// The instruction set of the executable, which every file shares.
+    pub arch: Arch,
+    /// Where the vDSO page sits (i386 only): the page after the last file,
+    /// inside the range the program's units cover.
+    pub vdso_base: Option<u64>,
+    /// Where the thunk slot window for wrapped host libraries sits (i386
+    /// only): the pages after the vDSO page, [`THUNK_SLOTS`] slots.
+    pub thunk_base: Option<u64>,
+    /// The wrapped libraries in slot order: their tables are linked into
+    /// the program, and each has a stub among the modules.
+    pub wrapped: Vec<Wrapped>,
+    /// The names of split libraries that stay lifted, with the guest
+    /// address of each in the guest's own copy: what `tg_guest_symbol`
+    /// answers for them.
+    pub lifted: Vec<LiftedSym>,
+    /// The stub files the guest's loader preloads (`LD_PRELOAD`), ahead of
+    /// the real copies of the split libraries they override.
+    pub preload: Vec<String>,
+    /// The kernel's `READ_IMPLIES_EXEC` personality (i386 only): the
+    /// executable asks for an executable stack.
+    pub read_implies_exec: bool,
     /// The executable, the interpreter and the libraries, placed.
     pub modules: Vec<Placed>,
     /// The data files.
@@ -103,21 +146,50 @@ fn round_up(v: u64, to: u64) -> u64 {
 ///
 /// # Errors
 ///
-/// A file is not aarch64 code, has nothing to load, loads where the guest
+/// A file is not aarch64 or i386 code, or not the executable's, has nothing to load, loads where the guest
 /// has no memory, spans more than [`IMAGE_LIMIT`], or is a fixed-address
 /// file placed after the executable; or the executable is dynamically
 /// linked and no other file was given.
 pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
+    place_with(inputs, data, &[])
+}
+
+/// [`place`] for a program that links the wrapped libraries `wrapped` (in
+/// slot order): an i386 program gets its vDSO page and thunk slot window
+/// right after the executable, then the other files, then one stub shared
+/// object per wrapped library ([`crate::thunks::stub_so`]) whose functions
+/// jump to the library's slots.
+///
+/// # Errors
+///
+/// As [`place`]; or wrapped libraries for a program that is not i386, or
+/// more functions than the window has slots.
+pub fn place_with(
+    inputs: Vec<Input>,
+    data: Vec<Data>,
+    wrapped: &[Wrapped],
+) -> Result<Program, String> {
     let mut out: Vec<Placed> = Vec::new();
     let mut cursor = 0;
     let count = inputs.len();
-    for input in inputs {
+    let mut arch = None;
+    let mut windows: Option<u64> = None;
+    let mut queue: std::collections::VecDeque<Input> = inputs.into();
+    while let Some(input) = queue.pop_front() {
         let name = input.name.clone();
         let mut object = elf::parse(&input.bytes).map_err(|e| format!("{name}: {e}"))?;
-        if object.machine != Machine::Aarch64 {
-            return Err(format!(
-                "{name}: not an aarch64 program ({:?})",
+        let this = Arch::of(object.machine).ok_or_else(|| {
+            format!(
+                "{name}: not an aarch64 or i386 program ({:?})",
                 object.machine
+            )
+        })?;
+        let arch = *arch.get_or_insert(this);
+        if this != arch {
+            return Err(format!(
+                "{name}: an {} file in an {} program",
+                this.name(),
+                arch.name()
             ));
         }
         if out.is_empty()
@@ -143,7 +215,7 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
             .unwrap_or(1)
             .clamp(LIBRARY_ALIGN, 1 << 21);
         let want = if out.is_empty() {
-            (object.kind == Kind::Relocatable).then_some(PIE_BASE)
+            (object.kind == Kind::Relocatable).then_some(arch.pie_base())
         } else {
             if object.kind != Kind::Relocatable {
                 return Err(format!(
@@ -158,12 +230,51 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
                 .map_err(|e| format!("{name}: {e}"))?;
         }
         let high = object.high().unwrap_or(0);
-        if high > 1 << 36 {
+        if high > arch.address_limit() {
             return Err(format!(
-                "{name}: loads up to {high:#x}, past the guest's 36-bit address space"
+                "{name}: loads up to {high:#x}, past the guest's address space ({:#x})",
+                arch.address_limit()
             ));
         }
         cursor = high + LIBRARY_ALIGN;
+        if out.is_empty() && arch == Arch::I386 {
+            let thunk = round_up(cursor.max(PAGE), PAGE);
+            cursor = thunk + THUNK_SLOTS * thunks::SLOT_BYTES + LIBRARY_ALIGN;
+            windows = Some(thunk);
+            queue.push_front(Input {
+                name: thunks::VDSO_SONAME.into(),
+                role: Role::Vdso,
+                paths: Vec::new(),
+                bytes: thunks::vdso_so(),
+            });
+            let mut index = 0;
+            for lib in wrapped {
+                let slots: Vec<u32> = (0..lib.functions.len())
+                    .map(|i| u32::try_from(thunks::slot_address(thunk, index + i)).unwrap_or(0))
+                    .collect();
+                index += lib.functions.len();
+                let stub = lib.stub_soname();
+                queue.push_back(Input {
+                    name: stub.clone(),
+                    role: Role::Library,
+                    paths: thunks::stub_paths(&stub),
+                    bytes: thunks::stub_so(lib, &slots),
+                });
+            }
+            if index as u64 > THUNK_SLOTS {
+                return Err(format!(
+                    "the wrapped libraries have {index} functions; the thunk window has {THUNK_SLOTS} slots"
+                ));
+            }
+        }
+        if out.is_empty() && arch == Arch::X64 {
+            queue.push_front(Input {
+                name: thunks::VDSO_X64_SONAME.into(),
+                role: Role::Vdso,
+                paths: Vec::new(),
+                bytes: thunks::vdso_so_x64(),
+            });
+        }
         let image = object
             .image(IMAGE_LIMIT)
             .map_err(|e| format!("{name}: {e}"))?;
@@ -177,11 +288,66 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
             image,
         });
     }
+    let arch = arch.ok_or("no program to place")?;
+    let mut lifted = Vec::new();
+    let mut preload = Vec::new();
+    for lib in wrapped.iter().filter(|l| l.split()) {
+        let real = out.iter().find(|m| m.name == lib.soname).ok_or_else(|| {
+            format!(
+                "{}: the guest's own copy is not among the files",
+                lib.soname
+            )
+        })?;
+        for name in &lib.lifted {
+            let sym = real
+                .object
+                .exports()
+                .find(|e| &e.name == name)
+                .ok_or_else(|| {
+                    format!("{}: the guest's copy does not export {name}", lib.soname)
+                })?;
+            lifted.push(LiftedSym {
+                soname: lib.soname.clone(),
+                name: name.clone(),
+                addr: sym.value,
+            });
+        }
+        preload.push(thunks::stub_paths(&lib.stub_soname()).remove(0));
+    }
+    if arch != Arch::I386 && !wrapped.is_empty() {
+        return Err("wrapped libraries are for i386 programs".into());
+    }
+    let thunk_base = windows;
+    let vdso = out.iter().find(|m| m.role == Role::Vdso);
+    let vdso_base = match arch {
+        Arch::X64 => vdso.map(|m| m.image.base),
+        _ => vdso
+            .and_then(|m| m.object.exports().find(|e| e.name == "__kernel_vsyscall"))
+            .map(|e| e.value),
+    };
+    let read_implies_exec = arch == Arch::I386
+        && out
+            .first()
+            .is_some_and(|m| implies_exec(arch, m.object.gnu_stack));
     Ok(Program {
+        arch,
+        vdso_base,
+        thunk_base,
+        wrapped: wrapped.to_vec(),
+        lifted,
+        preload,
+        read_implies_exec,
         modules: out,
         data,
         root: None,
     })
+}
+
+/// The kernel's `elf_read_implies_exec`: an i386 executable gets
+/// `READ_IMPLIES_EXEC` when its `PT_GNU_STACK` header asks for an executable
+/// stack or when it has no such header (an old toolchain's output).
+pub fn implies_exec(arch: Arch, gnu_stack: Option<bool>) -> bool {
+    arch == Arch::I386 && gnu_stack.unwrap_or(true)
 }
 
 /// The analysis view of `p`: its sections and the entries its symbols,
@@ -229,6 +395,7 @@ pub fn module(p: &Placed) -> Module {
                 SeedKind::Entry => RootKind::Entry,
                 SeedKind::Symbol => RootKind::Symbol,
                 SeedKind::Unwind => RootKind::Unwind,
+                SeedKind::Table => RootKind::Table,
                 SeedKind::Relocation | SeedKind::Initializer | SeedKind::Pointer => {
                     RootKind::Pointer
                 }
@@ -352,6 +519,7 @@ fn role_c(r: Role) -> &'static str {
         Role::Main => "RL_LINUX_MAIN",
         Role::Interpreter => "RL_LINUX_INTERPRETER",
         Role::Library => "RL_LINUX_LIBRARY",
+        Role::Vdso => "RL_LINUX_VDSO",
     }
 }
 
@@ -367,7 +535,35 @@ pub fn program_c(
 ) -> String {
     let mut t = String::from("#include <stdint.h>\n#include \"linux.h\"\n");
     if trampoline {
-        t.push_str("#include \"arm64.h\"\n");
+        t.push_str(match program.arch {
+            Arch::Aarch64 => "#include \"arm64.h\"\n",
+            Arch::I386 => "#include \"x86.h\"\n",
+            Arch::X64 => "#include \"x64.h\"\n",
+        });
+    }
+    if !program.wrapped.is_empty() {
+        t.push_str("#include \"thunks/tg.h\"\n");
+        for w in &program.wrapped {
+            let _ = writeln!(t, "extern const tg_lib tg_lib_{};", w.name);
+        }
+        t.push_str("static const void *const thunk_libs[] = {");
+        for w in &program.wrapped {
+            let _ = write!(t, " &tg_lib_{},", w.name);
+        }
+        t.push_str(" };\n");
+    }
+    if !program.lifted.is_empty() {
+        t.push_str("static const rl_linux_sym lifted_syms[] = {\n");
+        for s in &program.lifted {
+            let _ = writeln!(
+                t,
+                "    {{ {}, {}, UINT64_C({:#x}) }},",
+                c_string(&s.soname),
+                c_string(&s.name),
+                s.addr
+            );
+        }
+        t.push_str("};\n");
     }
     for u in units {
         let _ = writeln!(t, "extern const rl_unit {u};");
@@ -434,7 +630,7 @@ pub fn program_c(
             .map_or((0, 0, 0), |h| (h.addr, h.count, h.entry_size));
         let _ = writeln!(
             t,
-            "    {{ .name = {}, .role = {}, .paths = paths_{i}, .path_count = {}u, .file = rl_linux_file_{i}, .file_size = UINT64_C({:#x}), .segments = segments_{i}, .segment_count = {}u, .base = UINT64_C({:#x}), .span = UINT64_C({:#x}), .align = UINT64_C({:#x}), .entry = UINT64_C({:#x}), .phdr = UINT64_C({:#x}), .phent = {}u, .phnum = {}u }},",
+            "    {{ .name = {}, .role = {}, .paths = paths_{i}, .path_count = {}u, .file = rl_linux_file_{i}, .file_size = UINT64_C({:#x}), .segments = segments_{i}, .segment_count = {}u, .base = UINT64_C({:#x}), .span = UINT64_C({:#x}), .align = UINT64_C({:#x}), .entry = UINT64_C({:#x}), .phdr = UINT64_C({:#x}), .phent = {}u, .phnum = {}u, .bti = {} }},",
             c_string(&p.name),
             role_c(p.role),
             p.paths.len(),
@@ -447,6 +643,7 @@ pub fn program_c(
             ph.0,
             ph.2,
             ph.1,
+            u8::from(o.bti),
         );
     }
     for (k, d) in program.data.iter().enumerate() {
@@ -473,9 +670,16 @@ pub fn program_c(
         .filter_map(|m| m.object.high())
         .max()
         .unwrap_or(0);
+    let vdso = program.vdso_base.unwrap_or(0);
+    let thunk = program.thunk_base.unwrap_or(0);
+    let high = if vdso == 0 {
+        high
+    } else {
+        high.max(thunk + THUNK_SLOTS * 16)
+    };
     let _ = write!(
         t,
-        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
+        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n{}{}    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
         id.join(", "),
         c_string(modules.first().map_or("program", |m| m.name.as_str())),
         c_string(exec_path),
@@ -483,18 +687,47 @@ pub fn program_c(
         low & !(PAGE - 1),
         high.div_ceil(PAGE) * PAGE,
         stack,
-        cpu.hwcap(),
-        cpu.hwcap2(),
+        program.arch.hwcap(cpu),
+        if program.arch == Arch::Aarch64 {
+            cpu.hwcap2()
+        } else {
+            0
+        },
         units.len(),
         code_maps.len(),
         program
             .root
             .as_deref()
             .map_or_else(|| "NULL".to_string(), c_string),
-        if trampoline {
-            "    rl_arm64_set_trampoline(1);\n"
+        vdso,
+        thunk,
+        if thunk == 0 { 0 } else { THUNK_SLOTS },
+        if program.lifted.is_empty() {
+            String::new()
         } else {
-            ""
+            format!(
+                "    .syms = lifted_syms,\n    .sym_count = {}u,\n",
+                program.lifted.len()
+            )
+        } + &if program.preload.is_empty() {
+            String::new()
+        } else {
+            format!("    .preload = {},\n", c_string(&program.preload.join(" ")))
+        },
+        if program.wrapped.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "    .thunk_libs = thunk_libs,\n    .thunk_lib_count = {}u,\n",
+                program.wrapped.len()
+            )
+        },
+        u8::from(program.read_implies_exec),
+        match (trampoline, program.arch) {
+            (false, _) => "",
+            (true, Arch::Aarch64) => "    rl_arm64_set_trampoline(1);\n",
+            (true, Arch::I386) => "    rl_x86_set_trampoline(1);\n",
+            (true, Arch::X64) => "    rl_x64_set_trampoline(1);\n",
         },
     );
     t
@@ -534,4 +767,310 @@ pub fn bound_slots(placed: &[Placed]) -> Vec<BTreeMap<u64, u64>> {
                 .collect()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TINY32: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/tiny32");
+    const TINY64: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf64x/tiny64");
+    const DYN32: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dyn32");
+
+    fn input(name: &str, role: Role, bytes: &[u8]) -> Input {
+        Input {
+            name: name.into(),
+            role,
+            paths: vec![format!("/{name}")],
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    #[test]
+    fn read_implies_exec_follows_the_gnu_stack_header_on_i386_only() {
+        assert!(implies_exec(Arch::I386, None));
+        assert!(implies_exec(Arch::I386, Some(true)));
+        assert!(!implies_exec(Arch::I386, Some(false)));
+        assert!(!implies_exec(Arch::Aarch64, None));
+        assert!(!implies_exec(Arch::Aarch64, Some(true)));
+    }
+
+    #[test]
+    fn a_static_i386_executable_places_a_thunk_window_and_the_vdso_module_after_it() {
+        let p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
+        assert_eq!(p.arch, Arch::I386);
+        let o = &p.modules[0].object;
+        let thunk = p.thunk_base.expect("an i386 program has a thunk window");
+        assert_eq!(thunk % PAGE, 0);
+        assert!(thunk >= o.high().expect("loads"));
+        assert!(thunk + THUNK_SLOTS * 16 <= Arch::I386.address_limit());
+        let vdso = &p.modules[1];
+        assert_eq!(vdso.role, Role::Vdso);
+        assert_eq!(vdso.name, "linux-gate.so.1");
+        assert!(vdso.object.low().expect("loads") >= thunk + THUNK_SLOTS * 16);
+        let entry = p.vdso_base.expect("an i386 program has a vDSO");
+        let at = (entry - vdso.image.base) as usize;
+        assert_eq!(&vdso.image.bytes[at..at + 0x40], &thunks::VDSO_CODE);
+        for e in [
+            "__kernel_sysenter_return",
+            "__kernel_sigreturn",
+            "__kernel_rt_sigreturn",
+        ] {
+            let sym = vdso.object.exports().find(|x| x.name == e).expect(e);
+            assert!(sym.value > entry && sym.value < entry + 0x40, "{e}");
+        }
+        assert_eq!(
+            vdso.object
+                .exports()
+                .find(|x| x.name == "__kernel_sigreturn")
+                .unwrap()
+                .value,
+            entry + 0x20
+        );
+    }
+
+    #[test]
+    fn a_static_x86_64_executable_places_the_vdso_elf_after_it_and_names_its_header() {
+        let p = place(vec![input("tiny", Role::Main, TINY64)], Vec::new()).expect("places");
+        assert_eq!(p.arch, Arch::X64);
+        assert!(p.thunk_base.is_none());
+        let vdso = &p.modules[1];
+        assert_eq!(vdso.role, Role::Vdso);
+        assert_eq!(vdso.name, "linux-vdso.so.1");
+        let base = p.vdso_base.expect("an x86-64 program has a vDSO");
+        assert_eq!(base, vdso.image.base);
+        assert_eq!(base % PAGE, 0);
+        assert!(base >= p.modules[0].object.high().expect("loads"));
+        assert_eq!(&vdso.image.bytes[..4], b"\x7fELF");
+        for name in ["__vdso_clock_gettime", "__vdso_time"] {
+            assert!(vdso.object.exports().any(|e| e.name == name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_x86_64_program_description_includes_the_x64_layer_and_the_hwcap() {
+        let p = place(vec![input("tiny", Role::Main, TINY64)], Vec::new()).expect("places");
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            true,
+        );
+        assert!(c.contains("#include \"x64.h\""));
+        assert!(c.contains("rl_x64_set_trampoline(1)"));
+        assert!(c.contains(&format!(
+            ".hwcap = UINT64_C({:#x})",
+            Arch::X64.hwcap(crate::cpu::GuestCpu::CortexA57)
+        )));
+        assert!(c.contains(&format!(
+            ".vdso_base = UINT64_C({:#x})",
+            p.vdso_base.unwrap()
+        )));
+    }
+
+    #[test]
+    fn the_program_description_names_the_vdso_page_and_the_i386_hwcap() {
+        let p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            true,
+        );
+        assert!(c.contains("RL_LINUX_VDSO"));
+        assert!(c.contains(&format!(
+            ".vdso_base = UINT64_C({:#x})",
+            p.vdso_base.unwrap_or(0)
+        )));
+        assert!(c.contains(&format!(
+            ".hwcap = UINT64_C({:#x})",
+            Arch::I386.hwcap(crate::cpu::GuestCpu::CortexA57)
+        )));
+        assert!(c.contains("rl_x86_set_trampoline(1)"));
+        assert!(c.contains("#include \"x86.h\""));
+    }
+
+    #[test]
+    fn an_i386_program_refuses_an_aarch64_companion_and_a_lone_dynamic_executable() {
+        let e = place(vec![input("dyn", Role::Main, DYN32)], Vec::new()).expect_err("refused");
+        assert!(e.contains("dynamically linked"), "{e}");
+    }
+
+    fn zlib() -> Wrapped {
+        Wrapped {
+            name: "z".into(),
+            soname: "libz.so.1".into(),
+            functions: ["adler32", "crc32"].map(String::from).into(),
+            lifted: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_wrapped_library_places_as_a_stub_after_the_slot_window_jumping_to_its_slots() {
+        let p = place_with(
+            vec![input("tiny", Role::Main, TINY32)],
+            Vec::new(),
+            &[zlib()],
+        )
+        .expect("places");
+        assert_eq!(p.modules.len(), 3);
+        let (exe, stub) = (&p.modules[0], &p.modules[2]);
+        let thunk = p.thunk_base.expect("window");
+        assert!(stub.object.low().expect("loads") >= thunk + THUNK_SLOTS * 16);
+        assert!(stub.object.low().expect("loads") > exe.object.high().expect("loads"));
+        assert_eq!(stub.role, Role::Library);
+        assert_eq!(stub.name, "libz.so.1");
+        assert!(stub.paths.contains(&"/lib/libz.so.1".to_string()));
+        let crc32 = stub
+            .object
+            .exports()
+            .find(|e| e.name == "crc32")
+            .expect("exported");
+        let at = (crc32.value - stub.image.base) as usize;
+        assert_eq!(stub.image.bytes[at], 0xb8);
+        let slot = u32::from_le_bytes(stub.image.bytes[at + 1..at + 5].try_into().unwrap());
+        assert_eq!(u64::from(slot), thunk + 16);
+    }
+
+    #[test]
+    fn the_program_description_links_the_wrapped_tables_in_slot_order() {
+        let p = place_with(
+            vec![input("tiny", Role::Main, TINY32)],
+            Vec::new(),
+            &[zlib()],
+        )
+        .expect("places");
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            false,
+        );
+        assert!(c.contains("#include \"thunks/tg.h\""));
+        assert!(c.contains("extern const tg_lib tg_lib_z;"));
+        assert!(c.contains("thunk_libs[] = { &tg_lib_z, }"));
+        assert!(c.contains(".thunk_libs = thunk_libs"));
+        assert!(c.contains(".thunk_lib_count = 1u"));
+        let plain = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
+        assert!(
+            !program_c(
+                &plain,
+                crate::cpu::GuestCpu::CortexA57,
+                "/tiny",
+                (&[], &[]),
+                [0; 32],
+                false
+            )
+            .contains("thunk_libs")
+        );
+    }
+
+    #[test]
+    fn an_oversized_wrapped_set_is_refused() {
+        let big = Wrapped {
+            name: "big".into(),
+            soname: "libbig.so.1".into(),
+            functions: (0..=THUNK_SLOTS).map(|i| format!("f{i}")).collect(),
+            lifted: Vec::new(),
+        };
+        let e = place_with(vec![input("tiny", Role::Main, TINY32)], Vec::new(), &[big])
+            .expect_err("too many");
+        assert!(e.contains("slots"), "{e}");
+    }
+
+    fn split() -> Wrapped {
+        Wrapped {
+            name: "d".into(),
+            soname: "dso32.so".into(),
+            functions: vec!["wrapped_fn".into()],
+            lifted: vec!["api".into()],
+        }
+    }
+
+    fn split_program() -> Program {
+        let dso = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dso32.so");
+        place_with(
+            vec![
+                input("tiny", Role::Main, TINY32),
+                input("dso32.so", Role::Library, dso),
+            ],
+            Vec::new(),
+            &[split()],
+        )
+        .expect("places")
+    }
+
+    #[test]
+    fn a_split_library_keeps_its_own_copy_and_gets_a_preloaded_stub_of_the_wrapped_names() {
+        let p = split_program();
+        let names: Vec<_> = p.modules.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["tiny", "linux-gate.so.1", "dso32.so", "relift-thunks-d.so"]
+        );
+        let stub = &p.modules[3];
+        let exported: Vec<_> = stub.object.exports().map(|e| e.name.clone()).collect();
+        assert_eq!(exported, ["wrapped_fn"]);
+        assert_eq!(
+            stub.object
+                .dynamic
+                .as_ref()
+                .and_then(|d| d.soname.clone())
+                .as_deref(),
+            Some("relift-thunks-d.so")
+        );
+        assert_eq!(p.preload, ["/lib/relift-thunks-d.so"]);
+        let api = p.modules[2]
+            .object
+            .exports()
+            .find(|e| e.name == "api")
+            .expect("exported");
+        assert_eq!(p.lifted.len(), 1);
+        assert_eq!(p.lifted[0].name, "api");
+        assert_eq!(p.lifted[0].addr, api.value);
+    }
+
+    #[test]
+    fn a_split_library_whose_copy_lacks_a_lifted_name_is_refused() {
+        let dso = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dso32.so");
+        let mut w = split();
+        w.lifted = vec!["nonexistent".into()];
+        let e = place_with(
+            vec![
+                input("tiny", Role::Main, TINY32),
+                input("dso32.so", Role::Library, dso),
+            ],
+            Vec::new(),
+            &[w],
+        )
+        .expect_err("refused");
+        assert!(e.contains("nonexistent"), "{e}");
+    }
+
+    #[test]
+    fn the_program_description_lists_the_lifted_symbols_and_the_preload() {
+        let p = split_program();
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            false,
+        );
+        assert!(c.contains("static const rl_linux_sym lifted_syms[]"));
+        assert!(c.contains(&format!(
+            "\"dso32.so\", \"api\", UINT64_C({:#x})",
+            p.lifted[0].addr
+        )));
+        assert!(c.contains(".syms = lifted_syms"));
+        assert!(c.contains(".sym_count = 1u"));
+        assert!(c.contains(".preload = \"/lib/relift-thunks-d.so\""));
+    }
 }

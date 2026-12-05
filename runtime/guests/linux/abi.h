@@ -39,6 +39,9 @@ enum rl_linux_nr {
     NR_epoll_pwait = 22,
     NR_dup3 = 24,
     NR_fcntl = 25,
+    NR_inotify_init1 = 26,
+    NR_inotify_add_watch = 27,
+    NR_inotify_rm_watch = 28,
     NR_ioctl = 29,
     NR_mknodat = 33,
     NR_mkdirat = 34,
@@ -161,7 +164,11 @@ enum rl_linux_nr {
     NR_wait4 = 260,
     NR_clone3 = 435,
     NR_close_range = 436,
-    NR_fchmodat2 = 452
+    NR_fchmodat2 = 452,
+    /** @brief poll(2) with a millisecond timeout: aarch64 has only ppoll, i386 has both. */
+    NR_poll_ms = 1000,
+    /** @brief A call the architecture has no neutral id for: the or-ed number is reported as unimplemented. */
+    NR_unmapped = 0x10000
 };
 
 /** @brief Linux errno values (asm-generic/errno-base.h and errno.h). */
@@ -320,6 +327,8 @@ enum rl_linux_mman {
     L_PROT_READ = 1,
     L_PROT_WRITE = 2,
     L_PROT_EXEC = 4,
+    /** @brief arm64: the pages are guarded pages (FEAT_BTI). */
+    L_PROT_BTI = 0x10,
     L_MAP_SHARED = 0x01,
     L_MAP_PRIVATE = 0x02,
     L_MAP_SHARED_VALIDATE = 0x03,
@@ -417,7 +426,16 @@ enum { L_RLIMIT_CPU = 0, L_RLIMIT_FSIZE = 1, L_RLIMIT_DATA = 2, L_RLIMIT_STACK =
 enum { L_FUTEX_WAIT = 0, L_FUTEX_WAKE = 1, L_FUTEX_REQUEUE = 3, L_FUTEX_CMP_REQUEUE = 4, L_FUTEX_WAKE_OP = 5, L_FUTEX_WAIT_BITSET = 9, L_FUTEX_WAKE_BITSET = 10, L_FUTEX_PRIVATE = 128, L_FUTEX_CLOCK_REALTIME = 256, L_FUTEX_CMD_MASK = ~(128 | 256) };
 
 /** @brief prctl options. */
-enum { L_PR_SET_NAME = 15, L_PR_GET_NAME = 16 };
+enum {
+    L_PR_GET_DUMPABLE = 3,
+    L_PR_SET_DUMPABLE = 4,
+    L_PR_SET_NAME = 15,
+    L_PR_GET_NAME = 16,
+    L_PR_CAPBSET_READ = 23,
+    L_PR_SET_NO_NEW_PRIVS = 38,
+    L_PR_GET_NO_NEW_PRIVS = 39,
+    L_CAP_LAST_CAP = 40,
+};
 
 /** @brief ppoll event bits. */
 enum { L_POLLIN = 1, L_POLLOUT = 4, L_POLLERR = 8, L_POLLHUP = 16, L_POLLNVAL = 32 };
@@ -452,6 +470,7 @@ enum {
     L_CLONE_FS = 0x200,
     L_CLONE_FILES = 0x400,
     L_CLONE_SIGHAND = 0x800,
+    L_CLONE_VFORK = 0x4000,
     L_CLONE_THREAD = 0x10000,
     L_CLONE_SYSVSEM = 0x40000,
     L_CLONE_SETTLS = 0x80000,

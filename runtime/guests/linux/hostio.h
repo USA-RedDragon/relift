@@ -80,6 +80,8 @@ bool hio_isatty(int fd);
 int64_t hio_winsize(int fd, uint16_t ws[4]);
 /** @brief The bytes ready to read on the descriptor, FIONREAD. */
 int64_t hio_nread(int fd, int32_t *n);
+/** @brief ioctl(2) with a request number and buffer in the host's own layout; the result or -errno (-ENOTTY where the host has none). */
+int64_t hio_ioctl(int fd, unsigned long req, void *buf);
 /** @brief Sets or clears O_NONBLOCK on the descriptor. */
 int64_t hio_set_nonblock(int fd, bool on);
 /** @brief The status flags (O_APPEND, O_NONBLOCK) of the descriptor in Linux values. */
@@ -110,6 +112,12 @@ int64_t hio_epoll_ctl(int ep, int op, int fd, uint32_t events, uint64_t data);
 int64_t hio_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns, void *waker);
 /** @brief eventfd2(2) with Linux flags (EFD_NONBLOCK, EFD_CLOEXEC, EFD_SEMAPHORE); the descriptor. */
 int64_t hio_eventfd(uint32_t init, uint32_t flags);
+/** @brief inotify_init1(2) with Linux flags (IN_NONBLOCK, IN_CLOEXEC); the descriptor, whose reads give Linux inotify_event records. ENOSYS on a host without inotify. */
+int64_t hio_inotify_init1(uint32_t flags);
+/** @brief inotify_add_watch(2) on the host path path with a Linux event mask; the watch descriptor. */
+int64_t hio_inotify_add_watch(int fd, const char *path, uint32_t mask);
+/** @brief inotify_rm_watch(2). */
+int64_t hio_inotify_rm_watch(int fd, int wd);
 /** @brief timerfd_create(2) with Linux clock id and flags (TFD_NONBLOCK, TFD_CLOEXEC); the descriptor. */
 int64_t hio_timerfd_create(int clock, uint32_t flags);
 /** @brief timerfd_settime(2): new_value and old_value are interval seconds, interval nanoseconds, value seconds, value nanoseconds; old_value may be NULL. */

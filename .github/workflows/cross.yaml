@@ -56,6 +56,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           workspaces: |
             .
             guests/gb/devices
@@ -112,6 +115,10 @@ jobs:
       - name: Cross-build the runtime and a program of the guest, check the release, run it
         run: scripts/ci/gbcross.sh "${{ matrix.target }}" --guest "${{ matrix.guest }}"
 
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   macos:
     name: cross ${{ matrix.guest }} ${{ matrix.target }}
     runs-on: macos-latest
@@ -139,6 +146,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .
@@ -152,3 +162,7 @@ jobs:
 
       - name: Cross-build the runtime and a program of the guest, check the release
         run: scripts/ci/gbcross.sh "${{ matrix.target }}" --guest "${{ matrix.guest }}"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"

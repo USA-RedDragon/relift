@@ -131,6 +131,22 @@ pub trait Frontend {
     /// analysis may assume unchanged after one.
     fn preserved(&self) -> Vec<Reg>;
 
+    /// The registers that only record where the CPU was (x87's last
+    /// instruction and operand pointers and opcode): every instruction of a
+    /// kind writes its own address there, and no program branches to it.
+    /// Analysis never takes a value of one of them for a code address, nor
+    /// a store of it (FNSTENV, FXSAVE). Empty by default.
+    fn bookkeeping(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+
+    /// Whether a call pushes its return address on the stack (x86) instead
+    /// of setting a link register: a function's return address is then the
+    /// word at its entry stack pointer. Escape analysis reads it there.
+    fn return_on_stack(&self) -> bool {
+        false
+    }
+
     /// The registers a caller may keep in its C locals across a direct
     /// call to a lifted function the emitter proves returns them with
     /// their entry values (`docs/abi.md` section 5.3). Empty by default.
@@ -245,6 +261,13 @@ pub trait Frontend {
         None
     }
 
+    /// The runtime function a preemption check with resume ends in (the
+    /// context stored, `c->pc` the entry to go on at): the CPU layer's
+    /// `rl_<cpu>_preempt_resume`.
+    fn preempt_resume_fn(&self) -> &'static str {
+        "rl_arm64_preempt_resume"
+    }
+
     /// How lifted returns check their target (docs/abi.md section 5.4):
     /// a lifted function returns the guest address its return goes to, and
     /// a call site goes on only when that is the call's return address;
@@ -280,6 +303,13 @@ pub trait Frontend {
     fn sync_call(&self, b: &Block, next: &str) -> Option<String> {
         let _ = (b, next);
         None
+    }
+
+    /// Whether every sync point finds its budget spent, so the sync call
+    /// is made with no test of the budget: a guest whose runtime opens each
+    /// instruction with a budget of zero and syncs after it.
+    fn sync_always(&self) -> bool {
+        false
     }
 
     /// The registers [`Frontend::fp`] expressions read or write (the FP
@@ -373,6 +403,9 @@ pub enum RootKind {
     /// A code address a dev run reached that analysis had not found (a
     /// hot-load hint).
     Hint,
+    /// A code address a language runtime's function table names: a Go function entry or the
+    /// address its recovery resumes at, which only the runtime's computed jump reaches.
+    Table,
 }
 
 /// A function entry the guest knows before analysis.

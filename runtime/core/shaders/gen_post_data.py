@@ -52,6 +52,8 @@ PASSES = [
     ("smaa_weights", "smaa_weights.comp", []),
     ("smaa_weights_fast", "smaa_weights.comp", ["-DSMAA_DISABLE_DIAG_DETECTION", "-DSMAA_DISABLE_CORNER_DETECTION"]),
     ("smaa_blend", "smaa_blend.comp", []),
+    ("colour_vision", "colour_vision.comp", []),
+    ("grade", "grade.comp", []),
     ("upscale", "upscale.comp", []),
     ("upscale_buffers", "upscale.comp", ["-DRL_BUFFERS"]),
     ("fsr1", "fsr1.comp", []),
@@ -62,6 +64,10 @@ PASSES = [
     ("cammotion", "cammotion.comp", []),
     ("decode", "decode.comp", []),
     ("overlay", "overlay.comp", []),
+    ("fg_field", "fg_field.comp", []),
+    ("fg_splat", "fg_splat.comp", []),
+    ("fg_resolve", "fg_resolve.comp", []),
+    ("fg_flow", "fg_flow.comp", []),
 ]
 
 

@@ -11,14 +11,39 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-/// Open `path` for writing, creating or truncating it. Callers pass a path
-/// no other name shares. The one function that opts out of the clippy funnel.
+/// Open `path` for writing, creating it when missing, and emptying it when
+/// `truncate`. Callers pass a path no other name shares, or a lock file.
+/// The one function that opts out of the clippy funnel.
 #[expect(
     clippy::disallowed_methods,
     reason = "the funnel clippy.toml points every other writer at"
 )]
+fn open_for_write(path: &Path, truncate: bool) -> io::Result<File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(truncate)
+        .open(path)
+}
+
+/// Open `path` for writing, creating or truncating it.
 fn create(path: &Path) -> io::Result<File> {
-    File::create(path)
+    open_for_write(path, true)
+}
+
+/// Opens the lock file `path` for a `File::lock`, creating it empty when it
+/// is missing. Every process that opens it gets the same file: it is
+/// created in place, never renamed in as [`write_if_changed`] does, where
+/// two processes that both found it missing each renamed in a file of their
+/// own and each locked a different one (two builds then ran in one shared
+/// runtime directory at once, and one's ninja removed the other's response
+/// file).
+///
+/// # Errors
+///
+/// Any error creating or opening the file.
+pub fn lock_file(path: &Path) -> io::Result<File> {
+    open_for_write(path, false)
 }
 
 /// Write `bytes` to `path` unless the file already holds exactly them.
@@ -49,7 +74,12 @@ fn temp_beside(path: &Path) -> io::Result<PathBuf> {
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
         .to_os_string();
-    name.push(".relift-tmp");
+    // One name per process and call: two builds that write the same file at
+    // once (a shared cache entry) each rename their own temporary file in,
+    // where one shared name let one remove the other's before its rename.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    name.push(format!(".relift-tmp-{}-{n}", std::process::id()));
     Ok(path.with_file_name(name))
 }
 

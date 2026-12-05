@@ -12,6 +12,7 @@
  */
 #include "nvn_vk.h"
 
+#include <relift/fps.h>
 #include <relift/frame.h>
 #include <relift/jitter.h>
 #include <relift/scene_upscale.h>
@@ -1453,8 +1454,11 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j)
             return nvn_vk_stop(r, "the host device could not begin a command buffer");
         nvn_vk_barrier(g.cb);
         nvn_rec_drain();
-        if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui))
+        if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui)) {
+            rl_fps_render(ui.in.width, ui.in.height, rl_upscale_name(rl_upscaler_choice(u)), ui.out_rect.width,
+                          ui.out_rect.height);
             break;
+        }
     }
     nvn_vk_barrier(g.cb);
     nvn_vk_written(out);
@@ -1587,13 +1591,16 @@ static struct {
     vimg *depth;
     uint32_t tw, th;
     bool prev_ok;
-    float prev_vp[16];
+    float prev_vp[16], prev_jitter[2];
     uint32_t prev_size[2];
     bool capturing;
     uint32_t ntex, nimg;
     vimg *tex[SCENE_BINDS], *img[SCENE_BINDS];
     uint64_t replaced;
     bool said_binds;
+    /** @brief The key of the dispatch being bound, and the last pass a shape match took (for the log). */
+    const char *key;
+    char shape_key[17];
 } sc;
 
 bool nvn_scene_capturing;
@@ -1651,11 +1658,18 @@ void nvn_scene_draw(replay *r)
     sc.have = true;
 }
 
+bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
+                     uint32_t ow, uint32_t oh)
+{
+    return have && ntex == 1 && nimg == 1 && tw == sw && th == sh && ow >= tw && oh >= th && (ow > tw || oh > th);
+}
+
 bool nvn_scene_wants(const char *key)
 {
     if (!scene_asked())
         return false;
-    bool match = false;
+    /* "*": any compute dispatch whose bindings have the pass's shape (nvn_scene_replace checks it). */
+    bool match = sc.d.program[0] == '*';
     for (const char *p = sc.d.program; *p && !match;) {
         size_t n = strcspn(p, ",");
         match = n >= 8 && !strncmp(key, p, n);
@@ -1663,6 +1677,11 @@ bool nvn_scene_wants(const char *key)
     }
     if (!match)
         return false;
+    static bool said;
+    if (!said && sc.d.program[0] != '*')
+        rl_log(RL_LOG_INFO, "nvn", "the game's upscale pass %s is dispatched", key);
+    said = said || sc.d.program[0] != '*';
+    sc.key = key;
     sc.ntex = sc.nimg = 0;
     nvn_scene_capturing = true;
     return true;
@@ -1707,12 +1726,44 @@ int nvn_scene_replace(replay *r, bool *done)
     *done = false;
     nvn_scene_capturing = false;
     bool have = sc.have;
+    uint64_t area = sc.area;
     sc.have = false;
     sc.area = 0;
-    uint32_t choice = rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, false);
+    /* The game's own pass can always run, so auto keeps it (as for a game's DLSS call the device can run). */
+    uint32_t choice = rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, true);
     if (choice == RL_UPSCALE_GAME) {
         rl_jitter_withdraw();
         return RL_OK;
+    }
+    if (sc.d.program[0] == '*' && !nvn_scene_shape(have, sc.tw, sc.th, sc.ntex, sc.nimg,
+                                                   sc.ntex ? sc.tex[0]->d.width : 0, sc.ntex ? sc.tex[0]->d.height : 0,
+                                                   sc.nimg ? sc.img[0]->d.width : 0, sc.nimg ? sc.img[0]->d.height : 0)) {
+        /* A near miss (one texture into one larger image) is logged once per program, for the mod's author. */
+        static char missed[8][17];
+        static uint32_t nmissed;
+        if (sc.ntex == 1 && sc.nimg == 1 && sc.key && nmissed < 8 &&
+            (sc.img[0]->d.width > sc.tex[0]->d.width || sc.img[0]->d.height > sc.tex[0]->d.height)) {
+            bool seen = false;
+            for (uint32_t i = 0; i < nmissed && !seen; i++)
+                seen = !strncmp(missed[i], sc.key, 16);
+            if (!seen) {
+                snprintf(missed[nmissed++], 17, "%.16s", sc.key);
+                rl_log(RL_LOG_INFO, "nvn",
+                       "compute %.16s samples %ux%u into %ux%u but is not the scene's upscale: scene camera %s, "
+                       "target %ux%u",
+                       sc.key, sc.tex[0]->d.width, sc.tex[0]->d.height, sc.img[0]->d.width, sc.img[0]->d.height,
+                       have ? "seen" : "not seen", sc.tw, sc.th);
+            }
+        }
+        /* Not the pass: the frame's scene camera stays for the pass still to come. */
+        sc.have = have;
+        sc.area = area;
+        return RL_OK;
+    }
+    if (sc.d.program[0] == '*' && sc.key && strncmp(sc.shape_key, sc.key, 16)) {
+        snprintf(sc.shape_key, sizeof sc.shape_key, "%.16s", sc.key);
+        rl_log(RL_LOG_INFO, "nvn", "the game's upscale pass by its shape is %s: %ux%u into %ux%u", sc.shape_key,
+               sc.tex[0]->d.width, sc.tex[0]->d.height, sc.img[0]->d.width, sc.img[0]->d.height);
     }
     if (sc.d.color_texture >= sc.ntex || sc.d.out_image >= sc.nimg) {
         if (!sc.said_binds)
@@ -1745,6 +1796,26 @@ int nvn_scene_replace(replay *r, bool *done)
         j.ui.jitter[1] = sc.ndc[1] * 0.5f * (float)sc.th;
         j.ui.camera_motion = true;
         bool same = sc.prev_ok && sc.prev_size[0] == sc.tw && sc.prev_size[1] == sc.th;
+        rl_jitter want;
+        if (sc.replaced % 600 < 4 && rl_jitter_now(&want)) {
+            float moved[2] = { 0.0f, 0.0f };
+            uint32_t c = 0;
+            for (uint32_t k = 1; k < 4; k++)
+                c = fabsf(cur[12 + k]) > fabsf(cur[12 + c]) ? k : c;
+            if (same && cur[12 + c] != 0.0f) {
+                moved[0] = (cur[c] - sc.prev_vp[c]) / cur[12 + c] * 0.5f * (float)sc.tw;
+                moved[1] = (cur[4 + c] - sc.prev_vp[4 + c]) / cur[12 + c] * 0.5f * (float)sc.th;
+                moved[1] = sc.d.clip_y_up ? -moved[1] : moved[1];
+            }
+            rl_log(RL_LOG_INFO, "nvn",
+                   "scene jitter read back (%+.3f, %+.3f) px, sequence asks (%+.3f, %+.3f) px of %u phases; since the "
+                   "frame before the jitter moved (%+.3f, %+.3f) px and the unjittered camera (%+.3f, %+.3f) px",
+                   (double)j.ui.jitter[0], (double)j.ui.jitter[1], (double)want.pixels[0], (double)want.pixels[1],
+                   want.phases, (double)(j.ui.jitter[0] - sc.prev_jitter[0]),
+                   (double)(j.ui.jitter[1] - sc.prev_jitter[1]), (double)moved[0], (double)moved[1]);
+        }
+        sc.prev_jitter[0] = j.ui.jitter[0];
+        sc.prev_jitter[1] = j.ui.jitter[1];
         if (!same || !rl_upscale_reprojection(cur, sc.prev_vp, j.ui.reproject))
             j.ui.reset = true;
         memcpy(sc.prev_vp, cur, sizeof cur);

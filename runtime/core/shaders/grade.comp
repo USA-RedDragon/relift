@@ -1,0 +1,48 @@
+#version 450
+/**
+ * @file grade.comp
+ * @brief The picture grade (relift/grade.h): reads color_in, writes color_out. The numbers are the 20 floats of
+ * pc.g (rl_grade_pack): exposure, levels (2), contrast, lift (3), saturation, gamma (3), vibrance, gain (3), film,
+ * sharpness.
+ */
+#include "post.glsl"
+
+layout(std430, set = 0, binding = 1) buffer ColorInOut { uint color_inout[]; };
+
+const vec3 W709 = vec3(0.2126, 0.7152, 0.0722);
+
+float g_at(int i) { return pc.g[i / 4][i % 4]; }
+vec3 g_vec3(int i) { return vec3(g_at(i), g_at(i + 1), g_at(i + 2)); }
+
+void main()
+{
+    ivec2 px;
+    if (!this_pixel(px))
+        return;
+    int idx = px.y * pc.size.x + px.x;
+    vec4 c = unpackUnorm4x8(color_in[idx]);
+    vec3 rgb = c.rgb;
+    float exposure = g_at(0), contrast = g_at(3), saturation = g_at(7), vibrance = g_at(11), film = g_at(15),
+          sharpness = g_at(16);
+    vec2 levels = vec2(g_at(1), g_at(2));
+    if (sharpness > 0.0) {
+        vec3 average = tex_fetch(TEX_COLOR, px + ivec2(1, 0)).rgb + tex_fetch(TEX_COLOR, px - ivec2(1, 0)).rgb +
+                       tex_fetch(TEX_COLOR, px + ivec2(0, 1)).rgb + tex_fetch(TEX_COLOR, px - ivec2(0, 1)).rgb;
+        rgb += clamp(dot(rgb - 0.25 * average, W709) * sharpness, -0.045, 0.045);
+    }
+    rgb = clamp(rgb, 0.0, 1.0);
+    rgb = rgb * exposure / (1.0 + (exposure - 1.0) * rgb);
+    rgb = clamp((255.0 * rgb - levels.x) / (levels.y - levels.x), 0.0, 1.0);
+    rgb = clamp((rgb + 0.5 * (g_vec3(4) - 1.0) * (1.0 - rgb)) * g_vec3(12), 0.0, 1.0);
+    rgb = pow(rgb, 1.0 / g_vec3(8));
+    float luma = dot(rgb, W709);
+    float centered = luma - 0.5;
+    float contrast_luma = 0.5 + centered / (0.5 + abs(centered));
+    rgb += (contrast_luma - luma) * contrast;
+    float film_luma = luma * luma * (3.0 - 2.0 * luma);
+    rgb += (film_luma - luma) * film;
+    luma = dot(rgb, W709);
+    float spread = max(rgb.r, max(rgb.g, rgb.b)) - min(rgb.r, min(rgb.g, rgb.b));
+    vec3 graded = clamp(mix(vec3(luma), rgb, saturation * (1.0 + vibrance * (1.0 - clamp(spread, 0.0, 1.0)))), 0.0, 1.0);
+    color_inout[idx] = packUnorm4x8(vec4(graded, c.a));
+}

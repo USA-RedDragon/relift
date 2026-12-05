@@ -9,6 +9,7 @@
 #include "hid_priv.h"
 
 #include <relift/pad.h>
+#include <relift/pad_audio.h>
 #include <relift/touchpad.h>
 
 #include <math.h>
@@ -1012,6 +1013,8 @@ void hid_core_set_vibration(uint32_t slot, uint32_t position, const float v[4])
     pthread_mutex_lock(&g_m);
     memcpy(g.vibration[slot][position], v, sizeof g.vibration[0][0]);
     pthread_mutex_unlock(&g_m);
+    rl_haptic h = { v[0], v[1], v[2], v[3] };
+    rl_pad_haptics(slot, position, &h);
 }
 
 void hid_core_get_vibration(uint32_t slot, uint32_t position, float v[4])

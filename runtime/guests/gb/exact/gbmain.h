@@ -20,7 +20,11 @@ typedef struct rl_gb_unit {
     uint32_t bank;
 } rl_gb_unit;
 
-/** @brief A run of nop instructions [start, end) in a unit's bank, or at RAM addresses, run as one loop (rl_gbx_add_sled). */
+/**
+ * @brief A run of nop instructions [start, end) in a unit's bank, or at RAM
+ * addresses, run as one loop (rl_gbx_add_sled); with the bank RL_GB_RT_RANGE,
+ * a RAM range whose code a release build runs on the interpreter.
+ */
 typedef struct rl_gb_sled {
     uint32_t bank;
     uint16_t start;
@@ -98,9 +102,10 @@ typedef struct rl_gb_program {
  * code are added to FILE at exit, for the next build), --check (lockstep
  * against the library's own CPU, stopping at the first difference), and the
  * runtime's --relift-set and --relift-settings. Built with
- * RL_GB_LIFTED_ONLY (a release build) there is no interpreter: the first
- * instruction with no lifted code writes the stop report and ends the run
- * (exit 70), and --check is refused.
+ * RL_GB_LIFTED_ONLY (a release build) the interpreter runs only code
+ * written at run time, at RAM addresses; the first other instruction with
+ * no lifted code writes the stop report and ends the run (exit 70), and
+ * --check is refused.
  */
 RL_RUNTIME_API int rl_gb_main(const rl_gb_program *p, int argc, char **argv);
 

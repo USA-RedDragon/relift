@@ -5,7 +5,9 @@
 //! - STATE: guest register access, through the template's `St`.
 //! - CTRL: the PC and branches.
 //! - ENV: checks that are no-ops in every configuration (EL0, AArch64, FP
-//!   and SIMD enabled, no SPE, BRBE or GCS).
+//!   and SIMD enabled, no SPE, BRBE or GCS). The branch type bookkeeping of
+//!   FEAT_BTI (`SetBTypeCompatible`, `SetBTypeNext`) is cut too: the check
+//!   at a branch target is made at the indirect branch by `St::bti_check`.
 //! - FEAT: `IsFeatureImplemented`: true for the Armv8.0-A base, a lift-time
 //!   test of the CPU's `Features` (`St::has`) for the extensions in
 //!   `LIFT_TIME_FEATURES`, false for every other feature.
@@ -104,6 +106,9 @@ const LIFT_TIME_FEATURES: &[&str] = &[
     "FEAT_PAuth",
     "FEAT_PAuth2",
     "FEAT_PACQARMA5",
+    "FEAT_FPAC",
+    "FEAT_FPACCOMBINE",
+    "FEAT_BTI",
 ];
 
 /// How a template sees a feature: `Some(true)` for a base feature,
@@ -342,8 +347,11 @@ pub const CUT: &[&str] = &[
     "AArch64_ExclusiveMonitorsPass",
     "AlignmentFault",
     "AArch64_Abort",
+    "AArch64_PACFailException",
     "ClearExclusiveLocal",
     "AArch64_ClearExclusiveLocal",
+    "SetBTypeCompatible",
+    "SetBTypeNext",
     "ConstrainUnpredictable",
     "DecodeBitMasks",
     "FPAdd",
@@ -1199,6 +1207,13 @@ impl Arm64Cut for Gen<'_, Arm64> {
                 self.effect(format!("align::fault(b, {d});"));
                 V::Unit
             }
+            "AArch64_PACFailException" => {
+                let Some(d) = self.guard.d.clone() else {
+                    return fail("unconditional pointer authentication fault");
+                };
+                self.effect(format!("align::pac_fault(b, {d});"));
+                V::Unit
+            }
             "AArch64_ExclusiveMonitorsPass" => {
                 let p = format!("xp{}", self.fresh());
                 self.cpu.excl_pass = Some(p.as_str().into());
@@ -1307,6 +1322,7 @@ impl Arm64Cut for Gen<'_, Arm64> {
                 self.effect("b.fence(Order::SeqCst);".into());
                 V::Unit
             }
+            "SetBTypeCompatible" | "SetBTypeNext" => V::Unit,
             "ClearExclusiveLocal" | "AArch64_ClearExclusiveLocal" => {
                 self.effect("b.clear_exclusive();".into());
                 V::Unit

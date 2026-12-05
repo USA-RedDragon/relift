@@ -21,6 +21,11 @@ for mem in "" 1; do
     KAT_DEV=llvmpipe KAT_HOST=lavapipe KAT_XFB_MEMORY="$mem" \
     python3 -I gpus/sm86/kat/xfb/kat.py "$CI_WORK/xfb-kat" --replay gpus/sm86/tests/kat/xfb.txt
 done
+# Geometry programs run as compute shaders (a host without geometry shaders): every output topology against the
+# translated geometry shader on the same device, word for word.
+PATH="$spirv_val:$PATH" VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" CARGO_TARGET_DIR="$target" \
+  KAT_DEV=llvmpipe KAT_HOST=lavapipe KAT_REF_DEV=llvmpipe KAT_VK_INCLUDE="$KAT_VK_INCLUDE" \
+  python3 -I gpus/sm86/kat/gscomp/kat.py "$CI_WORK/gscomp-kat" --replay gpus/sm86/tests/kat/gscomp.txt
 # The probed denormal corrections, translated and run on the same lavapipe: every one must give the
 # flushing results SM86 gives.
 PATH="$spirv_val:$PATH" VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" CARGO_TARGET_DIR="$target" \

@@ -18,11 +18,21 @@ use crate::model::Model;
 use crate::ops::{BOp, Cmp, IOp};
 use crate::value::{K, Kind, V, mask};
 
+thread_local! {
+    static TRACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes every failure name the functions it happened in, innermost first
+/// (for a generator's diagnostics; templates are the same either way).
+pub fn set_trace(on: bool) {
+    TRACE.with(|t| t.set(on));
+}
+
 /// Why a run stopped.
 #[derive(Clone, Debug)]
 pub enum E {
     /// These instruction bits must be concrete.
-    Split(u32),
+    Split(u64),
     /// The semantics use something the generator does not handle.
     Fail(String),
     /// An unconditional exception; the payload is the `LiftError` variant.
@@ -53,7 +63,7 @@ pub struct Guard {
     /// The path never runs.
     pub dead: bool,
     /// A static condition, as a Rust `bool` expression.
-    pub s: Option<(Rc<str>, u32)>,
+    pub s: Option<(Rc<str>, u64)>,
     /// A dynamic condition, as a one-bit IR value.
     pub d: Option<Rc<str>>,
 }
@@ -84,6 +94,24 @@ pub trait Cpu: Default + Sized {
     /// Runs the cut function `name`, or gives `None` when it is not cut.
     fn cut(g: &mut Gen<'_, Self>, name: &str, a: &[V], hint: Option<u32>) -> R<Option<V>>;
 
+    /// Runs the cut function `name` once a call is resolved: after overload
+    /// resolution, with the implicit arguments filled in; `None` when it is
+    /// not cut.
+    fn cut_resolved(
+        _g: &mut Gen<'_, Self>,
+        _name: &str,
+        _a: &[V],
+        _hint: Option<u32>,
+    ) -> R<Option<V>> {
+        Ok(None)
+    }
+
+    /// Handles `throw` of a value the generic rule does not know, such as a
+    /// CPU's own exception union; `None` for the generic rule.
+    fn throw(_g: &mut Gen<'_, Self>, _v: &V) -> Option<R<()>> {
+        None
+    }
+
     /// The initial value of a register or top-level `let`, before the
     /// generic rules; `None` to use them.
     fn init_reg(_g: &mut Gen<'_, Self>, _name: &str) -> Option<R<V>> {
@@ -98,6 +126,12 @@ pub trait Cpu: Default + Sized {
     /// A stub of `stubs.sail` whose empty body is right for this guest.
     fn stub_ok(_name: &str) -> bool {
         false
+    }
+
+    /// Reads `base[index]` itself (a vector register at an index known
+    /// only at lift time); `None` for the generic rule.
+    fn read_index(_g: &mut Gen<'_, Self>, _base: &Expr, _index: &Expr) -> Option<R<V>> {
+        None
     }
 
     /// Handles an assignment to `base[index]` itself; `None` for the
@@ -146,6 +180,12 @@ pub trait Cpu: Default + Sized {
     fn decode_args(word: V) -> Vec<V> {
         vec![word]
     }
+
+    /// The value of `undefined` (of `width` bits when known); `None` for
+    /// the generic rule, a lift-time placeholder the IR reads as zero.
+    fn undefined(_g: &mut Gen<'_, Self>, _width: Option<u32>) -> Option<R<V>> {
+        None
+    }
 }
 
 /// The evaluator for one encoding and one assignment of its split bits.
@@ -163,20 +203,27 @@ pub struct Gen<'m, C: Cpu> {
     depth: usize,
     steps: usize,
     /// Instruction bits known while generating.
-    pub known: u32,
+    pub known: u64,
     /// Their values.
-    pub value: u32,
+    pub value: u64,
     /// The cut functions this run used.
     pub used_cut: BTreeSet<&'static str>,
     /// The per-CPU run state.
     pub cpu: C,
     /// The name the `match` being evaluated refines in its literal arms.
     refine: Option<String>,
+    /// The functions being evaluated, outermost first, each with the
+    /// sequence number of its invocation in this run.
+    pub calls: Vec<(Rc<str>, u64)>,
+    invocations: u64,
+    /// The name an assignment of a bare `undefined` writes, while its
+    /// right-hand side is evaluated.
+    pub undef_target: Option<String>,
 }
 
 impl<'m, C: Cpu> Gen<'m, C> {
     /// An evaluator with `known` bits of the word fixed to `value`.
-    pub fn new(m: &'m Model, known: u32, value: u32) -> Gen<'m, C> {
+    pub fn new(m: &'m Model, known: u64, value: u64) -> Gen<'m, C> {
         Gen {
             m,
             out: Vec::new(),
@@ -193,6 +240,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
             used_cut: BTreeSet::new(),
             cpu: C::default(),
             refine: None,
+            calls: Vec::new(),
+            invocations: 0,
+            undef_target: None,
         }
     }
 
@@ -219,7 +269,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
 
     /// The word's bits `lo .. lo + w`: concrete where known, else static.
     pub fn word_bits(&mut self, lo: u32, w: u32) -> V {
-        let m = (mask(w) as u32) << lo;
+        let m = (mask(w) as u64) << lo;
         if self.known & m == m {
             return V::Bits(w, u128::from((self.value & m) >> lo));
         }
@@ -500,6 +550,18 @@ impl<'m, C: Cpu> Gen<'m, C> {
         fail(format!("unconfigured register {name}"))
     }
 
+    /// Sets the value a later read of register `name` gives in this run,
+    /// emitting nothing.
+    pub fn set_reg(&mut self, name: &str, v: V) {
+        self.regs.insert(name.to_string(), v);
+    }
+
+    /// Forgets the value of register `name`, so the next read takes its
+    /// initial value again (from [`Cpu::init_reg`]).
+    pub fn forget_reg(&mut self, name: &str) {
+        self.regs.remove(name);
+    }
+
     fn eval_text(&mut self, t: &str) -> R<V> {
         let e = crate::parse::parse_expr(t).map_err(err)?;
         self.eval(&e, None)
@@ -635,7 +697,10 @@ impl<'m, C: Cpu> Gen<'m, C> {
         match e {
             Expr::Lit(l) => Ok(lit(l)),
             Expr::Id(n) => self.lookup(n),
-            Expr::Undefined => Ok(V::Undef(hint)),
+            Expr::Undefined => match C::undefined(self, hint) {
+                Some(r) => r,
+                None => Ok(V::Undef(hint)),
+            },
             Expr::Typed(x, t) => {
                 let w = self.type_width(t);
                 self.eval(x, w.or(hint))
@@ -782,6 +847,10 @@ impl<'m, C: Cpu> Gen<'m, C> {
             }
             Expr::Throw(x) => {
                 let v = self.eval(x, None)?;
+                if let Some(r) = C::throw(self, &v) {
+                    r?;
+                    return Ok(V::Undef(None));
+                }
                 let kind = match &v {
                     V::Union(c, _) => match c.as_ref() {
                         "Error_Undefined" | "Error_ReservedEncoding" => "Undefined",
@@ -875,6 +944,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 self.field(&base, f)
             }
             Expr::Index(base, i) => {
+                if let Some(r) = C::read_index(self, base, i) {
+                    return r;
+                }
                 let bv = self.eval(base, None)?;
                 if let V::Bf(ty, bits) = &bv
                     && let Expr::Id(f) = i.as_ref()
@@ -891,6 +963,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
                         V::Int(k) if (0..xs.len() as i128).contains(&k) => {
                             Ok(xs[k as usize].clone())
                         }
+                        V::S(_, _, d) if d != 0 => Err(E::Split(d)),
                         _ => fail("vector index"),
                     };
                 }
@@ -922,9 +995,36 @@ impl<'m, C: Cpu> Gen<'m, C> {
             Expr::Binop(op, a, b) => self.binop(op, a, b, hint),
             Expr::Call(f, args) => {
                 let hints = self.arg_hints(f, args.len());
-                let mut vs = Vec::new();
+                let tvs = self.arg_tyvars(f, args.len());
+                let mut vs: Vec<V> = Vec::new();
                 for (i, a) in args.iter().enumerate() {
-                    vs.push(self.eval(a, hints.get(i).copied().flatten())?);
+                    let mut h = hints.get(i).copied().flatten();
+                    // A `bits('n)` parameter takes its width from an
+                    // earlier argument of the same `'n`, as Sail infers it.
+                    // `Some(x)` where an `option(bits(N))` is expected.
+                    if h.is_none() && args.len() == 1 && f == "Some" {
+                        h = hint;
+                    }
+                    if h.is_none()
+                        && let Some(Some(t)) = tvs.get(i)
+                    {
+                        h = (0..i)
+                            .find(|&k| tvs.get(k) == Some(&Some(t.clone())))
+                            .and_then(|k| match &vs[k] {
+                                V::Int(w) => u32::try_from(*w).ok(),
+                                v => v.width(),
+                            });
+                        // Or from a later argument whose width is known
+                        // without evaluating it: a local or a register.
+                        if h.is_none() {
+                            let later: Vec<usize> = (i + 1..args.len())
+                                .filter(|&k| tvs.get(k) == Some(&Some(t.clone())))
+                                .filter(|&k| matches!(args[k], Expr::Id(_)))
+                                .collect();
+                            h = later.into_iter().find_map(|k| self.lexp_hint(&args[k]));
+                        }
+                    }
+                    vs.push(self.eval(a, h)?);
                 }
                 self.call(f, vs, hint)
             }
@@ -964,6 +1064,34 @@ impl<'m, C: Cpu> Gen<'m, C> {
         out
     }
 
+    /// The type variable of each `bits('n)` parameter of a call of `f` with
+    /// `n` arguments (implicit parameters skipped).
+    fn arg_tyvars(&self, f: &str, n: usize) -> Vec<Option<String>> {
+        let Some(sig) = self.m.sig(f) else {
+            return Vec::new();
+        };
+        let Some((ptys, _)) = &sig.fun else {
+            return Vec::new();
+        };
+        ptys.iter()
+            .filter(|t| ptys.len() <= n || !is_implicit(t))
+            .map(|t| match t {
+                Typ::App(nm, a)
+                    if matches!(
+                        nm.as_str(),
+                        "bits" | "bitvector" | "implicit" | "int" | "atom"
+                    ) =>
+                {
+                    match a.first() {
+                        Some(TypArg::Expr(Expr::Id(v))) if v.starts_with('\'') => Some(v.clone()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The return width of `f`, when its signature gives a concrete one.
     fn ret_hint(&mut self, f: &str) -> Option<u32> {
         let sig = self.m.sig(f)?;
@@ -971,7 +1099,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
         match r {
             Typ::App(nm, a)
                 if (nm == "bits" || nm == "bitvector")
-                    && matches!(a.first(), Some(TypArg::Expr(Expr::Lit(_)))) =>
+                    && matches!(a.first(), Some(TypArg::Expr(Expr::Lit(_) | Expr::Id(_)))) =>
             {
                 let r = r.clone();
                 self.type_width(&r)
@@ -1074,7 +1202,13 @@ impl<'m, C: Cpu> Gen<'m, C> {
             }
             Stmt::Assign(lhs, e) => {
                 let hint = self.lexp_hint(lhs);
-                let v = self.eval(e, hint)?;
+                self.undef_target = match (lhs, e) {
+                    (Expr::Id(n), Expr::Undefined) => Some(n.clone()),
+                    _ => None,
+                };
+                let v = self.eval(e, hint);
+                self.undef_target = None;
+                let v = v?;
                 self.assign(lhs, v)?;
                 Ok(V::Unit)
             }
@@ -1129,6 +1263,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
                     None
                 }
             }
+            Typ::Id(n) if n == "bit" => Some(1),
             Typ::Id(n) => {
                 let txt = self.m.types.get(n)?;
                 txt.strip_prefix("bits(")
@@ -1156,10 +1291,20 @@ impl<'m, C: Cpu> Gen<'m, C> {
             && let Some((ty, _)) = self.m.registers.get(n)
         {
             let ty = ty.clone();
-            if let Ok(t) = crate::parse::parse_typ(&ty)
-                && let Some(w) = self.type_width(&t)
-            {
-                return Some(w);
+            if let Ok(t) = crate::parse::parse_typ(&ty) {
+                if let Some(w) = self.type_width(&t) {
+                    return Some(w);
+                }
+                if let Typ::App(o, a) = &t
+                    && o == "option"
+                {
+                    let inner = match a.first() {
+                        Some(TypArg::Typ(t)) => t.clone(),
+                        Some(TypArg::Expr(Expr::Id(n))) => Typ::Id(n.clone()),
+                        _ => return None,
+                    };
+                    return self.type_width(&inner);
+                }
             }
             if let Some((w, _)) = self.m.bitfields.get(ty.trim()) {
                 return Some(*w);
@@ -1179,6 +1324,12 @@ impl<'m, C: Cpu> Gen<'m, C> {
             && let Some((hi, lo)) = fs.get(f)
         {
             return Some(hi - lo + 1);
+        }
+        if let Expr::Slice(_, hi, lo) = l
+            && let (Expr::Lit(Lit::Int(hi)), Expr::Lit(Lit::Int(lo))) = (hi.as_ref(), lo.as_ref())
+            && hi >= lo
+        {
+            return u32::try_from(hi - lo + 1).ok();
         }
         None
     }
@@ -1303,6 +1454,24 @@ impl<'m, C: Cpu> Gen<'m, C> {
                     let mut xs = xs.to_vec();
                     xs[k as usize] = v;
                     return self.assign(b, V::tuple(xs));
+                }
+                if !iv.is_concrete()
+                    && iv.deps() == 0
+                    && let Some(bw) = base.width()
+                    && bw <= 128
+                {
+                    // A bit at a run-time index: clear it and OR the new
+                    // bit in, shifted there.
+                    let one = V::Bits(bw, 1);
+                    let at = self.shift(&one, &iv, "shl")?;
+                    let keep = self.bits_not(&at)?;
+                    let base = self.defd(&base);
+                    let cleared = self.bits_op(BOp::And, &base, &keep)?;
+                    let bit = self.bitify(&v)?;
+                    let bit = self.extend(&bit, bw, false)?;
+                    let bit = self.shift(&bit, &iv, "shl")?;
+                    let nb = self.bits_op(BOp::Or, &cleared, &bit)?;
+                    return self.assign(b, nb);
                 }
                 let i = self.cint(&iv)? as u32;
                 let nb = self.set_slice(&base, i, i, &v)?;
@@ -1559,7 +1728,22 @@ impl<'m, C: Cpu> Gen<'m, C> {
     fn binop(&mut self, op: &str, a: &Expr, b: &Expr, hint: Option<u32>) -> R<V> {
         match op {
             "&" | "|" => {
-                let x = self.eval(a, hint)?;
+                let save = self.out.len();
+                let x = match self.eval(a, hint) {
+                    // `zero_extend(x) | 0x1`: the left operand's width is
+                    // the right one's.
+                    Err(E::Fail(_))
+                        if hint.is_none()
+                            && matches!(a, Expr::Call(f, _) if f == "zero_extend" || f == "sign_extend") =>
+                    {
+                        self.out.truncate(save);
+                        let y = self.eval(b, None)?;
+                        let x = self.eval(a, y.width())?;
+                        let o = if op == "&" { BOp::And } else { BOp::Or };
+                        return self.bits_op(o, &x, &y);
+                    }
+                    r => r?,
+                };
                 if x.kind() == Kind::Bits && x.width() != Some(1) || matches!(x, V::Bits(..)) {
                     let y = self.eval(b, x.width())?;
                     if y.kind() == Kind::Bits || x.width() != Some(1) {
@@ -1714,6 +1898,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 }
             }
         }
+        if let Some(r) = C::cut_resolved(self, name, &args, hint)? {
+            return Ok(r);
+        }
         if let Some(r) = self.builtin(name, &args, hint)? {
             return Ok(r);
         }
@@ -1756,8 +1943,11 @@ impl<'m, C: Cpu> Gen<'m, C> {
         }
         if args.len() != ptys.len() {
             if args.len() + nimpl == ptys.len() && nimpl == 1 {
-                let h = hint?;
                 let i = ptys.iter().position(is_implicit)?;
+                let h = match hint {
+                    Some(h) => h,
+                    None => implicit_from_args(ptys, i, &args)?,
+                };
                 args.insert(i, V::Int(i128::from(h)));
             } else {
                 return None;
@@ -1873,7 +2063,16 @@ impl<'m, C: Cpu> Gen<'m, C> {
         let saved_s = std::mem::replace(&mut self.scopes, vec![Vec::new()]);
         let g0 = self.guard.clone();
         self.frames.push(Vec::new());
+        self.invocations += 1;
+        self.calls.push((name.into(), self.invocations));
         let r = self.invoke_body(name, &clauses, &args);
+        self.calls.pop();
+        let r = match r {
+            Err(E::Fail(m)) if TRACE.with(std::cell::Cell::get) => {
+                Err(E::Fail(format!("{m} <- {name}")))
+            }
+            r => r,
+        };
         self.frames.pop();
         self.guard = g0;
         self.locals = saved_l;
@@ -1895,6 +2094,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
                         "bits" | "bitvector" => {
                             let w = a.width().unwrap_or(0);
                             self.locals.insert(v.clone(), V::Int(i128::from(w)));
+                        }
+                        "implicit" if !a.is_concrete() && a.deps() != 0 => {
+                            return Err(E::Split(a.deps()));
                         }
                         "int" | "atom" | "implicit" | "bool" => {
                             self.locals.insert(v.clone(), a.clone());
@@ -1957,7 +2159,7 @@ impl<C: Cpu> Gen<'_, C> {
         let word = V::S(
             K::Bits(word_bits),
             "w".into(),
-            !self.known & mask(word_bits) as u32,
+            !self.known & mask(word_bits) as u64,
         );
         let mut args = C::decode_args(word);
         let argv = match args.len() {
@@ -2034,4 +2236,26 @@ impl<C: Cpu> Gen<'_, C> {
     pub fn iop(&mut self, op: IOp, a: &V, b: &V) -> R<V> {
         self.int_op(op, a, b)
     }
+}
+
+/// The width an implicit parameter (position `i` of `ptys`) takes from
+/// another argument of type `bits` of the same type variable, as Sail
+/// infers it; `args` leave out the implicit one.
+fn implicit_from_args(ptys: &[Typ], i: usize, args: &[V]) -> Option<u32> {
+    let tv = |t: &Typ| match t {
+        Typ::App(_, a) => match a.first() {
+            Some(TypArg::Expr(Expr::Id(v))) => Some(v.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let want = tv(&ptys[i])?;
+    ptys.iter()
+        .enumerate()
+        .filter(|(k, _)| *k != i)
+        .zip(args)
+        .find_map(|((_, t), a)| match t {
+            Typ::App(n, _) if n == "bits" && tv(t).as_ref() == Some(&want) => a.width(),
+            _ => None,
+        })
 }

@@ -42,6 +42,9 @@ pub(crate) struct Layers {
     pub(crate) lifted_inc: &'static [&'static str],
     pub(crate) rt_inc: &'static [&'static str],
     pub(crate) lifted_opt: &'static str,
+    /// The optimization of lifted code in a release build, when it is not
+    /// [`crate::build::RELEASE_LIFTED_OPT`].
+    pub(crate) release_lifted_opt: Option<&'static str>,
     pub(crate) cache: &'static str,
     /// Whether the layers include the A64 header, which needs 16-byte
     /// compare-and-swap on an x86-64 host.
@@ -73,6 +76,10 @@ pub(crate) struct Layers {
     pub(crate) libraries: Option<Libraries>,
     /// Compiles the guest adds to the runtime object.
     pub(crate) runtime_extra: Option<RuntimeExtra>,
+    /// Runtime files, as paths below the runtime root, that the layers do
+    /// not compile: another architecture's implementation of a file the
+    /// layer picks one of.
+    pub(crate) skip: &'static [&'static str],
 }
 
 /// Builds the libraries of [`Layers::libraries`]: the settings, the
@@ -114,6 +121,7 @@ impl Layers {
         lifted_inc: &[],
         rt_inc: &[],
         lifted_opt: "-O1",
+        release_lifted_opt: None,
         cache: "",
         cx16: false,
         share_lifted: false,
@@ -125,6 +133,7 @@ impl Layers {
         file_opt: guest_opt,
         libraries: None,
         runtime_extra: None,
+        skip: &[],
     };
 }
 
@@ -135,6 +144,7 @@ pub(crate) fn runtime_sources(rt: &Path, layers: &Layers) -> Result<Vec<PathBuf>
     for layer in layers.dirs {
         out.extend(c_files(&rt.join(layer))?);
     }
+    out.retain(|f| !layers.skip.iter().any(|s| f.ends_with(s)));
     out.extend(layers.files.iter().map(|f| rt.join(f)));
     Ok(out)
 }
@@ -156,9 +166,7 @@ pub(crate) fn compile_layers(
     let rt = if mirrored {
         let base = croot.join(layers.cache);
         std::fs::create_dir_all(&base)?;
-        let lock_path = base.join("lock");
-        relift_cache::write_if_changed(&lock_path, b"")?;
-        let lock = std::fs::File::open(&lock_path)?;
+        let lock = relift_cache::lock_file(&base.join("lock"))?;
         lock.lock()?;
         crate::build::mirror_runtime(&rt_real, &base.join("src"), layers.mirror)?
     } else {
@@ -193,7 +201,10 @@ pub(crate) fn compile_layers(
         .chain(pic.clone())
         .collect();
     let static_rt = (cross.is_none() && cfg!(windows)).then_some("-DRL_STATIC_RUNTIME".to_string());
-    let opt = crate::build::lifted_opt(release, layers.lifted_opt);
+    let opt = match layers.release_lifted_opt {
+        Some(o) if release => o,
+        _ => crate::build::lifted_opt(release, layers.lifted_opt),
+    };
     let lifted_flags: Vec<String> = base
         .iter()
         .map(|f| if f == "-O2" { opt.into() } else { f.clone() })
@@ -366,9 +377,7 @@ pub(crate) fn compile_layers(
     });
     if shared {
         std::fs::create_dir_all(&rt_dir)?;
-        let lock_path = rt_dir.join("lock");
-        relift_cache::write_if_changed(&lock_path, b"")?;
-        let lock = std::fs::File::open(&lock_path)?;
+        let lock = relift_cache::lock_file(&rt_dir.join("lock"))?;
         lock.lock()?;
         let rt_o = rt_dir.join("runtime.o");
         let pools = crate::build::memory_pools(&mut rt_plan_compiles, jobs);
@@ -415,6 +424,7 @@ pub(crate) fn compile_layers(
             entries.push(shared_lifted(&cc, flags, &store, dir, files, jobs)?);
         }
         n += build_shared(&entries, (ninja.as_deref(), jobs), (ui, row))?;
+        prune_store(&store, STORE_KEEP);
         for e in &entries {
             if time(&e.output) > time(&exe) && exe.exists() {
                 std::fs::remove_file(&exe)?;
@@ -526,9 +536,7 @@ fn shared_lifted(
         .collect();
     let entry = store.join(key);
     std::fs::create_dir_all(&entry)?;
-    let lock_path = entry.join("lock");
-    relift_cache::write_if_changed(&lock_path, b"")?;
-    let lock = std::fs::File::open(&lock_path)?;
+    let lock = relift_cache::lock_file(&entry.join("lock"))?;
     lock.lock()?;
     std::fs::create_dir_all(entry.join("src"))?;
     relift_cache::write_if_changed(&entry.join("src").join(relift_emit::PRELUDE_NAME), &prelude)?;
@@ -544,6 +552,7 @@ fn shared_lifted(
             stage: 0,
         });
     }
+    relift_cache::write_if_changed(&entry.join(USED_FILE), now_secs().to_string().as_bytes())?;
     let output = entry.join("module.o");
     let pools = crate::build::memory_pools(&mut compiles, jobs);
     Ok(SharedEntry {
@@ -560,6 +569,55 @@ fn shared_lifted(
         output,
         _lock: lock,
     })
+}
+
+/// The file of a store entry that holds when a build last used it, in
+/// seconds since the Unix epoch.
+const USED_FILE: &str = "used";
+
+/// How many entries of a shared lifted store [`prune_store`] keeps: the
+/// libraries of the last few programs built (each entry is one library,
+/// 50 to 300 MB of objects).
+const STORE_KEEP: usize = 48;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Removes all but the `keep` most recently used entries of the shared
+/// lifted store `store` (each key is a content hash, so a store left alone
+/// grows by every library change; one machine's held 277 entries, 43 GB).
+/// An entry another build holds is never removed: its lock is taken
+/// without waiting first, and an entry whose lock is held, this build's
+/// own included, stays. An entry with no use time (older builds) counts as
+/// the oldest. Errors are ignored: pruning never fails a build.
+fn prune_store(store: &Path, keep: usize) {
+    let Ok(dir) = std::fs::read_dir(store) else {
+        return;
+    };
+    let mut entries: Vec<(u64, PathBuf)> = dir
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .map(|p| {
+            let used = std::fs::read_to_string(p.join(USED_FILE))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            (used, p)
+        })
+        .collect();
+    entries.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    for (_, path) in entries.into_iter().skip(keep) {
+        let Ok(lock) = std::fs::File::open(path.join("lock")) else {
+            continue;
+        };
+        if lock.try_lock().is_ok() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
 }
 
 /// What one shared entry takes from the build's budget while it builds:
@@ -733,6 +791,43 @@ mod tests {
             &mut |r| done.extend(r),
         );
         (most.load(Ordering::SeqCst), done)
+    }
+
+    /// A store entry `name` with its object and lock file, last used at
+    /// `used` (no use time when `None`, as older builds left them).
+    fn entry(store: &Path, name: &str, used: Option<u64>) -> PathBuf {
+        let e = store.join(name);
+        std::fs::create_dir_all(&e).unwrap();
+        relift_cache::write_if_changed(&e.join("module.o"), b"o").unwrap();
+        relift_cache::write_if_changed(&e.join("lock"), b"").unwrap();
+        if let Some(u) = used {
+            relift_cache::write_if_changed(&e.join(USED_FILE), u.to_string().as_bytes()).unwrap();
+        }
+        e
+    }
+
+    #[test]
+    fn the_store_keeps_the_newest_entries_and_any_a_build_holds() {
+        let store =
+            std::env::temp_dir().join(format!("relift-layers-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&store);
+        let newest = entry(&store, "a", Some(500));
+        let second = entry(&store, "b", Some(400));
+        let old = entry(&store, "c", Some(100));
+        let held = entry(&store, "d", Some(50));
+        let unknown = entry(&store, "e", None);
+        let lock = std::fs::File::open(held.join("lock")).unwrap();
+        lock.lock().unwrap();
+        prune_store(&store, 2);
+        assert!(newest.exists() && second.exists(), "the two newest stay");
+        assert!(held.exists(), "an entry a build holds stays");
+        assert!(!old.exists() && !unknown.exists(), "older entries go");
+        drop(lock);
+        prune_store(&store, 2);
+        assert!(!held.exists(), "once released it goes too");
+        assert!(newest.exists() && second.exists());
+        prune_store(&store.join("missing"), 2);
+        let _ = std::fs::remove_dir_all(&store);
     }
 
     #[test]

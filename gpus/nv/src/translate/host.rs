@@ -93,6 +93,11 @@ pub struct HostProfile {
     /// without it a geometry program writes them to memory the runtime
     /// packs as the capture would.
     pub transform_feedback: bool,
+    /// `geometryShader`: geometry programs run as a pipeline stage. Without
+    /// it (MoltenVK) a capturing geometry program runs as a compute shader
+    /// over the vertex outputs a vertex pass stored to memory
+    /// (`io::xfb`, [`Options::gs_compute`](super::Options::gs_compute)).
+    pub geometry_shader: bool,
     /// `bufferDeviceAddress`.
     pub bda: bool,
     /// `shaderInt64`: 64-bit integer types in shaders. Without it guest
@@ -248,6 +253,7 @@ impl HostProfile {
             maximal_reconvergence: true,
             demote: true,
             transform_feedback: true,
+            geometry_shader: true,
             bda: true,
             int64: true,
             int64_atomics_buffer: true,
@@ -289,6 +295,7 @@ impl HostProfile {
         HostProfile {
             name: "radv".into(),
             transform_feedback: false,
+            geometry_shader: true,
             warp_graphics: Warp::Varies,
             mesh_shader: Some(MeshLimits {
                 max_task_work_group_invocations: 1024,
@@ -320,6 +327,7 @@ impl HostProfile {
         HostProfile {
             name: "amd_pro".into(),
             transform_feedback: false,
+            geometry_shader: true,
             warp_graphics: Warp::Varies,
             mesh_shader: Some(MeshLimits {
                 max_task_work_group_invocations: 1024,
@@ -352,6 +360,7 @@ impl HostProfile {
         HostProfile {
             name: "anv".into(),
             transform_feedback: false,
+            geometry_shader: true,
             warp_fragment: Warp::Varies,
             warp_graphics: Warp::Varies,
             mesh_shader: Some(MeshLimits {
@@ -387,6 +396,7 @@ impl HostProfile {
         HostProfile {
             name: "moltenvk".into(),
             transform_feedback: false,
+            geometry_shader: false,
             mirror_writes: true,
             warp_compute: Warp::Unchecked32,
             warp_fragment: Warp::Unchecked32,
@@ -464,6 +474,7 @@ impl HostProfile {
         HostProfile {
             name: "turnip".into(),
             transform_feedback: false,
+            geometry_shader: true,
             mirror_writes: true,
             warp_compute: Warp::Wide,
             warp_fragment: Warp::Wide,
@@ -505,6 +516,7 @@ impl HostProfile {
         HostProfile {
             name: "mali".into(),
             transform_feedback: false,
+            geometry_shader: true,
             mirror_writes: true,
             warp_compute: Warp::Narrow(16),
             warp_fragment: Warp::Narrow(16),
@@ -603,6 +615,7 @@ impl HostProfile {
         HostProfile {
             name: "minimal".into(),
             transform_feedback: false,
+            geometry_shader: true,
             warp_compute: Warp::Varies,
             warp_fragment: Warp::Absent,
             warp_graphics: Warp::Absent,
@@ -704,6 +717,7 @@ impl HostProfile {
             demote: caps.on("shaderDemoteToHelperInvocation")
                 && caps.get("driverID") != DRIVER_MOLTENVK,
             transform_feedback: caps.extension_on("VK_EXT_transform_feedback", "transformFeedback"),
+            geometry_shader: caps.values.get("geometryShader").is_none_or(|&v| v != 0),
             bda: caps.on("bufferDeviceAddress"),
             int64,
             int64_atomics_buffer: int64 && caps.on("shaderBufferInt64Atomics"),

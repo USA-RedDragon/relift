@@ -218,6 +218,165 @@ pub struct Options {
     /// it. For code built with [`Options::regs_in_context`], where the
     /// context is the only copy of the registers.
     pub hooks: BTreeMap<u64, Vec<Hook>>,
+    /// The alternative instructions of functions, by function entry
+    /// ([`Alternatives`]). Hooks of an alternative are keyed by its key.
+    pub alternatives: BTreeMap<u64, Alternatives>,
+}
+
+/// The first key of an alternative instruction: an instruction lifted
+/// from other bytes at a guest address that already holds one. Its key in
+/// [`Function::insts`] is [`alt_key`]; its block keeps the guest address
+/// as its `pc`.
+pub const ALT_KEY: u64 = 1 << 63;
+
+/// The bits of an instruction key that hold its guest address.
+const PC_BITS: u32 = 40;
+
+/// The key of alternative `n` (1 to 4095) of the instruction at `pc`, a
+/// guest address below `1 << 40`.
+pub fn alt_key(pc: u64, n: u64) -> u64 {
+    assert!(
+        pc >> PC_BITS == 0 && n >> 12 == 0,
+        "alternative key out of range"
+    );
+    ALT_KEY | (n << PC_BITS) | pc
+}
+
+/// The key of the copy of instruction `key` in loop version `v` (1 to
+/// 1023), which the emitter makes ([`Alternatives`]).
+pub(crate) fn ver_key(key: u64, v: u64) -> u64 {
+    debug_assert!(
+        (key & !ALT_KEY) >> 52 == 0 && (key & ALT_KEY != 0 || key >> PC_BITS == 0),
+        "loop version of an instruction past the key's guest addresses"
+    );
+    ALT_KEY | (v << 52) | key
+}
+
+/// The loop version of an instruction key, 0 for none.
+pub(crate) fn key_version(key: u64) -> u64 {
+    if key & ALT_KEY == 0 {
+        return 0;
+    }
+    (key >> 52) & 0x3ff
+}
+
+/// The instruction an instruction key copies: the key without its loop
+/// version.
+pub(crate) fn base_key(key: u64) -> u64 {
+    if key & ALT_KEY == 0 {
+        return key;
+    }
+    let k = key & !(0x3ff << 52);
+    if (k & !ALT_KEY) >> PC_BITS == 0 {
+        k & !ALT_KEY
+    } else {
+        k
+    }
+}
+
+/// The guest address an instruction key stands for. A key without
+/// [`ALT_KEY`] is the guest address itself, at any width: only the keys of
+/// alternatives and loop copies pack an address below `1 << 40`.
+pub fn key_pc(key: u64) -> u64 {
+    if key & ALT_KEY == 0 {
+        return key;
+    }
+    key & ((1 << PC_BITS) - 1)
+}
+
+/// The choice between the instructions at one guest address: a tree over
+/// switches whose leaves are instruction keys (the address itself for the
+/// instruction under it, or an [`alt_key`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Choice {
+    /// The instruction with this key.
+    Key(u64),
+    /// `on` while switch `switch` is on, else `off`.
+    If {
+        /// The switch, an index into [`Alternatives::cond`].
+        switch: usize,
+        /// The choice while it is on.
+        on: Box<Choice>,
+        /// The choice while it is off.
+        off: Box<Choice>,
+    },
+}
+
+impl Choice {
+    /// The keys of its leaves, in tree order.
+    pub fn keys(&self) -> Vec<u64> {
+        match self {
+            Choice::Key(k) => vec![*k],
+            Choice::If { on, off, .. } => {
+                let mut v = on.keys();
+                v.extend(off.keys());
+                v
+            }
+        }
+    }
+
+    /// The key chosen while the switches `on` gives are on.
+    pub fn pick(&self, on: &dyn Fn(usize) -> bool) -> u64 {
+        match self {
+            Choice::Key(k) => *k,
+            Choice::If {
+                switch,
+                on: a,
+                off: b,
+            } => {
+                if on(*switch) {
+                    a.pick(on)
+                } else {
+                    b.pick(on)
+                }
+            }
+        }
+    }
+
+    fn switches(&self, out: &mut BTreeSet<usize>) {
+        if let Choice::If { switch, on, off } = self {
+            out.insert(*switch);
+            on.switches(out);
+            off.switches(out);
+        }
+    }
+}
+
+/// The alternatives of one function: at each guest address in `at`, the
+/// instruction run is chosen by switches whose values the function reads
+/// once, where it starts ([`Alternatives::prologue`]), so one call runs
+/// one combination throughout. A function with alternatives is emitted as
+/// one C function and keeps no registers for its callers.
+///
+/// Each loop over chosen instructions (the addresses from a jump back's
+/// target to the jump) is also emitted once with every switch of the loop
+/// off and once per switch with only that one on, each copy with its
+/// choices made: the loop's first instruction goes to the copy for the
+/// switches as they are, so a loop runs no choice while at most one of its
+/// switches is on. Any other mix runs the loop with its choices.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Alternatives {
+    /// The choice at each guest address that has alternatives.
+    pub at: BTreeMap<u64, Choice>,
+    /// C statements at the start of the C function that take the switches.
+    pub prologue: String,
+    /// The C expression of each switch, valid after the prologue.
+    pub cond: Vec<String>,
+    /// Instructions not reached without an alternative (code only an
+    /// alternative leads to): a loop over one of them gets a preemption
+    /// check on every path.
+    pub extra: BTreeSet<u64>,
+}
+
+impl Alternatives {
+    /// The switches of the choices at the guest addresses in `range`.
+    pub(crate) fn switches_in(&self, range: std::ops::RangeInclusive<u64>) -> BTreeSet<usize> {
+        let mut out = BTreeSet::new();
+        for c in self.at.range(range).map(|(_, c)| c) {
+            c.switches(&mut out);
+        }
+        out
+    }
 }
 
 /// A host function run before an instruction ([`Options::hooks`]).
@@ -268,6 +427,7 @@ impl Default for Options {
             count_insns: false,
             write_marks: false,
             hooks: BTreeMap::new(),
+            alternatives: BTreeMap::new(),
         }
     }
 }
@@ -379,7 +539,15 @@ pub fn emit_with(
                     .map(|&k| {
                         let f = &fns[k];
                         let fault = opts.test_fault == Some(f.entry);
-                        (f.entry, callee::program(fe, f, targets, fault))
+                        (
+                            f.entry,
+                            callee::program(
+                                fe,
+                                f,
+                                targets,
+                                fault || opts.alternatives.contains_key(&f.entry),
+                            ),
+                        )
                     })
                     .collect()
             },
@@ -494,7 +662,15 @@ pub fn emit_reusing(
                     let mut out = Vec::with_capacity(g.len());
                     lend(g, &mut |_, f| {
                         let fault = opts.test_fault == Some(f.entry);
-                        out.push((f.entry, callee::program(fe, f, targets, fault)));
+                        out.push((
+                            f.entry,
+                            callee::program(
+                                fe,
+                                f,
+                                targets,
+                                fault || opts.alternatives.contains_key(&f.entry),
+                            ),
+                        ));
                     });
                     out
                 })

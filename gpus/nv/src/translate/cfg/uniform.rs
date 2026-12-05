@@ -16,7 +16,8 @@
 //! value is uniform again. Every other register or predicate an
 //! instruction may write (the second register of a 64-bit form whose
 //! result may be 32 bits, any operand of an instruction this module does
-//! not model) varies if its old value or the result does.
+//! not model, only the destination of a matrix operation) varies if its
+//! old value or the result does.
 
 use crate::{CBank, Inst, Operand};
 
@@ -325,6 +326,13 @@ fn texture_dests(i: &Inst) -> Option<Vec<(usize, usize)>> {
     Some(v)
 }
 
+/// Instructions this module does not model that write only their first
+/// operand: the matrix operations and the shared memory matrix moves,
+/// which only read the rest. Their destination is taken as a quad.
+fn first_only(i: &Inst) -> bool {
+    matches!(i.mnemonic, "HMMA" | "IMMA" | "LDSM" | "MOVM")
+}
+
 fn special_varies(i: &Inst) -> bool {
     matches!(i.mnemonic, "S2R" | "S2UR" | "CS2R")
         && !i
@@ -402,6 +410,10 @@ pub(super) fn step(i: &Inst, partial: bool, v: &mut Varying) {
             if let Some(t) = &tex {
                 if let Some(&(_, w)) = t.iter().find(|d| d.0 == k) {
                     slots(o, w, &mut maybe);
+                }
+            } else if !known && first_only(i) {
+                if k == 0 {
+                    slots(o, 4, &mut maybe);
                 }
             } else if !known && top_level(o) {
                 // Anything else may write any register or predicate it

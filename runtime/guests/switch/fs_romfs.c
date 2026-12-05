@@ -14,6 +14,7 @@
 #include "romfs_image.h"
 #include "services.h"
 
+#include <relift/mods.h>
 #include <relift/prompts.h>
 
 #include <dirent.h>
@@ -217,16 +218,42 @@ size_t rl_hos_fs_addon_ids(uint64_t *out, size_t cap)
     return n;
 }
 
+static void reader_register(void);
+
 void rl_fs_romfs_env(void)
 {
     const char *romfs = getenv("RELIFT_ROMFS");
     const char *dlc = getenv("RELIFT_DLC");
     rl_hos_fs_set_romfs(romfs);
+    reader_register();
     rl_hos_fs_set_addons(dlc);
     rl_hos_fs_set_programs(getenv("RELIFT_PROGRAMS"));
 }
 
 static rl_result open_error(int e) { return e == ENOENT || e == ENOTDIR ? FS_TARGET_NOT_FOUND : FS_UNEXPECTED; }
+
+static void apply_stand_ins(rl_romfs_image *img)
+{
+    for (size_t i = 0; i < rl_romfs_stand_in_count(); i++) {
+        const rl_romfs_stand_in *si = rl_romfs_stand_in_get(i);
+        if (si->mod >= 0 && !rl_mod_on((uint32_t)si->mod))
+            continue;
+        switch (rl_romfs_image_stand_in(img, si->path, si->with, si->when)) {
+        case RL_ROMFS_STAND_IN_USED:
+            rl_log(RL_LOG_WARN, "fs", "%s is damaged in this copy of the game: %s is read in its place. The dump is "
+                   "incomplete; dump the game again for the original", si->path, si->with);
+            break;
+        case RL_ROMFS_STAND_IN_NO_STAND_IN:
+        case RL_ROMFS_STAND_IN_DAMAGED:
+            rl_log(RL_LOG_WARN, "fs", "%s is damaged in this copy of the game and its stand-in %s is missing or damaged "
+                   "too: the game goes without it. The dump is incomplete; dump the game again", si->path,
+                   si->with);
+            break;
+        default:
+            break;
+        }
+    }
+}
 
 static rl_romfs_image *source_image(source *s, rl_result *rc)
 {
@@ -243,6 +270,8 @@ static rl_romfs_image *source_image(source *s, rl_result *rc)
                             : rl_romfs_image_open(s->dir);
         s->err = s->img ? 0 : errno;
         clock_gettime(CLOCK_MONOTONIC, &t1);
+        if (s->img && s == &g_main)
+            apply_stand_ins(s->img);
         if (s->img)
             rl_log(RL_LOG_INFO, "fs", "romfs %s: %u files, %llu MiB, opened in %lld ms", what,
                    rl_romfs_image_file_count(s->img), (unsigned long long)(rl_romfs_image_size(s->img) >> 20),
@@ -260,6 +289,29 @@ static rl_romfs_image *source_image(source *s, rl_result *rc)
         *rc = open_error(s->err);
     return s->img;
 }
+
+static uint8_t *reader_read(const char *path, size_t *n)
+{
+    rl_result rc = 0;
+    rl_romfs_image *img = source_image(&g_main, &rc);
+    uint64_t size = 0;
+    uint8_t *b = img ? rl_romfs_image_load(img, path, &size) : NULL;
+    if (b)
+        *n = (size_t)size;
+    return b;
+}
+
+static void reader_list(const char *dir, void (*each)(void *user, const char *path), void *user)
+{
+    rl_result rc = 0;
+    rl_romfs_image *img = source_image(&g_main, &rc);
+    if (img)
+        rl_romfs_image_list(img, dir, each, user);
+}
+
+static const rl_romfs_reader g_reader = { reader_read, reader_list };
+
+static void reader_register(void) { rl_romfs_set_reader(&g_reader); }
 
 bool rl_hos_fs_romfs_unservable(void)
 {

@@ -213,6 +213,33 @@ impl St {
         self.exit = Some((next, k));
     }
 
+    /// The branch target check of FEAT_BTI for the indirect branch `word` at the block's pc, on a CPU that has it: an
+    /// intrinsic that says whether the target is an instruction of a guarded page that does not accept the branch's
+    /// `BTYPE`, and a guard that leaves the block for [`SLOW_BTI`] when it does. `RET` sets `BTYPE` 0 and checks
+    /// nothing. Call it before [`St::finish`].
+    pub fn bti_check(&mut self, b: &mut Builder, word: u32) {
+        if !self.has(Feature::BTI) {
+            return;
+        }
+        let Some((Next::Dynamic(target), kind)) = self.exit else {
+            return;
+        };
+        let code = match kind {
+            Kind::Return => return,
+            Kind::Call => crate::lift::system::BTI_BLR,
+            Kind::Jump if matches!(word >> 5 & 31, 16 | 17) => crate::lift::system::BTI_BR_X16,
+            Kind::Jump => crate::lift::system::BTI_BR,
+        };
+        let pc = b.konst(Width::W64, u128::from(b.pc()));
+        let kind = b.konst(Width::W32, code);
+        let fault = b.intrinsic(
+            crate::lift::system::BTI_FAULT,
+            &[pc, target, kind],
+            Some(Width::W1),
+        );
+        b.guard(fault, super::SLOW_BTI);
+    }
+
     /// Emits the writes and gives the instruction's exit.
     pub fn finish(mut self, b: &mut Builder) -> Exit {
         if let Some(q) = self.qc.take() {

@@ -40,12 +40,16 @@ struct Project {
 
 impl Project {
     fn new(name: &str) -> Option<Project> {
+        Project::with(name, tiny::dump)
+    }
+
+    fn with(name: &str, dump: fn(&Path) -> std::path::PathBuf) -> Option<Project> {
         if relift_build::find_tool("clang").is_none() {
-            eprintln!("skipped: no clang on PATH");
+            relift_build::skip_test("no clang on PATH");
             return None;
         }
         let root = tiny::scratch(name);
-        let dir = tiny::dump(&root);
+        let dir = dump(&root);
         let cache = root.join("cache").display().to_string();
         let out = tiny::relift(&dir, &["--cache-dir", &cache, "import", "../dump"]);
         assert!(
@@ -287,6 +291,53 @@ fn bundled_hooks_bind_registers_and_are_switched_at_start() {
     );
 }
 
+/// Sixty-four hook mods on one instruction, each declared after all the ones before:
+/// the hooks chain in that order (each step `len = (len * 2 + k) % 17`,
+/// which differs by order) and each runs only while its mod is on.
+#[test]
+fn sixty_four_bundled_mods_hook_one_function_in_declared_order() {
+    let Some(p) = Project::new("mods-e2e-sixty-four") else {
+        return;
+    };
+    for k in 0..64 {
+        let c = format!(
+            "#include <relift/mod.h>\n\nRL_HOOK(main, 0x34, RL_REG(x1, uint64_t, len)) {{\n    len = (len * 2 + {k}) % 17;\n}}\n"
+        );
+        put(&p.dir.join(format!("mods/m{k}.c")), c.as_bytes());
+        let after = if k == 0 {
+            String::new()
+        } else {
+            let names: Vec<String> = (0..k).map(|j| format!("\"m{j}\"")).collect();
+            format!("after = [{}]\n", names.join(", "))
+        };
+        p.add_game_toml(&format!(
+            "\n[[mods.bundled]]\nname = \"m{k}\"\nsource = \"mods/m{k}.c\"\n{after}"
+        ));
+    }
+    ok(&p.build(&[]));
+    let want = |on: &[usize]| {
+        let n = on.iter().fold(17u64, |n, &k| (n * 2 + k as u64) % 17);
+        "hello from relift"[..n as usize].to_string() + "\n"
+    };
+    let run = |on: &[usize]| {
+        let mut args = Vec::new();
+        for k in on {
+            args.push("--relift-set".to_string());
+            args.push(format!("mod.m{k}=true"));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        p.run(&args)
+    };
+    let all: Vec<usize> = (0..64).collect();
+    assert_eq!(run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(run(&all), want(&all).repeat(3));
+    let backwards: Vec<usize> = (0..64).rev().collect();
+    assert_ne!(want(&all), want(&backwards));
+    let some = [1, 4, 6, 33, 63];
+    assert_eq!(run(&some), want(&some).repeat(3));
+    assert_ne!(run(&all), run(&some));
+}
+
 /// The general register bindings of float type: `real` binds w1 as a
 /// float, `real64` x1 as a double; each holds the register's bits, so
 /// x1 = 17 is a denormal, not 17.0, and the bits written back are what the
@@ -395,7 +446,7 @@ RL_HOOK(main, 0x10, RL_REG(x1, uint64_t, len)) {
 #[test]
 fn a_hook_calls_guest_code_and_reads_the_frame_time_and_pad() {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch("mods-e2e-call");
@@ -592,4 +643,179 @@ fn the_stored_mods_section_lists_code_bundled_and_accepted_mods() {
         .filter_map(|s| s["key"].as_str())
         .collect();
     assert!(keys.contains(&"mod.short"), "{keys:?}");
+}
+
+/// The sixteen mods of [`sixteen_mods_patching_one_function_match_the_plain_lift`]:
+/// each mod's writes (image offset, words) into the slots of
+/// [`tiny::slots_program`], in declared order. Mods 0 to 11 add one to x9 in
+/// their slot; 12 overwrites slots 0 and 1 with adds of x10 (the message
+/// start); 13 branches over slot 6; 14 makes slots 11 to 13 a loop that adds
+/// to x9 three times; 15 branches from slot 12 out of the slots, into the
+/// loop's middle when 14 is on.
+fn slot_mods() -> Vec<Vec<(u32, Vec<u32>)>> {
+    let slot = |k: u64| (tiny::SLOTS + 4 * k) as u32;
+    let mut out: Vec<Vec<(u32, Vec<u32>)>> = (0..12)
+        .map(|k| vec![(slot(k), vec![tiny::add_x(9, 9, 1)])])
+        .collect();
+    out.push(vec![(slot(0), vec![tiny::add_x(10, 10, 1); 2])]);
+    out.push(vec![(slot(5), vec![tiny::b(8)])]);
+    out.push(vec![(
+        slot(11),
+        vec![
+            tiny::add_x(9, 9, 1),
+            tiny::subs_x(11, 11, 1),
+            tiny::b_ne(-8),
+        ],
+    )]);
+    out.push(vec![(slot(12), vec![tiny::b(0x10)])]);
+    out
+}
+
+fn slot_ips(writes: &[&(u32, Vec<u32>)]) -> Vec<u8> {
+    let bytes: Vec<(u32, Vec<u8>)> = writes
+        .iter()
+        .map(|(at, ws)| (*at, ws.iter().flat_map(|w| w.to_le_bytes()).collect()))
+        .collect();
+    let recs: Vec<(u32, &[u8])> = bytes.iter().map(|(a, b)| (*a, b.as_slice())).collect();
+    ips32(&recs)
+}
+
+/// Sixteen bundled mods patch one function, overlapping and changing its
+/// control flow (a branch over a patched slot, a loop, a branch out of the
+/// slots into the loop): the one lifted function, switched by the mods on,
+/// prints for each sampled set of mods what the function lifted from the
+/// image with that set applied (the plain lift a variant was) prints.
+#[test]
+fn sixteen_mods_patching_one_function_match_the_plain_lift() {
+    let Some(p) = Project::with("mods-e2e-sixteen", tiny::dump_slots) else {
+        return;
+    };
+    let Some(q) = Project::with("mods-e2e-sixteen-ref", tiny::dump_slots) else {
+        return;
+    };
+    let mods = slot_mods();
+    for (k, w) in mods.iter().enumerate() {
+        let recs: Vec<&(u32, Vec<u32>)> = w.iter().collect();
+        put(&p.dir.join(format!("mods/m{k}/{ID}.ips")), &slot_ips(&recs));
+        let after: Vec<String> = (0..k).map(|j| format!("\"m{j}\"")).collect();
+        p.add_game_toml(&format!(
+            "\n[[mods.bundled]]\nname = \"m{k}\"\npatch = \"mods/m{k}\"\nafter = [{}]\n",
+            after.join(", ")
+        ));
+    }
+    ok(&p.build(&[]));
+    let samples: &[&[usize]] = &[
+        &[],
+        &[13],
+        &[14],
+        &[15],
+        &[11, 14],
+        &[14, 15],
+        &[0, 1, 12],
+        &[5, 6, 13],
+        &[1, 3, 5, 7, 9, 11, 13, 15],
+        &[0, 2, 4, 6, 8, 10, 12, 14],
+        &[2, 6, 11, 12, 14, 15],
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14],
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    for on in samples {
+        let mut args = Vec::new();
+        for k in *on {
+            args.push("--relift-set".to_string());
+            args.push(format!("mod.m{k}=true"));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let got = p.run(&args);
+        let recs: Vec<&(u32, Vec<u32>)> = on.iter().flat_map(|&k| mods[k].iter()).collect();
+        let user = q.root.join(format!("set{}", seen.len()));
+        put(
+            &user.join(format!("exefs_patches/set/{ID}.ips")),
+            &slot_ips(&recs),
+        );
+        if on.is_empty() {
+            ok(&q.build(&[]));
+        } else {
+            ok(&q.build(&["--mods", user.to_str().expect("utf-8")]));
+        }
+        let want = q.run(&[]);
+        assert_eq!(got, want, "mods on: {on:?}");
+        seen.insert(want);
+    }
+    assert!(
+        seen.len() >= 8,
+        "the samples print too few distinct lines: {seen:?}"
+    );
+}
+
+/// The cost of mods' alternatives in a hot loop ([`tiny::dump_bench`]),
+/// every build lifting the function the same way, as a mod's: with one
+/// mod that writes the slot's own bytes (no alternative), with one mod
+/// patching a slot of the loop (off, then on), and with 13 mods patching
+/// 13 slots (more switches than the emitter walks one combination at a
+/// time, so the loop gets a preemption check on every path), all off and
+/// one on; and one of 12 on, whose loop has no check. Prints the best of five
+/// runs of each; run with `--ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn alternatives_in_a_hot_loop_cost() {
+    let time = |p: &Project, args: &[&str]| {
+        let exe = p.root.join("cache/projects/tiny/build/host/tiny");
+        (0..5)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                let out = relift_proc::command(&exe)
+                    .args(args)
+                    .current_dir(&p.dir)
+                    .output()
+                    .expect("runs");
+                assert!(out.status.success());
+                t.elapsed().as_secs_f64()
+            })
+            .fold(f64::MAX, f64::min)
+    };
+    let with = |name: &str, mods: usize| {
+        let p = Project::with(name, tiny::dump_bench)?;
+        for k in 0..mods.max(1) {
+            let at = (tiny::SLOTS + 4 * k as u64) as u32;
+            let word = if mods == 0 {
+                tiny::NOP
+            } else {
+                tiny::add_x(10, 10, 1)
+            };
+            put(
+                &p.dir.join(format!("mods/m{k}/{ID}.ips")),
+                &ips32(&[(at, &word.to_le_bytes())]),
+            );
+            let after: Vec<String> = (0..k).map(|j| format!("\"m{j}\"")).collect();
+            p.add_game_toml(&format!(
+                "\n[[mods.bundled]]\nname = \"m{k}\"\npatch = \"mods/m{k}\"\nafter = [{}]\n",
+                after.join(", ")
+            ));
+        }
+        ok(&p.build(&[]));
+        Some(p)
+    };
+    let (Some(plain), Some(one), Some(twelve), Some(many)) = (
+        with("mods-bench-plain", 0),
+        with("mods-bench-one", 1),
+        with("mods-bench-twelve", 12),
+        with("mods-bench-many", 13),
+    ) else {
+        return;
+    };
+    let p0 = time(&plain, &[]);
+    let off1 = time(&one, &[]);
+    let on1 = time(&one, &["--relift-set", "mod.m0=true"]);
+    let on12 = time(&twelve, &["--relift-set", "mod.m11=true"]);
+    let off13 = time(&many, &[]);
+    let on13 = time(&many, &["--relift-set", "mod.m12=true"]);
+    eprintln!(
+        "bench (3 x 2^29 loop turns, best of 5): no alternative {p0:.3} s; 1 mod off {off1:.3} s ({:+.1}%), on {on1:.3} s; one of 12 on {on12:.3} s ({:+.1}%); 13 mods off {off13:.3} s ({:+.1}%), one of 13 on {on13:.3} s ({:+.1}%)",
+        (off1 / p0 - 1.0) * 100.0,
+        (on12 / p0 - 1.0) * 100.0,
+        (off13 / p0 - 1.0) * 100.0,
+        (on13 / p0 - 1.0) * 100.0
+    );
 }

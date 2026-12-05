@@ -93,17 +93,31 @@ fn has_memory(b: &Block) -> bool {
     })
 }
 
-/// Where the run puts the frame register of [`frame_base`], so its slots
-/// read from [`Image::frame`]: far from any module.
+/// Where the run puts a 64-bit frame register of [`frame_base`], so its
+/// slots read from [`Image::frame`]: far from any module. A narrower one
+/// sits at the middle of its range ([`frame_at`]).
 const FRAME: u64 = 1 << 62;
+
+/// Where the run puts a frame register of `bits`, and the mask its addresses
+/// wrap at.
+fn frame_at(bits: u32) -> (u64, u64) {
+    if bits >= 64 {
+        (FRAME, u64::MAX)
+    } else {
+        (1 << (bits - 1), (1 << bits) - 1)
+    }
+}
 
 /// The module's bytes, read in place: table code only loads (the body is
 /// refused when it stores), so a write faults rather than copying the image.
-/// Reads at [`FRAME`] plus an offset give the frame slot there.
+/// Reads at `frame_at` plus an offset (wrapping at `mask`) give the frame
+/// slot there.
 struct Image<'a> {
     base: u64,
     bytes: &'a [u8],
     frame: BTreeMap<u64, Vec<u8>>,
+    frame_at: u64,
+    mask: u64,
 }
 
 impl GuestMemory for Image<'_> {
@@ -113,7 +127,7 @@ impl GuestMemory for Image<'_> {
             size: u32::try_from(buf.len()).unwrap_or(u32::MAX),
             write: false,
         };
-        let at = addr.wrapping_sub(FRAME);
+        let at = addr.wrapping_sub(self.frame_at) & self.mask;
         if let Some((&off, slot)) = self.frame.range(..=at).next_back()
             && let Some(src) = usize::try_from(at - off)
                 .ok()
@@ -179,8 +193,10 @@ fn reads(blocks: &[Arc<Block>]) -> BTreeSet<Reg> {
 
 /// Whether registers `a` and `b` hold the same value after `window` runs in
 /// order: the blocks that write them, and what those read, are run twice from
-/// unrelated register values and must give equal results both times. A
-/// window block that loads or touches memory on the way makes it false.
+/// unrelated register values and must give equal results both times. The walk
+/// back stops once both come from one register (a copy of a loaded value,
+/// `movzx ecx, [eax]; mov esi, ecx`); a window block before that point that
+/// loads or touches memory makes it false.
 fn same_value(window: &[Arc<Block>], a: Reg, b: Reg, mem: &mut Image<'_>) -> bool {
     let mut needed: BTreeSet<Reg> = [a, b].into_iter().collect();
     let mut kept = Vec::new();
@@ -202,6 +218,9 @@ fn same_value(window: &[Arc<Block>], a: Reg, b: Reg, mem: &mut Image<'_>) -> boo
         needed.retain(|r| !sets.contains(r));
         needed.extend(reads(std::slice::from_ref(blk)));
         kept.insert(0, blk.clone());
+        if needed.len() == 1 {
+            break;
+        }
     }
     if kept.is_empty() {
         return false;
@@ -279,8 +298,11 @@ fn slice(body: &[Arc<Block>]) -> Vec<Arc<Block>> {
 pub(crate) struct Known<'a> {
     /// The registers known to be constant at an address.
     pub(crate) regs: &'a dyn Fn(u64) -> HashMap<Reg, u128>,
+    /// The registers with a proven upper bound at an address
+    /// ([`crate::ranges::in_states`]).
+    pub(crate) bounds: &'a dyn Fn(u64) -> HashMap<Reg, u128>,
     /// The constant frame slots of a register when an address starts
-    /// ([`consts::frame_slots`], and [`consts::stack_slots`] for the stack
+    /// ([`consts::frame_slots`], and [`consts::stack_frames`] for the stack
     /// pointer).
     pub(crate) frame: &'a dyn Fn(Reg, u64) -> BTreeMap<u64, Vec<u8>>,
 }
@@ -319,8 +341,9 @@ fn frame_base(
 }
 
 /// The targets of the computed jump `jump` at `pc`, or `None` when it is not
-/// a jump table this recognizes. `block_at` lifts the instruction at an
-/// address; `entering` gives the conditional branch of the function that
+/// a jump table this recognizes. `block_at` gives the instruction that
+/// ends at an address (its address and block): a discovered one, or for a
+/// fixed-length instruction set the one a granule before; `entering` gives the conditional branch of the function that
 /// jumps to an address; `known` gives the registers known to be constant at
 /// an address and the constant frame slots of a register. The body may
 /// store to stack slots of `fe`'s stack pointer.
@@ -329,11 +352,12 @@ pub(crate) fn resolve(
     pc: u64,
     jump: &Block,
     fe: &dyn Frontend,
-    block_at: &mut dyn FnMut(u64) -> Option<Arc<Block>>,
+    block_at: &mut dyn FnMut(u64) -> Option<(u64, Arc<Block>)>,
     entering: &dyn Fn(u64) -> Option<Arc<Block>>,
     known: &Known<'_>,
 ) -> Option<Vec<u64>> {
     let frame = known.frame;
+    let bounds = known.bounds;
     let known = known.regs;
     if !matches!(
         (jump.exit.flow, jump.exit.next),
@@ -349,9 +373,7 @@ pub(crate) fn resolve(
         if body.len() > RUN_BACK {
             return None;
         }
-        let prev = at
-            .checked_sub(granule)
-            .and_then(|a| block_at(a).map(|b| (a, b)));
+        let prev = block_at(at);
         match prev {
             Some((a, b)) if falls_into(&b, at) && !matches!(b.exit.next, Next::Select { .. }) => {
                 if !stores_to_stack(&b, sp) {
@@ -360,164 +382,189 @@ pub(crate) fn resolve(
                 body.insert(0, b);
                 at = a;
             }
-            Some((_, b)) if falls_into(&b, at) => break b,
-            _ => break entering(at)?,
+            Some((_, b)) if falls_into(&b, at) => break Some(b),
+            _ => break entering(at),
         }
     };
     let start = body[0].pc;
     // The body is entered from the bound check's branch, so what holds
     // after that branch holds at the body, whatever else flows into it (a
     // call that never returns is followed by the body in the flow graph).
-    let mut seeds = if branch.insts.iter().any(|i| matches!(i.op, Op::Set(..))) {
-        known(start)
-    } else {
-        known(branch.pc)
-    };
-    let body = slice(&body);
-    let mut slots = BTreeMap::new();
-    if let Some((r, s)) = frame_base(&body, &seeds, frame) {
-        seeds.insert(r, u128::from(FRAME));
-        slots = s;
-    }
-    if body
-        .iter()
-        .any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Store { .. })))
-    {
-        return None;
-    }
-    let mut read = Vec::new();
-    let mut written = BTreeSet::new();
-    for b in &body {
-        for r in live_reads(b) {
-            if !written.contains(&r)
-                && !read.contains(&r)
-                && !seeds.contains_key(&r)
-                && b.regs.width(r).bits() > 1
-            {
-                read.push(r);
-            }
-        }
-        for i in &b.insts {
-            if let Op::Set(r, _) = i.op {
-                written.insert(r);
-            }
-        }
-    }
-    let mut mem = Image {
-        base: module.base,
-        bytes: &module.image,
-        frame: slots,
-    };
-    let slots = body[0].regs.len();
-    let seeded = |seeds: &HashMap<Reg, u128>| {
-        let mut st = State::new(slots);
-        for (s, v) in seeds {
-            st.regs[s.index()] = *v;
-        }
-        st
-    };
-    let body_base = seeded(&seeds);
-    let mut st = State::new(slots);
-    let reset = |st: &mut State, base: &State, r: Reg, idx: u64| {
-        st.regs.copy_from_slice(&base.regs);
-        st.monitor = None;
-        st.regs[r.index()] = u128::from(idx);
-    };
-    let distinct = |t: &[u64]| t.iter().collect::<BTreeSet<_>>().len();
+    let sliced = slice(&body);
     let mut best: Option<Vec<u64>> = None;
-    'cand: for r in read {
-        let mut check = vec![branch.clone()];
-        let mut back = branch.pc;
-        let mut skipped = 0;
-        while check.len() <= CMP_BACK && skipped <= SKIP_BACK {
-            let Some(prev) = back.checked_sub(granule) else {
-                break;
-            };
-            let Some(b) = block_at(prev) else {
-                break;
-            };
-            if !falls_into(&b, back) || writes(&b, r) {
-                break;
+    for skip in 0..sliced.len() {
+        let body: Vec<Arc<Block>> = sliced[skip..].to_vec();
+        let at = body[0].pc;
+        let mut seeds = match &branch {
+            Some(branch)
+                if skip == 0 && !branch.insts.iter().any(|i| matches!(i.op, Op::Set(..))) =>
+            {
+                known(branch.pc)
             }
-            let needed = reads(&check);
-            let feeds = b
-                .insts
-                .iter()
-                .any(|i| matches!(i.op, Op::Set(x, _) if needed.contains(&x)));
-            if feeds {
-                if has_memory(&b) || b.insts.iter().any(|i| matches!(i.op, Op::Load { .. })) {
-                    break;
-                }
-                check.insert(0, b);
-            } else {
-                skipped += 1;
-            }
-            back = prev;
+            _ if skip == 0 => known(start),
+            _ => known(at),
+        };
+        let mut slots = BTreeMap::new();
+        let (mut frame_at_, mut mask) = frame_at(64);
+        if let Some((r, s)) = frame_base(&body, &seeds, frame) {
+            (frame_at_, mask) = frame_at(body[0].regs.width(r).bits());
+            seeds.insert(r, u128::from(frame_at_));
+            slots = s;
         }
-        // A check that never reads the candidate decides the same way for
-        // every index: it leaves at index 0 (no targets) or never (more
-        // entries than the largest table). Either way the candidate fails,
-        // so skip the 4097 runs.
-        let mut tested = r;
-        if !check
+        if body
             .iter()
-            .any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Get(x) if x == r)))
+            .any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Store { .. })))
         {
-            let mut window = Vec::new();
-            let mut back = check[0].pc;
-            while window.len() < COPY_BACK {
-                let Some(prev) = back.checked_sub(granule) else {
-                    break;
-                };
-                let Some(b) = block_at(prev) else {
-                    break;
-                };
-                if !falls_into(&b, back) {
-                    break;
+            continue;
+        }
+        let mut read = Vec::new();
+        let mut written = BTreeSet::new();
+        for b in &body {
+            for r in live_reads(b) {
+                if !written.contains(&r)
+                    && !read.contains(&r)
+                    && !seeds.contains_key(&r)
+                    && b.regs.width(r).bits() > 1
+                {
+                    read.push(r);
                 }
-                window.insert(0, b);
-                back = prev;
             }
-            let Some(q) = reads(&check)
-                .into_iter()
-                .filter(|&q| q != r && !seeds.contains_key(&q) && check[0].regs.width(q).bits() > 1)
-                .find(|&q| same_value(&window, q, r, &mut mem))
-            else {
+            for i in &b.insts {
+                if let Op::Set(r, _) = i.op {
+                    written.insert(r);
+                }
+            }
+        }
+        let mut mem = Image {
+            base: module.base,
+            bytes: &module.image,
+            frame: slots,
+            frame_at: frame_at_,
+            mask,
+        };
+        let slots = body[0].regs.len();
+        let seeded = |seeds: &HashMap<Reg, u128>| {
+            let mut st = State::new(slots);
+            for (s, v) in seeds {
+                st.regs[s.index()] = *v;
+            }
+            st
+        };
+        let body_base = seeded(&seeds);
+        let mut st = State::new(slots);
+        let reset = |st: &mut State, base: &State, r: Reg, idx: u64| {
+            st.regs.copy_from_slice(&base.regs);
+            st.monitor = None;
+            st.regs[r.index()] = u128::from(idx);
+        };
+        let distinct = |t: &[u64]| t.iter().collect::<BTreeSet<_>>().len();
+        'cand: for r in read {
+            let checked = branch
+                .as_ref()
+                .filter(|_| skip == 0)
+                .and_then(|branch| 'chk: {
+                    let mut check = vec![branch.clone()];
+                    let mut back = branch.pc;
+                    let mut skipped = 0;
+                    while check.len() <= CMP_BACK && skipped <= SKIP_BACK {
+                        let Some((prev, b)) = block_at(back) else {
+                            break;
+                        };
+                        if !falls_into(&b, back) || writes(&b, r) {
+                            break;
+                        }
+                        let needed = reads(&check);
+                        let feeds = b
+                            .insts
+                            .iter()
+                            .any(|i| matches!(i.op, Op::Set(x, _) if needed.contains(&x)));
+                        if feeds {
+                            if has_memory(&b)
+                                || b.insts.iter().any(|i| matches!(i.op, Op::Load { .. }))
+                            {
+                                break;
+                            }
+                            check.insert(0, b);
+                        } else {
+                            skipped += 1;
+                        }
+                        back = prev;
+                    }
+                    // A check that never reads the candidate decides the same way for
+                    // every index: it leaves at index 0 (no targets) or never (more
+                    // entries than the largest table). Either way the candidate fails,
+                    // so skip the 4097 runs.
+                    let mut tested = r;
+                    if !check
+                        .iter()
+                        .any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Get(x) if x == r)))
+                    {
+                        let mut window = Vec::new();
+                        let mut back = check[0].pc;
+                        while window.len() < COPY_BACK {
+                            let Some((prev, b)) = block_at(back) else {
+                                break;
+                            };
+                            if !falls_into(&b, back) {
+                                break;
+                            }
+                            window.insert(0, b);
+                            back = prev;
+                        }
+                        let Some(q) = reads(&check)
+                            .into_iter()
+                            .filter(|&q| {
+                                q != r
+                                    && !seeds.contains_key(&q)
+                                    && check[0].regs.width(q).bits() > 1
+                            })
+                            .find(|&q| same_value(&window, q, r, &mut mem))
+                        else {
+                            break 'chk None;
+                        };
+                        tested = q;
+                    }
+                    let check_base = seeded(&known(check[0].pc));
+                    let mut bound = None;
+                    for idx in 0..=MAX_ENTRIES {
+                        reset(&mut st, &check_base, tested, idx);
+                        let Some(after) = run_seq(&check, &mut st, &mut mem) else {
+                            break 'chk None;
+                        };
+                        if after != start {
+                            bound = Some(idx);
+                            break;
+                        }
+                    }
+                    bound.filter(|&n| n > 0)
+                });
+            let ranged = bounds(at)
+                .get(&r)
+                .and_then(|&m| u64::try_from(m).ok()?.checked_add(1))
+                .filter(|&n| n <= MAX_ENTRIES);
+            let Some(bound) = checked.or(ranged) else {
                 continue;
             };
-            tested = q;
-        }
-        let check_base = seeded(&known(check[0].pc));
-        let mut bound = None;
-        for idx in 0..=MAX_ENTRIES {
-            reset(&mut st, &check_base, tested, idx);
-            let Some(after) = run_seq(&check, &mut st, &mut mem) else {
-                continue 'cand;
-            };
-            if after != start {
-                bound = Some(idx);
-                break;
+            let mut targets = Vec::new();
+            for idx in 0..bound {
+                reset(&mut st, &body_base, r, idx);
+                let Some(t) = run_seq(&body, &mut st, &mut mem) else {
+                    continue 'cand;
+                };
+                if !module.is_code(t) || t % granule != 0 {
+                    continue 'cand;
+                }
+                targets.push(t);
+            }
+            if best
+                .as_ref()
+                .is_none_or(|b| distinct(&targets) > distinct(b))
+            {
+                best = Some(targets);
             }
         }
-        let Some(bound) = bound.filter(|&n| n > 0) else {
-            continue;
-        };
-        let mut targets = Vec::new();
-        for idx in 0..bound {
-            reset(&mut st, &body_base, r, idx);
-            let Some(t) = run_seq(&body, &mut st, &mut mem) else {
-                continue 'cand;
-            };
-            if !module.is_code(t) || t % granule != 0 {
-                continue 'cand;
-            }
-            targets.push(t);
-        }
-        if best
-            .as_ref()
-            .is_none_or(|b| distinct(&targets) > distinct(b))
-        {
-            best = Some(targets);
+        if best.is_some() {
+            break;
         }
     }
     best

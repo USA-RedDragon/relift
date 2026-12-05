@@ -783,6 +783,15 @@ bool nvn_v1_program(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t
 bool nvn_v1_sph(const uint8_t *b, int *stage);
 /** @brief The NVNshaderStage of the program at code (vertex 0, fragment 1, geometry 2, tessellation control 3 and evaluation 4, compute 5). */
 int nvn_shader_stage(const uint8_t *mem, uint64_t code);
+/** @brief The byte of a GLSLC control section that names the program's stage (NVNshaderStage). */
+#define NVN_GLSLC_STAGE_BYTE 0x56u
+/**
+ * @brief The NVNshaderStage of the program at code whose GLSLC control section is at control (0 for none): the
+ * section's stage byte when it names the task or mesh stage (6 or 7), else the SPH's (nvn_shader_stage). NVIDIA types
+ * a task program, and a mesh program without one, as a vertex program in the SPH, and a mesh program after a task
+ * program as a tessellation evaluation one: only the section tells them apart.
+ */
+int nvn_program_stage(const uint8_t *mem, uint64_t code, uint64_t control);
 /**
  * @brief Tells the launch warm-up of a program the game gave a stage: a compute
  * program's pipeline can only be made with the workgroup size its control
@@ -860,7 +869,7 @@ typedef struct nvn_warm_plan {
  * @brief The launch warm-up's plan: mode is RELIFT_PIPELINE_WARM or NULL. "off" makes nothing; "all" counts the table
  * after the recorded pipelines; "all-background" does too without holding the first submit. The default
  * ("registered", or unset) counts the recorded pipelines and holds for them, then makes the rest of the table as
- * extras; a launch without a record has only the table to go by and counts it.
+ * extras; "recorded" is that without the extras; a launch without a record has only the table to go by and counts it.
  */
 nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader);
 /** @brief NVNdepthMode and NVNwindowOriginMode of the last device initialized (nvn_dev.c). */
@@ -1048,6 +1057,13 @@ bool nvn_shader_find_kernel(uint32_t name_hash, char key[65]);
 #define NVN_IFACE_XFB 15u
 /** @brief Record kind: the program captures through memory, `bank` bytes a record, `offset` records an input primitive. */
 #define NVN_IFACE_XFB_MEMORY 16u
+/**
+ * @brief Record kind: the program is a geometry program run as a compute shader (the table's RECORD_GS_COMPUTE):
+ * `bank` words in a row of its rasterized output, `offset` vertices an invocation may emit, and in `spec` the output
+ * topology (1 point list, 6 line strip, 7 triangle strip) in the low byte and the invocations an input primitive
+ * runs over it.
+ */
+#define NVN_IFACE_GS_COMPUTE 21u
 /** @brief Record kind: memory capture buffer `bank`'s words from `offset` take the four select bytes of `spec`. */
 #define NVN_IFACE_XFB_SELECT 17u
 /**

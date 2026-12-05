@@ -1,0 +1,105 @@
+/**
+ * @file camfind.c
+ * @brief Finding a game's scene camera (relift/camfind.h).
+ */
+#include <relift/camfind.h>
+#include <relift/upscale.h>
+
+#include <math.h>
+#include <string.h>
+
+void rl_camfind_row_major(const float m[16], uint32_t flags, float out[16])
+{
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            out[r * 4 + c] = (flags & RL_CAMFIND_COLUMN_MAJOR) ? m[c * 4 + r] : m[r * 4 + c];
+}
+
+static double det3(const float *m, int a, int b, int c, int r0, int r1, int r2)
+{
+    return (double)m[r0 * 4 + a] * ((double)m[r1 * 4 + b] * m[r2 * 4 + c] - (double)m[r1 * 4 + c] * m[r2 * 4 + b]) -
+           (double)m[r0 * 4 + b] * ((double)m[r1 * 4 + a] * m[r2 * 4 + c] - (double)m[r1 * 4 + c] * m[r2 * 4 + a]) +
+           (double)m[r0 * 4 + c] * ((double)m[r1 * 4 + a] * m[r2 * 4 + b] - (double)m[r1 * 4 + b] * m[r2 * 4 + a]);
+}
+
+bool rl_camfind_perspective(const float m[16], uint32_t flags)
+{
+    float r[16];
+    rl_camfind_row_major(m, flags, r);
+    double scale = 0;
+    for (int i = 0; i < 16; i++) {
+        if (!isfinite(r[i]) || fabsf(r[i]) > 1e7f)
+            return false;
+        scale = fabs(r[i]) > scale ? fabs(r[i]) : scale;
+    }
+    if (scale < 1e-6)
+        return false;
+    double det = r[0] * det3(r, 1, 2, 3, 1, 2, 3) - r[1] * det3(r, 0, 2, 3, 1, 2, 3) +
+                 r[2] * det3(r, 0, 1, 3, 1, 2, 3) - r[3] * det3(r, 0, 1, 2, 1, 2, 3);
+    if (!isfinite(det) || fabs(det) < 1e-12 * scale * scale * scale * scale)
+        return false;
+    /* An affine w row (0, 0, 0, 1) is no perspective: model matrices, orthographic cameras, UI transforms. */
+    double w = fabs(r[12]) + fabs(r[13]) + fabs(r[14]);
+    return w > 1e-4 * scale;
+}
+
+/**
+ * @brief The depth of a W x H grid of depth samples at uv (0 to 1), read bilinearly between the sample centres (edges
+ * clamped): exact on a flat surface, whose depth image values change linearly across the picture. NAN outside it.
+ */
+static float sample(const float *grid, double u, double v)
+{
+    if (u < 0 || v < 0 || u >= 1 || v >= 1)
+        return NAN;
+    double gx = u * RL_CAMFIND_W - 0.5, gy = v * RL_CAMFIND_H - 0.5;
+    gx = gx < 0 ? 0 : gx > RL_CAMFIND_W - 1 ? RL_CAMFIND_W - 1 : gx;
+    gy = gy < 0 ? 0 : gy > RL_CAMFIND_H - 1 ? RL_CAMFIND_H - 1 : gy;
+    uint32_t x0 = (uint32_t)gx, y0 = (uint32_t)gy;
+    uint32_t x1 = x0 + 1 < RL_CAMFIND_W ? x0 + 1 : x0, y1 = y0 + 1 < RL_CAMFIND_H ? y0 + 1 : y0;
+    double fx = gx - x0, fy = gy - y0;
+    double top = grid[y0 * RL_CAMFIND_W + x0] * (1 - fx) + grid[y0 * RL_CAMFIND_W + x1] * fx;
+    double bottom = grid[y1 * RL_CAMFIND_W + x0] * (1 - fx) + grid[y1 * RL_CAMFIND_W + x1] * fx;
+    return (float)(top * (1 - fy) + bottom * fy);
+}
+
+double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
+                        const float *prev_depth, float tol)
+{
+    float rep[16];
+    if (cur) {
+        float c[16], p[16];
+        rl_camfind_row_major(cur, flags, c);
+        rl_camfind_row_major(prev, flags, p);
+        if (!rl_upscale_reprojection(c, p, rep))
+            return -1;
+    } else {
+        memset(rep, 0, sizeof rep);
+        rep[0] = rep[5] = rep[10] = rep[15] = 1;
+    }
+    bool y_up = flags & RL_CAMFIND_Y_UP, m1 = flags & RL_CAMFIND_DEPTH_MINUS_ONE;
+    uint32_t in = 0, good = 0;
+    for (uint32_t y = 0; y < RL_CAMFIND_H; y++)
+        for (uint32_t x = 0; x < RL_CAMFIND_W; x++) {
+            float d = cur_depth[y * RL_CAMFIND_W + x];
+            if (!(d > 0.0f && d < 1.0f))
+                continue;
+            double u = (x + 0.5) / RL_CAMFIND_W, v = (y + 0.5) / RL_CAMFIND_H;
+            double p[4] = { 2 * u - 1, y_up ? 1 - 2 * v : 2 * v - 1, m1 ? 2.0 * d - 1 : d, 1 };
+            double q[4];
+            for (int r = 0; r < 4; r++)
+                q[r] = rep[r * 4] * p[0] + rep[r * 4 + 1] * p[1] + rep[r * 4 + 2] * p[2] + rep[r * 4 + 3] * p[3];
+            if (!(q[3] > 1e-9))
+                continue;
+            double nx = q[0] / q[3], ny = q[1] / q[3], nz = q[2] / q[3];
+            double pu = (nx + 1) / 2, pv = y_up ? (1 - ny) / 2 : (ny + 1) / 2;
+            float before = sample(prev_depth, pu, pv);
+            if (isnan(before))
+                continue;
+            in++;
+            double want = m1 ? (nz + 1) / 2 : nz;
+            good += fabs(want - before) <= tol;
+        }
+    if (in < RL_CAMFIND_W * RL_CAMFIND_H / 4)
+        return -1;
+    return (double)good / in;
+}

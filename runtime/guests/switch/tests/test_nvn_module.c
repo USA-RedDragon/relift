@@ -180,6 +180,77 @@ TEST(nvn_module_handles_are_destroyed_after_their_pipelines_and_remade_on_demand
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
+/** @brief The 8 bytes at offset at of path, little-endian; 0 when the file is shorter. */
+static uint64_t file_u64(const char *path, long at)
+{
+    uint8_t b[8] = { 0 };
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        if (fseek(f, at, SEEK_SET) != 0 || fread(b, 1, 8, f) != 8)
+            memset(b, 0, 8);
+        fclose(f);
+    }
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++)
+        v |= (uint64_t)b[i] << (8 * i);
+    return v;
+}
+
+/**
+ * A table program's pipelines go to its group's cache file (programs/<first key byte>.bin): during the warm-up the
+ * group stays open and is written at its end; after it, a group a make reopened is written at a save (or after 5 s
+ * idle) and stays a valid group file.
+ */
+TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
+{
+    char dir[PATH_MAX];
+    CHECK(make_scratch(dir));
+    CHECK(write_handle_tables(dir));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+        return;
+    }
+    char caches[PATH_MAX + 8];
+    snprintf(caches, sizeof caches, "%s/pc", dir);
+    setenv("RELIFT_PIPELINE_CACHE", caches, 1);
+    static const uint8_t zero_uuid[16];
+    nvn_pipe_cache_uuid_for_test(zero_uuid);
+    nvn_pipe_set_warmed(false);
+    nvn_pipe_init();
+    CHECK(nvn_draw_layouts());
+    char key[65], why[256] = "";
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
+    nvn_module *m = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
+    CHECK(m != NULL);
+    char path[PATH_MAX + 200];
+    snprintf(path, sizeof path, "%s/00000000000000000000000000000000/programs/a0.bin", caches);
+    VkSpecializationMapEntry map[1] = { { 0, 0, 4 } };
+    uint32_t vals[1] = { 0x51 };
+    CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    CHECK(access(path, R_OK) != 0);
+    nvn_pipe_warmed();
+    CHECK(access(path, R_OK) == 0);
+    uint64_t magic = file_u64(path, 0), size = file_u64(path, 8 + 48 + 64);
+    CHECK(!memcmp(&magic, "RLPLP002", 8));
+    CHECK(size > 0);
+    /* A make after the warm-up reopens the group from its file and the save writes it back whole; whether the
+     * driver's data grows for one more pipeline is the driver's (lavapipe and MoltenVK may give the same bytes). */
+    vals[0] = 0x52;
+    CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    nvn_pipe_save();
+    magic = file_u64(path, 0);
+    CHECK(!memcmp(&magic, "RLPLP002", 8));
+    CHECK(file_u64(path, 8 + 48 + 64) >= size);
+    nvn_pipe_set_warmed(false);
+    unsetenv("RELIFT_PIPELINE_CACHE");
+    nvn_pipe_cache_uuid_for_test(NULL);
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
 /** A vertex program that reads a vec4 from a storage buffer at set 1 binding 64 (the translation's slot array). */
 static const uint32_t slot_vertex[] = {
     0x07230203u, 0x00010300u, 0x00070000u, 0x00000012u, 0x00000000u, 0x00020011u, 0x00000001u, 0x0003000eu,

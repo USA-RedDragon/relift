@@ -46,6 +46,7 @@ relift-input = { workspace = true }
 relift-ir = { workspace = true }
 relift-manifest = { workspace = true }
 relift-linux = { workspace = true }
+relift-windows = { workspace = true }
 relift-n64 = { workspace = true }
 relift-objfile = { workspace = true }
 relift-n64-analyze = { workspace = true }
@@ -64,7 +65,11 @@ relift-names = { workspace = true }
 relift-testguest = { workspace = true }
 serde_json = { workspace = true }
 
+[build-dependencies]
+sha2 = { workspace = true }
+
 [dev-dependencies]
+relift-cpu-x86 = { workspace = true }
 relift-cpu-z80 = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

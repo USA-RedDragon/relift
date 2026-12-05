@@ -76,6 +76,104 @@ pub const VA: Va = Va::BITS39;
 /// `HWCAP_CPUID`: `MRS` of the ID registers at EL0 is emulated by the kernel.
 pub const HWCAP_CPUID: u64 = 1 << 11;
 
+/// The instruction set a program is built for: its executable's machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arch {
+    /// 64-bit Arm, the kernel's `arm64` ABI.
+    Aarch64,
+    /// 32-bit x86, the kernel's `i386` ABI (`int 0x80`, `sysenter`).
+    I386,
+    /// 64-bit x86, the kernel's `x86_64` ABI (`syscall`).
+    X64,
+}
+
+impl Arch {
+    /// The architecture of `machine`, when the Linux guest runs it.
+    pub fn of(machine: relift_objfile::Machine) -> Option<Arch> {
+        match machine {
+            relift_objfile::Machine::Aarch64 => Some(Arch::Aarch64),
+            relift_objfile::Machine::X86 => Some(Arch::I386),
+            relift_objfile::Machine::X86_64 => Some(Arch::X64),
+            _ => None,
+        }
+    }
+
+    /// The machine of a file of this architecture.
+    pub fn machine(self) -> relift_objfile::Machine {
+        match self {
+            Arch::Aarch64 => relift_objfile::Machine::Aarch64,
+            Arch::I386 => relift_objfile::Machine::X86,
+            Arch::X64 => relift_objfile::Machine::X86_64,
+        }
+    }
+
+    /// The name error messages use.
+    pub fn name(self) -> &'static str {
+        match self {
+            Arch::Aarch64 => "aarch64",
+            Arch::I386 => "i386",
+            Arch::X64 => "x86_64",
+        }
+    }
+
+    /// Where a position-independent executable loads: its lowest address.
+    /// The i386 value is the kernel's `ELF_ET_DYN_BASE` for 32-bit tasks.
+    pub fn pie_base(self) -> u64 {
+        match self {
+            Arch::Aarch64 => 0x4000_0000,
+            Arch::I386 => 0x5655_5000,
+            Arch::X64 => 0x4000_0000,
+        }
+    }
+
+    /// The highest address a file may load up to: the guest address space
+    /// less what the runtime keeps at its top (the stack, the vDSO page).
+    pub fn address_limit(self) -> u64 {
+        match self {
+            Arch::Aarch64 => 1 << 36,
+            Arch::I386 => 0xc000_0000,
+            Arch::X64 => 1 << 36,
+        }
+    }
+
+    /// The `AT_HWCAP` word: the CPU `cpu`'s features on aarch64, `CPUID.1:EDX` on
+    /// i386.
+    pub fn hwcap(self, cpu: GuestCpu) -> u64 {
+        match self {
+            Arch::Aarch64 => cpu.hwcap(),
+            Arch::I386 => I386_CPUID_EDX,
+            Arch::X64 => X64_CPUID_EDX,
+        }
+    }
+}
+
+/// `CPUID.1:EDX` of the i386 CPU: FPU, VME, DE, PSE, TSC, MSR, PAE, CX8, SEP,
+/// PGE, CMOV, PAT, CLFSH, MMX, FXSR, SSE and SSE2, which is what the
+/// lifter's CPU implements; a bit it leaves out is an instruction that does
+/// not lift.
+pub const I386_CPUID_EDX: u64 = (1 << 0)
+    | (1 << 1)
+    | (1 << 2)
+    | (1 << 3)
+    | (1 << 4)
+    | (1 << 5)
+    | (1 << 6)
+    | (1 << 8)
+    | (1 << 11)
+    | (1 << 13)
+    | (1 << 15)
+    | (1 << 16)
+    | (1 << 19)
+    | (1 << 23)
+    | (1 << 24)
+    | (1 << 25)
+    | (1 << 26);
+
+/// `CPUID.1:EDX` of the x86-64 CPU, which is what `AT_HWCAP` carries there:
+/// the same feature bits as the i386 CPU (x86-64 requires FPU, TSC, MSR,
+/// PAE, CX8, CMOV, FXSR, SSE and SSE2).
+pub const X64_CPUID_EDX: u64 = I386_CPUID_EDX;
+
 /// `AT_HWCAP` bits and the features (all of them) each one needs.
 const HWCAP: &[(u32, &[&str])] = &[
     (0, &["FP"]),
@@ -182,5 +280,19 @@ mod tests {
         );
         assert_eq!(GuestCpu::from_name("cortex-a57"), Some(GuestCpu::CortexA57));
         assert_eq!(GuestCpu::from_name("m1"), None);
+    }
+
+    #[test]
+    fn an_architecture_maps_to_its_machine_and_back() {
+        use relift_objfile::Machine;
+        for a in [Arch::Aarch64, Arch::I386, Arch::X64] {
+            assert_eq!(Arch::of(a.machine()), Some(a));
+        }
+        assert_eq!(Arch::of(Machine::Other(8)), None);
+        assert_eq!(Arch::I386.hwcap(GuestCpu::CortexA57) & (1 << 26), 1 << 26);
+        assert_eq!(
+            Arch::Aarch64.hwcap(GuestCpu::CortexA57),
+            GuestCpu::CortexA57.hwcap()
+        );
     }
 }

@@ -110,6 +110,10 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         guests: Vec::new(),
         section: String::new(),
         owner: String::new(),
+        shown_when: String::new(),
+        locked_when: String::new(),
+        locked_note: String::new(),
+        number_format: String::new(),
     };
     let switch = |mut u: SettingUi| {
         u.guests = vec!["switch".into()];
@@ -125,6 +129,26 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             "Never draw more pictures per second than this",
             &["No limit", "30 fps", "60 fps", "120 fps"],
             &[],
+        ),
+        "video.frame_generation" => ui(
+            Audience::Player,
+            "Graphics",
+            16,
+            &[],
+            Scope::Game,
+            "Adds frames between the game's own for smoother motion",
+            &["Off", "Automatic", "2x", "3x", "4x", "5x", "6x", "7x", "8x"],
+            &[
+                "Only the game's own frames",
+                "A made frame for each refresh of the screen the game leaves empty",
+                "One made frame after each of the game's: 120 fps from 60",
+                "Two made frames: 180 fps from 60",
+                "Three made frames: 240 fps from 60",
+                "Four made frames: 300 fps from 60",
+                "Five made frames: 360 fps from 60",
+                "Six made frames: 420 fps from 60",
+                "Seven made frames: 480 fps from 60",
+            ],
         ),
         "video.window_size" => ui(
             Audience::Player,
@@ -172,6 +196,38 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "audio.pad_volume" => ui(
+            Audience::Player,
+            "Sound",
+            40,
+            &[],
+            Scope::Game,
+            "How loud the controller's speaker plays",
+            &[],
+            &[],
+        ),
+        "audio.pad_sync" => ui(
+            Audience::Player,
+            "Sound",
+            50,
+            &[],
+            Scope::Game,
+            "Lines up the controller with the game's output",
+            &[],
+            &[],
+        ),
+        "audio.pad_output" => ui(Audience::Advanced, "", 0, &[], Scope::Game, "", &[], &[]),
+        "audio.source_trace" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "input.rumble_strength" => ui(
+            Audience::Player,
+            "Controls",
+            70,
+            &[],
+            Scope::Game,
+            "How strong the vibration is",
+            &[],
+            &[],
+        ),
         "system.console_mode" => ui(
             Audience::Player,
             "Graphics",
@@ -185,8 +241,58 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Sharper picture. Needs a stronger GPU",
             ],
         ),
+        "system.language" => ui(
+            Audience::Player,
+            "Console",
+            20,
+            &[],
+            Scope::Game,
+            "The language the game shows",
+            &[
+                "Japanese",
+                "American English",
+                "French",
+                "German",
+                "Italian",
+                "Spanish",
+                "Chinese",
+                "Korean",
+                "Dutch",
+                "Portuguese",
+                "Russian",
+                "Taiwanese",
+                "British English",
+                "Canadian French",
+                "Latin American Spanish",
+                "Simplified Chinese",
+                "Traditional Chinese",
+                "Brazilian Portuguese",
+            ],
+            &[],
+        ),
+        "menu.shortcut" => ui(
+            Audience::Player,
+            "Controls",
+            130,
+            &["desktop"],
+            Scope::Game,
+            "Which keys open and close this menu",
+            &["F1 only", "Insert or F1", "Insert, F1 or Esc"],
+            &[],
+        ),
+        "menu.pad_button" => ui(
+            Audience::Player,
+            "Controls",
+            140,
+            &["desktop"],
+            Scope::Game,
+            "Which controller button opens and closes this menu",
+            &["Home", "None", "Back left", "Back right"],
+            &[],
+        ),
         "menu.launch" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "menu.script" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "control.socket" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "present.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "video" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "language" => switch(ui(
@@ -276,6 +382,8 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "AMD FSR 3",
                 "relift's own",
                 "NVIDIA DLSS",
+                "AMD FSR 4",
+                "Intel XeSS",
             ],
             &[
                 "The game's own where this device can run it, else the best one for this GPU",
@@ -290,6 +398,8 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Sharper over time. Needs a stronger GPU",
                 "Sharper over time, for any GPU",
                 "NVIDIA graphics cards only",
+                "Needs AMD's library beside the program; runs FSR 2 without it",
+                "Needs Intel's library beside the program; runs FSR 2 without it",
             ],
         ),
         "picture.upscale_scale" => ui(
@@ -325,6 +435,66 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Quick, softens edges a little",
                 "Smooths edges more, costs more GPU",
             ],
+        ),
+        "picture.colour_vision" => ui(
+            Audience::Player,
+            "Picture",
+            55,
+            &[],
+            Scope::Game,
+            "Recolours the picture for colour vision deficiency",
+            &[
+                "Off",
+                "Protan (red-green)",
+                "Deutan (red-green)",
+                "Tritan (blue-yellow)",
+            ],
+            &[],
+        ),
+        "overlay.fps" => ui(
+            Audience::Player,
+            "Picture",
+            90,
+            &[],
+            Scope::Game,
+            "Shows the frame rate over the picture",
+            &["Off", "Rate", "Rate and frame time", "Graph and parts"],
+            &[
+                "No counter",
+                "The frames per second",
+                "Adds the frame time and its slowest 1%",
+                "Adds the last four seconds of frame times and where the time goes",
+            ],
+        ),
+        "overlay.fps_corner" => ui(
+            Audience::Player,
+            "Picture",
+            91,
+            &[],
+            Scope::Game,
+            "Where the FPS counter sits",
+            &["Top right", "Top left", "Bottom right", "Bottom left"],
+            &[],
+        ),
+        "overlay.fps_resolution" => ui(
+            Audience::Player,
+            "Picture",
+            92,
+            &[],
+            Scope::Game,
+            "Adds the 3D size and the upscaler to the counter",
+            &[],
+            &[],
+        ),
+        "picture.grade" => ui(
+            Audience::Player,
+            "Picture",
+            57,
+            &[],
+            Scope::Game,
+            "Tints the picture warmer or cooler",
+            &["Off", "Warm", "Cool"],
+            &[],
         ),
         "picture.aa_quality" => ui(
             Audience::Player,
@@ -610,6 +780,36 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["Bob", "Weave"],
             &[],
         ),
+        "video.frame_pacing" => ui(
+            Audience::Player,
+            "Graphics",
+            16,
+            &["desktop"],
+            Scope::Game,
+            "When each frame is shown",
+            &[],
+            &[],
+        ),
+        "video.save_pipeline_list" => ui(
+            Audience::Player,
+            "Graphics",
+            18,
+            &["desktop"],
+            Scope::Game,
+            "Save the pipelines your play built, to share",
+            &[],
+            &[],
+        ),
+        "video.weak_laptop" => ui(
+            Audience::Player,
+            "Graphics",
+            17,
+            &["desktop"],
+            Scope::Game,
+            "The lightest settings at once",
+            &[],
+            &[],
+        ),
         "video.frame_cap" => ui(
             Audience::Advanced,
             "",
@@ -630,6 +830,46 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "gpu.clock_hold" => ui(
+            Audience::Advanced,
+            "Graphics",
+            48,
+            &["desktop"],
+            Scope::Game,
+            "Keeps an AMD GPU's clock up",
+            &["Auto", "Off", "Peak", "Standard"],
+            &[],
+        ),
+        "video.low_latency" => ui(
+            Audience::Player,
+            "Graphics",
+            43,
+            &["desktop"],
+            Scope::Game,
+            "Shortens the time from your input to the picture",
+            &[],
+            &[],
+        ),
+        "picture.upscale_lod_bias" => ui(
+            Audience::Player,
+            "Graphics",
+            44,
+            &[],
+            Scope::Game,
+            "Keeps textures sharp when the game draws smaller",
+            &[],
+            &[],
+        ),
+        "video.auto_resolution" => ui(
+            Audience::Player,
+            "Graphics",
+            46,
+            &[],
+            Scope::Game,
+            "Lets the game find the sharpest size this PC holds",
+            &[],
+            &[],
+        ),
         "video.render_resolution" => ui(
             Audience::Player,
             "Graphics",
@@ -641,6 +881,9 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "gpu.profile"
+        | "picture.upscale_quality"
+        | "picture.dlss_model"
+        | "profile"
         | "gpu.profile_memory"
         | "present.flash"
         | "debug.gdb"
@@ -712,6 +955,26 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "input.stick_dead_zone" => ui(
+            Audience::Player,
+            "Controls",
+            110,
+            &[],
+            Scope::Game,
+            "Lower for a precise stick, higher for one that drifts",
+            &[],
+            &[],
+        ),
+        "input.pad_background" => ui(
+            Audience::Player,
+            "Controls",
+            120,
+            &["desktop"],
+            Scope::Game,
+            "Controllers play the game behind other windows",
+            &[],
+            &[],
+        ),
         "input.prompts" => ui(
             Audience::Player,
             "Controls",
@@ -749,6 +1012,28 @@ pub fn runtime_settings() -> Vec<Setting> {
     };
     let mut v = vec![
         s(
+            "menu.shortcut",
+            "Menu shortcut",
+            "Which keys open and close relift's menu while the game runs: F1 always does; Insert too, and Esc too as a PC game's pause menu (while the menu is open Esc still goes back a page or closes it)",
+            Value::String("f1".into()),
+            SettingKind::Enum {
+                choices: ["f1", "f1_insert", "f1_insert_escape"]
+                    .map(String::from)
+                    .into(),
+            },
+        ),
+        s(
+            "menu.pad_button",
+            "Controller menu button",
+            "Which of the controller's buttons opens and closes relift's menu, so that no keyboard is needed: Home, or one of the back buttons of a pad that has them; none leaves all of them to the game",
+            Value::String("home".into()),
+            SettingKind::Enum {
+                choices: ["home", "none", "paddle_left", "paddle_right"]
+                    .map(String::from)
+                    .into(),
+            },
+        ),
+        s(
             "menu.launch",
             "Open the settings screen first",
             "Opens the settings screen as the window opens, before the game shows anything, with Start game to go on: the game icon's Settings entry on a desktop and the Game settings shortcut on Android start the program with it. A next-start setting changed there starts the program again",
@@ -763,12 +1048,30 @@ pub fn runtime_settings() -> Vec<Setting> {
             SettingKind::String,
         ),
         s(
+            "control.socket",
+            "Control socket",
+            "Starts the control bridge: a local socket (a Unix socket on Linux, macOS and Android; a pipe name on Windows) that a tool reads the game's published values from, as newline-delimited JSON (docs/reference/control.md). The folder must be yours and closed to others. Empty: off",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
             "video.frame_limit",
             "Frame limit",
             "The most pictures a second the game hands the window: off, 30, 60 or 120. The game waits for its turn when it would hand more, so a fast guest does not run ahead of the limit",
             Value::String("60".into()),
             SettingKind::Enum {
                 choices: ["off", "30", "60", "120"].map(String::from).into(),
+            },
+        ),
+        s(
+            "video.frame_generation",
+            "Frame generation",
+            "Frames the window shows between two of the game's own, made from the depth and motion the game's frame handed relift's upscaler (its motion vectors, or the camera's motion from depth): off; auto, a made frame for each refresh of the screen the game's frames leave empty; 2x to 8x, that many frames shown for each of the game's. The game's own frames are shown unchanged and the game keeps its own rate; frames without motion (menus, movies, loading screens, games without an upscaler) get no made frames",
+            Value::String("off".into()),
+            SettingKind::Enum {
+                choices: ["off", "auto", "2x", "3x", "4x", "5x", "6x", "7x", "8x"]
+                    .map(String::from)
+                    .into(),
             },
         ),
         s(
@@ -807,13 +1110,69 @@ pub fn runtime_settings() -> Vec<Setting> {
             Value::Bool(true),
             SettingKind::Bool,
         ),
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "audio.pad_volume",
+                "Controller speaker volume",
+                "How loud the controller's own speaker plays the sounds a game sends it, in percent of the sound's level; 0 turns the speaker off",
+                Value::from(100),
+                SettingKind::Int {
+                    min: 0,
+                    max: 200,
+                    step: 5,
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "audio.pad_sync",
+                "Controller sync",
+                "Lines up the sounds that play on both the controller and the game's output, in milliseconds: above 0 the controller waits, below 0 the game's output waits",
+                Value::from(0),
+                SettingKind::Int {
+                    min: -200,
+                    max: 200,
+                    step: 5,
+                },
+            )
+        },
+        s(
+            "audio.pad_output",
+            "Controller sound device",
+            "Part of the name of the sound device of the controller that plays the game's sounds and HD haptics; empty is the first controller whose sound card the host finds",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
+            "audio.source_trace",
+            "Sound class trace",
+            "Logs each sound a voice starts that a game classes for the controller's speaker, with its id and class, to check the game's classes",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "input.rumble_strength",
+                "Vibration strength",
+                "Scales the game's vibration on every controller, in percent",
+                Value::from(100),
+                SettingKind::Int {
+                    min: 25,
+                    max: 200,
+                    step: 5,
+                },
+            )
+        },
         s(
             "video",
             "Window backend",
-            "auto opens SDL3 when it is built in and a display exists; sdl3 skips the display check; headless (or none) opens no window",
+            "auto opens SDL3 when it is built in and a display exists; sdl3 skips the display check; headless (or none) opens no window; offscreen opens one window without a display (a headless Vulkan surface), so the presenter and its pacing run in headless runs and tests",
             Value::String("auto".into()),
             SettingKind::Enum {
-                choices: ["auto", "sdl3", "headless", "none"]
+                choices: ["auto", "sdl3", "headless", "none", "offscreen"]
                     .map(String::from)
                     .into(),
             },
@@ -855,6 +1214,33 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "video.frame_pacing",
+            "Frame pacing",
+            "When each frame is shown. Off: as soon as it is ready. On: at an even interval, the frames' average, for less stutter at up to one frame of delay",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
+        s(
+            "video.save_pipeline_list",
+            "Save my pipeline list",
+            "Helps remove first-load stutter for everyone: saves the pipelines your play built (their keys: shader hashes and draw state, no game data) with a report as a zip in Downloads, to send to the game's maintainers. Nothing is uploaded for you",
+            Value::Null,
+            SettingKind::Action {
+                button: "Save".into(),
+                opens: String::new(),
+            },
+        ),
+        s(
+            "video.weak_laptop",
+            "Set up for a weak laptop",
+            "For integrated graphics: the game's smallest render size with its own upscaler, the plain window scale without sharpening, no edge smoothing, and handheld mode, which applies after a restart. Shown on integrated graphics only",
+            Value::Null,
+            SettingKind::Action {
+                button: "Apply".into(),
+                opens: String::new(),
+            },
+        ),
+        s(
             "video.present_trace",
             "Present trace",
             "A file to write a line to for each frame the core presenter shows: when the guest handed the frame over, when it was queued to the display and when the display showed it (nanoseconds of the host clock), where the device can wait for presents. Empty: off",
@@ -889,6 +1275,36 @@ pub fn runtime_settings() -> Vec<Setting> {
             "Minimum GPU speed",
             "Android: keeps the GPU clock up while a frame's work runs, so the GPU does not clock down between frames and stretch the next one: steadier frame times, more battery. Through VK_QCOM_queue_perf_hint on Qualcomm's driver, else an ADPF performance hint session told each frame's work time against 60 frames a second. Other hosts: no effect",
             Value::Bool(true),
+            SettingKind::Bool,
+        ),
+        s(
+            "gpu.clock_hold",
+            "GPU clock hold",
+            "Linux with an AMD GPU: asks the driver for a stable power state while the game runs, so the GPU clock does not drop in the gaps between frames. auto holds the peak on a handheld's own APU while its power level is automatic; off leaves the driver's clocks; peak and standard hold that state on any AMD GPU, whatever its power level. It costs power. Other GPUs and hosts: no effect",
+            Value::String("auto".into()),
+            SettingKind::Enum {
+                choices: ["auto", "off", "peak", "standard"].map(String::from).into(),
+            },
+        ),
+        s(
+            "video.low_latency",
+            "Low latency",
+            "Marks each present for the GPU driver so it can pace the frame: NVIDIA Reflex (VK_NV_low_latency2) on NVIDIA, AMD Anti-Lag (VK_AMD_anti_lag) on AMD, where the driver has the extension; elsewhere no effect. It paces the presenter, so a game that runs far ahead of it gains less. At start",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
+        s(
+            "picture.upscale_lod_bias",
+            "Sharper textures for upscaling",
+            "When a temporal upscaler (FSR 2, FSR 3 or DLSS) is chosen and the game draws at a smaller size than the console, adds a texture detail bias to the samplers the game biases below zero, log2 of the share over the 3/4 the game was made for (DLSS one step finer), so the upscaler has the output's detail to work from. Games whose GPU layer makes the samplers, at start; takes effect for samplers made after the change",
+            Value::Bool(true),
+            SettingKind::Bool,
+        ),
+        s(
+            "video.auto_resolution",
+            "Auto render resolution",
+            "Steps the render resolution one size at a time in the first minutes of play toward what this PC holds at its frame rate cap: smaller where frames are missed and the GPU is the cause, larger with room to spare. At most two steps, never up after down. Needs a game that offers sizes and a layer that reports its GPU time (a GPU layer with gpu.profile on)",
+            Value::Bool(false),
             SettingKind::Bool,
         ),
         s(
@@ -931,6 +1347,68 @@ pub fn runtime_settings() -> Vec<Setting> {
         Setting {
             apply: Apply::Live,
             ..s(
+                "picture.colour_vision",
+                "Colour vision correction",
+                "Recolours the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) colour vision deficiency, keeping luminance and greys. Anything but off changes the picture from the console's",
+                Value::String("off".into()),
+                SettingKind::Enum {
+                    choices: ["off", "protan", "deutan", "tritan"]
+                        .map(String::from)
+                        .into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "overlay.fps",
+                "FPS counter",
+                "A card in a corner of the window with the frame rate and, from the next levels, the frame time with its slowest 1%, the last four seconds of frame times and where the time goes. Drawn over the picture by the runtime, for every game; it is not in screenshots of the game",
+                Value::String("off".into()),
+                SettingKind::Enum {
+                    choices: ["off", "rate", "time", "graph"].map(String::from).into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "overlay.fps_corner",
+                "FPS counter corner",
+                "The corner of the window the FPS counter's card sits in",
+                Value::String("top_right".into()),
+                SettingKind::Enum {
+                    choices: ["top_right", "top_left", "bottom_right", "bottom_left"]
+                        .map(String::from)
+                        .into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "overlay.fps_resolution",
+                "FPS counter resolution lines",
+                "Adds the size the 3D is drawn at, what upscales it and the size it gives to the FPS counter's card, as the last frame drew them (for games whose layer reports them)",
+                Value::Bool(false),
+                SettingKind::Bool,
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.grade",
+                "Colour grade",
+                "A colour grade over the picture the window shows: warm or cool tints (a game's own looks come from its mods). Anything but off changes the picture from the console's",
+                Value::String("off".into()),
+                SettingKind::Enum {
+                    choices: ["off", "warm", "cool"].map(String::from).into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
                 "picture.aa_quality",
                 "Anti-aliasing quality",
                 "SMAA's preset: higher finds longer and diagonal edges and costs more GPU time. With smaa on it changes the picture from the console's",
@@ -959,7 +1437,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             ..s(
                 "picture.upscaler",
                 "Upscaler",
-                "The upscaler a game's own upscaler call (such as DLSS) runs inside the frame, before the game's UI: game is the game's own, translated; auto is the game's own where this device meets its requirements, else picked by GPU: taa on integrated and mobile GPUs, and on discrete ones dlss where it runs, else fsr2, and taa where FSR 2 does not start; off copies the picture at its render size; nearest, bilinear, sharp_bilinear and lanczos are relift's; fsr1 is AMD FSR 1 (EASU and RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and NVIDIA's DLSS library beside the program, else fsr2. Every choice but game changes the picture from the console's",
+                "The upscaler a game's own upscaler call (such as DLSS) runs inside the frame, before the game's UI: game is the game's own, translated; auto is the game's own where this device meets its requirements, else picked by GPU: taa on integrated and mobile GPUs, and on discrete ones dlss where it runs, else fsr2, and taa where FSR 2 does not start; off copies the picture at its render size; nearest, bilinear, sharp_bilinear and lanczos are relift's; fsr1 is AMD FSR 1 (EASU and RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2. Every choice but game changes the picture from the console's",
                 Value::String("auto".into()),
                 SettingKind::Enum {
                     choices: [
@@ -975,12 +1453,56 @@ pub fn runtime_settings() -> Vec<Setting> {
                         "fsr3",
                         "taa",
                         "dlss",
+                        "fsr4",
+                        "xess",
                     ]
                     .map(String::from)
                     .into(),
                 },
             )
         },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.upscale_quality",
+                "Upscale quality",
+                "The size a temporal upscaler (dlss, fsr2, fsr3, taa) has a game draw at, for games whose render size relift sets: game keeps the game's own; native draws at the output size (DLAA); quality 67%, balanced 58%, performance 50% and ultra_performance 33% of each side",
+                Value::String("game".into()),
+                SettingKind::Enum {
+                    choices: [
+                        "game",
+                        "native",
+                        "quality",
+                        "balanced",
+                        "performance",
+                        "ultra_performance",
+                    ]
+                    .map(String::from)
+                    .into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.dlss_model",
+                "DLSS model",
+                "The network NVIDIA DLSS runs: auto is the transformer model K, or the CNN model E on a GPU with under 7 GB of memory; k, m and l are transformer models, e and f CNN ones; default lets NVIDIA's DLSS file pick per quality. A change makes the network again",
+                Value::String("auto".into()),
+                SettingKind::Enum {
+                    choices: ["auto", "k", "m", "l", "default", "e", "f"]
+                        .map(String::from)
+                        .into(),
+                },
+            )
+        },
+        s(
+            "profile",
+            "Settings for this PC",
+            "Measure this computer's GPU, its memory, CPU and RAM at start and use the defaults chosen for them (relift/hwprofile.h) wherever nothing else sets a setting. Off: relift's built-in defaults",
+            Value::Bool(true),
+            SettingKind::Bool,
+        ),
         Setting {
             apply: Apply::Live,
             ..s(
@@ -1090,7 +1612,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "debug.menu_shots",
             "Menu pictures (debugging)",
-            "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. Empty: none",
+            "Debugging: <folder> where an input script's menu.shot step writes the window as the player sees it as window-<frame>.png (the game, with relift's menu over it when open) and relift's menu as menu-<frame>.png. Empty: none",
             Value::String(String::new()),
             SettingKind::String,
         ),
@@ -1271,6 +1793,20 @@ pub fn runtime_settings() -> Vec<Setting> {
                 choices: ["handheld", "docked"].map(String::from).into(),
             },
         ),
+        s(
+            "system.language",
+            "Game language",
+            "The console's language, which the game reads to pick its texts and voices (set's language code and am's desired language). A game without that language falls back to its own choice",
+            Value::String("en-US".into()),
+            SettingKind::Enum {
+                choices: [
+                    "ja", "en-US", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru",
+                    "zh-TW", "en-GB", "fr-CA", "es-419", "zh-Hans", "zh-Hant", "pt-BR",
+                ]
+                .map(String::from)
+                .into(),
+            },
+        ),
     ];
     for d in &mut v {
         if matches!(
@@ -1279,9 +1815,13 @@ pub fn runtime_settings() -> Vec<Setting> {
                 | "video.fullscreen"
                 | "system.console_mode"
                 | "video.frame_limit"
+                | "video.frame_generation"
+                | "video.frame_pacing"
                 | "audio.volume"
                 | "audio.output"
                 | "audio.mute_background"
+                | "menu.shortcut"
+                | "menu.pad_button"
         ) {
             d.apply = Apply::Live;
         }
@@ -1491,13 +2031,31 @@ pub fn input_settings() -> Vec<Setting> {
                 "steam",
             ]),
         ),
+        s(
+            "input.stick_dead_zone",
+            "Stick dead zone",
+            "How far in percent a controller's stick moves from center, in any direction, before the game sees it (the stick read as a pair, so it does not snap to an axis); 0 leaves the sticks as the controller reports them. The game's own dead zone still follows",
+            Value::from(0),
+            SettingKind::Int {
+                min: 0,
+                max: 50,
+                step: 1,
+            },
+        ),
+        s(
+            "input.pad_background",
+            "Controller in background",
+            "Controllers play the game while another window has the focus (streaming, a second screen); the keyboard and mouse still need the game's window",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
     ]
 }
 
 /// The runtime settings that only the Switch and Switch 2 have: the console
-/// mode. No other guest has a docked mode, so [`section`] leaves it out and
+/// mode and the console language. No other guest has a docked mode, so [`section`] leaves it out and
 /// [`switch_section`] keeps it.
-pub const SWITCH_ONLY: &[&str] = &["system.console_mode"];
+pub const SWITCH_ONLY: &[&str] = &["system.console_mode", "system.language"];
 
 /// The `settings` section of the self-description for a Switch or Switch 2
 /// game's settings.
@@ -1595,7 +2153,12 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
         "help",
         "section",
         "mod",
+        "shown_when",
+        "locked_when",
+        "locked_note",
+        "number_format",
         "button",
+        "opens",
     ];
     if let Some(k) = t.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(format!("{what}: unknown field {k}").into());
@@ -1691,6 +2254,7 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
             (
                 SettingKind::Action {
                     button: text(t, "button", &what)?,
+                    opens: text(t, "opens", &what)?,
                 },
                 Value::Null,
             )
@@ -1783,6 +2347,10 @@ fn ui_fields(t: &toml::Table, kind: &SettingKind, what: &str) -> Result<SettingU
         guests: Vec::new(),
         section: text(t, "section", what)?,
         owner: text(t, "mod", what)?,
+        shown_when: text(t, "shown_when", what)?,
+        locked_when: text(t, "locked_when", what)?,
+        locked_note: text(t, "locked_note", what)?,
+        number_format: text(t, "number_format", what)?,
     })
 }
 
@@ -2014,6 +2582,179 @@ pub fn take_defaults(
     Ok(defaults)
 }
 
+/// One `[places]` entry of `relift.toml`: a relift setting the game shows on
+/// a page of its own (`page`, under `section`, at `order`) instead of on
+/// relift's page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// The relift setting's key.
+    pub key: String,
+    /// The game's page.
+    pub page: String,
+    /// The heading it shows under there, empty for none.
+    pub section: String,
+    /// Its place on the page.
+    pub order: i64,
+    /// The game's label for the row, empty for relift's.
+    pub label: String,
+    /// The game's description (the row's help), empty for relift's.
+    pub description: String,
+    /// The game's words for an enum's choices, one per choice ("" keeps relift's); empty for relift's.
+    pub choice_labels: Vec<String>,
+}
+
+/// The `[places]` of the project file text `game_toml`: each key a relift
+/// setting, its table `page`, an optional `section`, `order`, `label` and
+/// `description`.
+///
+/// # Errors
+///
+/// The text is not TOML, `places` or an entry is not a table, a key is not
+/// one of relift's settings, or an entry has no page or a field of the
+/// wrong type.
+pub fn parse_places(game_toml: &str, relift: &[Setting]) -> Result<Vec<Place>, BoxError> {
+    let doc: toml::Table = game_toml.parse().map_err(|e| format!("relift.toml: {e}"))?;
+    let Some(p) = doc.get("places") else {
+        return Ok(Vec::new());
+    };
+    let toml::Value::Table(p) = p else {
+        return Err("relift.toml: places must be a table of relift setting keys".into());
+    };
+    let mut leaves = Vec::new();
+    fn walk<'a>(prefix: &str, t: &'a toml::Table, out: &mut Vec<(String, &'a toml::Table)>) {
+        for (k, v) in t {
+            let key = if prefix.is_empty() {
+                k.clone()
+            } else {
+                format!("{prefix}.{k}")
+            };
+            if let toml::Value::Table(sub) = v {
+                if sub.contains_key("page") {
+                    out.push((key, sub));
+                } else {
+                    walk(&key, sub, out);
+                }
+            }
+        }
+    }
+    walk("", p, &mut leaves);
+    let mut errors = Vec::new();
+    let mut out = Vec::new();
+    for (key, t) in leaves {
+        let what = format!("places.{key}");
+        if !relift.iter().any(|s| s.key == key) {
+            errors.push(format!("{what}: relift has no setting {key:?}"));
+            continue;
+        }
+        let page = t.get("page").and_then(|v| v.as_str()).unwrap_or("");
+        let section = t.get("section").map(|v| v.as_str());
+        let order = t.get("order").map(|v| v.as_integer());
+        let label = t.get("label").map(|v| v.as_str());
+        let description = t.get("description").map(|v| v.as_str());
+        let choice_labels: Option<Option<Vec<String>>> = t.get("choice_labels").map(|v| {
+            v.as_array().and_then(|a| {
+                a.iter()
+                    .map(|x| x.as_str().map(String::from))
+                    .collect::<Option<Vec<_>>>()
+            })
+        });
+        if let Some(Some(l)) = &choice_labels {
+            let n = relift
+                .iter()
+                .find(|s| s.key == key)
+                .and_then(|s| match &s.kind {
+                    SettingKind::Enum { choices } => Some(choices.len()),
+                    _ => None,
+                });
+            if n != Some(l.len()) {
+                errors.push(format!(
+                    "{what}: choice_labels gives {} words, and {key} {}",
+                    l.len(),
+                    n.map_or("is no choice setting".to_string(), |n| format!(
+                        "has {n} choices"
+                    ))
+                ));
+                continue;
+            }
+        }
+        if page.is_empty()
+            || choice_labels == Some(None)
+            || section == Some(None)
+            || order == Some(None)
+            || label == Some(None)
+            || description == Some(None)
+        {
+            errors.push(format!(
+                "{what}: needs page (a string), and section, label and description strings, order an integer and choice_labels an array of strings when given"
+            ));
+            continue;
+        }
+        out.push(Place {
+            key,
+            page: page.to_string(),
+            section: section.flatten().unwrap_or("").to_string(),
+            order: order.flatten().unwrap_or(0),
+            label: label.flatten().unwrap_or("").to_string(),
+            description: description.flatten().unwrap_or("").to_string(),
+            choice_labels: choice_labels.flatten().unwrap_or_default(),
+        });
+    }
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(errors.join("\n").into())
+    }
+}
+
+/// [`parse_places`] of the relift.toml at `path`; none when it is absent.
+///
+/// # Errors
+///
+/// The file cannot be read or [`parse_places`] fails.
+pub fn read_places(path: &Path, relift: &[Setting]) -> Result<Vec<Place>, BoxError> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => parse_places(&t, relift),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", path.display()).into()),
+    }
+}
+
+/// The C that places the game's `[places]` (from [`read_places`]) before
+/// `main` runs; empty without any.
+#[must_use]
+pub fn places_c(places: &[Place]) -> String {
+    if places.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from(
+        "\n__attribute__((constructor)) static void rl_game_declare_places(void)\n{\n",
+    );
+    for p in places {
+        let _ = writeln!(
+            s,
+            "    rl_settings_place({}, {}, {}, {}, {}, {});",
+            c_str(&p.key),
+            c_str(&p.page),
+            c_str(&p.section),
+            p.order,
+            c_str(&p.label),
+            c_str(&p.description)
+        );
+        if !p.choice_labels.is_empty() {
+            let words: Vec<String> = p.choice_labels.iter().map(|w| c_str(w)).collect();
+            let _ = writeln!(
+                s,
+                "    {{ static const char *const labels[] = {{ {} }}; rl_settings_place_choice_labels({}, labels, {}); }}",
+                words.join(", "),
+                c_str(&p.key),
+                p.choice_labels.len()
+            );
+        }
+    }
+    s.push_str("}\n");
+    s
+}
+
 /// The C that gives the runtime the game's `defaults` (from
 /// [`read_defaults`]) before `main` runs; empty without any.
 #[must_use]
@@ -2040,7 +2781,7 @@ pub fn generate_c(settings: &[Setting]) -> String {
         "/* Generated by relift: the game's settings. */\n#include <relift/settings.h>\n\n",
     );
     for (i, d) in settings.iter().enumerate() {
-        if let SettingKind::Action { button } = &d.kind
+        if let SettingKind::Action { button, .. } = &d.kind
             && !button.is_empty()
         {
             let _ = writeln!(
@@ -2137,9 +2878,12 @@ pub fn generate_c(settings: &[Setting]) -> String {
                     c_str(d.default.as_str().unwrap_or(""))
                 );
             }
-            SettingKind::Action { button } => {
+            SettingKind::Action { button, opens } => {
                 if !button.is_empty() {
                     let _ = write!(s, ", .choices = rl_game_choices_{i}, .nchoices = 1");
+                }
+                if !opens.is_empty() {
+                    let _ = write!(s, ", .def_str = {}", c_str(opens));
                 }
             }
         }
@@ -2171,6 +2915,18 @@ pub fn generate_c(settings: &[Setting]) -> String {
         }
         if !u.owner.is_empty() {
             let _ = write!(s, ", .owner = {}", c_str(&u.owner));
+        }
+        if !u.shown_when.is_empty() {
+            let _ = write!(s, ", .shown_when = {}", c_str(&u.shown_when));
+        }
+        if !u.locked_when.is_empty() {
+            let _ = write!(s, ", .locked_when = {}", c_str(&u.locked_when));
+        }
+        if !u.locked_note.is_empty() {
+            let _ = write!(s, ", .locked_note = {}", c_str(&u.locked_note));
+        }
+        if !u.number_format.is_empty() {
+            let _ = write!(s, ", .number_format = {}", c_str(&u.number_format));
         }
         if !u.choice_labels.is_empty() {
             let _ = write!(s, ", .choice_labels = rl_game_labels_{i}");
@@ -2568,7 +3324,8 @@ audience = "advanced"
         assert_eq!(
             s[0].kind,
             SettingKind::Action {
-                button: "Mark".into()
+                button: "Mark".into(),
+                opens: String::new()
             }
         );
         let c = generate_c(&s);
@@ -2581,6 +3338,12 @@ audience = "advanced"
             "{c}"
         );
         assert!(parse("[settings.mark]\ntype = \"action\"\ndefault = 1\n").is_err());
+        let e = parse("[settings.items]\ntype = \"action\"\nlabel = \"Inventory\"\nbutton = \"Edit items\"\nopens = \"Inventory\"\n").unwrap();
+        assert!(
+            generate_c(&e).contains(".nchoices = 1, .def_str = \"Inventory\""),
+            "{}",
+            generate_c(&e)
+        );
         let reads = check_source("m.c", "if (relift_setting_pressed(\"mark\")) x();", &s);
         assert!(reads.is_empty(), "{reads:?}");
         let bad = check_source("m.c", "if (relift_setting_bool(\"mark\")) x();", &s);
@@ -2619,6 +3382,32 @@ mod = "recorder"
             .unwrap_err()
             .to_string();
         assert!(e.contains("not a [[mods.bundled]] name"), "{e}");
+    }
+
+    #[test]
+    fn a_row_shown_while_another_setting_has_a_value() {
+        let toml = r#"
+[settings.layout]
+type = "enum"
+choices = ["Edges", "Custom"]
+page = "Graphics"
+
+[settings.place_x]
+type = "int"
+min = -15
+max = 15
+page = "Graphics"
+shown_when = "layout=Custom"
+"#;
+        let s = parse(toml).unwrap();
+        let x = s.iter().find(|s| s.key == "place_x").unwrap();
+        assert_eq!(x.ui.shown_when, "layout=Custom");
+        let c = generate_c(&s);
+        assert!(c.contains(".shown_when = \"layout=Custom\""), "{c}");
+        assert_eq!(
+            serde_json::to_value(x).unwrap()["shown_when"],
+            "layout=Custom"
+        );
     }
 
     #[test]
@@ -2733,8 +3522,79 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 67);
-        assert_eq!(section(Vec::new()).runtime.len(), 66);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 94);
+        assert_eq!(section(Vec::new()).runtime.len(), 92);
+    }
+
+    #[test]
+    fn places_put_relift_settings_on_the_games_pages() {
+        let relift = runtime_settings();
+        let toml = "[places.\"video.frame_pacing\"]\npage = \"Debug\"\nsection = \"Developer\"\norder = 300\n[places.video.weak_laptop]\npage = \"Debug\"\nlabel = \"Weak laptop\"\n";
+        let mut p = parse_places(toml, &relift).expect("places");
+        p.sort_by(|a, b| a.key.cmp(&b.key));
+        assert_eq!(p.len(), 2);
+        assert_eq!(
+            p[0],
+            Place {
+                key: "video.frame_pacing".into(),
+                page: "Debug".into(),
+                section: "Developer".into(),
+                order: 300,
+                label: String::new(),
+                description: String::new(),
+                choice_labels: Vec::new()
+            }
+        );
+        assert_eq!(p[1].key, "video.weak_laptop");
+        assert_eq!(p[1].section, "");
+        assert_eq!(p[1].label, "Weak laptop");
+        let c = places_c(&p);
+        assert!(
+            c.contains(
+                "rl_settings_place(\"video.frame_pacing\", \"Debug\", \"Developer\", 300, \"\", \"\");"
+            ),
+            "{c}"
+        );
+        assert!(
+            c.contains("rl_settings_place(\"video.weak_laptop\", \"Debug\", \"\", 0, \"Weak laptop\", \"\");"),
+            "{c}"
+        );
+        assert!(
+            parse_places(
+                "[places.\"video.frame_pacing\"]\npage = \"Debug\"\nlabel = 3\n",
+                &relift
+            )
+            .is_err()
+        );
+        assert!(places_c(&[]).is_empty());
+        let p = parse_places(
+            "[places.\"video.present_mode\"]\npage = \"Graphics\"\nchoice_labels = [\"Auto\", \"\", \"\", \"\", \"\", \"Off\"]\n",
+            &relift,
+        )
+        .expect("labels");
+        assert_eq!(p[0].choice_labels[0], "Auto");
+        let c = places_c(&p);
+        assert!(
+            c.contains("static const char *const labels[] = { \"Auto\", \"\", \"\", \"\", \"\", \"Off\" }; rl_settings_place_choice_labels(\"video.present_mode\", labels, 6);"),
+            "{c}"
+        );
+        let e = parse_places(
+            "[places.\"video.present_mode\"]\npage = \"Graphics\"\nchoice_labels = [\"Auto\"]\n",
+            &relift,
+        )
+        .expect_err("count");
+        assert!(e.to_string().contains("has 6 choices"), "{e}");
+        let e = parse_places("[places.nope]\npage = \"Debug\"\n", &relift).expect_err("unknown");
+        assert!(
+            e.to_string().contains("relift has no setting \"nope\""),
+            "{e}"
+        );
+        let e = parse_places(
+            "[places.\"video.frame_pacing\"]\npage = \"Debug\"\norder = \"x\"\n",
+            &relift,
+        )
+        .expect_err("type");
+        assert!(e.to_string().contains("needs page"), "{e}");
     }
 
     #[test]

@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use relift_gba_analyze::{
-    CopyKind, EdgeKind, Loc, Origin, Report, UnresolvedKind, analyze, analyze_multiboot,
+    CopyKind, EdgeKind, Limit, Loc, Origin, Report, UnresolvedKind, analyze, analyze_multiboot,
     analyze_with,
 };
 use relift_gba_formats::synth::{self, Spec};
@@ -430,6 +430,55 @@ fn a_field_set_to_an_unknown_value_makes_a_rewrite_for_each_value() {
 }
 
 #[test]
+fn rewrites_stop_at_a_total_size() {
+    let mut a = Asm::new();
+    a.rom.resize(0x4_1000, 0);
+    let e = 0x0800_0100;
+    let src = 0x0800_0400;
+    let lsr = 0xE1A0_0120;
+    let w = 0x0200_0000;
+    a.arm(
+        src,
+        &[
+            lsr,
+            A_BX_LR,
+            0xE24F_1010,
+            0xE591_2000,
+            0xE3C2_2D3E,
+            0xE182_2380,
+            0xE581_2000,
+            A_BX_LR,
+        ],
+    );
+    let pool = e + 0x80;
+    a.arm(
+        e,
+        &[
+            a_ldr_lit(0, e, pool),
+            a_ldr_lit(1, e + 4, pool + 4),
+            a_ldr_lit(2, e + 8, pool + 8),
+            a_swi(0x0B),
+            a_ldr_lit(0, e + 0x10, pool + 12),
+            A_MOV_LR_PC,
+            a_bx(0),
+            a_ldr_lit(0, e + 0x1C, pool + 4),
+            A_MOV_LR_PC,
+            a_bx(0),
+            a_b(e + 0x28, e + 0x28),
+        ],
+    );
+    a.arm(pool, &[src, w, 0x1_0000 | 1 << 26, w + 8]);
+    let r = a.run(e);
+    let rewrites = r
+        .copies
+        .iter()
+        .filter(|c| c.kind == CopyKind::Rewrite(0))
+        .count();
+    assert!(rewrites < 31, "{rewrites} rewrites");
+    assert!(r.limits.contains(&Limit::Rewrites));
+}
+
+#[test]
 fn copies_with_other_code_at_one_address_get_entries_where_they_differ() {
     let mut a = Asm::new();
     let e = 0x0800_0100;
@@ -645,6 +694,48 @@ fn dma3_copy_to_ewram_is_lifted_at_its_run_address() {
     a.arm(src, &[A_MOV_R0_1, A_BX_LR]);
     let r = a.run(e);
     assert_eq!(r.copies.len(), 1);
+    assert_eq!(r.copies[0].kind, CopyKind::Dma(3));
+    assert_eq!((r.copies[0].dst, r.copies[0].len()), (dst, 8));
+    let ram = Loc {
+        addr: dst,
+        thumb: false,
+        copy: Some(0),
+    };
+    assert_eq!(r.functions[&ram].instructions.len(), 2);
+}
+
+#[test]
+fn dma_ignores_the_low_bits_of_its_addresses() {
+    let mut a = Asm::new();
+    let e = 0x0800_0100;
+    let src = 0x0800_0400;
+    let dst = 0x0200_0100;
+    a.arm(
+        e,
+        &[
+            a_ldr_lit(0, e, e + 0x34),
+            a_ldr_lit(1, e + 4, e + 0x38),
+            a_str(1, 0),
+            a_ldr_lit(1, e + 0xC, e + 0x3C),
+            0xE580_1004,
+            a_ldr_lit(1, e + 0x14, e + 0x40),
+            0xE580_1008,
+            a_ldr_lit(0, e + 0x1C, e + 0x3C),
+            A_MOV_LR_PC,
+            a_bx(0),
+            a_b(e + 0x28, e + 0x28),
+            0,
+            0,
+            0x0400_00D4,
+            src | 1,
+            dst | 2,
+            0x8400_0002,
+        ],
+    );
+    a.arm(src, &[A_MOV_R0_1, A_BX_LR]);
+    let r = a.run(e);
+    assert_eq!(r.copies.len(), 1);
+    assert_eq!(r.copies[0].src, Some(src));
     assert_eq!(r.copies[0].kind, CopyKind::Dma(3));
     assert_eq!((r.copies[0].dst, r.copies[0].len()), (dst, 8));
     let ram = Loc {
@@ -1152,4 +1243,20 @@ fn a_hint_is_a_root_of_its_own() {
     let f = r.functions.get(&hint).expect("the hint is a function");
     assert_eq!(f.origin, Origin::Hint);
     assert!(f.instructions.contains_key(&Loc::rom(BASE + 0x304, false)));
+}
+
+#[test]
+fn a_function_only_a_rom_word_names_is_found() {
+    let mut a = Asm::new();
+    let e = 0x0800_0100;
+    let f = 0x0800_0400;
+    a.arm(e, &[a_b(e, e)]);
+    a.w32(0x0800_0800, f | 1);
+    a.thumb(f, &[T_PUSH_LR, T_MOVS_R0_1, T_POP_R0, 0x4700]);
+    let r = a.run(e);
+    let at = Loc::rom(f, true);
+    assert_eq!(
+        r.functions.get(&at).map(|g| g.origin),
+        Some(Origin::AddressTaken)
+    );
 }

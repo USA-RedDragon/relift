@@ -85,6 +85,10 @@ pub struct XfbMemory {
     pub record_bytes: u32,
     pub slots_per_primitive: u32,
     pub select: Vec<Vec<u8>>,
+    /// The geometry output topology the vertices form: 1 point list, 6
+    /// line strip, 7 triangle strip. A record's last word holds the
+    /// vertex's position in its strip plus one (1 for every point).
+    pub topology: u32,
 }
 
 /// One transform feedback buffer as the hardware is programmed for it.
@@ -223,9 +227,9 @@ impl Ctx {
     /// Whether the program captures through the memory path.
     pub(crate) fn xfb_memory(&self) -> bool {
         self.io.xfb.layout.is_some()
-            && !self.host.transform_feedback
+            && (!self.host.transform_feedback || self.gs_compute)
             && self.stage == Stage::Geometry
-            && self.sph().output_topology() == 1
+            && (self.sph().output_topology() == 1 || self.gs_compute)
     }
 
     fn xfb_declare(&mut self) {
@@ -317,6 +321,12 @@ impl Ctx {
         let a = self.m.emit(op::I_ADD, u, &[a, inv]);
         let a = self.m.emit(op::I_MUL, u, &[a, k_max]);
         let n = self.m.emit(op::LOAD, u, &[emitted]);
+        let b = self.boolt();
+        let room = self.m.emit(op::U_LESS_THAN, b, &[n, k_max]);
+        let (go, merge) = (self.m.id(), self.m.id());
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m.emit_void(op::BRANCH_CONDITIONAL, &[room, go, merge]);
+        self.m.emit_void(op::LABEL, &[go]);
         let slot = self.m.emit(op::I_ADD, u, &[a, n]);
         let k_rec = self.m.c_u32(rec);
         let off = self.m.emit(op::I_MUL, u, &[slot, k_rec]);
@@ -326,6 +336,12 @@ impl Ctx {
         let rec_at = self.addr_add(base, off);
         let f = self.f32t();
         let one = self.m.c_u32(1);
+        let valid = if self.gs_compute && stream == 0 {
+            let pos = self.gs_strip_position();
+            self.m.emit(op::I_ADD, u, &[pos, one])
+        } else {
+            one
+        };
         for (var, buf, word, width) in self.io.xfb.vars.clone() {
             if layout.buffers[buf as usize].stream != stream {
                 continue;
@@ -350,11 +366,13 @@ impl Ctx {
             if buf.stream == stream {
                 let at_v = self.addr_add_const(rec_at, u64::from(at[b] + buf.stride));
                 let p = self.global_ptr_w(at_v, u);
-                self.m.emit_void(op::STORE, &[p, one, 2, 4]);
+                self.m.emit_void(op::STORE, &[p, valid, 2, 4]);
             }
         }
         let n1 = self.m.emit(op::I_ADD, u, &[n, one]);
         self.m.emit_void(op::STORE, &[emitted, n1]);
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
     }
 }
 
@@ -419,6 +437,7 @@ pub(crate) fn finish(c: &mut Ctx, entry: u32) {
             slots_per_primitive: sph.threads_per_input_primitive().max(1)
                 * sph.max_output_vertices().max(1),
             select: layout.buffers.iter().map(|b| b.select.clone()).collect(),
+            topology: sph.output_topology(),
         });
         return;
     }

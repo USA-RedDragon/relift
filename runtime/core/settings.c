@@ -39,9 +39,13 @@ typedef struct value {
 /** @brief A declared setting and its value. */
 typedef struct slot {
     const rl_setting_def *def;
+    /** @brief The declaration as declared, when def is a copy that a placement moved (rl_settings_place). */
+    const rl_setting_def *orig;
     value val;
     /** @brief The all-games layer's value (desktop), below val. */
     value allval;
+    /** @brief The hardware profile's value (rl_settings_profile): below the game's default, above relift's. */
+    value prof;
     value envval;
     char *env_text;
     bool env_warned;
@@ -66,15 +70,28 @@ typedef struct game_default {
     char *val;
 } game_default;
 
-static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none" };
+static const char *const g_apply_choices[] = { "Apply" };
+static const char *const g_save_choices[] = { "Save" };
+static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none", "offscreen" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
 static const char *const g_aa_choices[] = { "off", "fxaa", "smaa" };
+static const char *const g_colour_vision_choices[] = { "off", "protan", "deutan", "tritan" };
+static const char *const g_fps_choices[] = { "off", "rate", "time", "graph" };
+static const char *const g_fps_corner_choices[] = { "top_right", "top_left", "bottom_right", "bottom_left" };
+static const char *const g_grade_choices[] = { "off", "warm", "cool" };
 static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ultra" };
 static const char *const g_filter_choices[] = { "default", "integer", "nearest", "sharp_bilinear" };
 static const char *const g_gpu_math_choices[] = { "exact", "native" };
+static const char *const g_gpu_hold_choices[] = { "auto", "off", "peak", "standard" };
+static const char *const g_ui_gpu_hold_labels[] = { "Auto", "Off", "Peak", "Standard" };
 static const char *const g_panel_choices[] = { "auto", "always", "never" };
+static const char *const g_upscale_quality_choices[] = {
+    "game", "native", "quality", "balanced", "performance", "ultra_performance",
+};
+static const char *const g_dlss_model_choices[] = { "auto", "k", "m", "l", "default", "e", "f" };
 static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
+    "fsr4", "xess",
 };
 
 static const char *const g_ui_video_present_mode_labels[] = {
@@ -111,6 +128,8 @@ static const char *const g_ui_picture_upscaler_labels[] = {
     "AMD FSR 3",
     "relift's own",
     "NVIDIA DLSS",
+    "AMD FSR 4",
+    "Intel XeSS",
 };
 static const char *const g_ui_picture_upscaler_help[] = {
     "The game's own where this device can run it, else the best one for this GPU",
@@ -125,6 +144,8 @@ static const char *const g_ui_picture_upscaler_help[] = {
     "Sharper over time. Needs a stronger GPU",
     "Sharper over time, for any GPU",
     "NVIDIA graphics cards only",
+    "Needs AMD's library beside the program; runs FSR 2 without it",
+    "Needs Intel's library beside the program; runs FSR 2 without it",
 };
 static const char *const g_ui_picture_aa_labels[] = { "Off", "Light", "Strong" };
 static const char *const g_ui_picture_aa_help[] = {
@@ -132,6 +153,17 @@ static const char *const g_ui_picture_aa_help[] = {
     "Quick, softens edges a little",
     "Smooths edges more, costs more GPU",
 };
+static const char *const g_ui_picture_colour_vision_labels[] = { "Off", "Protan (red-green)", "Deutan (red-green)",
+                                                                  "Tritan (blue-yellow)" };
+static const char *const g_ui_fps_labels[] = { "Off", "Rate", "Rate and frame time", "Graph and parts" };
+static const char *const g_ui_fps_help[] = {
+    "No counter",
+    "The frames per second",
+    "Adds the frame time and its slowest 1%",
+    "Adds the last four seconds of frame times and where the time goes",
+};
+static const char *const g_ui_fps_corner_labels[] = { "Top right", "Top left", "Bottom right", "Bottom left" };
+static const char *const g_ui_picture_grade_labels[] = { "Off", "Warm", "Cool" };
 static const char *const g_ui_picture_aa_quality_labels[] = { "Low", "Medium", "High", "Ultra" };
 static const char *const g_ui_picture_filter_labels[] = {
     "Automatic",
@@ -149,11 +181,59 @@ static const char *const g_ui_text_entry_panel_labels[] = { "Automatic", "Always
 
 static const char *const g_frame_limit_choices[] = { "off", "30", "60", "120" };
 static const char *const g_frame_limit_labels[] = { "No limit", "30 fps", "60 fps", "120 fps" };
+static const char *const g_frame_generation_choices[] = { "off", "auto", "2x", "3x", "4x", "5x", "6x", "7x", "8x" };
+static const char *const g_frame_generation_labels[] = { "Off", "Automatic", "2x", "3x", "4x", "5x", "6x", "7x", "8x" };
+static const char *const g_frame_generation_help[] = {
+    "Only the game's own frames",
+    "A made frame for each refresh of the screen the game leaves empty",
+    "One made frame after each of the game's: 120 fps from 60",
+    "Two made frames: 180 fps from 60",
+    "Three made frames: 240 fps from 60",
+    "Four made frames: 300 fps from 60",
+    "Five made frames: 360 fps from 60",
+    "Six made frames: 420 fps from 60",
+    "Seven made frames: 480 fps from 60",
+};
 static const char *const g_window_size_choices[] = { "auto", "1280x720", "1600x900", "1920x1080", "2560x1440" };
 static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "1600 x 900", "1920 x 1080",
                                                     "2560 x 1440" };
 
+static const char *const g_menu_shortcut_choices[] = { "f1", "f1_insert", "f1_insert_escape" };
+static const char *const g_menu_shortcut_labels[] = { "F1 only", "Insert or F1", "Insert, F1 or Esc" };
+static const char *const g_menu_pad_choices[] = { "home", "none", "paddle_left", "paddle_right" };
+static const char *const g_menu_pad_labels[] = { "Home", "None", "Back left", "Back right" };
+
 static const rl_setting_def g_runtime_defs[] = {
+    {
+        .key = "menu.shortcut",
+        .type = RL_SETTING_ENUM,
+        .label = "Menu shortcut",
+        .description = "Which keys open and close relift's menu while the game runs: F1 always does; Insert too, and Esc "
+                       "too as a PC game's pause menu (while the menu is open Esc still goes back a page or closes it)",
+        .apply = RL_APPLY_LIVE,
+        .choices = g_menu_shortcut_choices,
+        .nchoices = 3,
+        .choice_labels = g_menu_shortcut_labels,
+        .page = "Controls",
+        .order = 130,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Which keys open and close this menu",
+    },
+    {
+        .key = "menu.pad_button",
+        .type = RL_SETTING_ENUM,
+        .label = "Controller menu button",
+        .description = "Which of the controller's buttons opens and closes relift's menu, so that no keyboard is needed: "
+                       "Home, or one of the back buttons of a pad that has them; none leaves all of them to the game",
+        .apply = RL_APPLY_LIVE,
+        .choices = g_menu_pad_choices,
+        .nchoices = 4,
+        .choice_labels = g_menu_pad_labels,
+        .page = "Controls",
+        .order = 140,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Which controller button opens and closes this menu",
+    },
     {
         .key = "menu.launch",
         .type = RL_SETTING_BOOL,
@@ -176,6 +256,16 @@ static const rl_setting_def g_runtime_defs[] = {
         .audience = RL_AUDIENCE_DEBUG,
     },
     {
+        .key = "control.socket",
+        .type = RL_SETTING_STRING,
+        .label = "Control socket",
+        .description = "Starts the control bridge: a local socket (a Unix socket on Linux, macOS and Android; a pipe name on \
+Windows) that a tool reads the game's published values from, as newline-delimited JSON (docs/reference/control.md). The \
+folder must be yours and closed to others. Empty: off",
+        .env = "RELIFT_CONTROL",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
         .key = "video.frame_limit",
         .type = RL_SETTING_ENUM,
         .label = "Frame limit",
@@ -190,6 +280,26 @@ static const rl_setting_def g_runtime_defs[] = {
         .order = 15,
         .help = "Never draw more pictures per second than this",
         .choice_labels = g_frame_limit_labels,
+    },
+    {
+        .key = "video.frame_generation",
+        .type = RL_SETTING_ENUM,
+        .label = "Frame generation",
+        .description = "Frames the window shows between two of the game's own, made from the depth and motion the "
+                       "game's frame handed relift's upscaler (its motion vectors, or the camera's motion from depth): "
+                       "off; auto, a made frame for each refresh of the screen the game's frames leave empty; 2x to "
+                       "8x, that many frames shown for each of the game's. The game's own frames are shown unchanged "
+                       "and the game keeps its own rate; frames without motion (menus, movies, loading screens, games "
+                       "without an upscaler) get no made frames",
+        .env = "RELIFT_FRAME_GENERATION",
+        .apply = RL_APPLY_LIVE,
+        .choices = g_frame_generation_choices,
+        .nchoices = 9,
+        .page = "Graphics",
+        .order = 16,
+        .help = "Adds frames between the game's own for smoother motion",
+        .choice_labels = g_frame_generation_labels,
+        .choice_help = g_frame_generation_help,
     },
     {
         .key = "video.window_size",
@@ -246,14 +356,80 @@ static const rl_setting_def g_runtime_defs[] = {
         .help = "When another window is in front",
     },
     {
+        .key = "audio.pad_volume",
+        .type = RL_SETTING_INT,
+        .label = "Controller speaker volume",
+        .description = "How loud the controller's own speaker plays the sounds a game sends it, in percent of the sound's "
+                       "level; 0 turns the speaker off",
+        .env = "RELIFT_PAD_VOLUME",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 100,
+        .min_int = 0,
+        .max_int = 200,
+        .step_int = 5,
+        .page = "Sound",
+        .order = 40,
+        .help = "How loud the controller's speaker plays",
+    },
+    {
+        .key = "audio.pad_sync",
+        .type = RL_SETTING_INT,
+        .label = "Controller sync",
+        .description = "Lines up the sounds that play on both the controller and the game's output, in milliseconds: "
+                       "above 0 the controller waits, below 0 the game's output waits",
+        .env = "RELIFT_PAD_SYNC",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 0,
+        .min_int = -200,
+        .max_int = 200,
+        .step_int = 5,
+        .page = "Sound",
+        .order = 50,
+        .help = "Lines up the controller with the game's output",
+    },
+    {
+        .key = "audio.pad_output",
+        .type = RL_SETTING_STRING,
+        .label = "Controller sound device",
+        .description = "Part of the name of the sound device of the controller that plays the game's sounds and HD "
+                       "haptics; empty is the first controller whose sound card the host finds",
+        .env = "RELIFT_PAD_OUTPUT",
+        .audience = RL_AUDIENCE_ADVANCED,
+    },
+    {
+        .key = "audio.source_trace",
+        .type = RL_SETTING_BOOL,
+        .label = "Sound class trace",
+        .description = "Logs each sound a voice starts that a game classes for the controller's speaker, with its id "
+                       "and class, to check the game's classes",
+        .env = "RELIFT_AUDIO_SOURCE_TRACE",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "input.rumble_strength",
+        .type = RL_SETTING_INT,
+        .label = "Vibration strength",
+        .description = "Scales the game's vibration on every controller, in percent",
+        .env = "RELIFT_RUMBLE_STRENGTH",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 100,
+        .min_int = 25,
+        .max_int = 200,
+        .step_int = 5,
+        .page = "Controls",
+        .order = 70,
+        .help = "How strong the vibration is",
+    },
+    {
         .key = "video",
         .type = RL_SETTING_ENUM,
         .label = "Window backend",
         .description = "auto opens SDL3 when it is built in and a display exists; sdl3 skips the display check; "
-                       "headless (or none) opens no window",
+                       "headless (or none) opens no window; offscreen opens one window without a display (a headless "
+                       "Vulkan surface), so the presenter and its pacing run in headless runs and tests",
         .env = "RELIFT_VIDEO",
         .choices = g_video_choices,
-        .nchoices = 4,
+        .nchoices = 5,
         .audience = RL_AUDIENCE_DEBUG,
     },
     {
@@ -302,6 +478,48 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .max_int = 480,
         .audience = RL_AUDIENCE_ADVANCED,
         .help = "Raise it only with a mod made for a faster rate",
+    },
+    {
+        .key = "video.frame_pacing",
+        .type = RL_SETTING_BOOL,
+        .label = "Frame pacing",
+        .description = "When each frame is shown. Off: as soon as it is ready. On: at an even interval, the frames' "
+                       "average, for less stutter at up to one frame of delay",
+        .env = "RELIFT_FRAME_PACING",
+        .def_int = 0,
+        .apply = RL_APPLY_LIVE,
+        .page = "Graphics",
+        .order = 16,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "When each frame is shown",
+    },
+    {
+        .key = "video.save_pipeline_list",
+        .type = RL_SETTING_ACTION,
+        .label = "Save my pipeline list",
+        .description = "Helps remove first-load stutter for everyone: saves the pipelines your play built (their keys: "
+                       "shader hashes and draw state, no game data) with a report as a zip in Downloads, to send to the "
+                       "game's maintainers. Nothing is uploaded for you",
+        .choices = g_save_choices,
+        .nchoices = 1,
+        .page = "Graphics",
+        .order = 18,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Save the pipelines your play built, to share",
+    },
+    {
+        .key = "video.weak_laptop",
+        .type = RL_SETTING_ACTION,
+        .label = "Set up for a weak laptop",
+        .description = "For integrated graphics: the game's smallest render size with its own upscaler, the plain "
+                       "window scale without sharpening, no edge smoothing, and handheld mode, which applies after a "
+                       "restart. Shown on integrated graphics only",
+        .choices = g_apply_choices,
+        .nchoices = 1,
+        .page = "Graphics",
+        .order = 17,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "The lightest settings at once",
     },
     {
         .key = "video.present_trace",
@@ -378,6 +596,67 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .help = "Keeps the GPU from slowing down mid-game",
     },
     {
+        .key = "gpu.clock_hold",
+        .type = RL_SETTING_ENUM,
+        .label = "GPU clock hold",
+        .description = "Linux with an AMD GPU: asks the driver for a stable power state while the game runs, so the "
+                       "GPU clock does not drop in the gaps between frames. auto holds the peak on a handheld's own "
+                       "APU while its power level is automatic; off leaves the driver's clocks; peak and standard "
+                       "hold that state on any AMD GPU, whatever its power level. It costs power. Other GPUs and "
+                       "hosts: no effect",
+        .env = "RELIFT_GPU_CLOCK_HOLD",
+        .choices = g_gpu_hold_choices,
+        .nchoices = 4,
+        .page = "Graphics",
+        .order = 48,
+        .hosts = RL_HOST_DESKTOP,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .help = "Keeps an AMD GPU's clock up",
+        .choice_labels = g_ui_gpu_hold_labels,
+    },
+    {
+        .key = "video.low_latency",
+        .type = RL_SETTING_BOOL,
+        .label = "Low latency",
+        .description = "Marks each present for the GPU driver so it can pace the frame: NVIDIA Reflex "
+                       "(VK_NV_low_latency2) on NVIDIA, AMD Anti-Lag (VK_AMD_anti_lag) on AMD, where the driver has "
+                       "the extension; elsewhere no effect. It paces the presenter, so a game that runs far ahead of "
+                       "it gains less. At start",
+        .env = "RELIFT_LOW_LATENCY",
+        .page = "Graphics",
+        .order = 43,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Shortens the time from your input to the picture",
+    },
+    {
+        .key = "picture.upscale_lod_bias",
+        .type = RL_SETTING_BOOL,
+        .label = "Sharper textures for upscaling",
+        .description = "When a temporal upscaler (FSR 2, FSR 3 or DLSS) is chosen and the game draws at a smaller size "
+                       "than the console, adds a texture detail bias to the samplers the game biases below zero, "
+                       "log2 of the share over the 3/4 the game was made for (DLSS one step finer), so the upscaler "
+                       "has the output's detail to work from. Games whose GPU layer makes the samplers, at start; takes effect for samplers made "
+                       "after the change",
+        .env = "RELIFT_UPSCALE_LOD_BIAS",
+        .def_int = 1,
+        .page = "Graphics",
+        .order = 44,
+        .help = "Keeps textures sharp when the game draws smaller",
+    },
+    {
+        .key = "video.auto_resolution",
+        .type = RL_SETTING_BOOL,
+        .label = "Auto render resolution",
+        .description = "Steps the render resolution one size at a time in the first minutes of play toward what this PC "
+                       "holds at its frame rate cap: smaller where frames are missed and the GPU is the cause, larger "
+                       "with room to spare. At most two steps, never up after down. Needs a game that offers sizes and "
+                       "a layer that reports its GPU time (a GPU layer with gpu.profile on)",
+        .env = "RELIFT_AUTO_RESOLUTION",
+        .page = "Graphics",
+        .order = 46,
+        .help = "Lets the game find the sharpest size this PC holds",
+    },
+    {
         .key = "video.render_resolution",
         .type = RL_SETTING_INT,
         .label = "Render resolution",
@@ -434,6 +713,74 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .choice_help = g_ui_picture_aa_help,
     },
     {
+        .key = "picture.colour_vision",
+        .type = RL_SETTING_ENUM,
+        .label = "Colour vision correction",
+        .apply = RL_APPLY_LIVE,
+        .description = "Recolours the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) colour \
+vision deficiency, keeping luminance and greys. Anything but off changes the picture from the console's",
+        .choices = g_colour_vision_choices,
+        .nchoices = 4,
+        .page = "Picture",
+        .order = 55,
+        .help = "Recolours the picture for colour vision deficiency",
+        .choice_labels = g_ui_picture_colour_vision_labels,
+    },
+    {
+        .key = "overlay.fps",
+        .type = RL_SETTING_ENUM,
+        .label = "FPS counter",
+        .apply = RL_APPLY_LIVE,
+        .description = "A card in a corner of the window with the frame rate and, from the next levels, the frame time \
+with its slowest 1%, the last four seconds of frame times and where the time goes. Drawn over the picture by the \
+runtime, for every game; it is not in screenshots of the game",
+        .choices = g_fps_choices,
+        .nchoices = 4,
+        .page = "Picture",
+        .order = 90,
+        .help = "Shows the frame rate over the picture",
+        .choice_labels = g_ui_fps_labels,
+        .choice_help = g_ui_fps_help,
+    },
+    {
+        .key = "overlay.fps_corner",
+        .type = RL_SETTING_ENUM,
+        .label = "FPS counter corner",
+        .apply = RL_APPLY_LIVE,
+        .description = "The corner of the window the FPS counter's card sits in",
+        .choices = g_fps_corner_choices,
+        .nchoices = 4,
+        .page = "Picture",
+        .order = 91,
+        .help = "Where the FPS counter sits",
+        .choice_labels = g_ui_fps_corner_labels,
+    },
+    {
+        .key = "overlay.fps_resolution",
+        .type = RL_SETTING_BOOL,
+        .label = "FPS counter resolution lines",
+        .apply = RL_APPLY_LIVE,
+        .description = "Adds the size the 3D is drawn at, what upscales it and the size it gives to the FPS counter's \
+card, as the last frame drew them (for games whose layer reports them)",
+        .page = "Picture",
+        .order = 92,
+        .help = "Adds the 3D size and the upscaler to the counter",
+    },
+    {
+        .key = "picture.grade",
+        .type = RL_SETTING_ENUM,
+        .label = "Colour grade",
+        .apply = RL_APPLY_LIVE,
+        .description = "A colour grade over the picture the window shows: warm or cool tints (a game's own looks come \
+from its mods). Anything but off changes the picture from the console's",
+        .choices = g_grade_choices,
+        .nchoices = 3,
+        .page = "Picture",
+        .order = 57,
+        .help = "Tints the picture warmer or cooler",
+        .choice_labels = g_ui_picture_grade_labels,
+    },
+    {
         .key = "picture.aa_quality",
         .type = RL_SETTING_ENUM,
         .label = "Anti-aliasing quality",
@@ -482,16 +829,53 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives "
                        "depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else "
                        "bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and "
-                       "NVIDIA's DLSS library beside the program, else fsr2. Every choice but game changes the "
+                       "NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2. Every choice but game changes the "
                        "picture from the console's",
         .env = "RELIFT_UPSCALER",
         .choices = g_upscaler_choices,
-        .nchoices = 12,
+        .nchoices = 14,
         .page = "Picture",
         .order = 20,
         .help = "Makes the game's picture bigger and sharper",
         .choice_labels = g_ui_picture_upscaler_labels,
         .choice_help = g_ui_picture_upscaler_help,
+    },
+    {
+        .key = "picture.upscale_quality",
+        .type = RL_SETTING_ENUM,
+        .label = "Upscale quality",
+        .apply = RL_APPLY_LIVE,
+        .description = "The size a temporal upscaler (dlss, fsr2, fsr3, taa) has a game draw at, for games whose "
+                       "render size relift sets: game keeps the game's own; native draws at the output size (DLAA); "
+                       "quality 67%, balanced 58%, performance 50% and ultra_performance 33% of each side",
+        .env = "RELIFT_UPSCALE_QUALITY",
+        .audience = RL_AUDIENCE_DEBUG,
+        .choices = g_upscale_quality_choices,
+        .nchoices = 6,
+    },
+    {
+        .key = "picture.dlss_model",
+        .type = RL_SETTING_ENUM,
+        .label = "DLSS model",
+        .apply = RL_APPLY_LIVE,
+        .description = "The network NVIDIA DLSS runs: auto is the transformer model K, or the CNN model E on a GPU with "
+                       "under 7 GB of memory; k, m and l are transformer models, e and f CNN ones; default lets "
+                       "NVIDIA's DLSS file pick per quality. A change makes the network again",
+        .env = "RELIFT_DLSS_MODEL",
+        .audience = RL_AUDIENCE_DEBUG,
+        .choices = g_dlss_model_choices,
+        .nchoices = 7,
+    },
+    {
+        .key = "profile",
+        .type = RL_SETTING_BOOL,
+        .label = "Settings for this PC",
+        .description = "Measure this computer's GPU, its memory, CPU and RAM at start and use the defaults chosen "
+                       "for them (relift/hwprofile.h) wherever nothing else sets a setting. Off: relift's built-in "
+                       "defaults",
+        .env = "RELIFT_PROFILE",
+        .audience = RL_AUDIENCE_DEBUG,
+        .def_int = 1,
     },
     {
         .key = "picture.upscale_scale",
@@ -643,8 +1027,9 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .key = "debug.menu_shots",
         .type = RL_SETTING_STRING,
         .label = "Menu pictures (debugging)",
-        .description = "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. "
-                       "Empty: none",
+        .description = "Debugging: <folder> where an input script's menu.shot step writes the window as the player sees "
+                       "it as window-<frame>.png (the game, with relift's menu over it when open) and relift's menu as "
+                       "menu-<frame>.png. Empty: none",
         .env = "RELIFT_MENU_SHOTS",
         .audience = RL_AUDIENCE_DEBUG,
     },
@@ -744,8 +1129,32 @@ static game_default g_gdefs[GAME_DEFAULTS_MAX];
 static size_t g_ngdefs;
 /** @brief Whether the guest presented a frame since the reset: RL_APPLY_FRAME values are held from then on. */
 static bool g_frames;
-static slot g_slots[RL_SETTINGS_MAX];
+/** @brief The settings' slots in chunks of SLOT_CHUNK that are never moved, so a pointer into a slot stays valid while more are declared. */
+enum { SLOT_CHUNK = 256 };
+static slot **g_chunks;
+static size_t g_nchunks;
 static size_t g_nslots;
+
+static slot *slot_at(size_t i) { return &g_chunks[i / SLOT_CHUNK][i % SLOT_CHUNK]; }
+
+/** @brief Makes room for count slots in all; false when memory is out. */
+static bool slots_reserve(size_t count)
+{
+    size_t need = (count + SLOT_CHUNK - 1) / SLOT_CHUNK;
+    if (need <= g_nchunks)
+        return true;
+    slot **grown = realloc(g_chunks, need * sizeof *grown);
+    if (!grown)
+        return false;
+    g_chunks = grown;
+    while (g_nchunks < need) {
+        slot *c = calloc(SLOT_CHUNK, sizeof *c);
+        if (!c)
+            return false;
+        g_chunks[g_nchunks++] = c;
+    }
+    return true;
+}
 static char *g_app;
 static char *g_file;
 /** @brief The game's id for its own settings file (rl_settings_set_game), or NULL. */
@@ -762,6 +1171,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void cell_sync(slot *s);
 static void game_default_take(slot *s);
+static void place_take(slot *s);
 
 static void value_free(value *v)
 {
@@ -836,8 +1246,8 @@ static bool def_ok(const rl_setting_def *d, const char **why)
 static slot *find(const char *key)
 {
     for (size_t i = 0; key && i < g_nslots; i++)
-        if (!strcmp(g_slots[i].def->key, key))
-            return &g_slots[i];
+        if (!strcmp(slot_at(i)->def->key, key))
+            return slot_at(i);
     return NULL;
 }
 
@@ -849,7 +1259,7 @@ int rl_settings_declare(const rl_setting_def *defs, size_t n)
     for (size_t i = 0; i < n; i++) {
         const char *why = NULL;
         slot *s = find(defs[i].key);
-        if (s && s->def == &defs[i])
+        if (s && (s->def == &defs[i] || s->orig == &defs[i]))
             continue;
         if (s) {
             rl_log(RL_LOG_ERROR, "settings", "%s is declared twice", defs[i].key);
@@ -866,16 +1276,17 @@ int rl_settings_declare(const rl_setting_def *defs, size_t n)
         }
         fresh++;
     }
-    if (g_nslots + fresh > RL_SETTINGS_MAX) {
-        rl_log(RL_LOG_ERROR, "settings", "more than %u settings", RL_SETTINGS_MAX);
+    if (!slots_reserve(g_nslots + fresh)) {
+        rl_log(RL_LOG_ERROR, "settings", "no memory for %zu more settings", fresh);
         goto fail;
     }
     for (size_t i = 0; i < n; i++) {
         slot *s = find(defs[i].key);
         if (s)
             continue;
-        g_slots[g_nslots++] = (slot){ .def = &defs[i] };
-        game_default_take(&g_slots[g_nslots - 1]);
+        *slot_at(g_nslots++) = (slot){ .def = &defs[i] };
+        game_default_take(slot_at(g_nslots - 1));
+        place_take(slot_at(g_nslots - 1));
         added++;
     }
     pthread_mutex_unlock(&g_lock);
@@ -1025,7 +1436,7 @@ uint32_t rl_settings_frame(void)
     pthread_mutex_lock(&g_lock);
     g_frames = true;
     for (size_t i = 0; i < g_nslots; i++) {
-        slot *s = &g_slots[i];
+        slot *s = slot_at(i);
         if (!s->has_pending)
             continue;
         value *into = s->pending_all ? &s->allval : &s->val;
@@ -1123,6 +1534,112 @@ static void game_default_take(slot *s)
     }
 }
 
+/** @brief Most placements a run can hold. */
+#define PLACES_MAX 32u
+
+/** @brief A game's placement of a runtime setting (rl_settings_place), kept until its key is declared. */
+typedef struct place {
+    char *key, *page, *section, *label, *description;
+    int32_t order;
+    /** @brief The game's choice words (rl_settings_place_choice_labels), n of them; NULL for relift's. */
+    const char **choice_labels;
+    size_t nchoice_labels;
+} place;
+
+static place g_places[PLACES_MAX];
+static size_t g_nplaces;
+
+/** @brief Moves slot s to the page its placement names, when it has one (lock held). */
+static void place_take(slot *s)
+{
+    for (size_t i = 0; i < g_nplaces; i++) {
+        if (strcmp(g_places[i].key, s->def->key))
+            continue;
+        rl_setting_def *d = malloc(sizeof *d);
+        if (!d)
+            return;
+        *d = s->orig ? *s->orig : *s->def;
+        d->page = g_places[i].page;
+        d->section = g_places[i].section;
+        d->order = g_places[i].order;
+        if (g_places[i].label)
+            d->label = g_places[i].label;
+        if (g_places[i].description)
+            d->description = g_places[i].description;
+        const char **cl = g_places[i].choice_labels && d->type == RL_SETTING_ENUM &&
+                                  g_places[i].nchoice_labels == d->nchoices
+                              ? calloc(d->nchoices, sizeof *cl)
+                              : NULL;
+        for (uint32_t c = 0; cl && c < d->nchoices; c++)
+            cl[c] = g_places[i].choice_labels[c]      ? g_places[i].choice_labels[c]
+                    : d->choice_labels && d->choice_labels[c] ? d->choice_labels[c]
+                                                              : d->choices[c];
+        if (cl)
+            d->choice_labels = cl;
+        else if (g_places[i].choice_labels)
+            rl_log(RL_LOG_WARN, "settings", "places.%s: %zu choice labels for %u choices; relift's kept", d->key,
+                   g_places[i].nchoice_labels, d->type == RL_SETTING_ENUM ? (unsigned)d->nchoices : 0u);
+        if (!s->orig)
+            s->orig = s->def;
+        s->def = d;
+        return;
+    }
+}
+
+int rl_settings_place(const char *key, const char *page, const char *section, int32_t order, const char *label,
+                      const char *description)
+{
+    if (!key || !page)
+        return -1;
+    pthread_mutex_lock(&g_lock);
+    if (g_nplaces == PLACES_MAX) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_WARN, "settings", "more than %u placements; %s ignored", PLACES_MAX, key);
+        return -1;
+    }
+    char *k = dup_str(key), *p = dup_str(page), *c = section && *section ? dup_str(section) : NULL;
+    char *l = label && *label ? dup_str(label) : NULL;
+    char *t = description && *description ? dup_str(description) : NULL;
+    if (!k || !p || (section && *section && !c) || (label && *label && !l) || (description && *description && !t)) {
+        pthread_mutex_unlock(&g_lock);
+        free(k);
+        free(p);
+        free(c);
+        free(l);
+        free(t);
+        return -1;
+    }
+    g_places[g_nplaces++] = (place){ k, p, c, l, t, order, NULL, 0 };
+    slot *s = find(key);
+    if (s)
+        place_take(s);
+    pthread_mutex_unlock(&g_lock);
+    return 0;
+}
+
+int rl_settings_place_choice_labels(const char *key, const char *const *labels, size_t n)
+{
+    if (!key || !labels || !n)
+        return -1;
+    pthread_mutex_lock(&g_lock);
+    place *p = NULL;
+    for (size_t i = 0; i < g_nplaces; i++)
+        if (!strcmp(g_places[i].key, key))
+            p = &g_places[i];
+    const char **l = p ? calloc(n, sizeof *l) : NULL;
+    for (size_t i = 0; l && i < n; i++)
+        l[i] = labels[i] && *labels[i] ? dup_str(labels[i]) : NULL;
+    if (l) {
+        slot *s = find(key);
+        p->choice_labels = l;
+        p->nchoice_labels = n;
+        if (s)
+            place_take(s);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return l ? 0 : -1;
+}
+
 int rl_settings_game_defaults(const char *const *pairs, size_t n)
 {
     int held = 0;
@@ -1158,6 +1675,48 @@ int rl_settings_game_defaults(const char *const *pairs, size_t n)
     }
     pthread_mutex_unlock(&g_lock);
     return held;
+}
+
+rl_setting_status rl_settings_profile(const char *key, const char *val)
+{
+    char err[256];
+    value v = { 0 };
+    pthread_mutex_lock(&g_lock);
+    slot *s = find(key);
+    if (!s) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_DEBUG, "settings", "profile: unknown setting %s; ignored", key ? key : "(null)");
+        return RL_SETTING_UNKNOWN;
+    }
+    if (val && !parse_value(s->def, val, &v, err, sizeof err)) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_WARN, "settings", "profile: %s: %s; ignored", key, err);
+        return RL_SETTING_INVALID;
+    }
+    value_free(&s->prof);
+    s->prof = v;
+    cell_sync(s);
+    pthread_mutex_unlock(&g_lock);
+    return RL_SETTING_OK;
+}
+
+rl_setting_origin rl_settings_origin(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = find(key);
+    rl_setting_origin o = RL_SETTING_FROM_DEFAULT;
+    if (!s)
+        o = RL_SETTING_FROM_NOWHERE;
+    else if (s->def->env && getenv(s->def->env) && *getenv(s->def->env))
+        o = RL_SETTING_FROM_ENV;
+    else if (s->val.set || s->allval.set)
+        o = RL_SETTING_FROM_SET;
+    else if (s->gdef.set)
+        o = RL_SETTING_FROM_DEFAULT;
+    else if (s->prof.set)
+        o = RL_SETTING_FROM_PROFILE;
+    pthread_mutex_unlock(&g_lock);
+    return o;
 }
 
 typedef struct jp {
@@ -1992,29 +2551,44 @@ void rl_settings_declare_runtime(void)
     rl_settings_declare(g_runtime_defs, sizeof g_runtime_defs / sizeof g_runtime_defs[0]);
     rl_mouse_declare();
     rl_input_declare();
+    rl_presets_start();
+    rl_pipeline_list_start();
 }
 
 void rl_settings_reset(void)
 {
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < g_nslots; i++) {
-        value_free(&g_slots[i].val);
-        value_free(&g_slots[i].allval);
-        value_free(&g_slots[i].envval);
-        value_free(&g_slots[i].gdef);
-        value_free(&g_slots[i].pending);
-        free(g_slots[i].env_text);
+        value_free(&slot_at(i)->val);
+        value_free(&slot_at(i)->allval);
+        value_free(&slot_at(i)->prof);
+        value_free(&slot_at(i)->envval);
+        value_free(&slot_at(i)->gdef);
+        value_free(&slot_at(i)->pending);
+        free(slot_at(i)->env_text);
     }
     for (size_t i = 0; i < g_ngdefs; i++) {
         free(g_gdefs[i].key);
         free(g_gdefs[i].val);
     }
     g_ngdefs = 0;
+    for (size_t i = 0; i < g_nplaces; i++) {
+        free(g_places[i].key);
+        free(g_places[i].page);
+        free(g_places[i].section);
+        free(g_places[i].label);
+        free(g_places[i].description);
+    }
+    g_nplaces = 0;
     g_frames = false;
     for (size_t i = 0; i < g_nmods; i++)
         free(g_mods[i]);
     g_nmods = 0;
-    memset(g_slots, 0, sizeof g_slots);
+    for (size_t c = 0; c < g_nchunks; c++)
+        free(g_chunks[c]);
+    free(g_chunks);
+    g_chunks = NULL;
+    g_nchunks = 0;
     g_nslots = 0;
     free(g_app);
     g_app = NULL;
@@ -2044,7 +2618,10 @@ static slot *typed(const char *key, rl_setting_type type)
     return s;
 }
 
-/** @brief The value that wins for s: the environment, the set value, the default. Lock held. */
+/**
+ * @brief The value that wins for s: the environment, the set value, the all-games value, the game's default, the
+ * hardware profile's, the default. Lock held.
+ */
 static const value *effective(slot *s, value *dflt)
 {
     const rl_setting_def *d = s->def;
@@ -2070,6 +2647,8 @@ static const value *effective(slot *s, value *dflt)
         return &s->allval;
     if (s->gdef.set)
         return &s->gdef;
+    if (s->prof.set)
+        return &s->prof;
     memset(dflt, 0, sizeof *dflt);
     dflt->i = d->def_int;
     dflt->f = d->def_float;
@@ -2112,7 +2691,7 @@ size_t rl_settings_count(void)
 const rl_setting_def *rl_settings_def_at(size_t index)
 {
     pthread_mutex_lock(&g_lock);
-    const rl_setting_def *d = index < g_nslots ? g_slots[index].def : NULL;
+    const rl_setting_def *d = index < g_nslots ? slot_at(index)->def : NULL;
     pthread_mutex_unlock(&g_lock);
     return d;
 }
@@ -2262,7 +2841,7 @@ void rl_settings_dump(FILE *out)
 {
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < g_nslots; i++) {
-        slot *s = &g_slots[i];
+        slot *s = slot_at(i);
         value d;
         const value *v = effective(s, &d);
         const char *src = s->envval.set ? "env" : s->val.set ? "set" : s->gdef.set ? "game" : "default";
@@ -2359,14 +2938,14 @@ size_t rl_settings_schema_json(char *buf, size_t size)
     pthread_mutex_lock(&g_lock);
     puts_(&k, "[");
     for (size_t i = 0; i < g_nslots; i++) {
-        const rl_setting_def *d = g_slots[i].def;
+        const rl_setting_def *d = slot_at(i)->def;
         puts_(&k, i ? ",{\"key\":" : "{\"key\":");
         put_json_str(&k, d->key);
         put_fmt(&k, ",\"type\":\"%s\"", types[d->type]);
         put_field(&k, "label", d->label);
         put_field(&k, "description", d->description);
         put_fmt(&k, ",\"apply\":\"%s\"", d->apply == RL_APPLY_START ? "start" : "live");
-        const value *g = g_slots[i].gdef.set ? &g_slots[i].gdef : NULL;
+        const value *g = slot_at(i)->gdef.set ? &slot_at(i)->gdef : NULL;
         const int64_t def_int = g ? g->i : d->def_int;
         switch (d->type) {
         case RL_SETTING_BOOL:
@@ -2398,6 +2977,7 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             put_field(&k, "default", d->def_str);
             break;
         case RL_SETTING_ACTION:
+            puts_(&k, ",\"default\":null");
             if (d->nchoices)
                 put_field(&k, "button", d->choices[0]);
             break;
@@ -2445,6 +3025,14 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             put_field(&k, "section", d->section);
         if (d->owner && *d->owner)
             put_field(&k, "mod", d->owner);
+        if (d->shown_when && *d->shown_when)
+            put_field(&k, "shown_when", d->shown_when);
+        if (d->locked_when && *d->locked_when)
+            put_field(&k, "locked_when", d->locked_when);
+        if (d->locked_note && *d->locked_note)
+            put_field(&k, "locked_note", d->locked_note);
+        if (d->number_format && *d->number_format)
+            put_field(&k, "number_format", d->number_format);
         if (d->env)
             put_field(&k, "env", d->env);
         puts_(&k, "}");

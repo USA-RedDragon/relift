@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "guests/*/*", "override/*", "relift", "testguest"]
+members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "override/*", "relift", "testguest"]
 exclude = ["check", "guests/gb/devices", "gpus/xlate"]
 
 [workspace.package]
@@ -27,7 +27,11 @@ relift-gpu-nv = { path = "gpus/nv" }
 relift-gpu-sm53 = { path = "gpus/sm53" }
 relift-gpu-sm86 = { path = "gpus/sm86" }
 relift-gpu-table = { path = "gpus/table" }
+relift-cpu-x86 = { path = "cpus/x86" }
 relift-gpu-spvi = { path = "gpus/spvi" }
+relift-cpu-x86-rt = { path = "cpus/x86/rt" }
+relift-cpu-x86-t32-shared = { path = "cpus/x86/templates/32-shared" }
+relift-cpu-x86-t64-shared = { path = "cpus/x86/templates/64-shared" }
 relift-cpu-z80 = { path = "cpus/z80" }
 relift-gb = { path = "guests/gb/guest" }
 relift-gb-analyze = { path = "guests/gb/analyze" }
@@ -53,6 +57,8 @@ relift-input = { path = "core/input" }
 relift-ir = { path = "core/ir" }
 relift-manifest = { path = "core/manifest" }
 relift-linux = { path = "guests/linux/guest" }
+relift-linux-thunkgen = { path = "guests/linux/thunkgen" }
+relift-windows = { path = "guests/windows/guest" }
 relift-n64 = { path = "guests/n64/guest" }
 relift-n64-analyze = { path = "guests/n64/analyze" }
 relift-n64-formats = { path = "guests/n64/formats" }
@@ -60,6 +66,7 @@ relift-n64-tools = { path = "guests/n64/tools" }
 relift-override = { path = "override/api" }
 relift-override-macros = { path = "override/macros" }
 relift-proc = { path = "core/proc" }
+relift-rtcode = { path = "core/rtcode" }
 relift-diff = { path = "core/diff" }
 relift-objfile = { path = "core/objfile" }
 relift-patch = { path = "core/patch" }
@@ -94,7 +101,7 @@ skera = { version = "=0.10.0", default-features = false }
 skrifa = "=0.50.0"
 toml = "=1.2.3"
 wasm-encoder = { version = "=0.263.0", default-features = false }
-wasmtime = { version = "=50.0.3", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "=50.0.4", default-features = false, features = ["cranelift", "runtime", "std"] }
 write-fonts = "=0.56.0"
 zstd = { version = "=0.14.5", default-features = false }
 

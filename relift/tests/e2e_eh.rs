@@ -12,7 +12,7 @@ const WANT: &str = "cleanup\ncaught\nthrown\nouter caught\nrethrown\n";
 
 fn run(name: &str, llvm: bool, cold_first: bool) {
     if relift_build::find_tool("clang").is_none() {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     }
     let root = tiny::scratch(name);
@@ -97,6 +97,6 @@ fn a_throw_unwinds_to_pads_in_the_cold_copy_through_an_llvm_libunwind_style_inst
 fn the_program_binary_is_what_its_source_assembles_to() {
     match tiny::eh_matches_source() {
         Some(same) => assert!(same, "run `sh relift/tests/tiny/eh.sh`"),
-        None => eprintln!("skipped: no llvm-mc or llvm-objcopy on PATH"),
+        None => relift_build::skip_test("no llvm-mc or llvm-objcopy on PATH"),
     }
 }

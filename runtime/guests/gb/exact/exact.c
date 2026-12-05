@@ -22,9 +22,10 @@
  * or entered mid-function after an unwind) runs on the library's CPU, one
  * instruction at a time, until its frame returns; calls and jumps from it
  * into lifted functions go back to lifted code. Built with
- * RL_GB_LIFTED_ONLY (release builds, whose device library has no CPU
- * interpreter) there is no such fallback: the first instruction with no
- * lifted code writes the stop report and ends the run (gbx_missed).
+ * RL_GB_LIFTED_ONLY (release builds) the fallback is for code written at
+ * run time only (rt_written): the first ROM instruction with no lifted
+ * code, or RAM code whose bytes are the cartridge's, writes the stop report
+ * and ends the run (gbx_missed).
  */
 #include "exact_int.h"
 #include "crash.h"
@@ -94,9 +95,32 @@ typedef struct gbx {
 
 static gbx G;
 
-#ifndef RL_GB_LIFTED_ONLY
-static uint64_t interp(rl_ctx *c, uint8_t *mem);
+#ifdef RL_GB_LIFTED_ONLY
+/** @brief Bytes of an instruction and the code after it that rt_written compares with the cartridge. */
+#define RT_BYTES 8u
+#define RT_CACHE 4096u
+/** @brief Distinct byte values a run needs to count as a copy of the cartridge's: a ret before padding is in every ROM. */
+#define RT_DISTINCT 3
+
+typedef struct rt_slot {
+    uint64_t key;
+    uint8_t known, written;
+} rt_slot;
+
+static rt_slot g_rt[RT_CACHE];
+
+#define RT_RANGES 256u
+
+typedef struct rt_range {
+    uint16_t start, end;
+} rt_range;
+
+static rt_range g_rt_range[RT_RANGES];
+static uint32_t g_rt_ranges;
+static uint8_t g_boot[0x10000 - 0xC000];
 #endif
+
+static uint64_t interp(rl_ctx *c, uint8_t *mem);
 static uint64_t unlifted(rl_ctx *c, uint8_t *mem);
 static uint64_t ram_fn(rl_ctx *c, uint8_t *mem);
 
@@ -207,7 +231,10 @@ static int gbx_missed(rl_ctx *c, uint16_t pc, uint8_t op, int why)
 }
 #endif
 
-#ifndef RL_GB_LIFTED_ONLY
+#ifdef RL_GB_LIFTED_ONLY
+static void rt_reset(void);
+#endif
+
 static uint64_t seen_hash(uint64_t k)
 {
     k ^= k >> 29;
@@ -271,7 +298,6 @@ static void log_entry(uint16_t pc)
     if (s)
         s->count++;
 }
-#endif
 
 
 const rl_gbx_seen *rl_gbx_seen_get(size_t *n)
@@ -475,6 +501,14 @@ int rl_gbx_add_sled(uint32_t bank, uint16_t start, uint16_t end)
 {
     if (start >= end)
         return 0;
+    if (bank == RL_GB_RT_RANGE) {
+#ifdef RL_GB_LIFTED_ONLY
+        if (start < WINDOW_END || g_rt_ranges >= RT_RANGES)
+            return -1;
+        g_rt_range[g_rt_ranges++] = (rt_range){start, end};
+#endif
+        return 0;
+    }
     if (start >= WINDOW_END) {
         for (uint32_t a = start; a < end; a++)
             if (rl_gbx_add_ram((uint16_t)a, 0, sled_fn) != 0)
@@ -528,9 +562,11 @@ int rl_gbx_add_unit(const rl_unit *u, uint32_t bank)
             return -1;
     }
     for (uint32_t i = 0; i < u->fn_count; i++) {
-        uint64_t a = u->fns[i].guest_addr;
-        if (a >= WINDOW && a < WINDOW_END && !G.banks[bank][a - WINDOW])
-            G.banks[bank][a - WINDOW] = u->fns[i].fn;
+        const rl_fn_entry *e = &u->fns[i];
+        uint64_t end = e->guest_addr + ((e->flags & RL_FN_RANGE) && e->guest_size > 1 ? e->guest_size : 1);
+        for (uint64_t a = e->guest_addr; a < end; a++)
+            if (a >= WINDOW && a < WINDOW_END && !G.banks[bank][a - WINDOW])
+                G.banks[bank][a - WINDOW] = e->fn;
     }
     G.bank_units[bank] = u;
     return u->map_count ? rl_fn_maps_register(u->maps, u->map_count) : 0;
@@ -566,6 +602,9 @@ int rl_gbx_init(rlgbd *h, const uint8_t *rom, size_t rom_len, bool dmg, bool mbc
     G.rom_len = rom_len;
     G.dmg = dmg;
     G.mbc1 = mbc1;
+#ifdef RL_GB_LIFTED_ONLY
+    rt_reset();
+#endif
     if (rl_dispatch_reserve(0, 0x10000) != 0)
         return -1;
     static rl_fn_entry window[WINDOW];
@@ -622,7 +661,6 @@ static bool hits_dma(uint16_t a) { return a == 0xFF46; }
 
 static bool pushes_on_dma(uint16_t sp) { return hits_dma((uint16_t)(sp - 1)) || hits_dma((uint16_t)(sp - 2)); }
 
-#ifndef RL_GB_LIFTED_ONLY
 /** @brief Whether the open instruction op at pc may write the OAM DMA register, from the registers in c. */
 static bool may_start_dma(const rl_ctx *c, uint16_t pc, uint8_t op)
 {
@@ -647,7 +685,6 @@ static bool may_start_dma(const rl_ctx *c, uint16_t pc, uint8_t op)
         return (op & 0xC7) == 0xC7 && pushes_on_dma(c->sp);
     }
 }
-#endif
 
 static void dma_started(void) { G.dma_until = rlgbd_now(G.h) + DMA_DOTS; }
 
@@ -670,7 +707,6 @@ static int run_control(rl_ctx *c)
     return 0;
 }
 
-#ifndef RL_GB_LIFTED_ONLY
 /** @brief Runs the open instruction on the library's CPU with the registers of c. */
 static void run_native(rl_ctx *c)
 {
@@ -685,7 +721,6 @@ static void run_native(rl_ctx *c)
     if (dma)
         dma_started();
 }
-#endif
 
 static int redirect(rl_ctx *c, uint16_t pc, int why)
 {
@@ -1024,18 +1059,82 @@ int rl_gb_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     return b == MOVED ? redirect(c, c->pc, RL_GBX_NATIVE) : b;
 }
 
-/** @brief An open instruction with no lifted code: the interpreter, or the stop in a build without it. */
+#ifdef RL_GB_LIFTED_ONLY
+/** @brief Forgets the answers and takes the bytes of work RAM and high RAM as the machine starts. */
+static void rt_reset(void)
+{
+    memset(g_rt, 0, sizeof g_rt);
+    g_rt_ranges = 0;
+    for (uint32_t a = 0xC000; a < 0x10000; a++)
+        g_boot[a - 0xC000] = G.h ? rlgbd_peek(G.h, (uint16_t)a) : 0;
+}
+
+static bool rom_holds(const uint8_t *b, size_t n)
+{
+    const uint8_t *p = G.rom, *end = G.rom + G.rom_len;
+    while (p && (size_t)(end - p) >= n) {
+        p = memchr(p, b[0], (size_t)(end - p) - n + 1);
+        if (!p)
+            return false;
+        if (memcmp(p, b, n) == 0)
+            return true;
+        p++;
+    }
+    return false;
+}
+
+/**
+ * @brief Whether the instruction at the RAM address pc was written at run
+ * time: the RT_BYTES bytes from it are not those the machine started with
+ * (a wild jump into untouched memory), not a run of the cartridge's bytes
+ * with at least RT_DISTINCT distinct values (a copy of a routine from the
+ * ROM is, and missed code). Memory the program cleared or filled, which it
+ * may run as a sled, counts as written. The answer for each distinct run is
+ * kept.
+ */
+static bool rt_written(uint16_t pc)
+{
+    for (uint32_t i = 0; i < g_rt_ranges; i++)
+        if (pc >= g_rt_range[i].start && pc < g_rt_range[i].end)
+            return true;
+    uint8_t b[RT_BYTES];
+    uint64_t k = 0xCBF29CE484222325ull;
+    bool changed = false;
+    uint8_t seen[32] = {0}, distinct = 0;
+    for (uint32_t i = 0; i < RT_BYTES; i++) {
+        uint16_t a = (uint16_t)(pc + i);
+        b[i] = rlgbd_peek(G.h, a);
+        if (!(seen[b[i] >> 3] & (1u << (b[i] & 7)))) {
+            seen[b[i] >> 3] |= (uint8_t)(1u << (b[i] & 7));
+            distinct++;
+        }
+        changed = changed || (a >= 0xC000 && b[i] != g_boot[a - 0xC000]);
+        k = (k ^ b[i]) * 0x100000001B3ull;
+    }
+    rt_slot *s = &g_rt[(k ^ k >> 32) % RT_CACHE];
+    if (!s->known || s->key != k) {
+        s->key = k;
+        s->known = 1;
+        s->written = changed && !(distinct >= RT_DISTINCT && rom_holds(b, RT_BYTES));
+    }
+    return s->written;
+}
+#endif
+
+/**
+ * @brief An open instruction with no lifted code: the interpreter. A release
+ * build (RL_GB_LIFTED_ONLY) runs it only for code written at run time, at a
+ * RAM address, and stops at the rest.
+ */
 static uint64_t unlifted(rl_ctx *c, uint8_t *mem)
 {
 #ifdef RL_GB_LIFTED_ONLY
-    (void)mem;
-    return gbx_missed(c, G.ipc, G.op, G.ipc < WINDOW_END ? RL_GBX_MISS_ROM : RL_GBX_MISS_RAM);
-#else
-    RL_MUSTTAIL return interp(c, mem);
+    if (G.ipc < WINDOW_END || !rt_written(G.ipc))
+        return gbx_missed(c, G.ipc, G.op, G.ipc < WINDOW_END ? RL_GBX_MISS_ROM : RL_GBX_MISS_RAM);
 #endif
+    RL_MUSTTAIL return interp(c, mem);
 }
 
-#ifndef RL_GB_LIFTED_ONLY
 static bool is_return(uint8_t op) { return op == 0xC9 || op == 0xD9 || op == 0xC0 || op == 0xC8 || op == 0xD0 || op == 0xD8; }
 
 static bool is_call(uint8_t op)
@@ -1063,6 +1162,10 @@ static uint64_t interp(rl_ctx *c, uint8_t *mem)
     for (;;) {
         uint16_t at = G.ipc, sp0 = c->sp;
         uint8_t op = G.op;
+#ifdef RL_GB_LIFTED_ONLY
+        if (at < WINDOW_END || !rt_written(at))
+            return gbx_missed(c, at, op, at < WINDOW_END ? RL_GBX_MISS_ROM : RL_GBX_MISS_RAM);
+#endif
         G.st.interp[region(at)]++;
         if (G.logging)
             log_insn(at, op);
@@ -1136,8 +1239,6 @@ static uint64_t interp(rl_ctx *c, uint8_t *mem)
             return b;
     }
 }
-
-#endif
 
 #if defined(RL_DEBUG_STUB)
 /** @brief The context the GDB server serves. */

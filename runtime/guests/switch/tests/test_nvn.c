@@ -354,6 +354,12 @@ TEST(nvn_warm_makes_the_rest_of_the_table_after_the_record_in_the_background)
     p = nvn_warm_plan_for("all-background", 1100, 12000);
     CHECK_EQ(p.total, 13100u);
     CHECK(!p.hold);
+    p = nvn_warm_plan_for("recorded", 1100, 12000);
+    CHECK_EQ(p.total, 1100u);
+    CHECK_EQ(p.extra, 0u);
+    CHECK(p.hold);
+    p = nvn_warm_plan_for("recorded", 0, 12000);
+    CHECK_EQ(p.total, 12000u);
     p = nvn_warm_plan_for("off", 1100, 12000);
     CHECK_EQ(p.total, 0u);
     CHECK_EQ(p.extra, 0u);
@@ -513,6 +519,88 @@ TEST(nvn_an_exact_watch_sees_a_cpu_write_after_a_fault_elsewhere_in_its_group)
     CHECK(!t_write(at + 6 * hp, 3).faulted);
     nvn_watch_internal(false);
     CHECK(!nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+}
+
+/** A range that covers a host page in part counts a fault on it only when the fault lies inside the range. */
+TEST(nvn_cpu_after_counts_a_partial_page_only_for_a_write_inside_the_range)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    const char *want = getenv("RELIFT_HOST_PAGE");
+    if (want)
+        CHECK_EQ(hp, (uint64_t)strtoull(want, NULL, 10));
+    CHECK(hp >= 4096);
+    uint64_t group = 16 * hp, at = (heap + 0x80000 + group - 1) / group * group;
+    uint64_t page = at + 2 * hp, img = page + 256, imgn = 512, nb = page + 2048, nbn = 256;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, page, hp));
+    uint64_t since = nvn_watch_now();
+    CHECK(!t_write(nb + 1, 1).faulted);
+    CHECK(!nvn_watch_cpu_after(img, imgn, since));
+    CHECK(nvn_watch_cpu_after(nb, nbn, since));
+    CHECK(nvn_watch_cpu_after(page, hp, since));
+    uint64_t pages, written;
+    nvn_watch_cpu_pages(img, imgn, since, &pages, &written);
+    CHECK(pages == 1 && written == 0);
+    CHECK(nvn_watch_cpu_opened_after(img, imgn, since));
+    CHECK(nvn_watch_start_exact(&w, page, hp));
+    CHECK(!nvn_watch_cpu_opened_after(img, imgn, nvn_watch_now()));
+    since = nvn_watch_now();
+    CHECK(!t_write(img + imgn - 1, 2).faulted);
+    CHECK(nvn_watch_cpu_after(img, imgn, since));
+    CHECK(!nvn_watch_cpu_after(nb, nbn, since));
+    nvn_watch_cpu_pages(img, imgn, since, &pages, &written);
+    CHECK(pages == 1 && written == 1);
+    CHECK(nvn_watch_start_exact(&w, page, hp));
+    since = nvn_watch_now();
+    CHECK(!t_write(img - 1, 3).faulted);
+    CHECK(!t_write(img + imgn, 4).faulted);
+    CHECK(!nvn_watch_cpu_after(img, imgn, since));
+}
+
+TEST(nvn_cpu_after_splits_an_unaligned_range_into_its_partial_and_whole_pages)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t group = 16 * hp, at = (heap + 0x80000 + group - 1) / group * group;
+    uint64_t lo = at + 3 * hp - 100, size = hp + 200 + hp;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, at + 2 * hp, 4 * hp));
+    uint64_t since = nvn_watch_now();
+    CHECK(!t_write(at + 3 * hp - 101, 1).faulted);
+    CHECK(!t_write(at + 5 * hp + 100, 1).faulted);
+    CHECK(!nvn_watch_cpu_after(lo, size, since));
+    CHECK(nvn_watch_start_exact(&w, at + 2 * hp, 4 * hp));
+    since = nvn_watch_now();
+    CHECK(!t_write(at + 4 * hp + 7, 2).faulted);
+    CHECK(nvn_watch_cpu_after(lo, size, since));
+    CHECK(nvn_watch_start_exact(&w, at + 2 * hp, 4 * hp));
+    since = nvn_watch_now();
+    CHECK(!t_write(at + 5 * hp + 99, 3).faulted);
+    CHECK(nvn_watch_cpu_after(lo, size, since));
+}
+
+TEST(nvn_cpu_after_counts_a_partial_page_whose_fault_history_overflowed_and_misses_a_write_after_the_page_opened)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t group = 16 * hp, at = (heap + 0x80000 + group - 1) / group * group;
+    uint64_t page = at + 2 * hp, img = page + 256, nb = page + 2048;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, page, hp));
+    uint64_t since = nvn_watch_now();
+    CHECK(!t_write(nb, 1).faulted);
+    CHECK(!t_write(img + 8, 2).faulted);
+    CHECK(!nvn_watch_cpu_after(img, 512, since));
+    for (int k = 0; k < 4; k++) {
+        CHECK(nvn_watch_start_exact(&w, page, hp));
+        CHECK(!t_write(nb + k, 3).faulted);
+    }
+    CHECK(nvn_watch_cpu_after(img, 512, since));
+    CHECK(nvn_watch_cpu_after(img, 512, since));
 }
 
 /** A GPU write nvn_watch_touch records changes a watch but not its CPU view; a CPU write after it changes both. */
@@ -840,6 +928,25 @@ TEST(nvn_dlss_parameters_read_as_the_setters_store_them)
     CHECK_EQ(p.in_size[1], 720);
     CHECK_EQ(p.out_base[0], 8);
     CHECK_EQ(p.out_base[1], 4);
+}
+
+/** @brief From nvn_vk.h (see above). */
+bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
+                     uint32_t ow, uint32_t oh);
+
+TEST(nvn_a_scene_upscale_pass_is_known_by_its_shape)
+{
+    /* Ocarina's networks: each share's scene into the 1920x1080 picture. */
+    CHECK(nvn_scene_shape(true, 1280, 720, 1, 1, 1280, 720, 1920, 1080));
+    CHECK(nvn_scene_shape(true, 1440, 810, 1, 1, 1440, 810, 1920, 1080));
+    CHECK(nvn_scene_shape(true, 640, 360, 1, 1, 640, 360, 1920, 1080));
+    /* No scene camera this frame, another input size, more bindings, a same-size or smaller output: not the pass. */
+    CHECK(!nvn_scene_shape(false, 1280, 720, 1, 1, 1280, 720, 1920, 1080));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 1, 640, 360, 1280, 720));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 2, 1, 1280, 720, 1920, 1080));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 2, 1280, 720, 1920, 1080));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 1, 1280, 720, 1280, 720));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 1, 1280, 720, 640, 360));
 }
 
 TEST(nvn_dlss_history_starts_again_on_another_network_or_size)

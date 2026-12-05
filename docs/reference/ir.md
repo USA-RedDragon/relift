@@ -450,6 +450,9 @@ pub enum Op {
     Guard(Value, u32),
     /// A call to a named intrinsic the frontend and runtime define, giving
     /// the instruction's width, or nothing when the instruction has none.
+    /// An intrinsic whose name's last segment starts with `pure_`
+    /// ([`Call::is_pure`]) only reads runtime state and gives a value: it has
+    /// no effect, so a [`Op::Guard`] may use its result, and an unused one is dropped.
     Intrinsic(Box<Call>),
     /// Advances the guest clock by this many cycles, in the unit the CPU
     /// frontend defines (Game Boy: T-cycles). The clock moves at this
@@ -1166,7 +1169,7 @@ the round structure the QARMA paper and the Arm pseudocode define.
 ```text
 ; 0x1000 dac10020 PACIA_64P_dp_1src
 block 0x1000 len 4 regs arm64
-  v74:i64 = pac v71, v1, v72, v73
+  v12:i64 = pac v9, v1, v10, v11
   exit jump 0x1004
 ```
 <!-- /docgen:output -->
