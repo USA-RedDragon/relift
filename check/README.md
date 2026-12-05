@@ -35,6 +35,22 @@ cortex-a78c --pac-states` runs each word in the model evaluated concretely
 signed and tampered pointers (`src/pac.rs`).
 `relift-diff-unicorn` is a Unicorn engine for `relift diff --engine`.
 
+## Known oracle limits
+
+`forms all --oracle unicorn` fails 57 forms on its own, at every commit since
+these were measured (b2a03ff7b and 9114c74e5, `-n 50`). Each was settled on
+real hardware (`--oracle m2`, `-n 200`) and on `qemu-max`; where both agree
+with relift, Unicorn is the one that is wrong.
+
+| Forms | Unicorn 2.1.5 | M2 | qemu-max | Verdict |
+|---|---|---|---|---|
+| the 24 32-bit `LDSMAX*`/`LDSMIN*` forms (B, H, word; A, L, AL) | wrong byte in memory: `insn 3830434f` (`LDSMAXB`) stores 0xb9 where the signed maximum is 0x3b, an unsigned compare | pass | pass | Unicorn wrong |
+| CSSC (`ABS`, `CNT`, `CTZ`, `SMAX`/`SMIN`/`UMAX`/`UMIN` register and immediate; 22 forms) | faults (no FEAT_CSSC) | skipped (no CSSC) | pass | Unicorn lacks it |
+| `BC_only_condbranch`, BF16, I8MM (`BFMLAL`, `SMMLA`, `UMMLA`, `USMMLA`, `SUDOT`, `USDOT`) | faults | pass (`BC` skipped, no HBC) | pass | Unicorn lacks them |
+| `BRK`, `SVC` | faults | harness refuses or dies | harness refuses | not comparable: they trap to the runtime |
+
+Unicorn also lacks FEAT_DIT, so its oracle lifts without it (`oracle.rs`).
+
 ## A64 known answers
 
 `relift-check kat record cpus/arm64/tests/kat` runs generated cases of every

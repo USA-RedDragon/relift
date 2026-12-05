@@ -56,6 +56,17 @@ How a run works:
 - SVC, HVC and SMC are refused, since they would reach the host kernel.
 
 Known limits:
+- macOS ignores PSTATE.DIT in a signal context on return: a bit set there
+  never reaches the CPU (BRK with cpsr.DIT set, then MRS DIT reads 0), and
+  the thread keeps the DIT of its last run. Every run therefore enters
+  through a two-word stub one page below the code region, `MSR DIT, #imm`
+  with the state's bit and a branch to the first word; the next signal's
+  context reports DIT as it is.
+- Unicorn 2.1.5 implements neither FEAT_DIT nor FEAT_CSSC, so its oracle
+  lifts without DIT and every CSSC form (ABS, CNT, CTZ, SMAX/SMIN/UMAX/UMIN
+  register and immediate) faults there; the byte, halfword and word
+  LDSMAX/LDSMIN forms differ from real hardware too (see the check
+  README). Settle these on `m2` or `qemu-max`.
 - macOS zeroes x18 on every return to user mode, so with `--oracle m2`
   states start with x18 zero and checks ignore x18.
 - QEMU must run without SVE and SME (`--oracle qemu-max` passes
