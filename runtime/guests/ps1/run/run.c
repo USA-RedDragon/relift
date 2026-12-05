@@ -105,7 +105,7 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     rl_thread_bind(r->t);
     r->c = r->t->ctx;
     r->c->machine = m;
-    rl_ps1_attach(m, r->s);
+    rl_ps1_attach(m, r->s, r->k);
     g_run = r;
     rl_sched_set_irq(r->k, irq_enter);
     rl_sched_set_irq_return(r->k, irq_return);
