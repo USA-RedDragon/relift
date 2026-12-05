@@ -70,8 +70,12 @@ int main(void)
     ID3D11Device *dev = NULL;
     ID3D11DeviceContext *ctx = NULL;
     D3D_FEATURE_LEVEL fl;
+#ifdef FORCE_WARP
+    HRESULT hr = E_FAIL;
+#else
     HRESULT hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &sd,
                                                &sc, &dev, &fl, &ctx);
+#endif
     const char *kind = "hardware";
     if (FAILED(hr)) {
         kind = "warp";
