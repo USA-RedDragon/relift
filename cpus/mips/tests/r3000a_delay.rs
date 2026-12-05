@@ -393,3 +393,28 @@ fn a_misaligned_load_or_store_raises_an_address_error() {
         assert_eq!(e.trap, None, "{name}");
     }
 }
+
+#[test]
+fn a_load_takes_the_cycles_of_a_ram_load() {
+    use relift_ir::Op;
+    let tick = |w: u32| -> u64 {
+        let l = lift::lift(BASE, w, 0).expect("lifts");
+        l.block
+            .insts
+            .iter()
+            .map(|i| match i.op {
+                Op::Tick(n) => u64::from(n),
+                _ => 0,
+            })
+            .sum()
+    };
+    assert_eq!(tick(lw(2, 0)), u64::from(lift::LOAD_CYCLES));
+    assert_eq!(tick(i_type(0x20, 1, 2, 0)), u64::from(lift::LOAD_CYCLES));
+    assert_eq!(tick(lwc2(9, 0)), u64::from(lift::LOAD_CYCLES));
+    assert_eq!(
+        tick(i_type(0x2B, 1, 2, 0)),
+        1,
+        "a store goes to the write queue"
+    );
+    assert_eq!(tick(addu(3, 2, 0)), 1);
+}

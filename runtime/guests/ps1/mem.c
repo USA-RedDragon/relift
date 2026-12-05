@@ -308,3 +308,31 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
     }
     return false;
 }
+
+uint32_t rl_ps1_access_cycles(uint32_t paddr, uint32_t size)
+{
+    uint32_t k = size == 4 ? 2u : size == 2 ? 1u : 0u;
+    if (paddr == RL_PS1_CACHE_CTRL)
+        return k ? 2u : 1u;
+    if (paddr < RL_PS1_RAM_WINDOW)
+        return 5;
+    if (paddr >= RL_PS1_SCRATCH_BASE && paddr < RL_PS1_SCRATCH_BASE + RL_PS1_SCRATCH_SIZE)
+        return 1;
+    if ((paddr >= RL_PS1_BIOS_BASE && paddr < RL_PS1_BIOS_END) || (paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END)) {
+        static const uint32_t t[3] = {7, 13, 25};
+        return t[k];
+    }
+    if (paddr >= RL_PS1_EXP2_BASE && paddr < RL_PS1_EXP2_END) {
+        static const uint32_t t[3] = {11, 26, 56};
+        return t[k];
+    }
+    if (paddr >= 0x1F801800u && paddr < 0x1F801810u) {
+        static const uint32_t t[3] = {8, 14, 26};
+        return t[k];
+    }
+    if (paddr >= 0x1F801C00u && paddr < 0x1F802000u) {
+        static const uint32_t t[3] = {18, 18, 39};
+        return t[k];
+    }
+    return 3;
+}

@@ -33,6 +33,9 @@ use crate::common::rt::Core;
 pub use crate::common::rt::{Access, EXC_GUARD, Exc, IN_DELAY, Target, sext, sint};
 use crate::r3000a::regs;
 
+/// The cycles of a load from RAM, the instruction included.
+pub const LOAD_CYCLES: u32 = 5;
+
 /// The lift-time state of one block.
 pub struct St {
     core: Core,
@@ -259,7 +262,10 @@ impl St {
         b.zext(pa, Width::W64)
     }
 
-    /// A little-endian load of `n` bytes at `pa` under `g`.
+    /// A little-endian load of `n` bytes at `pa` under `g`; the
+    /// instruction takes [`LOAD_CYCLES`] in all (a load from RAM, from the
+    /// ps1-tests cpu/access-time hardware log), and a load the runtime
+    /// makes from a device adds or gives back the difference.
     pub fn load(
         &mut self,
         b: &mut Builder,
@@ -269,6 +275,7 @@ impl St {
         g: Option<Value>,
     ) -> Value {
         let pa = b.trunc(pa, Width::W32);
+        self.core.cycles(b, LOAD_CYCLES - 1, g);
         self.core.load(b, pa, n, Exc::AdEL, g)
     }
 

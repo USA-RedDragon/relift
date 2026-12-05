@@ -50,6 +50,7 @@ struct rl_ps1 {
     rl_event timer_event[3];
     ps1_dma dma[7];
     rl_ps1_dma_port dma_port[7];
+    rl_event dma_event[7];
     ps1_gpu gpu;
     rl_ps1_gpu_sink gpu_sink;
     uint32_t dpcr;
@@ -75,6 +76,8 @@ bool ps1_timers_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value);
 
 /** @brief DMA at reset: DPCR 0x07654321, every channel stopped. */
 void ps1_dma_reset(rl_ps1 *m);
+/** @brief The cycles a transfer of n words takes on DMA channel ch (psx-spx's rates). */
+uint64_t ps1_dma_cycles(const rl_ps1 *m, uint32_t ch, uint64_t n);
 /** @brief A 32-bit read of the DMA registers (0x1F801080 to 0x1F8010F7). */
 bool ps1_dma_read(rl_ps1 *m, uint32_t paddr, uint32_t *value);
 /** @brief A 32-bit write of the DMA registers; a write that starts a channel runs its transfer. */
