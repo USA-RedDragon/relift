@@ -46,3 +46,35 @@ fn every_slot_is_in_the_c_context_in_slot_order() {
     assert_eq!(slots[66].1, "fcr31");
     assert_eq!(slots[89].1, "cp0_ll_bit");
 }
+
+#[test]
+fn every_r3000a_slot_is_in_the_c_context_in_slot_order() {
+    use relift_cpu_mips::r3000a::regs as r3000a;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../runtime/cpus/r3000a/include/relift/r3000a/abi.h"
+    );
+    let text = std::fs::read_to_string(path).expect("reads abi.h");
+    let start = text
+        .find("#define RL_R3000A_SLOTS(X)")
+        .expect("abi.h defines RL_R3000A_SLOTS");
+    let mut slots = Vec::new();
+    for line in text[start..].lines().skip(1) {
+        let line = line.trim().trim_end_matches('\\').trim();
+        let Some(body) = line.strip_prefix("X(").and_then(|l| l.strip_suffix(')')) else {
+            break;
+        };
+        let parts: Vec<&str> = body.split(',').map(str::trim).collect();
+        slots.push((
+            parts[0].to_string(),
+            parts[2].parse::<u32>().expect("width"),
+        ));
+    }
+    let file = r3000a::regs();
+    assert_eq!(slots.len(), file.len());
+    for (i, (name, bits)) in slots.iter().enumerate() {
+        let d = file.decls()[i];
+        assert_eq!(name, d.name, "slot {i}");
+        assert_eq!(*bits, d.width.bits(), "slot {i} ({name})");
+    }
+}
