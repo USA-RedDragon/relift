@@ -42,7 +42,7 @@ done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
 [ "${seen[elsewhere]:-0}" -eq 5 ] || { echo "tests-workspace.sh: ${seen[elsewhere]:-0} crates tested elsewhere, want 5 (relift, the 3 x86 crates, relift-linux)" >&2; exit 1; }
 [ ${#args[@]} -gt 0 ] || { echo "tests-workspace.sh: no crates in part $part" >&2; exit 1; }
-echo "part $part: ${#args[@]} crates (cpus ${seen[cpus]:-0}, switch ${seen[switch]:-0}, rest ${seen[rest]:-0})"
+echo "part $part: $((${#args[@]} / 2)) crates (cpus ${seen[cpus]:-0}, switch ${seen[switch]:-0}, rest ${seen[rest]:-0})"
 
 # The SPIR-V the GPU translator writes is checked by the pinned spirv-val,
 # never skipped.
