@@ -40,6 +40,9 @@ fi
 if [ "${TARGET:-}" != "" ] && [ "${TARGET#x86_64-linux}" != "$TARGET" ]; then
     sfx=.x86_64
 fi
+if [ "${TARGET:-}" != "" ] && [ "${TARGET#powerpc-linux}" != "$TARGET" ]; then
+    sfx=.ppc
+fi
 modes=${RELIFT_CHECK_MODES:-auto trampoline cold}
 failed=0
 for mode in $modes; do

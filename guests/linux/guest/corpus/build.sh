@@ -7,6 +7,7 @@ target=${TARGET:-aarch64-linux-musl}
 case $target in
 x86-linux-*) arch=i386; goarch=386 ;;
 x86_64-linux-*) arch=x86_64; goarch=amd64 ;;
+powerpc-linux-*) arch=ppc; goarch= ;;
 *) arch=aarch64; goarch=arm64 ;;
 esac
 extra=
@@ -19,8 +20,10 @@ for dir in "$here"/*/; do
     aarch64) [ -f "$dir/i386_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue; [ -f "$dir/x86_only" ] && continue ;;
     i386) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue ;;
     x86_64) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/i386_only" ] && continue ;;
+    ppc) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/i386_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue ;;
     esac
     if [ -f "$dir/main.go" ]; then
+        [ -n "$goarch" ] || continue
         command -v go >/dev/null || continue
         (cd "$dir" && GOOS=linux GOARCH=$goarch CGO_ENABLED=0 GO111MODULE=off go build -trimpath -o "$out/$name.static" main.go)
         continue
@@ -34,7 +37,7 @@ for dir in "$here"/*/; do
         src="$dir/main.c"
     fi
     variants=static
-    [ -f "$dir/variants" ] && variants="static $(cat "$dir/variants")"
+    [ -f "$dir/variants" ] && [ "$arch" != ppc ] && variants="static $(cat "$dir/variants")"
     for v in $variants; do
         case $v in
         static) flags="-static" ;;
