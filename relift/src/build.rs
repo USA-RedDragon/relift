@@ -1720,7 +1720,7 @@ fn lift_and_emit(
         &game_settings,
         &crate::game_settings::switch_section(Vec::new()).runtime,
     )?;
-    let grants = crate::closed::grants_code_memory(npdm.as_ref());
+    let grants = crate::switch::closed::grants_code_memory(npdm.as_ref());
     let emitted = emit_modules(
         settings,
         target_cpu,
@@ -1730,7 +1730,7 @@ fn lift_and_emit(
         (
             &hints,
             grants.as_deref(),
-            crate::closed::grants_text_writes(npdm.as_ref()),
+            crate::switch::closed::grants_text_writes(npdm.as_ref()),
         ),
         &mut stage,
     )?;

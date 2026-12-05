@@ -989,31 +989,35 @@ pub fn build(
             interpret.len()
         )));
     }
-    let glue = cdir.join("rtcode.c");
-    let text = match program.arch {
-        relift_linux::cpu::Arch::Aarch64 => relift_rtcode::glue::c_glue(
-            &relift_cpu_arm64::frontend::Arm64 {
-                cpu: relift_linux::cpu::cpu(),
-            },
-            &interpret,
-        ),
-        relift_linux::cpu::Arch::I386 => {
-            relift_rtcode::glue::c_glue(&relift_cpu_x86::X86, &interpret)
-        }
-    };
-    relift_cache::write_if_changed(&glue, text.as_bytes())?;
-    prog.push(glue);
+    // The run-time code engine: A64 and IA-32 programs link it; x86-64
+    // Linux programs have none yet (no glue, no library).
     let rt = crate::build::runtime_dir(settings);
-    let feature = match program.arch {
-        relift_linux::cpu::Arch::Aarch64 => "arm64",
-        relift_linux::cpu::Arch::I386 => "x86",
+    let engine = match program.arch {
+        relift_linux::cpu::Arch::Aarch64 => Some((
+            relift_rtcode::glue::c_glue(
+                &relift_cpu_arm64::frontend::Arm64 { cpu: p.cpu.cpu() },
+                &interpret,
+            ),
+            "arm64",
+        )),
+        relift_linux::cpu::Arch::I386 => Some((
+            relift_rtcode::glue::c_glue(&relift_cpu_x86::X86, &interpret),
+            "x86",
+        )),
+        relift_linux::cpu::Arch::X64 => None,
     };
-    let libs = vec![crate::rtcode::library(
-        settings,
-        &rt,
-        cross.as_ref().map(cross::Build::triple),
-        feature,
-    )?];
+    let mut libs = Vec::new();
+    if let Some((text, feature)) = engine {
+        let glue = cdir.join("rtcode.c");
+        relift_cache::write_if_changed(&glue, text.as_bytes())?;
+        prog.push(glue);
+        libs.push(crate::rtcode::library(
+            settings,
+            &rt,
+            cross.as_ref().map(cross::Build::triple),
+            feature,
+        )?);
+    }
     compile_layers(
         settings,
         &out,
