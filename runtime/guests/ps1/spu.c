@@ -9,7 +9,7 @@
  * (33868800 / 44100). A write to ATTR shows in STATX bits 0 to 5 at the
  * next step. Transfers go through a 32-halfword FIFO: in manual-write and
  * DMA-write mode it drains into sound RAM, in DMA-read mode it fills from
- * it, one halfword per XFER_CYCLES; the DMA request (channel 4's ready)
+ * it, one halfword per XFER_CYCLES on the voice-slot grid; the DMA request (channel 4's ready)
  * is up while the FIFO is empty for a write or full for a read, so a
  * SyncMode 1 transfer moves one block per request and the CPU runs in
  * between. Work is done lazily on access and by a scheduler event at the
@@ -44,16 +44,19 @@ enum {
     FIFO_SIZE = 32,
     /**
      * @brief Cycles per halfword the transfer engine moves between its
-     * FIFO and sound RAM.
+     * FIFO and sound RAM: one halfword per voice slot, on the 32-cycle grid
+     * from the step boundary (24 per step).
      *
-     * inferred: not a console measurement. The ps1-tests spu/memory-transfer
-     * test passes on a console with a 1 KiB SyncMode 1 DMA write taking
-     * between 1638 and 18022 cycles (its pass window; the log prints only
-     * "pass"); psx-spx's 4 cycles per word would take 1056 and fail it.
-     * 16 per halfword gives 7680, inside the window. A console run that
-     * prints the cycle count would settle it (GAPS.md).
+     * inferred: psx-spx "SPU Internal State Machine from SPU RAM Timing"
+     * (a logic-analyzer capture of SPU RAM) finds each of the 24 voice
+     * slots doing one read unrelated to its voice, "probably used for
+     * transfer from [CPU->SPU RAM] or [SPU RAM->CPU]". 1 KiB then takes
+     * 16384 cycles, the value the ps1-tests spu/memory-transfer test
+     * expects and inside its console-passed window (1638 to 18022);
+     * psx-spx's DMA table gives 4 cycles per word, which fails that test.
+     * A console run that prints the cycle count would settle it (GAPS.md).
      */
-    XFER_CYCLES = 16,
+    XFER_CYCLES = 32,
 };
 
 static uint16_t reg(const ps1_spu *s, uint32_t off) { return s->regs[off >> 1]; }
@@ -161,8 +164,8 @@ static void xfer_run(rl_ps1 *m, uint64_t until)
         s->dreq = dreq(s);
         if (s->dreq && ps1_dma_waiting(m, 4))
             break;
-        if (!moving(s) && s->xfer_at < until)
-            s->xfer_at = until;
+        if (!moving(s) && s->xfer_at + XFER_CYCLES <= until)
+            s->xfer_at = until / XFER_CYCLES * XFER_CYCLES;
         break;
     }
 }
@@ -277,7 +280,7 @@ void ps1_spu_reset(rl_ps1 *m)
         rl_sched_cancel(m->s, &s->event);
     memset(s, 0, sizeof *s);
     s->steps = ps1_now(m) / STEP_CYCLES;
-    s->xfer_at = ps1_now(m);
+    s->xfer_at = ps1_now(m) / XFER_CYCLES * XFER_CYCLES;
 }
 
 uint16_t ps1_spu_read16(rl_ps1 *m, uint32_t paddr)
