@@ -146,6 +146,20 @@ def one_rom(args, index, rom, cases):
     return out
 
 
+def dealt(roms, cost, parts):
+    """Deals `roms` to `parts` lists, the costliest first, each to the part
+    whose ROMs cost the least so far (`cost`: the seconds of ci_costs.toml),
+    so the parts take about as long. The same ROMs always deal the same
+    way."""
+    out = [[] for _ in range(parts)]
+    total = [0] * parts
+    for r in sorted(roms, key=lambda r: (-cost(r), r)):
+        i = total.index(min(total))
+        out[i].append(r)
+        total[i] += cost(r)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--relift", required=True)
@@ -154,6 +168,7 @@ def main():
     ap.add_argument("--fetch", action="store_true")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--only", help="run only the cases whose id this regular expression finds")
+    ap.add_argument("--part", help="PART/PARTS: run only the ROMs dealt to part PART of PARTS")
     args = ap.parse_args()
     args.relift = os.path.abspath(args.relift)
     args.roms = os.path.abspath(args.roms)
@@ -169,12 +184,20 @@ def main():
     by_rom = {}
     for c in cases:
         by_rom.setdefault(c["rom"], []).append(c)
-    first = sorted(by_rom)[0]
-    results = one_rom(args, 0, first, by_rom.pop(first))
 
     def size(rom):
         base = args.local if by_rom[rom][0].get("local") else args.roms
         return os.path.getsize(os.path.join(base, rom))
+
+    if args.part:
+        part, parts = (int(n) for n in args.part.split("/"))
+        with open(os.path.join(HERE, "ci_costs.toml"), "rb") as f:
+            costs = tomllib.load(f)
+        median = sorted(costs.values())[len(costs) // 2]
+        mine = dealt(list(by_rom), lambda r: costs.get(r, median), parts)[part - 1]
+        by_rom = {r: by_rom[r] for r in mine}
+    first = sorted(by_rom)[0]
+    results = one_rom(args, 0, first, by_rom.pop(first))
 
     queue = sorted(by_rom.items(), key=lambda kv: (-size(kv[0]), kv[0]))
     with cf.ThreadPoolExecutor(args.jobs) as ex:

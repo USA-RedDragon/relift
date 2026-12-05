@@ -692,9 +692,13 @@ jobs:
           done
 
   gb-corpus:
-    name: Game Boy corpus subset through relift
+    name: Game Boy corpus subset through relift (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3, gdb]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -725,22 +729,25 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/gb-work
-          key: gb-corpus-${{ hashFiles('Cargo.lock', 'core/**', 'cpus/sm83/**', 'guests/gb/**', 'relift/src/**', 'runtime/core/**', 'runtime/cpus/sm83/**', 'runtime/guests/gb/**', 'scripts/ci/gb-corpus.sh') }}
+          key: gb-corpus-${{ strategy.job-index }}-${{ hashFiles('Cargo.lock', 'core/**', 'cpus/sm83/**', 'guests/gb/**', 'relift/src/**', 'runtime/core/**', 'runtime/cpus/sm83/**', 'runtime/guests/gb/**', 'scripts/ci/gb-corpus.sh') }}
 
       - name: Install gdb
+        if: matrix.part == 'gdb'
         run: scripts/ci/apt-install.sh gdb gdb-multiarch
 
       - name: Restore the zig archive
+        if: matrix.part == 'gdb'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
           key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
 
       - name: Install the pinned zig for the arm64 Linux program the gdb step builds
+        if: matrix.part == 'gdb'
         run: scripts/ci/install-zig.sh
 
-      - name: Import, build and run the cases of runtime/guests/gb/devtests/ci_cases.toml, then stop one with gdb
-        run: scripts/ci/gb-corpus.sh
+      - name: Import, build and run the cases of runtime/guests/gb/devtests/ci_cases.toml, or stop programs with gdb
+        run: scripts/ci/gb-corpus.sh "${{ matrix.part }}"
 
   gb-cdev:
     name: Game Boy devices against the rustyboi oracle
