@@ -259,9 +259,9 @@ dependencies = [
 
 [[package]]
 name = "configulator-rs"
-version = "0.5.0"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "244b2784a624dd94363a3976bff429fde3441a9e0eb1e740bcfa052ea7e9a6ec"
+checksum = "514bec5328a405b92793cc1d8f8eca9dc47d8d450af75de596fb54f209d77425"
 dependencies = [
  "clap",
  "configulator-derive",
@@ -769,9 +769,9 @@ dependencies = [
 
 [[package]]
 name = "image-webp"
-version = "0.2.4"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
 dependencies = [
  "byteorder-lite",
  "quick-error",
@@ -1650,7 +1650,7 @@ version = "0.1.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
- "wasm-encoder 0.263.0",
+ "wasm-encoder 0.264.0",
  "wasmtime",
 ]
 
@@ -2496,9 +2496,9 @@ dependencies = [
 
 [[package]]
 name = "wasm-encoder"
-version = "0.263.0"
+version = "0.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b883a26aea02eaabe2d2c3fba7eb039ef5cdcb5d5201ae5551e73d5e251a81f"
+checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
 dependencies = [
  "leb128fmt",
 ]
