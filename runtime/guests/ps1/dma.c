@@ -41,6 +41,8 @@ enum {
 void ps1_dma_reset(rl_ps1 *m)
 {
     memset(m->dma, 0, sizeof m->dma);
+    memset(m->dma_slicing, 0, sizeof m->dma_slicing);
+    memset(m->dma_in_slice, 0, sizeof m->dma_in_slice);
     m->dma[6].chcr = CHCR_BACKWARD;
     m->dpcr = DPCR_RESET;
     m->dicr = 0;
@@ -111,16 +113,23 @@ static void finish(rl_sched *s, rl_event *e, uint64_t when)
     done(m, (uint32_t)(e - m->dma_event));
 }
 
-/** @brief A transfer of n words on channel ch has moved its data: the CPU waits for its duration, and it completes at the cycle it ends. */
-static void took(rl_ps1 *m, uint32_t ch, uint64_t n)
+/** @brief n words of channel ch have moved: the CPU waits while the DMA holds the bus. */
+static void hold_bus(rl_ps1 *m, uint32_t ch, uint64_t n)
 {
     uint64_t c = ps1_dma_cycles(m, ch, n);
     m->stats.dma_cycles += c;
+    if (m->k)
+        rl_sched_stall(m->k, c);
+}
+
+/** @brief A transfer of n words on channel ch has moved its data: the CPU waits for its duration, and it completes at the cycle it ends. */
+static void took(rl_ps1 *m, uint32_t ch, uint64_t n)
+{
     if (!m->k) {
         done(m, ch);
         return;
     }
-    rl_sched_stall(m->k, c);
+    hold_bus(m, ch, n);
     rl_event *e = &m->dma_event[ch];
     if (rl_event_queued(e))
         rl_sched_cancel(m->s, e);
@@ -150,6 +159,56 @@ static void run_otc(rl_ps1 *m)
         ram_put(m, a, i + 1u == n ? 0xFFFFFFu : (a - 4u) & 0xFFFFFFu);
     d->madr = a & 0xFFFFFFu;
     took(m, 6, n);
+}
+
+/**
+ * @brief SyncMode 1 with a device that requests blocks (its port's ready):
+ * each block moves when the device asks for it, the CPU waits only while
+ * the block holds the bus and runs between blocks (psx-spx "CPU Operation
+ * during DMA"), and the transfer completes when the last block ends.
+ * MADR and BA follow each block. A request the device raises while a
+ * block is moving is taken by the loop, not by a nested call.
+ */
+static void slice(rl_ps1 *m, uint32_t ch)
+{
+    ps1_dma *d = &m->dma[ch];
+    const rl_ps1_dma_port *p = &m->dma_port[ch];
+    if (m->dma_in_slice[ch])
+        return;
+    m->dma_in_slice[ch] = true;
+    while (m->dma_slicing[ch] && (d->chcr & CHCR_START) && p->ready(p->user)) {
+        uint32_t bs = d->bcr & 0xFFFFu ? d->bcr & 0xFFFFu : 0x10000u;
+        int32_t step = (d->chcr & CHCR_BACKWARD) ? -4 : 4;
+        uint32_t a = d->madr & 0xFFFFFCu;
+        for (uint32_t i = 0; i < bs; i++, a += (uint32_t)step) {
+            if (d->chcr & CHCR_FROM_RAM)
+                p->write(p->user, ram_word(m, a));
+            else
+                ram_put(m, a, p->read(p->user));
+        }
+        d->madr = a & 0xFFFFFFu;
+        uint32_t ba = ((d->bcr >> 16) - 1u) & 0xFFFFu;
+        d->bcr = (d->bcr & 0xFFFFu) | ba << 16;
+        if (ba == 0) {
+            m->dma_slicing[ch] = false;
+            took(m, ch, bs);
+            break;
+        }
+        hold_bus(m, ch, bs);
+    }
+    m->dma_in_slice[ch] = false;
+}
+
+/** @brief Device ch's request; a read of a slicing channel's registers also asks its device first, so they show the blocks moved by now. */
+bool ps1_dma_waiting(const rl_ps1 *m, uint32_t ch)
+{
+    return ch < 7 && m->dma_slicing[ch];
+}
+
+void ps1_dma_request(rl_ps1 *m, uint32_t ch)
+{
+    if (ch < 7 && m->dma_slicing[ch])
+        slice(m, ch);
 }
 
 /** @brief A block transfer (sync mode 0 or 1) through the channel's port. */
@@ -216,7 +275,10 @@ static void try_start(rl_ps1 *m, uint32_t ch)
     }
     if (sync == 2)
         run_list(m, ch);
-    else if (sync <= 1)
+    else if (sync == 1 && p->ready) {
+        m->dma_slicing[ch] = true;
+        slice(m, ch);
+    } else if (sync <= 1)
         run_block(m, ch);
 }
 
@@ -234,6 +296,8 @@ bool ps1_dma_read(rl_ps1 *m, uint32_t paddr, uint32_t *value)
     uint32_t ch = off >> 4;
     if (ch > 6)
         return false;
+    if (m->dma_slicing[ch])
+        slice(m, ch);
     ps1_dma *d = &m->dma[ch];
     switch (off & 0xCu) {
     case 0x0:

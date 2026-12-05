@@ -57,10 +57,14 @@ typedef struct ps1_spu {
     uint16_t regs[0x200];
     uint8_t ram[RL_PS1_SPU_RAM];
     uint16_t fifo[32];
+    uint32_t fhead;
     uint32_t nfifo;
     uint32_t addr;
     uint16_t statx;
     uint64_t steps;
+    uint64_t xfer_at;
+    bool dreq;
+    bool syncing;
     rl_event event;
 } ps1_spu;
 
@@ -117,6 +121,8 @@ struct rl_ps1 {
     ps1_dma dma[7];
     rl_ps1_dma_port dma_port[7];
     rl_event dma_event[7];
+    bool dma_slicing[7];
+    bool dma_in_slice[7];
     ps1_gpu gpu;
     rl_ps1_gpu_sink gpu_sink;
     ps1_cdrom cd;
@@ -146,6 +152,10 @@ bool ps1_timers_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value);
 void ps1_dma_reset(rl_ps1 *m);
 /** @brief The cycles a transfer of n words takes on DMA channel ch (psx-spx's rates). */
 uint64_t ps1_dma_cycles(const rl_ps1 *m, uint32_t ch, uint64_t n);
+/** @brief Whether a SyncMode 1 transfer on channel ch waits on its device's requests. */
+bool ps1_dma_waiting(const rl_ps1 *m, uint32_t ch);
+/** @brief Device ch's DMA request went up: a waiting SyncMode 1 transfer moves its next blocks. */
+void ps1_dma_request(rl_ps1 *m, uint32_t ch);
 /** @brief A 32-bit read of the DMA registers (0x1F801080 to 0x1F8010F7). */
 bool ps1_dma_read(rl_ps1 *m, uint32_t paddr, uint32_t *value);
 /** @brief A 32-bit write of the DMA registers; a write that starts a channel runs its transfer. */

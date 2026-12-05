@@ -250,6 +250,6 @@ static uint32_t port_read(void *user)
 
 void ps1_gpu_attach(rl_ps1 *m)
 {
-    rl_ps1_dma_port p = {port_write, port_read, m};
+    rl_ps1_dma_port p = {port_write, port_read, m, NULL};
     rl_ps1_set_dma_port(m, 2, &p);
 }
