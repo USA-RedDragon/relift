@@ -13,7 +13,8 @@
 //! (`relift build --dev`), so its libraries' lifted C compiles at -O0:
 //! libc's 34 shards took 131 CPU seconds there against 1119 at the release
 //! build's -O2. The static programs keep the release build, so the corpus
-//! still runs code the optimizer compiled.
+//! still runs code the optimizer compiled. The dynamic program is not run on
+//! macOS: it needs a glibc arm64 Linux cross toolchain and sysroot.
 
 mod tiny;
 
@@ -345,6 +346,12 @@ fn cross_sysroot() -> String {
 
 #[test]
 fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
+    if cfg!(target_os = "macos") {
+        eprintln!(
+            "not run: the dynamic program needs a glibc arm64 Linux cross toolchain and sysroot, which a Linux host has"
+        );
+        return;
+    }
     let have = |t: &str| relift_build::find_tool(t).is_some();
     if !have("clang") || !have("aarch64-linux-gnu-gcc") {
         assert!(
