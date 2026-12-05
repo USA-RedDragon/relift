@@ -342,6 +342,7 @@ impl Block {
             } else if inst.op.has_effect()
                 && !matches!(inst.op, Op::Load { .. })
                 && !inst.op.is_arithmetic_intrinsic()
+                && !inst.op.is_conditional_load()
             {
                 effect = true;
             }

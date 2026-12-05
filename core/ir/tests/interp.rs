@@ -636,6 +636,28 @@ fn a_guard_after_an_arithmetic_intrinsic_verifies() {
 }
 
 #[test]
+fn a_guard_after_a_conditional_load_verifies_and_after_a_store_does_not() {
+    let mut b = Builder::new(file(), Width::W64, 0);
+    let x = b.get(Reg(0));
+    let _ = b.intrinsic("x86.load_if", &[x, x, x], Some(Width::new(128)));
+    let c = b.konst(Width::W1, 1);
+    b.guard(c, 1);
+    let _ = b.jump(4, 4);
+    let stored = std::panic::catch_unwind(|| {
+        let mut b = Builder::new(file(), Width::W64, 0);
+        let x = b.get(Reg(0));
+        let _ = b.intrinsic("x86.store_if", &[x, x, x, x], None);
+        let c = b.konst(Width::W1, 1);
+        b.guard(c, 1);
+        let _ = b.jump(4, 4);
+    });
+    assert!(
+        stored.is_err(),
+        "a guard after a conditional store is refused"
+    );
+}
+
+#[test]
 fn binary16_to_integer_saturates_at_every_width() {
     let to = |op: FpOp, h: u128, bits: u32| interp::eval_fp(op, &[h], Width::W16, Width::new(bits));
     let s = FpOp::ToSInt(FpRound::Zero);
