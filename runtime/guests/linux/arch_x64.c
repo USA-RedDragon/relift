@@ -9,6 +9,7 @@
  */
 #include "abi_x64.h"
 #include "arch.h"
+#include "gorder.h"
 #include "compat.h"
 #include "vdso_x64.h"
 #include "x64.h"
@@ -18,6 +19,7 @@
 
 const char lx_arch_name[] = "x86_64";
 const unsigned lx_arch_word = 8;
+const bool lx_arch_big = false;
 const char lx_arch_platform[] = "x86_64";
 
 enum { MAX_NEST = 64, ADDRESS_BITS = 39 };

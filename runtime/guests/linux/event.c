@@ -7,6 +7,7 @@
  */
 #include "hostio.h"
 #include "compat.h"
+#include "gorder.h"
 #include "linux_priv.h"
 
 #include <string.h>
@@ -25,13 +26,13 @@ enum {
     EP_MAX_EVENTS = 1024
 };
 
-static int64_t install(int64_t h, bool cloexec)
+static int64_t install(int64_t h, bool cloexec, uint8_t records)
 {
     if (h < 0)
         return h;
     for (int i = 0; i < LX_MAX_FDS; i++)
         if (lx.fds[i].host < 0) {
-            lx.fds[i] = (lx_fd){ .host = (int)h, .cloexec = cloexec };
+            lx.fds[i] = (lx_fd){ .host = (int)h, .cloexec = cloexec, .records = records };
             return i;
         }
     hio_close((int)h);
@@ -45,7 +46,7 @@ static int64_t sys_eventfd2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t flags = (uint32_t)a[1];
     if (flags & ~(uint32_t)(EFD_NONBLOCK | EFD_CLOEXEC | EFD_SEMAPHORE))
         return -L_EINVAL;
-    return install(hio_eventfd((uint32_t)a[0], flags), (flags & EFD_CLOEXEC) != 0);
+    return install(hio_eventfd((uint32_t)a[0], flags), (flags & EFD_CLOEXEC) != 0, LX_RECORDS_U64);
 }
 
 static int64_t sys_timerfd_create(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -55,7 +56,7 @@ static int64_t sys_timerfd_create(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t flags = (uint32_t)a[1];
     if (flags & ~(uint32_t)(TFD_NONBLOCK | TFD_CLOEXEC))
         return -L_EINVAL;
-    return install(hio_timerfd_create((int)a[0], flags), (flags & TFD_CLOEXEC) != 0);
+    return install(hio_timerfd_create((int)a[0], flags), (flags & TFD_CLOEXEC) != 0, LX_RECORDS_U64);
 }
 
 static int64_t sys_timerfd_settime(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -100,7 +101,7 @@ static int64_t sys_epoll_create1(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     if ((uint32_t)a[0] & ~(uint32_t)EPOLL_CLOEXEC)
         return -L_EINVAL;
-    return install(hio_epoll_create(), true);
+    return install(hio_epoll_create(), true, LX_RECORDS_BYTES);
 }
 
 static int64_t sys_epoll_ctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -159,7 +160,7 @@ static int64_t sys_inotify_init1(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t flags = (uint32_t)a[0];
     if (flags & ~(uint32_t)(IN_NONBLOCK | IN_CLOEXEC))
         return -L_EINVAL;
-    return install(hio_inotify_init1(flags), (flags & IN_CLOEXEC) != 0);
+    return install(hio_inotify_init1(flags), (flags & IN_CLOEXEC) != 0, LX_RECORDS_INOTIFY);
 }
 
 /** @brief inotify_add_watch(2) on the guest path, mapped as every path call maps it. */

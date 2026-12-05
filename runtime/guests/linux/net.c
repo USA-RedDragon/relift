@@ -17,6 +17,7 @@
  * (restarted after a handler with SA_RESTART), the count after some bytes
  * of a send went. SO_RCVTIMEO and SO_SNDTIMEO bound those waits (EAGAIN).
  */
+#include "gorder.h"
 #include "hostio.h"
 #include "compat.h"
 #include "linux_priv.h"
@@ -78,12 +79,55 @@ static int64_t wait_for(int fd, int h, uint32_t events)
  * (not an abstract name) turned into the host path under the guest root;
  * the length or -errno.
  */
+/** @brief SO_BINDTODEVICE: its value is an interface name, bytes. */
+#define G_SO_BINDTODEVICE 25
+
+/**
+ * @brief Converts a socket option's value (len bytes) between guest and
+ * host order: the options take `int`s or structures of 32-bit words
+ * (linger, ucred), so each whole word is converted; a name (SO_BINDTODEVICE)
+ * stays bytes. The conversion is its own inverse.
+ */
+static void opt_order(int level, int name, uint8_t *val, uint64_t len)
+{
+    if (level == G_SOL_SOCKET && name == G_SO_BINDTODEVICE)
+        return;
+    for (uint64_t at = 0; at + 4 <= len; at += 4)
+        lx_order(val + at, "w");
+}
+
+/** @brief AF_INET6: its sin6_scope_id, at offset 24, is a host-order word. */
+#define G_AF_INET6 10
+/** @brief AF_NETLINK: messages and addresses carry host-order words, so a big-endian guest is refused it. */
+#define G_AF_NETLINK 16
+
+/**
+ * @brief Converts the socket address in b (len bytes) between guest and host
+ * order: the family and, for AF_INET6, the scope id; ports, addresses and
+ * paths are bytes in network order already. to_host says which way, since
+ * the family is read in host order.
+ */
+static void addr_order(uint8_t *b, uint64_t len, bool to_host)
+{
+    if (len < 2)
+        return;
+    uint16_t fam;
+    if (to_host)
+        lx_order(b, "h");
+    memcpy(&fam, b, 2);
+    if (!to_host)
+        lx_order(b, "h");
+    if (fam == G_AF_INET6 && len >= 28)
+        lx_order(b + 24, "w");
+}
+
 static int64_t read_addr(uint64_t addr, uint64_t len, uint8_t buf[ADDR_CAP])
 {
     if (len > ADDR_CAP || len < 2)
         return -L_EINVAL;
     if (!lx_get(buf, addr, len))
         return -L_EFAULT;
+    addr_order(buf, len, true);
     uint16_t fam;
     memcpy(&fam, buf, 2);
     if (fam != G_AF_UNIX || len <= 2 || buf[2] == 0)
@@ -110,7 +154,7 @@ static int64_t put_addr(uint8_t *g, uint32_t len, uint64_t addr, uint64_t lenp)
     if (!addr || !lenp)
         return 0;
     uint32_t cap;
-    if (!lx_get(&cap, lenp, 4))
+    if (!lx_get_u32(lenp, &cap))
         return -L_EFAULT;
     uint16_t fam;
     memcpy(&fam, g, 2);
@@ -124,7 +168,8 @@ static int64_t put_addr(uint8_t *g, uint32_t len, uint64_t addr, uint64_t lenp)
         memcpy(g + 2, p, n + 1);
         len = (uint32_t)(2 + n + 1);
     }
-    if (!lx_put(addr, g, cap < len ? cap : len) || !lx_put(lenp, &len, 4))
+    addr_order(g, len, false);
+    if (!lx_put(addr, g, cap < len ? cap : len) || !lx_put_u32(lenp, len))
         return -L_EFAULT;
     return 0;
 }
@@ -136,6 +181,8 @@ static int64_t sys_socket(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int type = (int)a[1];
     if (type & ~(0xf | G_SOCK_NONBLOCK | G_SOCK_CLOEXEC))
         return -L_EINVAL;
+    if (lx_guest_big && a[0] == G_AF_NETLINK)
+        return -L_EAFNOSUPPORT;
     int64_t h = hio_socket((int)a[0], type, (int)a[2]);
     return h < 0 ? h : lx_fd_install((int)h, (type & G_SOCK_CLOEXEC) != 0);
 }
@@ -162,8 +209,8 @@ static int64_t sys_socketpair(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx_fd_close((int)g0);
         return g1;
     }
-    int32_t out[2] = { (int32_t)g0, (int32_t)g1 };
-    if (!lx_put(a[3], out, sizeof out)) {
+    uint32_t out[2] = { (uint32_t)g0, (uint32_t)g1 };
+    if (!lx_put_u32s(a[3], out, 2)) {
         lx_fd_close((int)g0);
         lx_fd_close((int)g1);
         return -L_EFAULT;
@@ -391,8 +438,7 @@ static int64_t sys_recvfrom(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         hio_close(m->rights[i]);
     if (r >= 0 && a[4]) {
         int64_t rc = m->namelen ? put_addr(name, m->namelen, a[4], a[5]) : 0;
-        uint32_t zero = 0;
-        if (!m->namelen && a[5] && !lx_put(a[5], &zero, 4))
+        if (!m->namelen && a[5] && !lx_put_u32(a[5], 0))
             rc = -L_EFAULT;
         if (rc < 0)
             r = rc;
@@ -464,8 +510,8 @@ static int64_t sys_sendmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
         if (level == G_SOL_SOCKET && type == G_SCM_RIGHTS) {
             for (uint64_t k = hdr; k + 4 <= len; k += 4) {
-                int32_t gfd;
-                if (!lx_get(&gfd, gh.control + at + k, 4)) {
+                uint32_t gfd;
+                if (!lx_get_u32(gh.control + at + k, &gfd)) {
                     r = -L_EFAULT;
                     break;
                 }
@@ -544,7 +590,7 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 out_flags |= G_MSG_CTRUNC;
             if (took) {
                 uint64_t len = hdr + 4 * (uint64_t)took;
-                if (!lx_put_cmsg(gh.control, len, G_SOL_SOCKET, G_SCM_RIGHTS) || !lx_put(gh.control + hdr, gfds, 4 * (size_t)took))
+                if (!lx_put_cmsg(gh.control, len, G_SOL_SOCKET, G_SCM_RIGHTS) || !lx_put_u32s(gh.control + hdr, (const uint32_t *)gfds, (size_t)took))
                     r = -L_EFAULT;
                 clen = lx_cmsg_align(len);
                 if (clen > gh.controllen)
@@ -555,9 +601,9 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (gh.name && nl) {
             uint64_t tmp_len = lx_msghdr_namelen_addr(a[1]);
             uint32_t cap = gh.namelen;
-            if (!lx_put(tmp_len, &cap, 4) || put_addr(name, nl, gh.name, tmp_len) < 0)
+            if (!lx_put_u32(tmp_len, cap) || put_addr(name, nl, gh.name, tmp_len) < 0)
                 r = -L_EFAULT;
-        } else if (!lx_put(lx_msghdr_namelen_addr(a[1]), &nl, 4)) {
+        } else if (!lx_put_u32(lx_msghdr_namelen_addr(a[1]), nl)) {
             r = -L_EFAULT;
         }
         int32_t f32 = (int32_t)out_flags;
@@ -594,8 +640,10 @@ static int64_t sys_setsockopt(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (a[4] && !lx_get(val, a[3], a[4]))
         return -L_EFAULT;
     int level = (int)a[1], name = (int)a[2];
-    if (!is_timeout_opt(level, name))
+    if (!is_timeout_opt(level, name)) {
+        opt_order(level, name, val, a[4]);
         return hio_setsockopt(h, level, name, val, (uint32_t)a[4]);
+    }
     if (a[4] < lx_sock_timeval_bytes(name))
         return -L_EINVAL;
     int64_t tv[2];
@@ -619,7 +667,7 @@ static int64_t sys_getsockopt(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (h < 0)
         return h;
     uint32_t len;
-    if (!lx_get(&len, a[4], 4))
+    if (!lx_get_u32(a[4], &len))
         return -L_EFAULT;
     int level = (int)a[1], name = (int)a[2];
     uint8_t val[256];
@@ -637,11 +685,13 @@ static int64_t sys_getsockopt(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         memcpy(val, full, got < cap ? got : cap);
     } else {
         rc = hio_getsockopt(h, level, name, val, &got);
+        if (rc >= 0)
+            opt_order(level, name, val, got);
     }
     if (rc < 0)
         return rc;
     uint32_t n = got < cap ? got : cap;
-    if (!lx_put(a[3], val, n) || !lx_put(a[4], &n, 4))
+    if (!lx_put(a[3], val, n) || !lx_put_u32(a[4], n))
         return -L_EFAULT;
     return 0;
 }

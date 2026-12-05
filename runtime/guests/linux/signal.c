@@ -16,6 +16,7 @@
 #include "arch.h"
 #include "compat.h"
 #include "hostio.h"
+#include "gorder.h"
 #include "linux_priv.h"
 
 #include <string.h>
@@ -315,7 +316,7 @@ static int64_t sys_rt_sigprocmask(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t old = lx_cur()->blocked;
     if (a[1]) {
         uint64_t set;
-        if (!lx_get(&set, a[1], 8))
+        if (!lx_get_sigset(a[1], &set))
             return -L_EFAULT;
         switch ((uint32_t)a[0]) {
         case L_SIG_BLOCK:
@@ -332,7 +333,7 @@ static int64_t sys_rt_sigprocmask(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
         lx_cur()->blocked &= ~unblockable();
     }
-    if (a[2] && !lx_put(a[2], &old, 8))
+    if (a[2] && !lx_put_sigset(a[2], old))
         return -L_EFAULT;
     return 0;
 }
@@ -347,7 +348,7 @@ static int64_t sys_rt_sigpending(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     for (int s = 1; s <= L_NSIG; s++)
         if (lx_cur()->pending[s].queued && (lx_cur()->blocked & bit(s)))
             set |= bit(s);
-    return lx_put(a[0], &set, 8) ? 0 : -L_EFAULT;
+    return lx_put_sigset(a[0], set) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_sigaltstack(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -441,7 +442,7 @@ static int64_t sys_rt_sigtimedwait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (a[3] != L_SIGSET_BYTES)
         return -L_EINVAL;
     uint64_t set;
-    if (!lx_get(&set, a[0], 8))
+    if (!lx_get_sigset(a[0], &set))
         return -L_EFAULT;
     for (;;) {
         for (int s = 1; s <= L_NSIG; s++)
@@ -449,12 +450,8 @@ static int64_t sys_rt_sigtimedwait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 lx_pending_sig p = lx_cur()->pending[s];
                 lx_cur()->pending[s].queued = false;
                 if (a[1]) {
-                    uint8_t info[L_SIGINFO_BYTES] = { 0 };
-                    int32_t si[4] = { s, 0, p.code, 0 };
-                    memcpy(info, si, 16);
-                    memcpy(info + lx_siginfo_union_offset(), &p.pid, 4);
-                    memcpy(info + lx_siginfo_union_offset() + 4, &p.uid, 4);
-                    if (!lx_put(a[1], info, sizeof info))
+                    int32_t si[3] = { s, 0, p.code };
+                    if (!lx_put_siginfo(a[1], si, (uint32_t)p.pid, (uint32_t)p.uid))
                         return -L_EFAULT;
                 }
                 return s;
@@ -482,7 +479,7 @@ static int64_t sys_rt_sigsuspend(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (a[1] != L_SIGSET_BYTES)
         return -L_EINVAL;
     uint64_t set;
-    if (!lx_get(&set, a[0], 8))
+    if (!lx_get_sigset(a[0], &set))
         return -L_EFAULT;
     uint64_t old = lx_cur()->blocked;
     lx_cur()->blocked = set & ~unblockable();

@@ -6,6 +6,7 @@
  * and a 39-bit guest address space.
  */
 #include "arch.h"
+#include "gorder.h"
 #include "arm64.h"
 #include "gdbstub.h"
 
@@ -13,6 +14,7 @@
 
 const char lx_arch_name[] = "aarch64";
 const unsigned lx_arch_word = 8;
+const bool lx_arch_big = false;
 const char lx_arch_platform[] = "aarch64";
 
 enum {

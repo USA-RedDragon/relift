@@ -28,6 +28,7 @@
 #include "arch.h"
 #include "compat.h"
 #include "hostio.h"
+#include "gorder.h"
 #include "linux_priv.h"
 
 #include <stdio.h>
@@ -204,9 +205,8 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
                 ;
             hio_close(vp[0]);
         }
-        int32_t p32 = (int32_t)pid;
         if (flags & L_CLONE_PARENT_SETTID)
-            lx_put(a[2], &p32, 4);
+            lx_put_u32(a[2], (uint32_t)pid);
         return pid;
     }
     rl_log_fork(RL_FORK_CHILD);
@@ -220,10 +220,9 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     start_helper();
     if (vfork)
         hio_close(vp[0]);
-    int32_t t32 = me->tid;
     unsigned ct = lx_arch_clone_ctid_arg();
     if (flags & L_CLONE_CHILD_SETTID)
-        lx_put(a[ct], &t32, 4);
+        lx_put_u32(a[ct], (uint32_t)me->tid);
     if (flags & L_CLONE_CHILD_CLEARTID)
         me->clear_child_tid = a[ct];
     int rc = lx_arch_fork_regs(c, flags, a);
@@ -366,7 +365,7 @@ static int64_t sys_wait4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         int64_t cpu[2] = { 0, 0 };
         int64_t r = hio_wait4(pid, &st, opts, cpu);
         if (r > 0) {
-            if (a[1] && !lx_put(a[1], &st, 4))
+            if (a[1] && !lx_put_u32(a[1], (uint32_t)st))
                 return -L_EFAULT;
             if (a[3]) {
                 int64_t ru[18] = { 0 };

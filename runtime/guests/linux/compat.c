@@ -4,6 +4,7 @@
  */
 #include "arch.h"
 #include "compat.h"
+#include "gorder.h"
 
 #include <string.h>
 
@@ -43,33 +44,29 @@ uint32_t lx_timespec_bytes(void) { return narrow() && lx_ts32 ? 8 : 16; }
 bool lx_get_timespec(uint64_t addr, l_timespec *ts)
 {
     if (narrow() && lx_ts32) {
-        int32_t w[2];
-        if (!lx_get(w, addr, 8))
+        uint32_t w[2];
+        if (!lx_get_u32s(addr, w, 2))
             return false;
-        ts->sec = w[0];
-        ts->nsec = w[1];
+        ts->sec = (int32_t)w[0];
+        ts->nsec = (int32_t)w[1];
         return true;
     }
-    if (narrow()) {
-        /* i386 struct __kernel_timespec: 64-bit seconds, then a 64-bit nanoseconds word. */
-        int64_t w[2];
-        if (!lx_get(w, addr, 16))
-            return false;
-        ts->sec = w[0];
-        ts->nsec = w[1];
-        return true;
-    }
-    return lx_get(ts, addr, sizeof *ts);
+    uint64_t w[2];
+    if (!lx_get_u64s(addr, w, 2))
+        return false;
+    ts->sec = (int64_t)w[0];
+    ts->nsec = (int64_t)w[1];
+    return true;
 }
 
 bool lx_put_timespec(uint64_t addr, int64_t sec, int64_t nsec)
 {
     if (narrow() && lx_ts32) {
-        int32_t w[2] = { (int32_t)sec, (int32_t)nsec };
-        return lx_put(addr, w, 8);
+        uint32_t w[2] = { (uint32_t)sec, (uint32_t)nsec };
+        return lx_put_u32s(addr, w, 2);
     }
-    int64_t w[2] = { sec, nsec };
-    return lx_put(addr, w, 16);
+    uint64_t w[2] = { (uint64_t)sec, (uint64_t)nsec };
+    return lx_put_u64s(addr, w, 2);
 }
 
 bool lx_put_timeval(uint64_t addr, int64_t sec, int64_t usec) { return lx_put_longs(addr, (int64_t[2]){ sec, usec }, 2); }
@@ -90,12 +87,12 @@ bool lx_get_timespec2(uint64_t addr, int64_t t[4])
 bool lx_get_longs(uint64_t addr, int64_t *out, unsigned n)
 {
     if (!narrow())
-        return lx_get(out, addr, (uint64_t)n * 8);
+        return lx_get_u64s(addr, (uint64_t *)out, n);
     for (unsigned i = 0; i < n; i++) {
-        int32_t v;
-        if (!lx_get(&v, addr + 4ull * i, 4))
+        uint32_t v;
+        if (!lx_get_u32(addr + 4ull * i, &v))
             return false;
-        out[i] = v;
+        out[i] = (int32_t)v;
     }
     return true;
 }
@@ -103,25 +100,25 @@ bool lx_get_longs(uint64_t addr, int64_t *out, unsigned n)
 bool lx_put_longs(uint64_t addr, const int64_t *v, unsigned n)
 {
     if (!narrow())
-        return lx_put(addr, v, (uint64_t)n * 8);
-    int32_t w[32];
+        return lx_put_u64s(addr, (const uint64_t *)v, n);
+    uint32_t w[32];
     if (n > 32)
         return false;
     for (unsigned i = 0; i < n; i++)
-        w[i] = (int32_t)v[i];
-    return lx_put(addr, w, 4ull * n);
+        w[i] = (uint32_t)v[i];
+    return lx_put_u32s(addr, w, n);
 }
 
 bool lx_put_ulongs(uint64_t addr, const uint64_t *v, unsigned n)
 {
     if (!narrow())
-        return lx_put(addr, v, (uint64_t)n * 8);
+        return lx_put_u64s(addr, v, n);
     uint32_t w[32];
     if (n > 32)
         return false;
     for (unsigned i = 0; i < n; i++)
         w[i] = v[i] == ~0ull ? ~0u : (uint32_t)v[i];
-    return lx_put(addr, w, 4ull * n);
+    return lx_put_u32s(addr, w, n);
 }
 
 bool lx_get_msghdr(uint64_t addr, l_msghdr *h)
@@ -134,7 +131,7 @@ bool lx_get_msghdr(uint64_t addr, l_msghdr *h)
             int32_t flags;
             uint32_t pad2;
         } w;
-        if (!lx_get(&w, addr, sizeof w))
+        if (!lx_get_as(&w, addr, "q2w4q2w"))
             return false;
         *h = (l_msghdr){ w.name, w.namelen, w.iov, w.iovlen, w.control, w.controllen, w.flags };
         return true;
@@ -143,7 +140,7 @@ bool lx_get_msghdr(uint64_t addr, l_msghdr *h)
         uint32_t name, namelen, iov, iovlen, control, controllen;
         int32_t flags;
     } w;
-    if (!lx_get(&w, addr, sizeof w))
+    if (!lx_get_as(&w, addr, "7w"))
         return false;
     *h = (l_msghdr){ w.name, w.namelen, w.iov, w.iovlen, w.control, w.controllen, w.flags };
     return true;
@@ -154,9 +151,8 @@ uint64_t lx_msghdr_namelen_addr(uint64_t addr) { return addr + lx_arch_word; }
 bool lx_put_msghdr_result(uint64_t addr, uint64_t controllen, int32_t flags)
 {
     if (!narrow())
-        return lx_put(addr + 40, &controllen, 8) && lx_put(addr + 48, &flags, 4);
-    uint32_t cl = (uint32_t)controllen;
-    return lx_put(addr + 20, &cl, 4) && lx_put(addr + 24, &flags, 4);
+        return lx_put_u64(addr + 40, controllen) && lx_put_u32(addr + 48, (uint32_t)flags);
+    return lx_put_u32(addr + 20, (uint32_t)controllen) && lx_put_u32(addr + 24, (uint32_t)flags);
 }
 
 uint32_t lx_cmsg_hdr_bytes(void) { return narrow() ? 12 : 16; }
@@ -165,18 +161,18 @@ uint64_t lx_cmsg_align(uint64_t n) { return (n + lx_arch_word - 1) & ~(uint64_t)
 
 bool lx_get_cmsg(uint64_t addr, uint64_t *len, int32_t *level, int32_t *type)
 {
-    int32_t lt[2];
-    if (!lx_get_ptr(addr, len) || !lx_get(lt, addr + lx_arch_word, 8))
+    uint32_t lt[2];
+    if (!lx_get_ptr(addr, len) || !lx_get_u32s(addr + lx_arch_word, lt, 2))
         return false;
-    *level = lt[0];
-    *type = lt[1];
+    *level = (int32_t)lt[0];
+    *type = (int32_t)lt[1];
     return true;
 }
 
 bool lx_put_cmsg(uint64_t addr, uint64_t len, int32_t level, int32_t type)
 {
-    int32_t lt[2] = { level, type };
-    return lx_put_ptr(addr, len) && lx_put(addr + lx_arch_word, lt, 8);
+    uint32_t lt[2] = { (uint32_t)level, (uint32_t)type };
+    return lx_put_ptr(addr, len) && lx_put_u32s(addr + lx_arch_word, lt, 2);
 }
 
 uint32_t lx_sock_timeval_bytes(int name) { return narrow() && (name == 20 || name == 21) ? 8 : 16; }
@@ -186,30 +182,34 @@ void lx_get_sock_timeval(const void *val, int name, int64_t tv[2])
     if (lx_sock_timeval_bytes(name) == 8) {
         int32_t w[2];
         memcpy(w, val, 8);
+        lx_order(w, "2w");
         tv[0] = w[0];
         tv[1] = w[1];
         return;
     }
     memcpy(tv, val, 16);
+    lx_order(tv, "2q");
 }
 
 uint32_t lx_put_sock_timeval(void *val, int name, const int64_t tv[2])
 {
     if (lx_sock_timeval_bytes(name) == 8) {
         int32_t w[2] = { (int32_t)tv[0], (int32_t)tv[1] };
+        lx_order(w, "2w");
         memcpy(val, w, 8);
         return 8;
     }
     memcpy(val, tv, 16);
+    lx_order(val, "2q");
     return 16;
 }
 
 bool lx_get_ptr(uint64_t addr, uint64_t *v)
 {
     if (!narrow())
-        return lx_get(v, addr, 8);
+        return lx_get_u64(addr, v);
     uint32_t w;
-    if (!lx_get(&w, addr, 4))
+    if (!lx_get_u32(addr, &w))
         return false;
     *v = w;
     return true;
@@ -218,9 +218,8 @@ bool lx_get_ptr(uint64_t addr, uint64_t *v)
 bool lx_put_ptr(uint64_t addr, uint64_t v)
 {
     if (!narrow())
-        return lx_put(addr, &v, 8);
-    uint32_t w = (uint32_t)v;
-    return lx_put(addr, &w, 4);
+        return lx_put_u64(addr, v);
+    return lx_put_u32(addr, (uint32_t)v);
 }
 
 /** @brief struct stat64 of i386 (asm/stat.h), packed, 96 bytes. */
@@ -249,26 +248,33 @@ static void pack_stat64(uint8_t *o, const l_stat *st)
     memcpy(o + 88, &st->st_ino, 8);
 }
 
+/** @brief The field layout of struct stat of x86-64 (pack_stat_x64), 144 bytes. */
+#define STAT_X64 "3q3w4b13q"
+/** @brief The field layout of l_stat, the generic 64-bit struct stat, 128 bytes. */
+#define STAT_GENERIC "2q4w3q2w7q2w"
+/** @brief The field layout of i386's packed struct stat64 (pack_stat64), 96 bytes. */
+#define STAT64_I386 "q4b5wq4bqwq6wq"
+
 bool lx_put_stat(uint64_t addr, const l_stat *st)
 {
     if (x64()) {
         uint8_t o[144];
         pack_stat_x64(o, st);
-        return lx_put(addr, o, sizeof o);
+        return lx_put_as(addr, o, STAT_X64);
     }
     if (!narrow())
-        return lx_put(addr, st, sizeof *st);
+        return lx_put_as(addr, st, STAT_GENERIC);
     uint8_t o[96];
     pack_stat64(o, st);
-    return lx_put(addr, o, sizeof o);
+    return lx_put_as(addr, o, STAT64_I386);
 }
 
 bool lx_get_iov(uint64_t addr, uint64_t i, uint64_t e[2])
 {
     if (!narrow())
-        return lx_get(e, addr + 16 * i, 16);
+        return lx_get_u64s(addr + 16 * i, e, 2);
     uint32_t w[2];
-    if (!lx_get(w, addr + 8 * i, 8))
+    if (!lx_get_u32s(addr + 8 * i, w, 2))
         return false;
     e[0] = w[0];
     e[1] = w[1];
@@ -285,7 +291,7 @@ bool lx_put_sysinfo(uint64_t addr, uint64_t uptime, uint64_t ram, uint16_t procs
         memcpy(b + 40, &ram, 8);
         memcpy(b + 80, &procs, 2);
         memcpy(b + 104, &unit, 4);
-        return lx_put(addr, b, sizeof b);
+        return lx_put_as(addr, b, "10q2h4b2qw4b");
     }
     uint8_t b[64] = { 0 };
     uint32_t up = (uint32_t)uptime, r = ram > 0xffffffffull ? 0xffffffffu : (uint32_t)ram, unit = 1;
@@ -294,7 +300,7 @@ bool lx_put_sysinfo(uint64_t addr, uint64_t uptime, uint64_t ram, uint16_t procs
     memcpy(b + 20, &r, 4);
     memcpy(b + 40, &procs, 2);
     memcpy(b + 52, &unit, 4);
-    return lx_put(addr, b, sizeof b);
+    return lx_put_as(addr, b, "10w2h3w8b");
 }
 
 uint32_t lx_epoll_event_bytes(void) { return narrow() || x64() ? 12 : 16; }
@@ -302,7 +308,7 @@ uint32_t lx_epoll_event_bytes(void) { return narrow() || x64() ? 12 : 16; }
 bool lx_get_epoll_event(uint64_t addr, uint32_t *events, uint64_t *data)
 {
     uint8_t b[16] = { 0 };
-    if (!lx_get(b, addr, lx_epoll_event_bytes()))
+    if (!lx_get_as(b, addr, narrow() || x64() ? "wq" : "w4bq"))
         return false;
     memcpy(events, b, 4);
     memcpy(data, b + (narrow() || x64() ? 4 : 8), 8);
@@ -314,16 +320,16 @@ bool lx_put_epoll_event(uint64_t addr, uint64_t i, uint32_t events, uint64_t dat
     uint8_t b[16] = { 0 };
     memcpy(b, &events, 4);
     memcpy(b + (narrow() || x64() ? 4 : 8), &data, 8);
-    return lx_put(addr + i * lx_epoll_event_bytes(), b, lx_epoll_event_bytes());
+    return lx_put_as(addr + i * lx_epoll_event_bytes(), b, narrow() || x64() ? "wq" : "w4bq");
 }
 
 bool lx_get_sigaction(uint64_t addr, uint64_t k[4])
 {
     if (!narrow())
-        return lx_get(k, addr, 32);
+        return lx_get_u64s(addr, k, 3) && lx_get_sigset(addr + 24, &k[3]);
     uint32_t w[3];
     uint64_t mask;
-    if (!lx_get(w, addr, 12) || !lx_get(&mask, addr + 12, 8))
+    if (!lx_get_u32s(addr, w, 3) || !lx_get_sigset(addr + 12, &mask))
         return false;
     k[0] = w[0];
     k[1] = w[1];
@@ -335,16 +341,16 @@ bool lx_get_sigaction(uint64_t addr, uint64_t k[4])
 bool lx_put_sigaction(uint64_t addr, const uint64_t k[4])
 {
     if (!narrow())
-        return lx_put(addr, k, 32);
+        return lx_put_u64s(addr, k, 3) && lx_put_sigset(addr + 24, k[3]);
     uint32_t w[3] = { (uint32_t)k[0], (uint32_t)k[1], (uint32_t)k[2] };
-    return lx_put(addr, w, 12) && lx_put(addr + 12, &k[3], 8);
+    return lx_put_u32s(addr, w, 3) && lx_put_sigset(addr + 12, k[3]);
 }
 
 bool lx_get_stack_t(uint64_t addr, uint64_t *sp, int32_t *flags, uint64_t *size)
 {
     if (!narrow()) {
         uint8_t n[24];
-        if (!lx_get(n, addr, sizeof n))
+        if (!lx_get_as(n, addr, "qw4bq"))
             return false;
         memcpy(sp, n, 8);
         memcpy(flags, n + 8, 4);
@@ -352,7 +358,7 @@ bool lx_get_stack_t(uint64_t addr, uint64_t *sp, int32_t *flags, uint64_t *size)
         return true;
     }
     uint32_t w[3];
-    if (!lx_get(w, addr, 12))
+    if (!lx_get_u32s(addr, w, 3))
         return false;
     *sp = w[0];
     *flags = (int32_t)w[1];
@@ -367,10 +373,72 @@ bool lx_put_stack_t(uint64_t addr, uint64_t sp, int32_t flags, uint64_t size)
         memcpy(o, &sp, 8);
         memcpy(o + 8, &flags, 4);
         memcpy(o + 16, &size, 8);
-        return lx_put(addr, o, sizeof o);
+        return lx_put_as(addr, o, "qw4bq");
     }
     uint32_t w[3] = { (uint32_t)sp, (uint32_t)flags, (uint32_t)size };
-    return lx_put(addr, w, 12);
+    return lx_put_u32s(addr, w, 3);
 }
 
 uint32_t lx_siginfo_union_offset(void) { return narrow() ? 12 : 16; }
+
+bool lx_get_sigset(uint64_t addr, uint64_t *set)
+{
+    if (!narrow())
+        return lx_get_u64(addr, set);
+    uint32_t w[2];
+    if (!lx_get_u32s(addr, w, 2))
+        return false;
+    *set = w[0] | (uint64_t)w[1] << 32;
+    return true;
+}
+
+bool lx_put_sigset(uint64_t addr, uint64_t set)
+{
+    if (!narrow())
+        return lx_put_u64(addr, set);
+    uint32_t w[2] = { (uint32_t)set, (uint32_t)(set >> 32) };
+    return lx_put_u32s(addr, w, 2);
+}
+
+bool lx_put_siginfo(uint64_t addr, const int32_t head[3], uint32_t pid, uint32_t uid)
+{
+    uint8_t info[L_SIGINFO_BYTES] = { 0 };
+    lx_fill_siginfo(info, head, pid, uid);
+    return lx_put(addr, info, sizeof info);
+}
+
+void lx_fill_siginfo(uint8_t *info, const int32_t head[3], uint32_t pid, uint32_t uid)
+{
+    uint32_t h[3] = { lx_g32((uint32_t)head[0]), lx_g32((uint32_t)head[1]), lx_g32((uint32_t)head[2]) };
+    uint32_t pu[2] = { lx_g32(pid), lx_g32(uid) };
+    memcpy(info, h, 12);
+    memcpy(info + lx_siginfo_union_offset(), pu, 8);
+}
+
+bool lx_get_bitmap(uint64_t addr, uint64_t *w, size_t bytes)
+{
+    if (!narrow())
+        return lx_get_u64s(addr, w, bytes / 8);
+    for (size_t i = 0; i < bytes / 4; i++) {
+        uint32_t h;
+        if (!lx_get_u32s(addr + 4 * i, &h, 1))
+            return false;
+        if (i % 2 == 0)
+            w[i / 2] = h;
+        else
+            w[i / 2] |= (uint64_t)h << 32;
+    }
+    return true;
+}
+
+bool lx_put_bitmap(uint64_t addr, const uint64_t *w, size_t bytes)
+{
+    if (!narrow())
+        return lx_put_u64s(addr, w, bytes / 8);
+    for (size_t i = 0; i < bytes / 4; i++) {
+        uint32_t h = (uint32_t)(w[i / 2] >> (32 * (i % 2)));
+        if (!lx_put_u32s(addr + 4 * i, &h, 1))
+            return false;
+    }
+    return true;
+}
