@@ -1090,3 +1090,23 @@ TEST(a_program_that_forwards_a_gpu_api_runs_under_the_window_backend)
     p.thunk_lib_count = 0;
     CHECK(!lx_program_draws(&p));
 }
+
+static void *body_thread(void *arg)
+{
+    rl_ctx *c = arg;
+    lx_main_thread_here();
+    static int64_t pid;
+    pid = sys(c, I386_getpid, 0, 0, 0, 0, 0, 0);
+    return &pid;
+}
+
+TEST(the_main_guest_thread_runs_on_the_window_backends_body_thread)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    pthread_t t;
+    void *r = NULL;
+    CHECK_EQ(pthread_create(&t, NULL, body_thread, c), 0);
+    pthread_join(t, &r);
+    CHECK_EQ(*(int64_t *)r, lx.pid);
+}
