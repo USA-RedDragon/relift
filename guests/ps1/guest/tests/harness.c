@@ -5,16 +5,46 @@
  * if given, registers the lifted unit, runs it until it stores the
  * marker 0xC0FFEE to 0x1F801008, then prints the three words it stored at
  * 0x1F801000, 0x1F801004 and 0x1F801008 (the memory control registers hold
- * what the program writes there).
+ * what the program writes there). With a third argument, writes the
+ * displayed picture there as a PNG and as raw RGB (the path plus ".rgb").
  */
 #include "ps1run.h"
 
+#include "png.h"
+
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern const rl_unit rl_unit_ps1;
 
 static rl_ps1 *g_m;
+static const char *g_shot;
+
+/** @brief Writes the displayed picture as a PNG at g_shot and as raw RGB next to it. */
+static void screenshot(void)
+{
+    static uint8_t rgb[640 * 480 * 3];
+    uint32_t w = 0, h = 0;
+    rl_ps1_display(g_m, rgb, &w, &h);
+    static uint8_t rgba[640 * 480 * 4];
+    for (uint32_t i = 0; i < w * h; i++) {
+        rgba[i * 4] = rgb[i * 3];
+        rgba[i * 4 + 1] = rgb[i * 3 + 1];
+        rgba[i * 4 + 2] = rgb[i * 3 + 2];
+        rgba[i * 4 + 3] = 0xFF;
+    }
+    if (!rl_png_write_rgb(g_shot, w, h, rgba, (size_t)w * 4u, false))
+        return;
+    char raw[1024];
+    snprintf(raw, sizeof raw, "%s.rgb", g_shot);
+    FILE *o = fopen(raw, "wb");
+    if (!o)
+        return;
+    fwrite(rgb, 3, (size_t)w * h, o);
+    fclose(o);
+    printf("display: %ux%u\n", w, h);
+}
 
 static void report(void)
 {
@@ -22,6 +52,8 @@ static void report(void)
     for (int i = 0; i < 3; i++)
         rl_ps1_read(g_m, 0x1F801000u + 4u * (uint32_t)i, 4, &v[i]);
     printf("run: %u %u 0x%X\n", v[0], v[1], v[2]);
+    if (g_shot)
+        screenshot();
     fflush(stdout);
 }
 
@@ -48,7 +80,7 @@ int main(int argc, char **argv)
     if (!m || !rl_ps1_load_exe(m, bytes, len, &x))
         return 5;
     rl_ps1_disc *disc = NULL;
-    if (argc > 2) {
+    if (argc > 2 && strcmp(argv[2], "-") != 0) {
         char err[256];
         disc = rl_ps1_disc_open_cue(argv[2], err, sizeof err);
         if (!disc) {
@@ -58,6 +90,7 @@ int main(int argc, char **argv)
     }
     rl_ps1_set_disc(m, disc);
     g_m = m;
+    g_shot = argc > 3 ? argv[3] : NULL;
     rl_at_process_exit(report);
     rl_ps1_run r;
     if (rl_ps1_run_init(&r, m, &x) != 0)
@@ -67,6 +100,7 @@ int main(int argc, char **argv)
     r.stop_value = 0xC0FFEEu;
     rl_ps1_run_start(&r);
     report();
+
     rl_ps1_run_free(&r);
     rl_ps1_destroy(m);
     rl_ps1_disc_close(disc);

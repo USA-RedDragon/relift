@@ -139,10 +139,50 @@ fn the_cd_exe_reads_a_sector_on_the_runtime() {
     assert!(text.contains("run: 2661129371 261120 0xC0FFEE"), "{text}");
 }
 
+/// The clang-built gpu.exe on the runtime: it sets the display to 320x240,
+/// fills the screen, draws a Gouraud triangle, a flat and a
+/// semi-transparent rectangle and a line through GP0; the harness writes
+/// the displayed picture to a PNG (target/tmp/ps1run-gpu/screen.png) and
+/// the test checks pixels the commands define exactly: the fill (0x40 blue
+/// becomes 15-bit 8, shown as 0x42), the opaque rectangle's green (C0h,
+/// 15-bit 24, shown as 0xC6), the semi-transparent rectangle's average
+/// with the fill ((0+31)/2, (0+31)/2, (8+31)/2 = 15, 15, 19), the line's
+/// white end, and a triangle pixel that is no longer the fill.
+#[test]
+fn the_gpu_exe_draws_on_the_runtime() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1run-gpu");
+    std::fs::create_dir_all(&dir).expect("makes the dir");
+    let png = dir.join("screen.png");
+    let text = run_on_runtime_args("gpu", &["-".as_ref(), png.as_os_str()]);
+    assert!(text.contains("run: 1 2 0xC0FFEE"), "{text}");
+    assert!(text.contains("display: 320x240"), "{text}");
+    let bytes = std::fs::read(&png).expect("reads the screenshot");
+    assert!(bytes.starts_with(b"\x89PNG"), "a PNG");
+    let raw = std::fs::read(dir.join("screen.png.rgb")).expect("reads the raw picture");
+    let px = |x: usize, y: usize| {
+        let i = (y * 320 + x) * 3;
+        [raw[i], raw[i + 1], raw[i + 2]]
+    };
+    let wide = |c: u8| (c << 3) | (c >> 2);
+    assert_eq!(px(300, 230), [0, 0, wide(8)]);
+    assert_eq!(px(12, 12), [0, wide(24), 0]);
+    assert_eq!(px(110, 215), [wide(15), wide(15), wide(19)]);
+    assert_eq!(px(319, 0), [0xFF, 0xFF, 0xFF]);
+    assert_ne!(px(160, 150), [0, 0, wide(8)]);
+}
+
 /// Lifts `cpus/mips/tests/ps1exe/<name>.exe`, builds it with the runtime
 /// and the harness, runs it (with the disc whose cue sheet is given) and
 /// returns its stdout and stderr.
 fn run_on_runtime(name: &str, cue: Option<&std::path::Path>) -> String {
+    match cue {
+        Some(c) => run_on_runtime_args(name, &[c.as_os_str()]),
+        None => run_on_runtime_args(name, &[]),
+    }
+}
+
+/// [`run_on_runtime`] with the harness's arguments after the PS-EXE given.
+fn run_on_runtime_args(name: &str, args: &[&std::ffi::OsStr]) -> String {
     let exe_path = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../cpus/mips/tests/ps1exe"
@@ -211,10 +251,7 @@ fn run_on_runtime(name: &str, cue: Option<&std::path::Path>) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     let mut run = Command::new("timeout");
-    run.arg("120").arg(&bin).arg(&exe_path);
-    if let Some(c) = cue {
-        run.arg(c);
-    }
+    run.arg("120").arg(&bin).arg(&exe_path).args(args);
     let out = run.output().expect("runs");
     format!(
         "stdout {} stderr {}",
