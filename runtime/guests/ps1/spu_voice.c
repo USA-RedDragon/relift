@@ -123,6 +123,33 @@ static int32_t clamp16(int32_t v) { return v < -0x8000 ? -0x8000 : v > 0x7FFF ? 
  * sums that are not multiples of 64.
  */
 
+/**
+ * @brief The capture buffers (psx-spx "SPU Memory layout"): CD left and
+ * right at 000h and 400h, voices 1 and 3 after their envelope at 800h and
+ * C00h, 200h samples each, written every step. A write at the IRQ address
+ * raises IRQ9 only while RAM_CTRL bit 2 or 3 is set ("Capture IRQs do NOT
+ * occur if 1F801DACh.bit3-2 are both zero").
+ *
+ * inferred: psx-spx says the CD capture holds samples "before Volume
+ * processing"; here that is after the CD controller's ATV mix and before
+ * the SPU's CD volume (AVOL). "Voice 1 and 3" are taken as voices 1 and 3
+ * of the 0 to 23 numbering the voice registers use.
+ */
+static void capture(rl_ps1 *m, int32_t cdl, int32_t cdr, int32_t v1, int32_t v3)
+{
+    ps1_spu *s = &m->spu;
+    uint32_t off = (s->capture_pos & 0x1FFu) * 2u;
+    const int32_t val[4] = {cdl, cdr, v1, v3};
+    for (uint32_t k = 0; k < 4; k++) {
+        uint32_t a = k * 0x400u + off;
+        s->ram[a] = (uint8_t)val[k];
+        s->ram[a + 1] = (uint8_t)((uint32_t)val[k] >> 8);
+        if (s->regs[0x1AC >> 1] & 0xCu)
+            ps1_spu_touch(m, a);
+    }
+    s->capture_pos = (s->capture_pos + 1u) & 0x1FFu;
+}
+
 
 
 /** @brief The noise generator's step (psx-spx "SPU Noise Generator"). */
@@ -145,8 +172,12 @@ static int32_t clamp16(int32_t v) { return v < -0x8000 ? -0x8000 : v > 0x7FFF ? 
 void ps1_spu_voices_step(rl_ps1 *m)
 {
     ps1_spu *s = &m->spu;
-    int32_t left = 0, right = 0, prev = 0, rl = 0, rr = 0;
+    int32_t left = 0, right = 0, prev = 0, rl = 0, rr = 0, cap1 = 0, cap3 = 0;
     uint32_t eon = (uint32_t)s->regs[0x198 >> 1] | (uint32_t)s->regs[0x19A >> 1] << 16;
+        if (v == 1)
+            cap1 = out;
+        if (v == 3)
+            cap3 = out;
         if (eon & (1u << v)) {
             rl += vl;
             rr += vr;
@@ -160,6 +191,19 @@ void ps1_spu_voices_step(rl_ps1 *m)
     s->regs[0x19C >> 1] = (uint16_t)s->endx;
     s->regs[0x19E >> 1] = (uint16_t)(s->endx >> 16);
     uint16_t attr = s->regs[0x1AA >> 1];
+    int32_t cdl, cdr;
+    ps1_cdaudio_pop(m, &cdl, &cdr);
+    capture(m, cdl, cdr, cap1, cap3);
+    if (attr & 1u) {
+        int32_t al = ((int16_t)s->regs[0x1B0 >> 1] * cdl) >> 15;
+        int32_t ar = ((int16_t)s->regs[0x1B2 >> 1] * cdr) >> 15;
+        left += al;
+        right += ar;
+        if (attr & 4u) {
+            rl += al;
+            rr += ar;
+        }
+    }
     int32_t el = 0, er = 0;
     ps1_spu_reverb_step(m, rl, rr, &el, &er);
     left = clamp16(left) + el;

@@ -102,10 +102,34 @@ typedef struct ps1_spu {
     uint32_t out_n;
     uint64_t out_dropped;
     uint32_t rev_addr;
+    uint32_t capture_pos;
     int32_t rev_in[2][39];
     int32_t rev_out[2][39];
     rl_event event;
 } ps1_spu;
+
+/** @brief Stereo frames of CD audio the queue holds before it drops the oldest. */
+#define RL_PS1_CDAUDIO_FRAMES 8192u
+
+/** @brief A 44100 Hz CD audio frame, before the ATV volumes, and whether it is XA (ADPCTL mutes XA only). */
+typedef struct ps1_cd_frame {
+    int16_t l;
+    int16_t r;
+    bool xa;
+} ps1_cd_frame;
+
+/** @brief CD audio: the frame queue the SPU drains, and the XA decoder's history, zigzag rings and six-step counters. */
+typedef struct ps1_cdaudio {
+    ps1_cd_frame frame[RL_PS1_CDAUDIO_FRAMES];
+    uint32_t head;
+    uint32_t n;
+    uint64_t dropped;
+    int32_t old[2];
+    int32_t older[2];
+    int16_t ring[2][32];
+    uint32_t p_ch[2];
+    uint32_t six_ch[2];
+} ps1_cdaudio;
 
 /** @brief The CD-ROM controller and drive. */
 typedef struct ps1_cdrom {
@@ -146,6 +170,10 @@ typedef struct ps1_cdrom {
     uint8_t data[0x924];
     uint32_t data_len;
     uint32_t data_pos;
+    uint8_t atv[4];
+    uint8_t atv_pending[4];
+    uint8_t adpctl;
+    ps1_cdaudio audio;
 } ps1_cdrom;
 
 struct rl_ps1 {
@@ -213,6 +241,14 @@ void ps1_cdrom_attach(rl_ps1 *m);
 uint8_t ps1_cdrom_read(rl_ps1 *m, uint32_t paddr);
 /** @brief A byte write of the controller's registers. */
 void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t value);
+/** @brief Clears the XA decoder's history and its resampler. */
+void ps1_cdaudio_reset(ps1_cdaudio *a);
+/** @brief Queues the 588 frames of a CD-DA sector. */
+void ps1_cdaudio_cdda(ps1_cdaudio *a, const uint8_t *sector);
+/** @brief Decodes an XA-ADPCM sector (raw, 2352 bytes) and queues its frames at 44100 Hz. */
+void ps1_cdaudio_xa(ps1_cdaudio *a, const uint8_t *sector);
+/** @brief Takes the next CD audio frame with the ATV volumes and mutes applied; false (and zeros) when the queue is empty. */
+bool ps1_cdaudio_pop(rl_ps1 *m, int32_t *l, int32_t *r);
 /** @brief Prepares GetID's second response for the inserted disc. */
 void ps1_cd_getid(rl_ps1 *m);
 

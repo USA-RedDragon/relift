@@ -157,6 +157,7 @@ static bool has_disc(const rl_ps1 *m) { return m->cd.disc != NULL; }
 static void start_seek(rl_ps1 *m, bool plain, uint8_t after)
 {
     ps1_cdrom *c = &m->cd;
+    ps1_cdaudio_reset(&c->audio);
     c->stat = (uint8_t)((c->stat & ~(STAT_READ | STAT_PLAY)) | STAT_SEEK | STAT_MOTOR);
     c->after_seek = after;
     c->seek_plain = plain;
@@ -165,7 +166,16 @@ static void start_seek(rl_ps1 *m, bool plain, uint8_t after)
     at(m, CD_SEEKED, now(m) + first - period(m));
 }
 
-/** @brief The sector at the head is read into the newest slot and offered as INT1 (psx-spx: two slots, the oldest and the newest). */
+/**
+ * @brief The sector at the head is read into the newest slot (psx-spx: two
+ * slots, the oldest and the newest). While playing it goes to CD audio;
+ * while reading, an XA-ADPCM sector (Mode 2, submode audio and real time)
+ * goes to the XA decoder when Setmode bit 6 is set and, with the XA filter
+ * (bit 3), its file and channel match Setfilter; with the filter on, an
+ * audio sector that does not match is dropped; any other sector is offered
+ * as INT1 (psx-spx "Data/ADPCM Sector Filtering/Delivery", whose second
+ * delivery attempt is not modeled).
+ */
 static void read_sector(rl_ps1 *m)
 {
     ps1_cdrom *c = &m->cd;
@@ -184,6 +194,19 @@ static void read_sector(rl_ps1 *m)
     c->have_header = true;
     memcpy(c->header, c->sector[slot] + 12, 8);
     c->pos++;
+    const uint8_t *sec = c->sector[slot];
+    if (c->stat & STAT_PLAY) {
+        ps1_cdaudio_cdda(&c->audio, sec);
+        return;
+    }
+    bool audio_rt = sec[15] == 2 && (sec[18] & 0x44u) == 0x44u;
+    bool match = sec[16] == c->file && sec[17] == c->channel;
+    if (audio_rt && (c->mode & 0x40u) && (!(c->mode & 0x08u) || match)) {
+        ps1_cdaudio_xa(&c->audio, sec);
+        return;
+    }
+    if (audio_rt && (c->mode & 0x08u))
+        return;
     if (c->stat & STAT_READ) {
         for (uint32_t i = 0; i < c->nqueue; i++)
             if (c->queue[i].type == 1) {
@@ -638,6 +661,12 @@ static uint8_t data_byte(ps1_cdrom *c)
     return c->data[c->data_len == 0x800 ? 0x800 - 8 : 0x924 - 4];
 }
 
+/**
+ * @brief The controller at reset, its disc kept.
+ *
+ * inferred: psx-spx gives ATV0 to ATV3 no reset value; they start at the
+ * normal stereo setting it names (80h, 0, 80h, 0).
+ */
 void ps1_cdrom_reset(rl_ps1 *m)
 {
     ps1_cdrom *c = &m->cd;
@@ -649,6 +678,10 @@ void ps1_cdrom_reset(rl_ps1 *m)
     for (uint32_t k = 0; k < RL_PS1_CD_ACTIONS; k++)
         c->due[k] = UINT64_MAX;
     c->stat = d ? STAT_MOTOR : STAT_SHELL;
+    static const uint8_t atv0[4] = {0x80, 0, 0x80, 0};
+    memcpy(c->atv, atv0, sizeof c->atv);
+    memcpy(c->atv_pending, atv0, sizeof c->atv_pending);
+    ps1_cdaudio_reset(&c->audio);
 }
 
 void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc)
@@ -717,6 +750,19 @@ void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t v)
             c->data_len = 0;
             c->data_pos = 0;
         }
+        return;
+    case 0xA:
+    case 0xB:
+        c->atv_pending[reg - 0xA] = v;
+        return;
+    case 0xD:
+    case 0xE:
+        c->atv_pending[reg - 0xB] = v;
+        return;
+    case 0xF:
+        c->adpctl = v & 1u;
+        if (v & 0x20u)
+            memcpy(c->atv, c->atv_pending, sizeof c->atv);
         return;
     case 0x6:
         c->hintmsk = v & 0x1Fu;
