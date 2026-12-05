@@ -320,6 +320,56 @@ fn fpscr_modes_and_estimates() {
     );
 }
 
+/// Where Xenon's floating point differs from the 750's in this model, each
+/// from its source: the Cell PPE handbook (non-IEEE mode, `mcrxr`), the
+/// estimate tables, the 750's C rounding and paired-single fill (Dolphin),
+/// and `fsqrt` and the 64-bit conversions, which only Xenon has.
+#[test]
+fn xenon_floating_point_differences() {
+    let fdiv = 0xfc61_1024;
+    let mut c = Cpu::new(Profile::Xenon);
+    c.st.regs[regs::FPSCR.index()] = 0x4;
+    c.set_fpr(1, 1.0f64.to_bits());
+    c.set_fpr(2, 3.0f64.to_bits());
+    let r = c.run(&[fdiv]).expect("fdiv");
+    assert_eq!(
+        r,
+        (PC, Flow::Trap(relift_cpu_ppc::lift::FP_UNKNOWN)),
+        "no source gives Xenon's non-IEEE divide"
+    );
+    assert_eq!(c.fpr(3), 0, "left unwritten");
+    let mut c = Cpu::new(Profile::Gekko);
+    c.st.regs[regs::FPSCR.index()] = 0x4;
+    c.set_fpr(1, 1.0f64.to_bits());
+    c.set_fpr(2, 3.0f64.to_bits());
+    c.run(&[fdiv]).expect("fdiv");
+    assert_eq!(
+        c.fpr(3),
+        (1.0f64 / 3.0).to_bits(),
+        "the 750 divides exactly under NI"
+    );
+    let mut c = Cpu::new(Profile::Xenon);
+    c.set_fpr(1, 1.0f64.to_bits());
+    c.set_fpr(2, 3.0f64.to_bits());
+    c.run(&[fdiv]).expect("fdiv");
+    assert_eq!(c.fpr(3), (1.0f64 / 3.0).to_bits(), "IEEE mode on Xenon");
+
+    let mcrxr = 0x7c00_0400;
+    assert!(matches!(
+        decode(mcrxr, Profile::Xenon),
+        Err(DecodeError::NotOnProfile(_, Encoding::Mcrxr))
+    ));
+    assert_eq!(decode(mcrxr, Profile::Gekko), Ok(Encoding::Mcrxr));
+    for (w, e) in [
+        (0xfc60_102c_u32, Encoding::Fsqrt),
+        (0xfc60_165c, Encoding::Fctid),
+        (0xfc60_169c, Encoding::Fcfid),
+    ] {
+        assert_eq!(decode(w, Profile::Xenon), Ok(e));
+        assert!(decode(w, Profile::Broadway).is_err(), "{e:?} is Xenon's");
+    }
+}
+
 #[test]
 fn decodes_known_words() {
     for (w, e) in [

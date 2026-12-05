@@ -632,7 +632,7 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str, &str)] = &[
     (Encoding::Stwcx, 0xfc0007ff, 0x7c00012d, "atomic", "any"),
     (Encoding::Ldarx, 0xfc0007fe, 0x7c0000a8, "atomic", "xenon"),
     (Encoding::Stdcx, 0xfc0007ff, 0x7c0001ad, "atomic", "xenon"),
-    (Encoding::Mcrxr, 0xfc0007fe, 0x7c000400, "system", "any"),
+    (Encoding::Mcrxr, 0xfc0007fe, 0x7c000400, "system", "750"),
     (Encoding::Mtocrf, 0xfc1007fe, 0x7c100120, "system", "any"),
     (Encoding::Mfocrf, 0xfc1007fe, 0x7c100026, "system", "any"),
     (Encoding::Rldcl, 0xfc00001e, 0x78000010, "int", "xenon"),

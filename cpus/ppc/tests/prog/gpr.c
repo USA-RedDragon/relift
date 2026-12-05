@@ -2,7 +2,7 @@
  * The general-register instructions the compiler rarely emits, through
  * inline assembly: extended add and subtract, byte-reversed loads and
  * stores, load and store multiple and string, load and reserve with store
- * conditional, mcrxr, mtocrf and mfocrf, sync, eieio, isync and dcbz. It
+ * conditional, mcrxr (32-bit only), mtocrf and mfocrf, sync, eieio, isync and dcbz. It
  * prints one line of checksums and exits with the low byte of the last.
  * It reads only the selected field of mfocrf, which mfcr (the 750's
  * reading of the encoding) gives the same.
@@ -104,13 +104,21 @@ __attribute__((noinline)) static u32 reserve(u32 n)
     return s;
 }
 
+/* mcrxr is the 750's: the Cell PPE, Xenon's core design, does not
+ * implement it. */
+#ifdef __powerpc64__
+#define MCRXR ""
+#else
+#define MCRXR ".long 0x7d000400\n\t"
+#endif
+
 __attribute__((noinline)) static u32 crx(u32 a)
 {
     u32 r, f, z;
     __asm__ volatile("mtocrf 0x08,%2\n\t"
                      "mfocrf %0,0x08\n\t"
                      "addic %1,%2,-1\n\t"
-                     ".long 0x7d000400\n\t"
+                     MCRXR
                      "mfcr %1"
                      : "=&r"(r), "=&r"(f)
                      : "r"(a)
