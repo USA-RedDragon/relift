@@ -25,6 +25,20 @@ typedef struct ps1_dma {
     uint32_t chcr;
 } ps1_dma;
 
+/** @brief The GPU's command side: GPUSTAT's stored bits, the GP0 command being gathered and the state GP1 reads back. */
+typedef struct ps1_gpu {
+    uint32_t stat;
+    uint32_t cmd[RL_PS1_GPU_CMD_MAX];
+    uint32_t n;
+    uint32_t need;
+    bool polyline;
+    uint32_t upload_left;
+    uint32_t read_left;
+    uint32_t gpuread;
+    bool allow_texdisable;
+    uint32_t env[4];
+} ps1_gpu;
+
 struct rl_ps1 {
     uint8_t ram[RL_PS1_RAM_SIZE];
     uint32_t i_stat;
@@ -36,6 +50,8 @@ struct rl_ps1 {
     rl_event timer_event[3];
     ps1_dma dma[7];
     rl_ps1_dma_port dma_port[7];
+    ps1_gpu gpu;
+    rl_ps1_gpu_sink gpu_sink;
     uint32_t dpcr;
     uint32_t dicr;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
@@ -63,5 +79,10 @@ void ps1_dma_reset(rl_ps1 *m);
 bool ps1_dma_read(rl_ps1 *m, uint32_t paddr, uint32_t *value);
 /** @brief A 32-bit write of the DMA registers; a write that starts a channel runs its transfer. */
 bool ps1_dma_write(rl_ps1 *m, uint32_t paddr, uint32_t value);
+
+/** @brief The GPU at reset: GPUSTAT 0x14802000, no command gathered. */
+void ps1_gpu_reset(rl_ps1 *m);
+/** @brief Makes the GPU DMA channel 2's device. */
+void ps1_gpu_attach(rl_ps1 *m);
 
 #endif

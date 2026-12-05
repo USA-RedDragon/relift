@@ -13,14 +13,15 @@
  * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
  * into the I/O window through rl_ps1_set_io. Memory is little-endian.
  *
- * The DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock sources only: the dot clock
+ * The GPU's command side (gpu.c: GP0 gathering, GP1, GPUSTAT; drawing
+ * is a renderer's), the DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock sources only: the dot clock
  * and hblank sources and the timer 0 and 1 sync modes need the GPU) and
  * the interrupt controller (I_STAT and I_MASK) are the machine's too: its
  * output drives the CPU's IP2 through a scheduler line (rl_ps1_attach).
  *
  * Facts: psx-spx "Memory Map", "Memory Control", "Cache Control" and
- * "Interrupts", "Timers"
- * and "DMA Channels".
+ * "Interrupts", "Timers",
+ * "DMA Channels" and "GPU".
  */
 #ifndef RELIFT_PS1_H
 #define RELIFT_PS1_H
@@ -65,6 +66,10 @@ enum {
     RL_PS1_I_MASK = 0x1F801074u,
     /** @brief Channel n's MADR, BCR and CHCR are at this plus 0x10 * n; DPCR at plus 0x70, DICR at plus 0x74. */
     RL_PS1_DMA_BASE = 0x1F801080u,
+    /** @brief GP0 (write) and GPUREAD (read). */
+    RL_PS1_GP0 = 0x1F801810u,
+    /** @brief GP1 (write) and GPUSTAT (read). */
+    RL_PS1_GP1 = 0x1F801814u,
     /** @brief Timer n's counter, mode and target are at this plus 0x10 * n, plus 0, 4 and 8. */
     RL_PS1_TIMER_BASE = 0x1F801100u,
 };
@@ -190,6 +195,32 @@ typedef struct rl_ps1_dma_port {
 /** @brief Installs the device side of DMA channel ch (0 MDEC in, 1 MDEC out, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO); NULL removes it. Channel 6 (OTC) needs none. */
 RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma_port *port);
 
+/** @brief The most words of one GP0 command the GPU gathers (a polyline is cut there). */
+#define RL_PS1_GPU_CMD_MAX 256u
+
+/** @brief The renderer behind the GPU's command side (all callbacks may be NULL). */
+typedef struct rl_ps1_gpu_sink {
+    /** @brief A whole GP0 command of n words (an upload's three header words). */
+    void (*command)(void *user, const uint32_t *words, uint32_t n);
+    /** @brief One data word of the current VRAM upload. */
+    void (*data)(void *user, uint32_t word);
+    /** @brief The next word of the current VRAM download. */
+    uint32_t (*read)(void *user);
+    /** @brief A GP1 display control word. */
+    void (*display)(void *user, uint32_t word);
+    void *user;
+} rl_ps1_gpu_sink;
+/** @brief Installs the renderer (NULL: commands are counted and dropped). */
+RL_RUNTIME_API void rl_ps1_set_gpu_sink(rl_ps1 *m, const rl_ps1_gpu_sink *sink);
+/** @brief A word written to GP0. */
+RL_RUNTIME_API void rl_ps1_gp0(rl_ps1 *m, uint32_t word);
+/** @brief A word written to GP1. */
+RL_RUNTIME_API void rl_ps1_gp1(rl_ps1 *m, uint32_t word);
+/** @brief GPUSTAT. */
+RL_RUNTIME_API uint32_t rl_ps1_gpustat(const rl_ps1 *m);
+/** @brief A read of GPUREAD. */
+RL_RUNTIME_API uint32_t rl_ps1_gpuread(rl_ps1 *m);
+
 /** @brief Counters for tests and --stats. */
 typedef struct rl_ps1_stats {
     /** @brief Stores dropped by cache isolation. */
@@ -200,6 +231,8 @@ typedef struct rl_ps1_stats {
     uint64_t io_unhandled;
     /** @brief DMA transfers that could not start because their channel has no device port yet. */
     uint64_t dma_no_device;
+    /** @brief Whole GP0 commands. */
+    uint64_t gpu_commands;
 } rl_ps1_stats;
 /** @brief The counters. */
 RL_RUNTIME_API const rl_ps1_stats *rl_ps1_get_stats(const rl_ps1 *m);

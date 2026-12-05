@@ -1,0 +1,255 @@
+/**
+ * @file gpu.c
+ * @brief The GPU's command side (ps1.h): GP0 (0x1F801810) gathers command
+ * words into whole commands, GP1 (0x1F801814) runs display control
+ * commands, and GPUSTAT reads the state they leave. Whole GP0 commands go
+ * to a renderer the run layer installs (rl_ps1_set_gpu_sink); without one
+ * they are counted and dropped. A VRAM upload (GP0 0xA0) goes to the
+ * renderer as its three header words, then each data word on its own
+ * (rl_ps1_gpu_sink.data); a VRAM download (0xC0) reads back zeros until a
+ * renderer answers it. GP1(0x10) answers the draw area, offset and texture
+ * window from the GP0 E2 to E5 values it keeps, and the GPU version (2)
+ * for index 7. The GPU
+ * is DMA channel 2's device: its port feeds GP0 and reads GPUREAD.
+ *
+ * Commands complete at once: GPUSTAT's busy bits read ready (a drawing
+ * time model comes with the renderer).
+ *
+ * Facts: psx-spx "GPU", "GPU Status Register" and "GPU Render
+ * Attribute Commands", and the hardware logs of ps1-tests gpu/gpustat and
+ * gpu/gp0-e1 (MIT): GPUSTAT bit 25 follows the DMA direction (0 for off,
+ * bit 28 for CPU-to-GP0, bit 27 for GPUREAD-to-CPU); E1 sets GPUSTAT bits 0
+ * to 10, and bit 15 (texture disable) from bit 11 while GP1(0x09) allows
+ * it; while it does not, a write can clear bit 15 but not set it. A
+ * textured polygon's texpage word sets bits 0 to 8 and 15 the same way.
+ */
+#include "ps1_int.h"
+
+#include <string.h>
+
+enum {
+    STAT_TEXPAGE = 0x7FFu,
+    STAT_TEXDISABLE = 1u << 15,
+    STAT_DMA_REQ = 1u << 25,
+    STAT_READY_CMD = 1u << 26,
+    STAT_READY_VRAM = 1u << 27,
+    STAT_READY_DMA = 1u << 28,
+    STAT_DMA_DIR_SHIFT = 29,
+    STAT_DISPLAY_OFF = 1u << 23,
+    STAT_INTERLACE_ODD = 1u << 31,
+};
+
+void ps1_gpu_reset(rl_ps1 *m)
+{
+    memset(&m->gpu, 0, sizeof m->gpu);
+    m->gpu.stat = STAT_DISPLAY_OFF | 0x14802000u;
+}
+
+void rl_ps1_set_gpu_sink(rl_ps1 *m, const rl_ps1_gpu_sink *sink)
+{
+    m->gpu_sink = sink ? *sink : (rl_ps1_gpu_sink){0};
+}
+
+/** @brief The words of the GP0 command whose first word is w, 0 when the length depends on later words (a polyline). */
+static uint32_t gp0_words(uint32_t w)
+{
+    uint32_t op = w >> 24;
+    switch (op >> 5) {
+    case 1: {
+        bool quad = op & 8u, tex = op & 4u, shade = op & 16u;
+        uint32_t v = quad ? 4u : 3u;
+        uint32_t per = 1u + (tex ? 1u : 0u) + (shade ? 1u : 0u);
+        return 1u + v * per - (shade ? 1u : 0u);
+    }
+    case 2:
+        if (op & 8u)
+            return 0;
+        return (op & 16u) ? 4u : 3u;
+    case 3: {
+        uint32_t n = 2u + ((op & 4u) ? 1u : 0u);
+        if (((op >> 3) & 3u) == 0)
+            n++;
+        return n;
+    }
+    case 4:
+        return 4;
+    case 5:
+    case 6:
+        return 3;
+    default:
+        break;
+    }
+    if (op == 0x02)
+        return 3;
+    return 1;
+}
+
+/** @brief Applies a texpage word (E1, or the high half of a textured polygon's second UV word) to GPUSTAT. */
+static void texpage(rl_ps1 *m, uint32_t bits, bool from_e1)
+{
+    ps1_gpu *g = &m->gpu;
+    uint32_t keep = from_e1 ? STAT_TEXPAGE : 0x1FFu;
+    g->stat = (g->stat & ~keep) | (bits & keep);
+    uint32_t dis = (bits >> 11) & 1u;
+    if (g->allow_texdisable)
+        g->stat = (g->stat & ~STAT_TEXDISABLE) | (dis << 15);
+    else
+        g->stat &= ~STAT_TEXDISABLE | (dis << 15);
+}
+
+/** @brief A whole GP0 command: the state it changes, then the renderer. */
+static void gp0_command(rl_ps1 *m, const uint32_t *w, uint32_t n)
+{
+    ps1_gpu *g = &m->gpu;
+    uint32_t op = w[0] >> 24;
+    if (op >= 0xE2 && op <= 0xE5)
+        g->env[op - 0xE2] = w[0] & 0xFFFFFFu;
+    if (op == 0xE1)
+        texpage(m, w[0], true);
+    else if ((op >> 5) == 1 && (op & 4u) && n >= 5)
+        texpage(m, w[(op & 16u) ? 5 : 4] >> 16, false);
+    else if (op == 0xE6)
+        g->stat = (g->stat & ~(3u << 11)) | ((w[0] & 3u) << 11);
+    else if (op == 0x1F)
+        g->stat |= 1u << 24;
+    if (op == 0xC0) {
+        g->read_left = ((w[2] & 0xFFFFu) * (w[2] >> 16) + 1u) / 2u;
+        g->stat |= STAT_READY_VRAM;
+    }
+    m->stats.gpu_commands++;
+    if (m->gpu_sink.command)
+        m->gpu_sink.command(m->gpu_sink.user, w, n);
+}
+
+/** @brief Words an upload (GP0 0xA0) still takes after its three header words. */
+static uint32_t upload_words(const uint32_t *w)
+{
+    uint32_t wd = w[2] & 0xFFFFu, ht = w[2] >> 16;
+    if (!wd)
+        wd = 0x400;
+    if (!ht)
+        ht = 0x200;
+    return (wd * ht + 1u) / 2u;
+}
+
+void rl_ps1_gp0(rl_ps1 *m, uint32_t word)
+{
+    ps1_gpu *g = &m->gpu;
+    if (g->upload_left) {
+        g->upload_left--;
+        if (m->gpu_sink.data)
+            m->gpu_sink.data(m->gpu_sink.user, word);
+        return;
+    }
+    if (g->n == 0) {
+        g->need = gp0_words(word);
+        g->polyline = g->need == 0;
+    }
+    if (g->n < RL_PS1_GPU_CMD_MAX)
+        g->cmd[g->n] = word;
+    g->n++;
+    if (g->polyline) {
+        bool shade = (g->cmd[0] >> 24) & 16u;
+        bool end = g->n >= (shade ? 5u : 4u) && (word & 0xF000F000u) == 0x50005000u;
+        if (!end && g->n < RL_PS1_GPU_CMD_MAX)
+            return;
+    } else if (g->n < g->need) {
+        return;
+    }
+    if ((g->cmd[0] >> 24) >> 5 == 5)
+        g->upload_left = upload_words(g->cmd);
+    gp0_command(m, g->cmd, g->n < RL_PS1_GPU_CMD_MAX ? g->n : RL_PS1_GPU_CMD_MAX);
+    g->n = 0;
+    g->need = 0;
+    g->polyline = false;
+}
+
+void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
+{
+    ps1_gpu *g = &m->gpu;
+    uint32_t op = (word >> 24) & 0x3Fu;
+    switch (op) {
+    case 0x00:
+        ps1_gpu_reset(m);
+        break;
+    case 0x01:
+        g->n = 0;
+        g->need = 0;
+        g->polyline = false;
+        break;
+    case 0x02:
+        g->stat &= ~(1u << 24);
+        break;
+    case 0x03:
+        g->stat = (g->stat & ~STAT_DISPLAY_OFF) | ((word & 1u) << 23);
+        break;
+    case 0x04:
+        g->stat = (g->stat & ~(3u << STAT_DMA_DIR_SHIFT)) | ((word & 3u) << STAT_DMA_DIR_SHIFT);
+        break;
+    case 0x08: {
+        uint32_t s = g->stat & ~(0x7Fu << 16) & ~(1u << 14);
+        s |= (word & 0x3Fu) << 17;
+        s |= ((word >> 6) & 1u) << 16;
+        s |= ((word >> 7) & 1u) << 14;
+        g->stat = s;
+        break;
+    }
+    case 0x09:
+        g->allow_texdisable = word & 1u;
+        break;
+    case 0x10: {
+        uint32_t i = word & 7u;
+        if (i >= 2 && i <= 5)
+            g->gpuread = g->env[i - 2] & (i == 2 ? 0xFFFFFu : i == 5 ? 0x3FFFFFu : 0xFFFFFu);
+        else if (i == 7)
+            g->gpuread = 2u;
+        break;
+    }
+    default:
+        break;
+    }
+    if (m->gpu_sink.display)
+        m->gpu_sink.display(m->gpu_sink.user, word);
+}
+
+uint32_t rl_ps1_gpustat(const rl_ps1 *m)
+{
+    uint32_t s = m->gpu.stat | STAT_READY_CMD | STAT_READY_DMA;
+    uint32_t dir = (s >> STAT_DMA_DIR_SHIFT) & 3u;
+    s &= ~STAT_DMA_REQ;
+    if (dir == 2 && (s & STAT_READY_DMA))
+        s |= STAT_DMA_REQ;
+    else if (dir == 3 && (s & STAT_READY_VRAM))
+        s |= STAT_DMA_REQ;
+    else if (dir == 1)
+        s |= STAT_DMA_REQ;
+    return s;
+}
+
+uint32_t rl_ps1_gpuread(rl_ps1 *m)
+{
+    ps1_gpu *g = &m->gpu;
+    if (g->read_left) {
+        g->read_left--;
+        if (!g->read_left)
+            g->stat &= ~STAT_READY_VRAM;
+        return m->gpu_sink.read ? m->gpu_sink.read(m->gpu_sink.user) : 0;
+    }
+    return g->gpuread;
+}
+
+static void port_write(void *user, uint32_t w)
+{
+    rl_ps1_gp0(user, w);
+}
+
+static uint32_t port_read(void *user)
+{
+    return rl_ps1_gpuread(user);
+}
+
+void ps1_gpu_attach(rl_ps1 *m)
+{
+    rl_ps1_dma_port p = {port_write, port_read, m};
+    rl_ps1_set_dma_port(m, 2, &p);
+}

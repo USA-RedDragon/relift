@@ -180,8 +180,8 @@ TEST(io_window_goes_to_the_hooks)
     CHECK_EQ(v, 0x1234u);
     CHECK_EQ(hk.addr, 0x1F801054u);
     CHECK_EQ(hk.size, 2);
-    CHECK(rl_ps1_write(m, 0x1F801810u, 4, 0xE1000000u));
-    CHECK_EQ(hk.addr, 0x1F801810u);
+    CHECK(rl_ps1_write(m, 0x1F801058u, 4, 0xE1000000u));
+    CHECK_EQ(hk.addr, 0x1F801058u);
     CHECK_EQ(hk.value, 0xE1000000u);
     CHECK(rl_ps1_write(m, 0x1F802041u, 1, 0x0F));
     CHECK_EQ(hk.addr, 0x1F802041u);
@@ -436,20 +436,20 @@ TEST(dma_block_and_list_transfers_go_through_the_port_and_flag_dicr)
     rl_ps1 *m = rl_ps1_create();
     CHECK(m);
     rl_ps1_dma_port p = {port_write, port_read, NULL};
-    rl_ps1_set_dma_port(m, 2, &p);
-    CHECK(rl_ps1_write(m, DPCR, 4, 0x07654B21u));
-    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 18)));
+    rl_ps1_set_dma_port(m, 4, &p);
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x076B4321u));
+    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 20)));
     for (uint32_t i = 0; i < 3; i++)
         CHECK(rl_ps1_write(m, 0x2000 + 4 * i, 4, 0x100u + i));
     port_n = 0;
-    CHECK(rl_ps1_write(m, 0x1F8010A0u, 4, 0x2000));
-    CHECK(rl_ps1_write(m, 0x1F8010A4u, 4, 3));
-    CHECK(rl_ps1_write(m, 0x1F8010A8u, 4, 0x11000001u));
+    CHECK(rl_ps1_write(m, 0x1F8010C0u, 4, 0x2000));
+    CHECK(rl_ps1_write(m, 0x1F8010C4u, 4, 3));
+    CHECK(rl_ps1_write(m, 0x1F8010C8u, 4, 0x11000001u));
     CHECK_EQ(port_n, 3u);
     CHECK_EQ(port_words[2], 0x102u);
-    CHECK_EQ(rd32(m, DICR) & 0xFF000000u, 0x84000000u);
+    CHECK_EQ(rd32(m, DICR) & 0xFF000000u, 0x90000000u);
     CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, RL_PS1_IRQ_DMA);
-    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 18) | (1u << 26)));
+    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 20) | (1u << 28)));
     CHECK_EQ(rd32(m, DICR) & 0xFF000000u, 0u);
     /* a two-node list: 2 words, then 1 word and the end marker */
     CHECK(rl_ps1_write(m, 0x3000, 4, 0x02003010u));
@@ -458,11 +458,164 @@ TEST(dma_block_and_list_transfers_go_through_the_port_and_flag_dicr)
     CHECK(rl_ps1_write(m, 0x3010, 4, 0x01FFFFFFu));
     CHECK(rl_ps1_write(m, 0x3014, 4, 0xCCu));
     port_n = 0;
-    CHECK(rl_ps1_write(m, 0x1F8010A0u, 4, 0x3000));
-    CHECK(rl_ps1_write(m, 0x1F8010A8u, 4, 0x01000401u));
+    CHECK(rl_ps1_write(m, 0x1F8010C0u, 4, 0x3000));
+    CHECK(rl_ps1_write(m, 0x1F8010C8u, 4, 0x01000401u));
     CHECK_EQ(port_n, 3u);
     CHECK_EQ(port_words[0], 0xAAu);
     CHECK_EQ(port_words[2], 0xCCu);
-    CHECK_EQ(rd32(m, 0x1F8010A8u) & 0x01000000u, 0u);
+    CHECK_EQ(rd32(m, 0x1F8010C8u) & 0x01000000u, 0u);
+    rl_ps1_destroy(m);
+}
+
+static struct {
+    uint32_t cmds;
+    uint32_t last[16];
+    uint32_t last_n;
+    uint32_t data;
+} gs;
+
+static void sink_cmd(void *user, const uint32_t *w, uint32_t n)
+{
+    (void)user;
+    gs.cmds++;
+    gs.last_n = n;
+    for (uint32_t i = 0; i < n && i < 16; i++)
+        gs.last[i] = w[i];
+}
+
+static void sink_data(void *user, uint32_t w)
+{
+    (void)user;
+    (void)w;
+    gs.data++;
+}
+
+TEST(gpu_gathers_whole_gp0_commands)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    memset(&gs, 0, sizeof gs);
+    rl_ps1_gpu_sink s = {sink_cmd, sink_data, NULL, NULL, NULL};
+    rl_ps1_set_gpu_sink(m, &s);
+    rl_ps1_gp0(m, 0x28FF0000u);
+    for (int i = 0; i < 3; i++)
+        rl_ps1_gp0(m, 0);
+    CHECK_EQ(gs.cmds, 0u);
+    rl_ps1_gp0(m, 0);
+    CHECK_EQ(gs.cmds, 1u);
+    CHECK_EQ(gs.last_n, 5u);
+    rl_ps1_gp0(m, 0x3E000000u);
+    for (int i = 0; i < 10; i++)
+        rl_ps1_gp0(m, 0);
+    CHECK_EQ(gs.cmds, 1u);
+    rl_ps1_gp0(m, 0);
+    CHECK_EQ(gs.cmds, 2u);
+    CHECK_EQ(gs.last_n, 12u);
+    rl_ps1_gp0(m, 0x48000000u);
+    rl_ps1_gp0(m, 0x00100010u);
+    rl_ps1_gp0(m, 0x00200020u);
+    rl_ps1_gp0(m, 0x00300030u);
+    CHECK_EQ(gs.cmds, 2u);
+    rl_ps1_gp0(m, 0x55555555u);
+    CHECK_EQ(gs.cmds, 3u);
+    CHECK_EQ(gs.last_n, 5u);
+    rl_ps1_gp0(m, 0xA0000000u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0x00020003u);
+    CHECK_EQ(gs.cmds, 4u);
+    for (int i = 0; i < 3; i++)
+        rl_ps1_gp0(m, 0x12345678u);
+    CHECK_EQ(gs.data, 3u);
+    rl_ps1_gp0(m, 0x64000000u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0x00100010u);
+    CHECK_EQ(gs.cmds, 5u);
+    CHECK_EQ(gs.data, 3u);
+    rl_ps1_destroy(m);
+}
+
+/* ps1-tests gpu/gp0-e1 (hardware log, all pass). */
+TEST(gpu_e1_and_textured_polygons_set_gpustat)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    const uint32_t mask = 0x87FFu;
+    rl_ps1_gp1(m, 0x09000000u);
+    rl_ps1_gp0(m, 0xE1000000u);
+    CHECK_EQ(rl_ps1_gpustat(m) & mask, 0u);
+    rl_ps1_gp0(m, 0xE1000FFFu);
+    CHECK_EQ(rl_ps1_gpustat(m) & mask, 0x07FFu);
+    rl_ps1_gp1(m, 0x09000001u);
+    rl_ps1_gp0(m, 0xE1000FFFu);
+    CHECK_EQ(rl_ps1_gpustat(m) & mask, 0x87FFu);
+    rl_ps1_gp1(m, 0x09000000u);
+    rl_ps1_gp0(m, 0xE1000FFFu);
+    CHECK_EQ(rl_ps1_gpustat(m) & 0x8000u, 0x8000u);
+    rl_ps1_gp0(m, 0xE1000000u);
+    CHECK_EQ(rl_ps1_gpustat(m) & 0x8000u, 0u);
+    rl_ps1_gp0(m, 0xE1000FFFu);
+    rl_ps1_gp0(m, 0x24808080u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0x00000000u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0);
+    CHECK_EQ(rl_ps1_gpustat(m) & mask, 0x0600u);
+    rl_ps1_destroy(m);
+}
+
+/* ps1-tests gpu/gpustat (hardware log): bit 25 follows the DMA direction; idle, the GPU takes commands and DMA blocks. */
+TEST(gpu_gpustat_dma_request_follows_the_direction)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    uint32_t s = rl_ps1_gpustat(m);
+    CHECK_EQ(s & (1u << 26), 1u << 26);
+    CHECK_EQ(s & (1u << 28), 1u << 28);
+    CHECK_EQ(s & (1u << 27), 0u);
+    CHECK_EQ(s & (1u << 25), 0u);
+    rl_ps1_gp1(m, 0x04000002u);
+    s = rl_ps1_gpustat(m);
+    CHECK_EQ(s & (1u << 25), 1u << 25);
+    CHECK_EQ((s >> 29) & 3u, 2u);
+    rl_ps1_gp1(m, 0x04000003u);
+    CHECK_EQ(rl_ps1_gpustat(m) & (1u << 25), 0u);
+    rl_ps1_gp0(m, 0xC0000000u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0x00010002u);
+    CHECK_EQ(rl_ps1_gpustat(m) & (1u << 25), 1u << 25);
+    rl_ps1_gpuread(m);
+    CHECK_EQ(rl_ps1_gpustat(m) & (1u << 27), 0u);
+    rl_ps1_gp1(m, 0x10000007u);
+    CHECK_EQ(rl_ps1_gpuread(m), 2u);
+    rl_ps1_gp0(m, 0xE3012345u);
+    rl_ps1_gp1(m, 0x10000003u);
+    CHECK_EQ(rl_ps1_gpuread(m), 0x012345u);
+    rl_ps1_gp1(m, 0x08000009u);
+    CHECK_EQ((rl_ps1_gpustat(m) >> 17) & 0x3Fu, 9u);
+    rl_ps1_gp1(m, 0x03000000u);
+    CHECK_EQ(rl_ps1_gpustat(m) & (1u << 23), 0u);
+    rl_ps1_destroy(m);
+}
+
+TEST(gpu_takes_a_linked_list_through_dma_channel_2)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    memset(&gs, 0, sizeof gs);
+    rl_ps1_gpu_sink s = {sink_cmd, NULL, NULL, NULL, NULL};
+    rl_ps1_set_gpu_sink(m, &s);
+    CHECK(rl_ps1_write(m, 0x4000, 4, 0x02004010u));
+    CHECK(rl_ps1_write(m, 0x4004, 4, 0x02000000u));
+    CHECK(rl_ps1_write(m, 0x4008, 4, 0u));
+    CHECK(rl_ps1_write(m, 0x4010, 4, 0x01FFFFFFu));
+    CHECK(rl_ps1_write(m, 0x4014, 4, 0x00000000u));
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x07654B21u));
+    CHECK(rl_ps1_write(m, 0x1F8010A0u, 4, 0x4000));
+    CHECK(rl_ps1_write(m, 0x1F8010A8u, 4, 0x01000401u));
+    CHECK_EQ(gs.cmds, 1u);
+    CHECK_EQ(gs.last[0], 0x02000000u);
     rl_ps1_destroy(m);
 }
