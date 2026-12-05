@@ -13,8 +13,8 @@
  * and lifted code reaches RAM directly through rl_ps1_ram. Devices plug
  * into the I/O window through rl_ps1_set_io. Memory is little-endian.
  *
- * The SPU's registers, sound RAM and transfers (spu.c; voices, reverb and
- * audio output not yet), the CD-ROM controller (cdrom.c, with disc images from disc.c), the
+ * The SPU (spu.c with its voices and mixer in spu_voice.c; reverb, capture
+ * and CD audio input not yet), the CD-ROM controller (cdrom.c, with disc images from disc.c), the
  * GPU's command side (gpu.c: GP0 gathering, GP1, GPUSTAT; drawing
  * is a renderer's), the DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock sources only: the dot clock
  * and hblank sources and the timer 0 and 1 sync modes need the GPU) and
@@ -230,6 +230,8 @@ RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma
 
 /** @brief Bytes of the SPU's sound RAM. */
 #define RL_PS1_SPU_RAM 0x80000u
+/** @brief Takes up to max stereo frames (left, right) of the SPU's 44100 Hz output, oldest first, after bringing it up to the current cycle; returns how many. */
+RL_RUNTIME_API uint32_t rl_ps1_spu_samples(rl_ps1 *m, int16_t *out, uint32_t max);
 /** @brief The SPU's sound RAM (tests and debuggers). */
 RL_RUNTIME_API const uint8_t *rl_ps1_spu_ram(const rl_ps1 *m);
 

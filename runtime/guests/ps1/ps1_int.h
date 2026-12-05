@@ -52,6 +52,30 @@ typedef struct ps1_cd_response {
     uint8_t bytes[16];
 } ps1_cd_response;
 
+/** @brief An envelope's step counter (ADSR or a volume sweep). */
+typedef struct ps1_env {
+    uint32_t counter;
+} ps1_env;
+
+/** @brief One voice: its ADPCM position and decoder history, the samples of the block (3 of the last block, then 28), pitch counter, envelope and current volumes. */
+typedef struct ps1_voice {
+    uint32_t addr;
+    uint32_t counter;
+    uint8_t flags;
+    bool fresh;
+    int32_t old;
+    int32_t older;
+    int16_t sample[31];
+    int16_t env;
+    uint8_t phase;
+    ps1_env adsr;
+    ps1_env vol_env[2];
+    int32_t vol[2];
+} ps1_voice;
+
+/** @brief Stereo frames the output stream holds before it drops the oldest. */
+#define RL_PS1_SPU_OUT 4096u
+
 /** @brief The SPU: its registers by halfword, sound RAM, the data FIFO, the transfer address, STATX and the steps taken. */
 typedef struct ps1_spu {
     uint16_t regs[0x200];
@@ -65,6 +89,18 @@ typedef struct ps1_spu {
     uint64_t xfer_at;
     bool dreq;
     bool syncing;
+    ps1_voice voice[24];
+    uint32_t endx;
+    uint32_t kon_pending;
+    uint32_t koff_pending;
+    int32_t noise_timer;
+    uint16_t noise_level;
+    ps1_env main_env[2];
+    int32_t main_vol[2];
+    int16_t out[RL_PS1_SPU_OUT][2];
+    uint32_t out_head;
+    uint32_t out_n;
+    uint64_t out_dropped;
     rl_event event;
 } ps1_spu;
 
@@ -185,5 +221,13 @@ void ps1_spu_attach(rl_ps1 *m);
 uint16_t ps1_spu_read16(rl_ps1 *m, uint32_t paddr);
 /** @brief A halfword write of the SPU's registers. */
 void ps1_spu_write16(rl_ps1 *m, uint32_t paddr, uint16_t value);
+/** @brief Raises IRQ9 when it is enabled and not already flagged. */
+void ps1_spu_irq(rl_ps1 *m);
+/** @brief Appends a stereo frame to the output stream. */
+void ps1_spu_output(ps1_spu *s, int16_t l, int16_t r);
+/** @brief The voices and the mix for one 44100 Hz step. */
+void ps1_spu_voices_step(rl_ps1 *m);
+/** @brief Records a KON or KOFF write (register offset off) for the next step. */
+void ps1_spu_key(ps1_spu *s, uint32_t off, uint16_t value);
 
 #endif

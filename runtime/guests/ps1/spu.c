@@ -15,6 +15,11 @@
  * between. Work is done lazily on access and by a scheduler event at the
  * next cycle something happens (spu_sync, post).
  *
+ * The voices and the mixer are spu_voice.c; each step runs them once and
+ * appends one stereo frame to the output stream (rl_ps1_spu_samples).
+ * While IRQ9 is armed the SPU steps on a scheduler event every 768 cycles,
+ * since any voice may read the IRQ address at any step.
+ *
  * Facts: psx-spx "SPU I/O Port Summary", "SPU Bus-Width", "SPU Control and
  * Status Register", "SPU Memory Access" and "SPU Interrupt"; the hardware
  * log of ps1-tests spu/memory-transfer (MIT).
@@ -67,10 +72,31 @@ static void touch(rl_ps1 *m, uint32_t a)
     uint16_t attr = reg(s, REG_ATTR);
     if (!(attr & ATTR_ENABLE) || !(attr & ATTR_IRQ) || (s->statx & STAT_IRQ))
         return;
-    if ((a & ~7u) == (uint32_t)reg(s, REG_IRQA) * 8u) {
-        s->statx |= STAT_IRQ;
-        rl_ps1_irq_raise(m, RL_PS1_IRQ_SPU);
+    if ((a & ~7u) == (uint32_t)reg(s, REG_IRQA) * 8u)
+        ps1_spu_irq(m);
+}
+
+void ps1_spu_irq(rl_ps1 *m)
+{
+    ps1_spu *s = &m->spu;
+    uint16_t attr = reg(s, REG_ATTR);
+    if (!(attr & ATTR_ENABLE) || !(attr & ATTR_IRQ) || (s->statx & STAT_IRQ))
+        return;
+    s->statx |= STAT_IRQ;
+    rl_ps1_irq_raise(m, RL_PS1_IRQ_SPU);
+}
+
+void ps1_spu_output(ps1_spu *s, int16_t l, int16_t r)
+{
+    if (s->out_n == RL_PS1_SPU_OUT) {
+        s->out_head = (s->out_head + 1u) % RL_PS1_SPU_OUT;
+        s->out_n--;
+        s->out_dropped++;
     }
+    uint32_t i = (s->out_head + s->out_n) % RL_PS1_SPU_OUT;
+    s->out[i][0] = l;
+    s->out[i][1] = r;
+    s->out_n++;
 }
 
 static uint32_t mode_of(const ps1_spu *s) { return (s->statx >> 4) & 3u; }
@@ -154,6 +180,7 @@ static void step(rl_ps1 *m)
         s->nfifo = 0;
         s->fhead = 0;
     }
+    ps1_spu_voices_step(m);
 }
 
 /** @brief STATX's request and busy bits from the engine's state. */
@@ -216,7 +243,8 @@ static void post(rl_ps1 *m)
     if (!m->s || s->syncing)
         return;
     uint64_t when = UINT64_MAX;
-    if ((s->statx & 0x3Fu) != (reg(s, REG_ATTR) & 0x3Fu))
+    uint16_t armed = reg(s, REG_ATTR);
+    if ((s->statx & 0x3Fu) != (armed & 0x3Fu) || ((armed & ATTR_ENABLE) && (armed & ATTR_IRQ) && !(s->statx & STAT_IRQ)))
         when = (s->steps + 1u) * STEP_CYCLES;
     if (moving(s)) {
         uint32_t mode = mode_of(s);
@@ -288,10 +316,36 @@ static void spu_write(rl_ps1 *m, uint32_t paddr, uint16_t v)
         if (!(v & ATTR_IRQ))
             s->statx &= (uint16_t)~STAT_IRQ;
         return;
+    case 0x188:
+    case 0x18A:
+    case 0x18C:
+    case 0x18E:
+        s->regs[off >> 1] = v;
+        ps1_spu_key(s, off, v);
+        return;
+    case 0x19C:
+    case 0x19E:
+        return;
     default:
+        if (off < 0x180 && (off & 0xFu) == 0xC)
+            s->voice[off >> 4].env = (int16_t)v;
         s->regs[off >> 1] = v;
         return;
     }
+}
+
+uint32_t rl_ps1_spu_samples(rl_ps1 *m, int16_t *out, uint32_t max)
+{
+    spu_sync(m);
+    ps1_spu *s = &m->spu;
+    uint32_t n = s->out_n < max ? s->out_n : max;
+    for (uint32_t i = 0; i < n; i++) {
+        out[2 * i] = s->out[s->out_head][0];
+        out[2 * i + 1] = s->out[s->out_head][1];
+        s->out_head = (s->out_head + 1u) % RL_PS1_SPU_OUT;
+    }
+    s->out_n -= n;
+    return n;
 }
 
 /** @brief A halfword write, then the event for any work it left. */

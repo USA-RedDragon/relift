@@ -1,6 +1,8 @@
-/*
- * The end-to-end harness of the PS1 tests: loads the PS-EXE named by argv[1]
- * into the machine, inserts the disc whose cue sheet argv[2] names if given, registers the lifted unit, runs it until it stores the
+/**
+ * @file harness.c
+ * @brief The end-to-end harness of the PS1 tests: loads the PS-EXE named by
+ * argv[1] into the machine, inserts the disc whose cue sheet argv[2] names
+ * if given, registers the lifted unit, runs it until it stores the
  * marker 0xC0FFEE to 0x1F801008, then prints the three words it stored at
  * 0x1F801000, 0x1F801004 and 0x1F801008 (the memory control registers hold
  * what the program writes there).

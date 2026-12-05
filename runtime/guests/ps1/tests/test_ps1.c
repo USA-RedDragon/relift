@@ -291,7 +291,7 @@ TEST(timer_counts_the_system_clock)
     rl_ps1_destroy(m);
 }
 
-/* ps1-tests timers (hardware log): reset at target holds the target for a tick, then 0; target + 1 is never seen. */
+/** ps1-tests timers (hardware log): reset at target holds the target for a tick, then 0; target + 1 is never seen. */
 TEST(timer_resets_after_holding_its_target)
 {
     rl_ps1 *m = rl_ps1_create();
@@ -363,7 +363,7 @@ static uint32_t ram32(rl_ps1 *m, uint32_t a)
 
 enum { OTC_MADR = 0x1F8010E0u, OTC_BCR = 0x1F8010E4u, OTC_CHCR = 0x1F8010E8u, DPCR = 0x1F8010F0u, DICR = 0x1F8010F4u };
 
-/* ps1-tests dma/otc-test (hardware log, all pass): the reverse list, the start bits, which bits stick, master disable. */
+/** ps1-tests dma/otc-test (hardware log, all pass): the reverse list, the start bits, which bits stick, master disable. */
 TEST(dma_otc_builds_the_reverse_list)
 {
     rl_ps1 *m = rl_ps1_create();
@@ -431,6 +431,7 @@ static uint32_t port_read(void *user)
     return 0xA0000000u + port_n++;
 }
 
+/** A block transfer through a test port flags DICR and raises the DMA interrupt; then a two-node list (2 words, then 1 word and the end marker). */
 TEST(dma_block_and_list_transfers_go_through_the_port_and_flag_dicr)
 {
     rl_ps1 *m = rl_ps1_create();
@@ -451,7 +452,6 @@ TEST(dma_block_and_list_transfers_go_through_the_port_and_flag_dicr)
     CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, RL_PS1_IRQ_DMA);
     CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 20) | (1u << 28)));
     CHECK_EQ(rd32(m, DICR) & 0xFF000000u, 0u);
-    /* a two-node list: 2 words, then 1 word and the end marker */
     CHECK(rl_ps1_write(m, 0x3000, 4, 0x02003010u));
     CHECK(rl_ps1_write(m, 0x3004, 4, 0xAAu));
     CHECK(rl_ps1_write(m, 0x3008, 4, 0xBBu));
@@ -535,7 +535,7 @@ TEST(gpu_gathers_whole_gp0_commands)
     rl_ps1_destroy(m);
 }
 
-/* ps1-tests gpu/gp0-e1 (hardware log, all pass). */
+/** ps1-tests gpu/gp0-e1 (hardware log, all pass). */
 TEST(gpu_e1_and_textured_polygons_set_gpustat)
 {
     rl_ps1 *m = rl_ps1_create();
@@ -566,7 +566,7 @@ TEST(gpu_e1_and_textured_polygons_set_gpustat)
     rl_ps1_destroy(m);
 }
 
-/* ps1-tests gpu/gpustat (hardware log): bit 25 follows the DMA direction; idle, the GPU takes commands and DMA blocks. */
+/** ps1-tests gpu/gpustat (hardware log): bit 25 follows the DMA direction; idle, the GPU takes commands and DMA blocks. */
 TEST(gpu_gpustat_dma_request_follows_the_direction)
 {
     rl_ps1 *m = rl_ps1_create();
@@ -620,7 +620,7 @@ TEST(gpu_takes_a_linked_list_through_dma_channel_2)
     rl_ps1_destroy(m);
 }
 
-/* ps1-tests cpu/access-time (hardware log), rounded to whole cycles. */
+/** ps1-tests cpu/access-time (hardware log), rounded to whole cycles. */
 TEST(access_cycles_follow_the_hardware_log)
 {
     CHECK_EQ(rl_ps1_access_cycles(0x00001000u, 4), 5u);
@@ -636,7 +636,7 @@ TEST(access_cycles_follow_the_hardware_log)
     CHECK_EQ(rl_ps1_access_cycles(RL_PS1_CACHE_CTRL, 4), 2u);
 }
 
-/* psx-spx DMA Transfer Rates: OTC 110h cycles per 100h words; the CPU waits, the flag comes at the end. */
+/** psx-spx DMA Transfer Rates: OTC 110h cycles per 100h words; the CPU waits, the flag comes at the end. */
 TEST(dma_stalls_the_cpu_and_completes_at_its_last_cycle)
 {
     rl_ps1 *m = rl_ps1_create();
