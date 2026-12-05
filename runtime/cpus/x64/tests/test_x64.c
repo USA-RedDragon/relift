@@ -10,6 +10,8 @@
 #include "x64.h"
 #include "runner.h"
 
+#include <string.h>
+
 static const rl_guest_desc test_guest = {
     .name = "x64-test",
     .page_size = 0x1000,
@@ -281,4 +283,17 @@ TEST(x64_links_the_x87_arithmetic_of_the_ia32_layer)
     CHECK_EQ((uint64_t)(one >> 64) & 0xffff, 0x3fff);
     CHECK_EQ((uint64_t)(two >> 64) & 0xffff, 0x4000);
     CHECK_EQ((uint64_t)two, 0x8000000000000000ull);
+}
+
+TEST(x64_cas128_swaps_16_bytes_only_when_they_match)
+{
+    static uint8_t mem[64] __attribute__((aligned(16)));
+    rl_u128 old = ((rl_u128)0x1122334455667788ull << 64) | 0x99aabbccddeeff00ull;
+    rl_u128 v = ((rl_u128)0x0102030405060708ull << 64) | 0x090a0b0c0d0e0f10ull;
+    memcpy(mem + 16, &old, 16);
+    CHECK(rl_cas128(mem, 16, old + 1, v, RL_ORD_SC) == old);
+    CHECK(memcmp(mem + 16, &old, 16) == 0);
+    CHECK(rl_cas128(mem, 16, old, v, RL_ORD_SC) == old);
+    CHECK(memcmp(mem + 16, &v, 16) == 0);
+    CHECK(mem[15] == 0 && mem[32] == 0);
 }

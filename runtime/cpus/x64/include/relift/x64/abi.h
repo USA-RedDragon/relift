@@ -241,6 +241,15 @@ static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t 
     }
 }
 
+/** @brief CMPXCHG16B: 16-byte compare-and-swap (the RDX:RAX pair in bits 127:0, RAX low). Stores v if memory holds expected and gives the old value. Needs -mcx16 on an x86-64 host. */
+static inline rl_u128 rl_cas128(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u128 v, int ord)
+{
+    rl_u128 *p = (rl_u128 *)(void *)(mem + a);
+    int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
+    __atomic_compare_exchange_n(p, &expected, v, 0, o, o);
+    return expected;
+}
+
 /** @brief Dispatch miss handler. Reads the target from c->pc. Has the lifted signature so a miss is a call in place. */
 RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
 
