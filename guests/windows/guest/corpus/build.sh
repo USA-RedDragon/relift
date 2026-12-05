@@ -4,9 +4,17 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$here/bin}
 mkdir -p "$out"
+vkinc=$out/vkinc
+mkdir -p "$vkinc"
+for d in vulkan vk_video; do ln -sfn "${VULKAN_HEADERS:-/usr/include}/$d" "$vkinc/$d"; done
 for src in "$here"/*.c; do
     name=$(basename "$src" .c)
-    zig cc -target x86_64-windows-gnu -O1 -fms-extensions "$src" -o "$out/$name.exe" -lgdi32 -luser32
+    case "$name" in
+    vulkan) extra="-I$vkinc" ;;
+    d3d11) extra="-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid" ;;
+    *) extra= ;;
+    esac
+    zig cc -target x86_64-windows-gnu -O1 -fms-extensions "$src" -o "$out/$name.exe" -lgdi32 -luser32 $extra
 done
 for src in "$here"/*.cpp; do
     name=$(basename "$src" .cpp)
