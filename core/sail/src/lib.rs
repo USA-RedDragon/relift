@@ -12,4 +12,5 @@ pub mod model;
 pub mod ops;
 pub mod parse;
 pub mod stage;
+pub mod tables;
 pub mod value;
