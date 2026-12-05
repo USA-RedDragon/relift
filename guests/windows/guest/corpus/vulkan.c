@@ -222,7 +222,7 @@ int main(void)
     CHECK(vkAllocateCommandBuffers(dev, &cai, &cmd));
     VkCommandBufferBeginInfo cbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     CHECK(vkBeginCommandBuffer(cmd, &cbi));
-    VkClearValue cv = { .color = { { 0.1f, 0.2f, 0.3f, 1.0f } } };
+    VkClearValue cv = { .color = { { 0.0f, 0.0f, 1.0f, 1.0f } } };
     VkRenderPassBeginInfo rbi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, NULL, rp, fb, { { 0, 0 }, { W, H } }, 1, &cv };
     vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
