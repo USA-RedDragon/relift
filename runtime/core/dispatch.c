@@ -306,6 +306,53 @@ int rl_dispatch_set(uint64_t a, rl_fn fn)
     return 0;
 }
 
+/** @brief Slots the keeps have read, for the tests that check a keep costs its range, not the table. */
+static uint64_t g_keep_scanned;
+
+uint64_t rl_dispatch_keep_scanned(void) { return __atomic_load_n(&g_keep_scanned, __ATOMIC_RELAXED); }
+
+/** @brief Makes g_kept match the table's span, carrying what it held. 0 or -1. */
+static int kept_fit(void)
+{
+    if (g_kept_count == g_count && g_kept_lo == g_lo && g_kept)
+        return 0;
+    rl_fn *k = calloc(g_count, sizeof *k);
+    if (!k)
+        return -1;
+    if (g_kept) {
+        for (uint64_t i = 0; i < g_kept_count; i++) {
+            uint64_t a = g_kept_lo + (i << rl_core_cpu()->code_shift);
+            if (a >= g_lo && ((a - g_lo) >> rl_core_cpu()->code_shift) < g_count)
+                k[(a - g_lo) >> rl_core_cpu()->code_shift] = g_kept[i];
+        }
+    }
+    free(g_kept);
+    g_kept = k;
+    g_kept_lo = g_lo;
+    g_kept_count = g_count;
+    return 0;
+}
+
+static bool slots_of(uint64_t lo, uint64_t size, uint64_t *first, uint64_t *end);
+
+int rl_dispatch_keep_range(uint64_t lo, uint64_t size)
+{
+    if (!g_table)
+        return 0;
+    if (kept_fit() != 0)
+        return -1;
+    uint64_t a, b;
+    if (!slots_of(lo, size, &a, &b))
+        return 0;
+    for (uint64_t i = a; i < b; i++) {
+        rl_fn f = __atomic_load_n(&g_table[i], __ATOMIC_ACQUIRE);
+        if (f)
+            g_kept[i] = f;
+    }
+    __atomic_add_fetch(&g_keep_scanned, b - a, __ATOMIC_RELAXED);
+    return 0;
+}
+
 int rl_dispatch_keep(void)
 {
     if (!g_table)
@@ -331,6 +378,7 @@ int rl_dispatch_keep(void)
         if (f)
             g_kept[i] = f;
     }
+    __atomic_add_fetch(&g_keep_scanned, g_count, __ATOMIC_RELAXED);
     return 0;
 }
 
@@ -352,9 +400,15 @@ static bool slots_of(uint64_t lo, uint64_t size, uint64_t *first, uint64_t *end)
 void rl_dispatch_drop(uint64_t lo, uint64_t size)
 {
     uint64_t a, b;
-    if (slots_of(lo, size, &a, &b))
-        for (uint64_t i = a; i < b; i++)
-            __atomic_store_n(&g_table[i], NULL, __ATOMIC_RELEASE);
+    if (!slots_of(lo, size, &a, &b))
+        return;
+    /* A slot filled after the range was kept (a hot load) is kept as it goes, so a restore gives it back. */
+    bool keep = g_kept && g_kept_lo == g_lo && g_kept_count == g_count;
+    for (uint64_t i = a; i < b; i++) {
+        rl_fn f = __atomic_exchange_n(&g_table[i], NULL, __ATOMIC_ACQ_REL);
+        if (f && keep)
+            g_kept[i] = f;
+    }
 }
 
 void rl_dispatch_restore(uint64_t lo, uint64_t size)

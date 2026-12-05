@@ -1075,6 +1075,28 @@ TEST(codewatch_a_write_to_lifted_code_drops_its_dispatch)
     rl_vm_destroy(&vm);
 }
 
+TEST(codewatch_a_file_mapping_keeps_only_its_own_dispatch_slots)
+{
+    rl_vm vm;
+    uint64_t pg;
+    CHECK_EQ(cw_boot(&vm, &pg), 0);
+    /* A table of 16 pages of code: a keep of the whole table would read 16 times a page's slots. */
+    CHECK_EQ(rl_dispatch_reserve(pg, pg + 16 * vm.host_page), 0);
+    uint64_t page_slots = vm.host_page >> rl_core_cpu()->code_shift;
+    uint64_t before = rl_dispatch_keep_scanned();
+    CHECK_EQ(rl_cw_set(pg, vm.host_page, RL_CW_FILE), 0);
+    CHECK_EQ(rl_dispatch_keep_scanned() - before, page_slots);
+    /* A slot filled after the keep survives a write and a re-mapping. */
+    CHECK_EQ(rl_dispatch_set(pg + 8, fn_b), 0);
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RX | RL_VM_W, 0, RL_VM_KEEP), 0);
+    CHECK(!t_write(pg + 4, 0x77).faulted);
+    CHECK(rl_dispatch_find(pg + 8) == NULL);
+    CHECK_EQ(rl_cw_set(pg, vm.host_page, RL_CW_FILE), 0);
+    CHECK(rl_dispatch_find(pg + 8) == fn_b);
+    CHECK(rl_dispatch_find(pg) == fn_a);
+    rl_vm_destroy(&vm);
+}
+
 TEST(codewatch_run_pages_fault_only_while_watched)
 {
     rl_vm vm;

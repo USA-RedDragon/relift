@@ -143,7 +143,7 @@ int rl_cw_set(uint64_t addr, uint64_t size, int kind)
     rl_vm *vm = __atomic_load_n(&g_vm, __ATOMIC_ACQUIRE);
     if (!vm || size == 0 || ((addr | size) & (vm->guest_page - 1)) || !rl_vm_contains(vm, addr, size))
         return -1;
-    if (kind == RL_CW_FILE && rl_dispatch_keep() != 0)
+    if (kind == RL_CW_FILE && rl_dispatch_keep_range(addr, size) != 0)
         return -1;
     pthread_mutex_lock(&g_lock);
     int rc = 0;
