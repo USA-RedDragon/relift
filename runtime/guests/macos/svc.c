@@ -122,29 +122,13 @@ static void put32(uint64_t at, uint32_t v) { rl_vm_kernel_write(&mac.vm, at, &v,
 static void put64(uint64_t at, uint64_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 8); }
 
 /**
- * @brief The commpage's CPU capability bits (cpu_capabilities.h): the CPU relift models for macOS
- * (`Features::APPLE_M2` in cpus/arm64), so libSystem's resolvers only pick code relift lifts and runs exactly. Every
- * instruction-set bit is a feature of that profile; the rest describe the machine:
- * - FP16, AdvSIMD, AdvSIMD half-precision conversions, VFP, FMA, FHM, the ARMv8 Crypto extension, CRC32, LSE, LSE2,
- *   SHA512, SHA3, FCMA, FlagM, FlagM2, DotProd, RDM, SB, FRINTTS, LRCPC, LRCPC2, JSCVT, PAuth, DPB, DPB2, CSV2, CSV3
- *   and DIT: in the profile, each lifted from the Sail model.
- * - 128-byte cache lines, TLS in TPIDRRO_EL0 (kFastThreadLocalStorage), WFE events and uncacheable normal memory: the
- *   M2's, which change no instruction's meaning.
- * - 8 CPUs, as hw.ncpu on the Mac the sysctl table was read from.
- * Left clear although the M2 sets them: kHasArmv8GPI (FEAT_PACIMP, Apple's own pointer authentication algorithm;
- * relift computes QARMA5, the profile's PACQARMA5) and kHasFP_SyncExceptions (FPCR trap enables, which relift does not
- * implement). No bit names MTE, ECV or Apple's SPRR and TPRO registers; those paths are chosen elsewhere (USER_TIMEBASE
- * below; the Apple-parameter and sysctl answers for TPRO).
+ * @brief The commpage's CPU capability bits (cpu_capabilities.h). The feature bits are relift's macOS CPU profile
+ * (cpu_profile.c, generated with the hw.optional sysctls from one table in guests/macos/guest/src/profile.rs, so the
+ * two never disagree and no feature relift does not lift is advertised). The rest describe the machine and change no
+ * instruction's meaning: 128-byte cache lines, TLS in TPIDRRO_EL0 (kFastThreadLocalStorage), WFE events, and 8 CPUs
+ * as hw.ncpu on the Mac the sysctl table was read from.
  */
-#define CAPS_ISA                                                                                                      \
-    (0x8ull | 0x100ull | 0x200ull | 0x400ull | 0x2000ull | 0x4000ull | 0x1000000ull | 0x2000000ull | 0x4000000ull |   \
-     0x80000000ull | 0x100000000ull | 0x200000000ull | 0x10000000000ull | 0x20000000000ull | 0x40000000000ull |       \
-     0x80000000000ull | 0x200000000000ull | 0x400000000000ull | 0x1000000000000ull | 0x2000000000000ull |              \
-     0x4000000000000ull | 0x8000000000000ull | 0x10000000000000ull | 0x20000000000000ull | 0x40000000000000ull |       \
-     0x80000000000000ull | 0x100000000000000ull | 0x200000000000000ull)
-#define CAPS_MACHINE (0x40ull | 0x80ull | 0x800ull | 0x1000ull)
-#define CAPS_NCPU (8ull << 16)
-#define CAPS (CAPS_ISA | CAPS_MACHINE | CAPS_NCPU)
+#define CAPS_MACHINE (0x40ull | 0x80ull | 0x1000ull | (8ull << 16))
 
 /** @brief USER_TIMEBASE_SPEC: mach_absolute_time reads CNTVCT_EL0 (not CNTVCTSS_EL0 or Apple's ACNTVCT). */
 #define USER_TIMEBASE_SPEC 1
@@ -156,7 +140,7 @@ void mac_commpage(void)
         uint64_t b = pages[i];
         rl_vm_set(&mac.vm, b, MAC_PAGE, RL_VM_RW, 1, RL_VM_FRESH);
         rl_vm_kernel_write(&mac.vm, b, "commpage 64-bit", 16);
-        uint64_t caps = CAPS;
+        uint64_t caps = mac_cpu_commpage_features | CAPS_MACHINE;
         put64(b + 0x10, caps);
         put16(b + 0x1E, 3);
         put32(b + 0x20, (uint32_t)caps);

@@ -326,6 +326,32 @@ static int sysctl_out(const void *v, uint64_t size, uint64_t old, uint64_t oldle
     return 0;
 }
 
+bool mac_cpu_sysctl(const char *name, const void **v, uint32_t *size)
+{
+    if (strcmp(name, "hw.optional.arm.caps") == 0) {
+        *v = mac_cpu_caps;
+        *size = sizeof mac_cpu_caps;
+        return true;
+    }
+    for (uint32_t i = 0; i < mac_cpu_flag_count; i++)
+        if (strcmp(mac_cpu_flags[i].name, name) == 0) {
+            *v = &mac_cpu_flags[i].value;
+            *size = 4;
+            return true;
+        }
+    return false;
+}
+
+/** @brief Copies out the value of the table row s, or the CPU profile's when s describes the CPU. */
+static int sysctl_row_out(const mac_sysctl *s, uint64_t old, uint64_t oldlenp)
+{
+    const void *v;
+    uint32_t size;
+    if (mac_cpu_sysctl(s->name, &v, &size))
+        return sysctl_out(v, size, old, oldlenp);
+    return sysctl_out(s->value, s->size, old, oldlenp);
+}
+
 static const mac_sysctl *sysctl_by_name(const char *name)
 {
     for (uint32_t i = 0; i < mac_sysctl_count; i++)
@@ -368,6 +394,10 @@ static int do_sysctlbyname(uint64_t name_at, uint64_t name_len, uint64_t old, ui
         return D_ENOENT;
     rl_vm_kernel_read(&mac.vm, name, name_at, name_len);
     name[name_len] = 0;
+    const void *v;
+    uint32_t size;
+    if (mac_cpu_sysctl(name, &v, &size))
+        return sysctl_out(v, size, old, oldlenp);
     const mac_sysctl *s = sysctl_by_name(name);
     if (!s)
         return sysctl_unknown(name, NULL, 0);
@@ -406,7 +436,7 @@ static int do_sysctl(uint64_t mib_at, uint64_t n, uint64_t old, uint64_t oldlenp
     const mac_sysctl *s = sysctl_by_mib(mib, (uint32_t)n);
     if (!s)
         return sysctl_unknown(NULL, mib, (uint32_t)n);
-    return sysctl_out(s->value, s->size, old, oldlenp);
+    return sysctl_row_out(s, old, oldlenp);
 }
 
 /** @brief AMFI's dyld policy flags for an ordinary unsandboxed process, as amfi_check_dyld_policy_self returned them on

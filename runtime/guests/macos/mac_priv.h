@@ -131,6 +131,25 @@ typedef struct mac_sysctl {
 extern const mac_sysctl mac_sysctls[];
 extern const uint32_t mac_sysctl_count;
 
+/** @brief A hw.optional sysctl of the CPU profile and its value (cpu_profile.c). */
+typedef struct mac_cpu_flag {
+    const char *name;
+    uint32_t value;
+} mac_cpu_flag;
+
+extern const mac_cpu_flag mac_cpu_flags[];
+extern const uint32_t mac_cpu_flag_count;
+/** @brief hw.optional.arm.caps of the CPU profile. */
+extern const uint8_t mac_cpu_caps[12];
+/** @brief The commpage feature bits of the CPU profile. */
+extern const uint64_t mac_cpu_commpage_features;
+
+/**
+ * @brief The value relift answers for the sysctl name when it describes the CPU (every hw.optional row), from the
+ * profile and never from the captured table: its bytes and size in *v and *size; false for any other name.
+ */
+bool mac_cpu_sysctl(const char *name, const void **v, uint32_t *size);
+
 /** @brief Fills the commpage. */
 void mac_commpage(void);
 
