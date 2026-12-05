@@ -171,14 +171,14 @@ TEST(io_window_goes_to_the_hooks)
     rl_ps1 *m = rl_ps1_create();
     CHECK(m);
     uint32_t v = 7;
-    CHECK(rl_ps1_read(m, 0x1F801070u, 4, &v));
+    CHECK(rl_ps1_read(m, 0x1F801054u, 4, &v));
     CHECK_EQ(v, 0u);
     CHECK_EQ(rl_ps1_get_stats(m)->io_unhandled, 1);
     rl_ps1_io io = {hook_read, hook_write, NULL};
     rl_ps1_set_io(m, &io);
-    CHECK(rl_ps1_read(m, 0x1F801070u, 2, &v));
+    CHECK(rl_ps1_read(m, 0x1F801054u, 2, &v));
     CHECK_EQ(v, 0x1234u);
-    CHECK_EQ(hk.addr, 0x1F801070u);
+    CHECK_EQ(hk.addr, 0x1F801054u);
     CHECK_EQ(hk.size, 2);
     CHECK(rl_ps1_write(m, 0x1F801810u, 4, 0xE1000000u));
     CHECK_EQ(hk.addr, 0x1F801810u);
@@ -218,5 +218,53 @@ TEST(cache_control_register)
     CHECK(rl_ps1_read(m, RL_PS1_CACHE_CTRL, 4, &v));
     CHECK_EQ(v, 0x0001E988u);
     CHECK_EQ(rl_ps1_cache_control(m), 0x0001E988u);
+    rl_ps1_destroy(m);
+}
+
+TEST(interrupt_controller_acknowledges_by_writing_zero)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    uint32_t v = 9;
+    CHECK(rl_ps1_read(m, RL_PS1_I_STAT, 4, &v));
+    CHECK_EQ(v, 0u);
+    rl_ps1_irq_raise(m, RL_PS1_IRQ_VBLANK | RL_PS1_IRQ_TMR1);
+    CHECK(rl_ps1_read(m, RL_PS1_I_STAT, 4, &v));
+    CHECK_EQ(v, 0x21u);
+    CHECK(!rl_ps1_irq_line(m));
+    CHECK(rl_ps1_write(m, RL_PS1_I_MASK, 4, 0xFFFFFFFFu));
+    CHECK(rl_ps1_read(m, RL_PS1_I_MASK, 4, &v));
+    CHECK_EQ(v, 0x7FFu);
+    CHECK(rl_ps1_irq_line(m));
+    CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, 0xFFFFFFFFu));
+    CHECK_EQ(rl_ps1_irq_stat(m), 0x21u);
+    CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, ~1u));
+    CHECK_EQ(rl_ps1_irq_stat(m), 0x20u);
+    CHECK(rl_ps1_irq_line(m));
+    CHECK(rl_ps1_write(m, RL_PS1_I_MASK, 2, 0x001Fu));
+    CHECK(!rl_ps1_irq_line(m));
+    CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 2, 0x0000u));
+    CHECK_EQ(rl_ps1_irq_stat(m), 0u);
+    rl_ps1_irq_raise(m, 0xFFFFFFFFu);
+    CHECK_EQ(rl_ps1_irq_stat(m), 0x7FFu);
+    rl_ps1_destroy(m);
+}
+
+TEST(interrupt_controller_drives_the_scheduler_line)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_attach(m, s);
+    CHECK(rl_ps1_write(m, RL_PS1_I_MASK, 4, RL_PS1_IRQ_DMA));
+    rl_ps1_irq_raise(m, RL_PS1_IRQ_DMA);
+    rl_sched_set_mask(k, UINT64_C(1) << RL_PS1_LINE_IRQ);
+    CHECK_EQ(rl_sched_pending(k), UINT64_C(1) << RL_PS1_LINE_IRQ);
+    CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, 0u));
+    CHECK_EQ(rl_sched_pending(k), 0u);
+    rl_sched_destroy(s);
     rl_ps1_destroy(m);
 }
