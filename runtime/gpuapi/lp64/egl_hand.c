@@ -18,6 +18,7 @@
 #include "tg64.h"
 
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 
 /** @brief The EGL soname. */
@@ -97,19 +98,26 @@ uint64_t tgh_eglChooseConfig(rl_ctx *c, uint8_t *mem)
     void *configs = tg64_ptr(k, tg64_ai(k, 2));
     int32_t size = (int32_t)tg64_ai(k, 3);
     void *num = tg64_ptr(k, tg64_ai(k, 4));
-    int32_t *attrs = NULL;
-    if (in) {
-        attrs = tg64_alloc(k, 4 * (2 * TG64_CONFIG_ATTRS + 2));
-        unsigned i = 0;
-        while (in[i] != TG64_EGL_NONE && i < 2 * TG64_CONFIG_ATTRS) {
-            attrs[i] = in[i];
-            attrs[i + 1] = in[i + 1];
-            if (in[i] == TG64_EGL_SURFACE_TYPE && (in[i + 1] & TG64_EGL_WINDOW_BIT))
+    /* EGL_SURFACE_TYPE defaults to EGL_WINDOW_BIT, which relift serves with pbuffers: a list without it (or no
+     * list) asks for pbuffer configs, as an explicit window request does. */
+    int32_t *attrs = tg64_alloc(k, 4 * (2 * TG64_CONFIG_ATTRS + 4));
+    unsigned i = 0;
+    bool typed = false;
+    while (in && in[i] != TG64_EGL_NONE && i < 2 * TG64_CONFIG_ATTRS) {
+        attrs[i] = in[i];
+        attrs[i + 1] = in[i + 1];
+        if (in[i] == TG64_EGL_SURFACE_TYPE) {
+            typed = true;
+            if (in[i + 1] & TG64_EGL_WINDOW_BIT)
                 attrs[i + 1] = (in[i + 1] & ~TG64_EGL_WINDOW_BIT) | TG64_EGL_PBUFFER_BIT;
-            i += 2;
         }
-        attrs[i] = TG64_EGL_NONE;
+        i += 2;
     }
+    if (!typed) {
+        attrs[i++] = TG64_EGL_SURFACE_TYPE;
+        attrs[i++] = TG64_EGL_PBUFFER_BIT;
+    }
+    attrs[i] = TG64_EGL_NONE;
     uint32_t r = ((uint32_t(*)(void *, const void *, void *, int32_t, void *))tg64_egl_fn("eglChooseConfig"))(dpy, attrs, configs, size, num);
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
