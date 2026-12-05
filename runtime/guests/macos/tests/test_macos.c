@@ -513,3 +513,56 @@ TEST(fgetattrlist_mount_flags_and_capabilities_as_the_m2_packs_them)
     a[0] = (uint64_t)fd;
     CHECK_EQ(mac_fgetattrlist(a, r), 9);
 }
+
+/** A synthetic object in the feature-flags layout (the "FEATFLAG" magic, then words), never the Mac's own bytes: opened
+ * read-only it reads back whole, fstat answers as the M2's (mode 0644, no type bits, the size, every other field 0),
+ * and a write, a create or another name is refused. */
+TEST(the_feature_flags_object_serves_the_imported_bytes)
+{
+    uint64_t m = fs_mem();
+    CHECK(m != 0);
+    char path[64];
+    snprintf(path, sizeof path, "featureflags-test-%d.shm", (int)getpid());
+    uint8_t obj[32768];
+    for (size_t i = 0; i < sizeof obj; i++)
+        obj[i] = (uint8_t)(i * 7 + 3);
+    memcpy(obj, "FEATFLAG", 8);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite(obj, 1, sizeof obj, f), sizeof obj);
+    fclose(f);
+    static rl_macos_program prog;
+    prog.feature_flags_path = path;
+    const rl_macos_program *saved = mac.prog;
+    mac.prog = &prog;
+    uint64_t r[2] = { 0, 0 };
+    CHECK_EQ(mac_shm_open("com.apple.featureflags.shm", 0x2, r), 78);
+    CHECK_EQ(mac_shm_open("com.apple.featureflags.shm", 0x200, r), 78);
+    CHECK_EQ(mac_shm_open("com.apple.other.shm", 0, r), 78);
+    CHECK_EQ(mac_shm_open("com.apple.featureflags.shm", 0, r), 0);
+    int fd = (int)r[0];
+    remove(path);
+    const uint64_t st_at = m + 0x1000;
+    uint64_t fa[8] = { (uint64_t)fd, st_at, 0, 0, 0, 0, 0, 0 }, fr[2];
+    CHECK_EQ(mac_bsd(NULL, NULL, 339, fa, fr, &(int){ 0 }), 0);
+    uint8_t st[144];
+    rl_vm_kernel_read(&mac.vm, st, st_at, sizeof st);
+    uint16_t mode;
+    int64_t size;
+    memcpy(&mode, st + 4, 2);
+    memcpy(&size, st + 96, 8);
+    CHECK_EQ(mode, 0644u);
+    CHECK_EQ(size, 32768);
+    uint64_t rest = 0;
+    for (int i = 8; i < 96; i++)
+        rest |= st[i];
+    CHECK_EQ(rest, 0u);
+    uint64_t ra[8] = { (uint64_t)fd, m + 0x10000, sizeof obj, 0, 0, 0, 0, 0 };
+    CHECK_EQ(mac_bsd(NULL, NULL, 3, ra, fr, &(int){ 0 }), 0);
+    CHECK_EQ(fr[0], sizeof obj);
+    uint8_t back[32768];
+    rl_vm_kernel_read(&mac.vm, back, m + 0x10000, sizeof back);
+    CHECK(memcmp(back, obj, sizeof obj) == 0);
+    mac.fds[fd].used = false;
+    mac.prog = saved;
+}

@@ -24,6 +24,8 @@ pub struct Description<'a> {
     pub exec_path: &'a str,
     /// The host path of the shared cache's main file.
     pub cache_path: &'a str,
+    /// The host path of the Mac's feature-flags object the import stored.
+    pub feature_flags_path: &'a str,
     /// The cache's UUID.
     pub cache_uuid: [u8; 16],
     /// The lifted code's lowest address and the address after its highest.
@@ -107,7 +109,7 @@ pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<Program
         "static const uint8_t cache_uuid[16] = {{ {} }};\nstatic const uint8_t image_id[32] = {{ {} }};\n\
          const rl_macos_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .file = rl_macos_file,\n\
          \x20   .file_size = UINT64_C({:#x}),\n    .segments = segments,\n    .segment_count = {}u,\n\
-         \x20   .header = UINT64_C({:#x}),\n    .cache_path = {},\n    .cache_uuid = cache_uuid,\n\
+         \x20   .header = UINT64_C({:#x}),\n    .cache_path = {},\n    .feature_flags_path = {},\n    .cache_uuid = cache_uuid,\n\
          \x20   .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .units = units,\n\
          \x20   .unit_count = {}u,\n    .image_id = image_id,\n    .dyld = rl_macos_dyld,\n\
          \x20   .dyld_size = UINT64_C({:#x}),\n    .dyld_segments = dyld_segments,\n    .dyld_segment_count = {}u,\n\
@@ -121,6 +123,7 @@ pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<Program
         segs,
         m.header_address(),
         c_string(d.cache_path),
+        c_string(d.feature_flags_path),
         d.code.0,
         d.code.1,
         d.units.len(),

@@ -29,6 +29,9 @@ use crate::ui::Ui;
 
 const PROGRAM_FILE: &str = "program";
 const DYLD_FILE: &str = "dyld";
+/// The Mac's feature-flags object (`com.apple.featureflags.shm`), as
+/// `runtime/tools/macos/shmcap.c` writes it on the player's Mac.
+const FEATURE_FLAGS_FILE: &str = "featureflags.shm";
 const MANIFEST: &str = "macos.toml";
 
 const LAYERS: [&str; 3] = ["core", "cpus/arm64", "guests/macos"];
@@ -138,6 +141,22 @@ pub fn import(
     })?;
     let dyld_bytes =
         std::fs::read(&dyld_path).map_err(|e| format!("{}: {e}", dyld_path.display()))?;
+    let flags_path = [
+        cache_path.with_file_name(FEATURE_FLAGS_FILE),
+        root.join(FEATURE_FLAGS_FILE),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .ok_or_else(|| {
+        format!(
+            "{}: the Mac's feature flags (com.apple.featureflags.shm) are needed beside the shared cache: build \
+             runtime/tools/macos/shmcap.c on the Mac, run it as `shmcap {FEATURE_FLAGS_FILE}` and copy the file into {}",
+            path.display(),
+            root.display()
+        )
+    })?;
+    let flags_bytes =
+        std::fs::read(&flags_path).map_err(|e| format!("{}: {e}", flags_path.display()))?;
     let (s, thin) = slice::thin(&bytes, slice::Host::Arm64, None)
         .or_else(|_| slice::thin(&bytes, slice::Host::this(), None))
         .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -148,6 +167,7 @@ pub fn import(
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(PROGRAM_FILE), &bytes)?;
     relift_cache::write_if_changed(&out.join(DYLD_FILE), &dyld_bytes)?;
+    relift_cache::write_if_changed(&out.join(FEATURE_FLAGS_FILE), &flags_bytes)?;
     let exec = crate::paths::canonical(path)?
         .to_string_lossy()
         .replace('\\', "/");
@@ -190,6 +210,7 @@ pub fn import(
 struct Project {
     bytes: Vec<u8>,
     dyld: Vec<u8>,
+    feature_flags: PathBuf,
     exec_path: String,
     title: String,
     cache: PathBuf,
@@ -218,6 +239,14 @@ fn project() -> Result<Project, BoxError> {
             dir.join(DYLD_FILE).display()
         )
     })?;
+    let feature_flags = dir.join(FEATURE_FLAGS_FILE);
+    if !feature_flags.is_file() {
+        return Err(format!(
+            "{}: missing; run relift import again",
+            feature_flags.display()
+        )
+        .into());
+    }
     let m: toml::Table = std::fs::read_to_string(dir.join(MANIFEST))
         .map_err(|e| {
             format!(
@@ -230,6 +259,7 @@ fn project() -> Result<Project, BoxError> {
     Ok(Project {
         bytes,
         dyld,
+        feature_flags,
         exec_path: ms("exec_path").unwrap_or_else(|| "/program".into()),
         title: s("title").unwrap_or_else(|| "program".into()),
         cache: PathBuf::from(
@@ -424,6 +454,7 @@ pub fn build(
             name: &p.title,
             exec_path: &p.exec_path,
             cache_path: &p.cache.to_string_lossy(),
+            feature_flags_path: &p.feature_flags.to_string_lossy(),
             cache_uuid: uuid,
             code: (lo, hi),
             units: &units,
