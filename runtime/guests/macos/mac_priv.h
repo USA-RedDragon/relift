@@ -133,6 +133,14 @@ int mac_link_parse(const uint8_t *info, uint64_t size, mac_link *l);
  * leaves its page or names a bind it does not have. */
 int mac_link_apply(const mac_link *l, uint64_t lo, uint64_t hi);
 
+/** @brief getfsstat64 (BSD 347): the volumes the guest can see (fs.c), in the Mac's struct statfs; with no buffer, how
+ * many. */
+int mac_getfsstat(uint64_t buf, uint64_t size, uint64_t r[2]);
+
+/** @brief getattrlist (BSD 220) for the common and volume attributes dyld and libxpc ask for (fs.c); others EINVAL,
+ * named. */
+int mac_getattrlist(const uint64_t a[8], uint64_t r[2]);
+
 /** @brief A Mach trap the layer answers: the xnu name of the trap and its handler. */
 typedef struct mac_trap {
     const char *name;

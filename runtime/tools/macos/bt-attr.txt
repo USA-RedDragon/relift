@@ -1,0 +1,50 @@
+== getfsstat
+   #0 dyld getfsstat+0x0
+   #1 dyld dyld4::FileManager::reloadFSInfos() const+0x124
+   #2 dyld dyld4::FileManager::uuidForFileSystem(unsigned long long) const+0xac
+   #3 dyld dyld4::FileRecord::FileRecord(dyld4::FileManager&, unsigned long long, unsigned long long, unsigned long long)+0x2c
+   #4 dyld dyld4::Atlas::Image::Image(dyld4::RuntimeState*, lsl::Allocator&, lsl::SharedPtr<dyld4::Atlas::Mapper>&, dyld4::Loader const*)+0xe8
+   #5 dyld dyld4::Atlas::ProcessSnapshot::addImages(dyld4::RuntimeState*, lsl::Vector<AuthenticatedValue<dyld4::Loader const*>>&)+0xfc
+   #6 dyld dyld4::ExternallyViewableState::generateCompactInfo(lsl::Allocator&, AAREncoder&)+0x280
+   #7 dyld dyld4::ExternallyViewableState::generateAtlas(lsl::Allocator&)+0x68
+   #8 dyld dyld4::ExternallyViewableState::addImages(lsl::Allocator&, lsl::Allocator&, std::__1::span<dyld4::ExternallyViewableState::ImageInfo, 18446744073709551615ul> const&)+0x24c
+== getfsstat
+   #0 dyld getfsstat+0x0
+   #1 dyld dyld4::FileManager::reloadFSInfos() const+0x15c
+   #2 dyld dyld4::FileManager::uuidForFileSystem(unsigned long long) const+0xac
+   #3 dyld dyld4::FileRecord::FileRecord(dyld4::FileManager&, unsigned long long, unsigned long long, unsigned long long)+0x2c
+   #4 dyld dyld4::Atlas::Image::Image(dyld4::RuntimeState*, lsl::Allocator&, lsl::SharedPtr<dyld4::Atlas::Mapper>&, dyld4::Loader const*)+0xe8
+   #5 dyld dyld4::Atlas::ProcessSnapshot::addImages(dyld4::RuntimeState*, lsl::Vector<AuthenticatedValue<dyld4::Loader const*>>&)+0xfc
+   #6 dyld dyld4::ExternallyViewableState::generateCompactInfo(lsl::Allocator&, AAREncoder&)+0x280
+   #7 dyld dyld4::ExternallyViewableState::generateAtlas(lsl::Allocator&)+0x68
+   #8 dyld dyld4::ExternallyViewableState::addImages(lsl::Allocator&, lsl::Allocator&, std::__1::span<dyld4::ExternallyViewableState::ImageInfo, 18446744073709551615ul> const&)+0x24c
+== __getattrlist
+   #0 dyld __getattrlist+0x0
+   #1 dyld dyld4::FileManager::reloadFSInfos() const+0x228
+   #2 dyld dyld4::FileManager::uuidForFileSystem(unsigned long long) const+0xac
+   #3 dyld dyld4::FileRecord::FileRecord(dyld4::FileManager&, unsigned long long, unsigned long long, unsigned long long)+0x2c
+   #4 dyld dyld4::Atlas::Image::Image(dyld4::RuntimeState*, lsl::Allocator&, lsl::SharedPtr<dyld4::Atlas::Mapper>&, dyld4::Loader const*)+0xe8
+   #5 dyld dyld4::Atlas::ProcessSnapshot::addImages(dyld4::RuntimeState*, lsl::Vector<AuthenticatedValue<dyld4::Loader const*>>&)+0xfc
+   #6 dyld dyld4::ExternallyViewableState::generateCompactInfo(lsl::Allocator&, AAREncoder&)+0x280
+   #7 dyld dyld4::ExternallyViewableState::generateAtlas(lsl::Allocator&)+0x68
+   #8 dyld dyld4::ExternallyViewableState::addImages(lsl::Allocator&, lsl::Allocator&, std::__1::span<dyld4::ExternallyViewableState::ImageInfo, 18446744073709551615ul> const&)+0x24c
+== __getattrlist
+   #0 libsystem_kernel.dylib __getattrlist+0x0
+   #1 libxpc.dylib _xpc_realpath+0x60
+   #2 libxpc.dylib _xpc_resolve_real_path+0x58
+   #3 libxpc.dylib _xpc_bundle_resolve_sync+0x48
+   #4 libxpc.dylib ___xpc_bundle_resolve_block_invoke+0x44
+   #5 libdispatch.dylib _dispatch_client_callout+0x10
+   #6 libdispatch.dylib _dispatch_once_callout+0x20
+   #7 libxpc.dylib _xpc_bundle_resolve+0x7c
+   #8 libxpc.dylib xpc_bundle_copy_services+0x18
+== __getattrlist
+   #0 libsystem_kernel.dylib __getattrlist+0x0
+   #1 libxpc.dylib _xpc_realpath+0x60
+   #2 libxpc.dylib _xpc_resolve_real_path+0x58
+   #3 libxpc.dylib _xpc_bundle_resolve_sync+0x48
+   #4 libxpc.dylib ___xpc_bundle_resolve_block_invoke+0x44
+   #5 libdispatch.dylib _dispatch_client_callout+0x10
+   #6 libdispatch.dylib _dispatch_once_callout+0x20
+   #7 libxpc.dylib _xpc_bundle_resolve+0x7c
+   #8 libxpc.dylib xpc_bundle_get_property+0x1c
