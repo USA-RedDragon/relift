@@ -1321,6 +1321,8 @@ uint64_t rl_fp64_muladd_fz(uint64_t addend, uint64_t a, uint64_t b)
 #endif
 
 /* The host FPCR the guest's runs under: here, beside the FP layer, so the known-answer harness links the shipped functions. */
+_Static_assert((RL_FPCR_GUEST & 0x7u) == 0, "FPCR.FIZ, AH or NEP reaches the host: RL_FP_HOST_INSN would compute with them");
+
 void rl_host_set_fpcr(uint32_t fpcr)
 {
 #if defined(__aarch64__)

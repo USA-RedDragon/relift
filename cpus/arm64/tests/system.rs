@@ -80,6 +80,31 @@ fn nzcv_round_trips_through_x() {
     assert_eq!(s.regs[regs::x(2).index()], 0xa000_0000);
 }
 
+/// FEAT_AFP's FPCR bits AH (1), FIZ (0) and NEP (2) are RES0 on every CPU
+/// relift lifts for, the broadest included: a write keeps them clear, so
+/// the host FPCR the runtime copies from the guest's never holds them, and
+/// the inline scalar FP of arm64 hosts (the host's own instruction,
+/// `RL_FP_HOST_INSN`) computes without them as the guest's CPU does. A CPU
+/// that has the feature needs them modeled first, and this test then fails.
+#[test]
+fn fpcr_afp_bits_stay_clear_on_every_cpu() {
+    const FPCR_ENC: u32 = sysreg(3, 3, 4, 4, 0);
+    for f in [Features::CORTEX_A57, Features::CORTEX_A78C, Features::ALL] {
+        let cpu = Cpu::new(f, Va::BITS39);
+        let mut s = State::new(regs::regs().len());
+        s.regs[regs::x(1).index()] = 0x07c8_0007;
+        for word in [msr(FPCR_ENC, 1), mrs(FPCR_ENC, 2)] {
+            let b = lift(word, PC, &cpu).expect("lifts");
+            let mut m = FlatMemory {
+                base: PC,
+                bytes: vec![0; 0x1000],
+            };
+            interp::run(&b, &mut s, &mut m, &mut system::InterpIntrinsics).expect("runs");
+        }
+        assert_eq!(s.regs[regs::x(2).index()], 0x07c8_0000, "{f:?}");
+    }
+}
+
 #[test]
 fn hints_without_the_feature_are_nops() {
     let no_pac = Features::ALL.without(Feature::PAuth);
