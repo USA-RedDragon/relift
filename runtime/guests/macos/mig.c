@@ -4,20 +4,32 @@
  * receive, as libSystem's MIG stubs make it. The request is read from the guest buffer and the reply written back
  * into it in the layout the Mac's kernel delivers (runtime/tools/macos/migcap.c on Mac14,3, macOS 26.4.1): bits
  * 0x1200, no remote port, the reply port as the local port, id request + 100, the NDR record and the return code,
- * then a format-0 trailer of 8 bytes. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply and
- * is reported by name, so the next stop names itself.
+ * then a format-0 trailer of 8 bytes. host_get_clock_service hands out a system and a calendar clock port, which answer
+ * clock_get_time and clock_get_attributes. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
+ * and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
 
 #include <string.h>
+#include <time.h>
 
 enum {
     MSGH_HDR = 24,
     MIG_BAD_ID = -303,
     MACH_SEND_INVALID_DEST = 0x10000003,
     HOST_INFO = 200,
+    HOST_GET_CLOCK_SERVICE = 206,
     HOST_PRIORITY_INFO = 5,
+    CLOCK_GET_TIME = 1000,
+    CLOCK_GET_ATTRIBUTES = 1001,
+    CLOCK_GET_TIME_RES = 1,
+    KERN_INVALID_ARGUMENT = 4,
+    SYSTEM_CLOCK_PORT = 0x803,
+    CALENDAR_CLOCK_PORT = 0x903,
 };
+
+/** @brief A clock's CLOCK_GET_TIME_RES on the Mac, in nanoseconds (migcap.c: both clocks). */
+#define MAC_CLOCK_RES_NS 10000000
 
 /** @brief NDR_record as the Mac's kernel writes it (migcap.c). */
 static const uint8_t g_ndr[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
@@ -46,13 +58,64 @@ static const char *port_name(uint32_t port)
     case 0x103: return "task";
     case 0x203: return "thread";
     case 0x303: return "host";
+    case SYSTEM_CLOCK_PORT: return "system clock";
+    case CALENDAR_CLOCK_PORT: return "calendar clock";
     default: return NULL;
     }
+}
+
+/**
+ * @brief host_get_clock_service's reply on the Mac: a complex message, one port descriptor moving a send right
+ * (disposition 0x11) to the clock's port, no NDR or return code.
+ */
+static uint32_t clock_service(uint64_t buf, uint32_t local, int32_t id, uint32_t clock_port)
+{
+    uint32_t r[10] = { 0x80001200, 40, 0, local, 0, (uint32_t)(id + 100), 1, clock_port, 0, 0x00110000 };
+    rl_vm_kernel_write(&mac.vm, buf, r, sizeof r);
+    return 40;
+}
+
+/** @brief clock_get_time: the system clock counts from boot (the host's monotonic clock), the calendar clock is the
+ * wall clock; a mach_timespec of 32-bit seconds and nanoseconds. */
+static uint32_t clock_time(uint64_t buf, uint32_t port, uint32_t local, int32_t id)
+{
+    struct timespec ts;
+    clock_gettime(port == SYSTEM_CLOCK_PORT ? CLOCK_MONOTONIC : CLOCK_REALTIME, &ts);
+    uint32_t t[2] = { (uint32_t)ts.tv_sec, (uint32_t)ts.tv_nsec };
+    reply_head(buf, 44, local, id, 0);
+    rl_vm_kernel_write(&mac.vm, buf + 36, t, sizeof t);
+    return 44;
 }
 
 /** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
 static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
 {
+    if (port == 0x303 && id == HOST_GET_CLOCK_SERVICE) {
+        int32_t clock = -1;
+        rl_vm_kernel_read(&mac.vm, &clock, buf + 32, 4);
+        if (clock == 0)
+            return clock_service(buf, local, id, SYSTEM_CLOCK_PORT);
+        if (clock == 1)
+            return clock_service(buf, local, id, CALENDAR_CLOCK_PORT);
+        reply_head(buf, 36, local, id, KERN_INVALID_ARGUMENT);
+        return 36;
+    }
+    if ((port == SYSTEM_CLOCK_PORT || port == CALENDAR_CLOCK_PORT) && id == CLOCK_GET_TIME)
+        return clock_time(buf, port, local, id);
+    if ((port == SYSTEM_CLOCK_PORT || port == CALENDAR_CLOCK_PORT) && id == CLOCK_GET_ATTRIBUTES) {
+        int32_t flavor = 0;
+        rl_vm_kernel_read(&mac.vm, &flavor, buf + 32, 4);
+        if (flavor == CLOCK_GET_TIME_RES) {
+            uint32_t v[2] = { 1, MAC_CLOCK_RES_NS };
+            reply_head(buf, 44, local, id, 0);
+            rl_vm_kernel_write(&mac.vm, buf + 36, v, sizeof v);
+            return 44;
+        }
+        rl_report_unknown(0x434c4f434b000000ull ^ (uint64_t)flavor, "macos", "clock_get_attributes flavor %d is not answered (MIG_BAD_ID)",
+                          flavor);
+        reply_head(buf, 36, local, id, MIG_BAD_ID);
+        return 36;
+    }
     if (port == 0x303 && id == HOST_INFO) {
         int32_t flavor = 0;
         uint32_t cnt = 0;
