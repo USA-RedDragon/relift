@@ -52,6 +52,12 @@ typedef enum rl_gc_boot_err {
 
 /** @brief A new machine with MEM1 zeroed; NULL when memory is short. */
 rl_gc *rl_gc_create(void);
+/**
+ * @brief A new machine over the caller's MEM1 (RL_GC_MEM1_SIZE bytes, such
+ * as the guest window's cached view, where lifted code reaches it), which
+ * the machine neither zeroes nor frees; NULL when memory is short.
+ */
+rl_gc *rl_gc_create_on(uint8_t *mem1);
 /** @brief Frees the machine. */
 void rl_gc_destroy(rl_gc *m);
 

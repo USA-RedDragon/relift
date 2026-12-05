@@ -7,16 +7,29 @@
 //! the device registers, the locked cache later) goes to the machine
 //! through `rl_gc_cpu_read` and `rl_gc_cpu_write`. Exclusive accesses
 //! (`lwarx`, `stwcx.`) stay plain memory accesses: the SDKs use them only
-//! on MEM1. Everything else is the PowerPC frontend's.
+//! on MEM1. A branch to itself (`b .`) ends in the trap [`HALT`]: with
+//! interrupts off the CPU never leaves it, so the runtime ends the run there
+//! (`rl_gc_halt`). This guest does not deliver interrupts yet; once it does,
+//! the same trap with MSR[EE] set becomes an idle wait that skips the clock
+//! to the next device event. Everything else is the PowerPC frontend's.
 
 use relift_cpu_ppc::{Ppc, Profile};
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
-use relift_ir::{AddrClass, Block, FpOp, IoKind, IoMap, IoRange, Op, Order, Reg, RegFile, Width};
+use relift_ir::{
+    AddrClass, Block, Exit, Flow, FpOp, IoKind, IoMap, IoRange, Next, Op, Order, Reg, RegFile,
+    Width,
+};
 
 /// The first address of MEM1's cached window.
 pub const MEM1_CACHED: u64 = 0x8000_0000;
 /// Bytes of MEM1.
 pub const MEM1_SIZE: u64 = 0x180_0000;
+
+/// The trap of a branch to itself (`b .`): the CPU halts there.
+pub const HALT: u32 = 0x400;
+
+/// The word of `b .`.
+const BRANCH_TO_SELF: u32 = 0x4800_0000;
 
 /// The address map: MEM1's cached window is memory, everything else the
 /// machine's.
@@ -101,6 +114,12 @@ impl Frontend for Gekko {
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         let mut b = self.cpu.lift(bytes, pc)?;
         route(&mut b);
+        if bytes.get(..4) == Some(&BRANCH_TO_SELF.to_be_bytes()) {
+            b.exit = Exit {
+                flow: Flow::Trap(HALT),
+                next: Next::Const(pc),
+            };
+        }
         Ok(b)
     }
 
@@ -121,6 +140,9 @@ impl Frontend for Gekko {
     }
 
     fn trap(&self, code: u32) -> String {
+        if code == HALT {
+            return "rl_gc_halt(c, mem)".into();
+        }
         self.cpu.trap(code)
     }
 
@@ -215,6 +237,16 @@ mod tests {
                 .any(|i| matches!(i.op, Op::IoLoad { .. })),
             "an exclusive load stays a memory access"
         );
+    }
+
+    #[test]
+    fn a_branch_to_itself_halts() {
+        let b = lift(BRANCH_TO_SELF);
+        assert_eq!(b.exit.flow, Flow::Trap(HALT));
+        assert_eq!(b.exit.next, Next::Const(0x8000_3100));
+        assert_eq!(Gekko::default().trap(HALT), "rl_gc_halt(c, mem)");
+        let back = lift(0x4BFF_FFFC); // b . - 4
+        assert_eq!(back.exit.flow, Flow::Jump);
     }
 
     #[test]
