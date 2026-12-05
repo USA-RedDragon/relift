@@ -529,6 +529,21 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
         instructions += l.instructions;
         unlifted += l.unlifted.len();
         stubs += l.escaping.len();
+        if !l.uncovered_fragments.is_empty() {
+            let list: Vec<String> = l
+                .uncovered_fragments
+                .iter()
+                .take(8)
+                .map(|a| format!("{a:#x}"))
+                .collect();
+            ui.note(&Line::new().text(format!(
+                "{}: {} chained .pdata fragments no function reaches, lifted as functions of their own: {}{}",
+                images[i].name,
+                l.uncovered_fragments.len(),
+                list.join(" "),
+                if l.uncovered_fragments.len() > 8 { " ..." } else { "" }
+            )));
+        }
         let units = vec![lift::unit_symbol(i)];
         let range = (
             images[i].base(),

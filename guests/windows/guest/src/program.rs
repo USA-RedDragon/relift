@@ -287,6 +287,22 @@ pub fn escapes(img: &Image) -> BTreeSet<u64> {
     out
 }
 
+/// The starts of the chained `.pdata` fragments of `img` (unwind info with
+/// UNW_FLAG_CHAININFO): pieces of a parent function, which [`module`] does
+/// not root.
+pub fn chained_fragments(img: &Image) -> Vec<u64> {
+    let pe = &img.pe;
+    pe.runtime_functions()
+        .iter()
+        .filter(|f| {
+            pe.unwind_info(f.unwind)
+                .is_some_and(|u| u.chained.is_some())
+        })
+        .map(|f| pe.image_base + u64::from(f.begin))
+        .filter(|&a| img.is_code(a))
+        .collect()
+}
+
 /// The module analysis reads for `img`.
 pub fn module(img: &Image) -> Module {
     let pe = &img.pe;
@@ -382,7 +398,7 @@ pub fn host_name(addr: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -410,7 +426,13 @@ mod tests {
     /// A PE with one code section at RVA 0x1000 and two exception entries:
     /// a function at 0x1000 and a fragment of it at 0x1010 whose unwind
     /// information is chained to the function's (UNW_FLAG_CHAININFO).
-    fn chained_pe() -> Vec<u8> {
+    pub(crate) fn chained_pe() -> Vec<u8> {
+        chained_pe_with(true)
+    }
+
+    /// [`chained_pe`], with the function ending in `ret` instead of a jump
+    /// to the fragment when `reach` is false, so no code reaches it.
+    pub(crate) fn chained_pe_with(reach: bool) -> Vec<u8> {
         let mut f = vec![0u8; 0x600];
         f[0] = b'M';
         f[1] = b'Z';
@@ -444,7 +466,11 @@ mod tests {
         for b in &mut f[at(0x1000)..at(0x1010)] {
             *b = 0x90;
         }
-        f[at(0x100B)..at(0x1010)].copy_from_slice(&[0xE9, 0, 0, 0, 0]);
+        if reach {
+            f[at(0x100B)..at(0x1010)].copy_from_slice(&[0xE9, 0, 0, 0, 0]);
+        } else {
+            f[at(0x100F)] = 0xC3;
+        }
         f[at(0x1010)] = 0xC3;
         // unwind info: version 1, no flags, no codes; the chained one has
         // flags 4 and the parent's RUNTIME_FUNCTION after its (empty) codes
