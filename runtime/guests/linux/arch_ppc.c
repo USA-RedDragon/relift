@@ -489,7 +489,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_fdatasync: id = NR_fdatasync; break;
     case PPC_flock: id = NR_flock; break;
     case PPC_getdents64: id = NR_getdents64; break;
-    case PPC_fcntl: {
+    case PPC_fcntl:
+    case PPC_fcntl64: {
         id = NR_fcntl;
         if (a[1] == L_F_SETFL)
             b[2] = open_flags((uint32_t)a[2]);

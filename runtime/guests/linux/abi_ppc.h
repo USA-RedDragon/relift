@@ -105,6 +105,7 @@ enum {
     PPC_lstat64 = 196,
     PPC_fstat64 = 197,
     PPC_getdents64 = 202,
+    PPC_fcntl64 = 204,
     PPC_madvise = 205,
     PPC_gettid = 207,
     PPC_tkill = 208,

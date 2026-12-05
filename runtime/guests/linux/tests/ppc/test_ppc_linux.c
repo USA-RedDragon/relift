@@ -224,6 +224,8 @@ TEST(ppc_open_flags_and_ioctl_requests_use_the_powerpc_values)
     CHECK(fd >= 3);
     int64_t fl = sys(c, PPC_fcntl, (uint32_t)fd, L_F_GETFL, 0, 0, 0, 0);
     CHECK(fl >= 0 && (fl & L_O_NONBLOCK) && (fl & 3) == 1);
+    CHECK_EQ(sys(c, PPC_fcntl64, (uint32_t)fd, L_F_SETFD, L_FD_CLOEXEC, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, PPC_fcntl64, (uint32_t)fd, L_F_GETFD, 0, 0, 0, 0), L_FD_CLOEXEC);
     CHECK_EQ(sys(c, PPC_ioctl, (uint32_t)fd, PPC_TIOCGWINSZ, DATA + 0x100, 0, 0, 0), -L_ENOTTY);
     CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
 }
