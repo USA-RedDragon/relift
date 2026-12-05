@@ -82,7 +82,7 @@ TEST(spu_manual_write_moves_the_fifo_into_ram)
     CHECK(memcmp(rl_ps1_spu_ram(m) + 0x1000, TEXT, 16) != 0);
     set_mode(m, 0x8010);
     CHECK_EQ(rd16(m, STATX) & (1u << 10), 1u << 10);
-    g_now += 8 * 16 - 1;
+    g_now += 8 * 32 - 1;
     rl_ps1_set_now(m, g_now);
     CHECK_EQ(rd16(m, STATX) & (1u << 10), 1u << 10);
     g_now += 1;
@@ -107,7 +107,7 @@ TEST(spu_dma_writes_and_reads_sound_ram)
     rl_ps1_write(m, 0x1F8010C0u, 4, 0x3000);
     rl_ps1_write(m, 0x1F8010C4u, 4, 0x00040001u);
     rl_ps1_write(m, 0x1F8010C8u, 4, 0x01000201u);
-    g_now += 8 * 16;
+    g_now += 8 * 32;
     rl_ps1_set_now(m, g_now);
     rd16(m, STATX);
     CHECK(memcmp(rl_ps1_spu_ram(m) + 0x2000, TEXT, 16) == 0);
@@ -115,13 +115,13 @@ TEST(spu_dma_writes_and_reads_sound_ram)
     wr16(m, TSA, 0x2000 / 8);
     set_mode(m, 0x8030);
     CHECK_EQ(rd16(m, STATX) & (1u << 9), 0u);
-    g_now += 32 * 16;
+    g_now += 32 * 32;
     rl_ps1_set_now(m, g_now);
     CHECK_EQ(rd16(m, STATX) & (1u << 9), 1u << 9);
     rl_ps1_write(m, 0x1F8010C0u, 4, 0x4000);
     rl_ps1_write(m, 0x1F8010C4u, 4, 0x00040001u);
     rl_ps1_write(m, 0x1F8010C8u, 4, 0x01000200u);
-    g_now += 4 * 32;
+    g_now += 3 * 2 * 32;
     rl_ps1_set_now(m, g_now);
     rd16(m, STATX);
     uint32_t w = 0;
@@ -155,7 +155,9 @@ TEST(spu_transfer_at_the_irq_address_raises_irq9)
 /**
  * ps1-tests spu/memory-transfer testDMAWriteTiming (passes on a console): a
  * 1 KiB SyncMode 1 write in blocks of 16 words lets the CPU run between
- * blocks and ends between 1638 and 18022 cycles after the start.
+ * blocks and ends between 1638 and 18022 cycles after the start. Here: 15
+ * blocks drain at 32 halfwords * 32 cycles before the last is handed over,
+ * 15360 cycles, plus the DMA's bus time; near the 16384 the test expects.
  */
 TEST(spu_dma_write_slices_and_the_cpu_runs_between_blocks)
 {
@@ -191,6 +193,8 @@ TEST(spu_dma_write_slices_and_the_cpu_runs_between_blocks)
     CHECK(loops > 0);
     CHECK(took > 1638);
     CHECK(took < 18022);
+    CHECK(took >= 15360);
+    CHECK(took <= 16384 + 1056 + 32);
     rl_ps1_destroy(m);
     rl_sched_destroy(s);
 }
@@ -199,8 +203,8 @@ TEST(spu_dma_write_slices_and_the_cpu_runs_between_blocks)
  * Without a scheduler, a single jump of the clock over a whole sliced
  * transfer still moves each block at the cycle its request went up. Four
  * one-word blocks: the DMA hands its last block to the FIFO when the third
- * has drained (3 * 2 * 16 = 96 cycles) and is done then; the SPU has it in
- * RAM 32 cycles later (128).
+ * has drained (3 * 2 * 32 = 192 cycles) and is done then; the SPU has it in
+ * RAM 64 cycles later (256).
  */
 TEST(spu_sliced_write_ends_on_its_cycle_after_one_clock_jump)
 {
@@ -218,22 +222,22 @@ TEST(spu_sliced_write_ends_on_its_cycle_after_one_clock_jump)
     rl_ps1_write(m, 0x1F8010C8u, 4, 0x01000201u);
     uint64_t start = g_now;
     uint32_t chcr = 0;
-    g_now = start + 95;
+    g_now = start + 191;
     rl_ps1_set_now(m, g_now);
     rl_ps1_read(m, 0x1F8010C8u, 4, &chcr);
     CHECK_EQ(chcr & 0x01000000u, 0x01000000u);
-    g_now = start + 96;
+    g_now = start + 192;
     rl_ps1_set_now(m, g_now);
     rl_ps1_read(m, 0x1F8010C8u, 4, &chcr);
     CHECK_EQ(chcr & 0x01000000u, 0u);
     uint32_t bcr = 0;
     rl_ps1_read(m, 0x1F8010C4u, 4, &bcr);
     CHECK_EQ(bcr, 0x00000001u);
-    g_now = start + 127;
+    g_now = start + 255;
     rl_ps1_set_now(m, g_now);
     rd16(m, STATX);
     CHECK(memcmp(rl_ps1_spu_ram(m) + 0x2000, TEXT, 16) != 0);
-    g_now = start + 128;
+    g_now = start + 256;
     rl_ps1_set_now(m, g_now);
     rd16(m, STATX);
     CHECK(memcmp(rl_ps1_spu_ram(m) + 0x2000, TEXT, 16) == 0);
@@ -256,7 +260,7 @@ TEST(spu_irq9_comes_at_its_step_without_an_access)
     wr16(m, TSA, 0x1000 / 8);
     wr16(m, FIFO, 0x1234);
     wr16(m, ATTR, 0x8050);
-    rl_sched_stall(k, 767 + 16);
+    rl_sched_stall(k, 767 + 32);
     rl_sched_run(k);
     CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_SPU, 0u);
     rl_sched_stall(k, 1);
