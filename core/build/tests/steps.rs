@@ -111,3 +111,47 @@ fn a_failing_compile_keeps_the_compiler_output() {
         assert!(err.contains("nope"), "{err}");
     }
 }
+
+/// A link whose object list is longer than one command-line argument may be
+/// (Linux: 128 KiB; Ninja runs each command as one `sh -c` string) links
+/// through both paths: the objects go in a response file. Unity's Mono, 3524
+/// objects, once made a 419 KB link line that the kernel refused to spawn.
+#[test]
+fn a_link_longer_than_one_argument_reads_a_response_file() {
+    let Some(clang) = find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    for use_ninja in [false, true] {
+        let ninja = if use_ninja { find_tool("ninja") } else { None };
+        if use_ninja && ninja.is_none() {
+            continue;
+        }
+        let dir = scratch(if use_ninja {
+            "long-ninja"
+        } else {
+            "long-direct"
+        });
+        // About 1000 bytes per object path, 150 objects: 150 KB of objects.
+        let mut deep = dir.join("obj");
+        for k in 0..4 {
+            deep = deep.join(format!("{k}{}", "d".repeat(230)));
+        }
+        let mut bodies = vec![MAIN.to_string()];
+        bodies.extend((0..149).map(|i| format!("int f{i}(void) {{ return {i}; }}\n")));
+        let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
+        let mut p = plan(&dir, &clang, &refs);
+        for c in &mut p.compiles {
+            let name = c.obj.file_name().expect("an object has a name").to_owned();
+            c.obj = deep.join(name);
+        }
+        let line: usize = p.compiles.iter().map(|c| c.obj.as_os_str().len() + 1).sum();
+        assert!(
+            line > 128 * 1024,
+            "the object list is {line} bytes, under one argument's limit"
+        );
+        build_with(&p, &dir, ninja.as_deref(), 8, &mut |_| {})
+            .unwrap_or_else(|e| panic!("the long link (ninja: {use_ninja}) fails: {e}"));
+        assert!(p.output.exists());
+    }
+}
