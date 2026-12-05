@@ -774,7 +774,7 @@ pub fn program_c(
         u8::from(program.read_implies_exec),
         match (trampoline, program.arch) {
             (false, Arch::Aarch64) => "    rl_rtcode_program();\n",
-            (false, Arch::I386) => "",
+            (false, Arch::I386 | Arch::X64) => "",
             (true, Arch::Aarch64) => {
                 "    rl_arm64_set_trampoline(1);\n    rl_rtcode_program();\n"
             }
