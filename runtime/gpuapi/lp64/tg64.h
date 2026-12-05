@@ -44,6 +44,8 @@ uint64_t tg64_guest_alloc(size_t n);
 void tg64_guest_free(uint64_t g, size_t n);
 /** @brief A guest address whose call runs thunk fn (the guest layer registers it with its dispatch). */
 uint64_t tg64_guest_slot(rl_fn fn);
+/** @brief The Linux errno of host errno e (the guest layer translates; the identity on a Linux host). */
+int tg64_guest_errno(int e);
 /** @brief The host descriptor behind guest descriptor fd, or -1 (the guest layer's descriptor table gives it). */
 int tg64_host_fd(int fd);
 /** @brief Gives host descriptor host (now the guest's) a guest descriptor: the descriptor, or -1 (host closed). */
@@ -81,6 +83,8 @@ typedef struct tg64_call {
     unsigned nspill;
     /** @brief The call this one runs inside of on the same thread. */
     struct tg64_call *prev;
+    /** @brief The host errno when the call began, given back when it ends. */
+    int host_errno;
     /** @brief Converted values for this call. */
     _Alignas(16) uint8_t arena[TG64_ARENA];
 } tg64_call;

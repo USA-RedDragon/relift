@@ -69,6 +69,13 @@ for arch in x86_64 aarch64; do
         echo "gl64: $arch resolves fewer GL names than native" >&2
         status=1
     fi
+    if run "$out/gl64_harness_$arch" --errno > "$out/errno-$arch.txt"; then
+        echo "gl64: $arch $(tail -n 1 "$out/errno-$arch.txt")"
+    else
+        tail -n 1 "$out/errno-$arch.txt"
+        echo "gl64: $arch the host errno does not reach the guest's" >&2
+        status=1
+    fi
     if run "$out/gl64_harness_$arch" --egl-names "$out/egl-offered.txt" > "$out/eglnames-$arch.txt" &&
         run "$out/gl64_harness_$arch" --egl-extensions > "$out/eglext-$arch.txt"; then
         echo "gl64: $arch $(tail -n 1 "$out/eglnames-$arch.txt"); $(tail -n 1 "$out/eglext-$arch.txt")"

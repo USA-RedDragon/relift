@@ -4,6 +4,10 @@
  */
 #include "tg64.h"
 
+#include <string.h>
+
+#include <errno.h>
+
 #include "hostlib.h"
 
 #include <pthread.h>
@@ -15,6 +19,8 @@ static _Thread_local tg64_call *tg64_cur;
 
 void tg64_begin(tg64_call *k, rl_ctx *c, uint8_t *mem)
 {
+    k->host_errno = errno;
+    errno = 0;
     k->prev = tg64_cur;
     tg64_cur = k;
     k->c = c;
@@ -30,11 +36,33 @@ void tg64_set_drain(void (*drain)(tg64_call *k)) { __atomic_store_n(&tg64_drain,
 
 tg64_call *tg64_current(void) { return tg64_cur; }
 
+/**
+ * @brief Gives the guest the errno the host library stored during call k (on success or failure: the host errno was
+ * cleared at entry, and no library function stores 0), through the guest C library's __errno_location; a call that
+ * stored none leaves the guest's errno as it was, as natively.
+ */
+static void tg64_errno_out(tg64_call *k, int e)
+{
+    if (!e)
+        return;
+    uint64_t f = tg64_guest_symbol("libc.so.6", "__errno_location");
+    if (!f)
+        return;
+    uint64_t at = tg64_guest_call(k, f, NULL, 0);
+    if (at) {
+        int32_t v = tg64_guest_errno(e);
+        memcpy(k->mem + at, &v, 4);
+    }
+}
+
 uint64_t tg64_end(tg64_call *k)
 {
+    int e = errno;
     void (*drain)(tg64_call *) = __atomic_load_n(&tg64_drain, __ATOMIC_ACQUIRE);
     if (drain)
         drain(k);
+    tg64_errno_out(k, e);
+    errno = k->host_errno;
     for (unsigned i = 0; i < k->nspill; i++)
         free(k->spill[i]);
     k->nspill = 0;

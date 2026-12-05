@@ -24,6 +24,9 @@ run() {
         THUNKGEN_FILE="$out/sdl2_stream.bin" "$@"
 }
 run env LD_LIBRARY_PATH="$lib32" "$out/sdl2_native" > "$out/sdl2_native.txt" 2>&1
+"$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -I"$root/runtime/core" -o "$out/errno_test" \
+    "$here/errno_test.c" "$here/../tg.c" -ldl -lpthread
+"$out/errno_test"
 run "$out/sdl2_harness" > "$out/sdl2_thunks.txt" 2>&1
 if cmp -s "$out/sdl2_native.txt" "$out/sdl2_thunks.txt"; then
     echo "sdl2: thunks match native i386 ($(wc -l < "$out/sdl2_native.txt") lines)"

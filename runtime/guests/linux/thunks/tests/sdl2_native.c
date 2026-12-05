@@ -99,6 +99,11 @@ static const char *gfp_text(void)
     return t;
 }
 
+#include <errno.h>
+
+/** @brief The guest's errno: on i386 natively, the C library's own. */
+static int *guest_errno(void) { return &errno; }
+
 #include "sdl2_scenario.h"
 
 int main(void)
