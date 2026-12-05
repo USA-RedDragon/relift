@@ -104,6 +104,9 @@ pub fn lift_insn(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
     {
         return Ok(b);
     }
+    if sail::has_part(&insn, cpu) {
+        return sail::lift_insn(insn, pc, cpu);
+    }
     if let Some(l) = system::lifter(insn.encoding) {
         return run_lifter(l, insn, pc);
     }

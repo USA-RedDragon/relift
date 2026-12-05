@@ -3,11 +3,10 @@
 //! states before and after `simplify` and `dce`, give the same outcome,
 //! registers, monitor and memory, faults included.
 
-use std::collections::BTreeMap;
-
 use relift_cpu_arm64::cpu::{Cpu, Va};
-use relift_cpu_arm64::decode::{Encoding, Features, decode};
+use relift_cpu_arm64::decode::{Features, decode};
 use relift_cpu_arm64::lift::lift;
+use relift_cpu_arm64::lift::sail::FormLine;
 use relift_ir::interp::{FlatMemory, Monitor, NoIntrinsics, State, run};
 use relift_ir::{Block, dce, simplify};
 
@@ -71,17 +70,16 @@ fn state(b: &Block, word: u32, r: &mut Rng) -> State {
 #[test]
 fn simplify_and_dce_keep_every_form_s_meaning() {
     let forms = include_str!("../gen/forms.txt");
-    let by_name: BTreeMap<&str, Encoding> = Encoding::all().map(|e| (e.name(), e)).collect();
     let mut r = Rng(0x0e0e_5eed);
     let (mut words, mut runs, mut removed, mut total) = (0, 0, 0usize, 0usize);
-    for name in forms.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let enc = by_name[name];
+    for f in FormLine::all(forms) {
+        let (enc, name) = (f.encoding, f.encoding.name());
         let mut got = 0;
         for _ in 0..400 {
             if got == 4 {
                 break;
             }
-            let w = enc.value() | (r.next() as u32 & !enc.mask());
+            let w = f.value() | (r.next() as u32 & !f.mask());
             if decode(w).map(|i| i.encoding) != Some(enc) {
                 continue;
             }

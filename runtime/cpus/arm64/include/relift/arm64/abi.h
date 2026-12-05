@@ -203,6 +203,8 @@ struct rl_ctx {
      * tells the layer when the stack pointer is set to a value outside it.
      */
     uint64_t stack_lo, stack_hi;
+    /** @brief PSTATE.DIT, 0 or 1 (FEAT_DIT; timing only, so the runtime keeps it for the guest to read back). */
+    uint8_t dit;
 } __attribute__((aligned(64)));
 
 _Static_assert(sizeof(rl_v128) == 16, "rl_v128 size");
@@ -227,6 +229,7 @@ _Static_assert(offsetof(rl_ctx, time) == 896, "time");
 _Static_assert(offsetof(rl_ctx, entry_ra) == 912, "entry_ra");
 _Static_assert(offsetof(rl_ctx, stack_lo) == 920, "stack_lo");
 _Static_assert(offsetof(rl_ctx, stack_hi) == 928, "stack_hi");
+_Static_assert(offsetof(rl_ctx, dit) == 936, "dit");
 _Static_assert(sizeof(rl_ctx) == 960, "rl_ctx size");
 _Static_assert(_Alignof(rl_ctx) == 64, "rl_ctx alignment");
 

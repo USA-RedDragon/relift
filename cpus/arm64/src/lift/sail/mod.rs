@@ -29,6 +29,91 @@ pub fn has_template(enc: Encoding) -> bool {
     generated::template(enc).is_some()
 }
 
+/// One line of `cpus/arm64/gen/forms.txt`: an encoding, or the part of it
+/// whose words have the bits `fix` set to `val` (`NAME@FIX=VAL`, hex),
+/// which may name the feature the part needs (`+DIT`) when the Sail model
+/// does not test it there (a system register a CPU has only with an
+/// extension).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormLine {
+    /// The encoding.
+    pub encoding: Encoding,
+    /// The bits the part fixes, 0 for the whole encoding.
+    pub fix: u32,
+    /// Their values.
+    pub val: u32,
+    /// The feature the part needs beyond what the template tests.
+    pub feature: Option<crate::decode::Feature>,
+}
+
+impl FormLine {
+    /// Parses `line`; `None` when it is not `NAME`, `NAME@FIX=VAL` or
+    /// `NAME@FIX=VAL+FEATURE` with a known encoding and feature.
+    pub fn parse(line: &str) -> Option<FormLine> {
+        let (rest, feature) = match line.split_once('+') {
+            Some((a, f)) => (
+                a,
+                Some(crate::decode::Feature::from_name(&format!("FEAT_{f}"))?),
+            ),
+            None => (line, None),
+        };
+        let hex = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+        let (name, fix, val) = match rest.split_once('@') {
+            Some((n, p)) => {
+                let (f, v) = p.split_once('=')?;
+                let (f, v) = (hex(f)?, hex(v)?);
+                (n, f, v & f)
+            }
+            None => (rest, 0, 0),
+        };
+        if feature.is_some() && fix == 0 {
+            return None;
+        }
+        let encoding = Encoding::all().find(|e| e.name() == name)?;
+        Some(FormLine {
+            encoding,
+            fix,
+            val,
+            feature,
+        })
+    }
+
+    /// Every word bit the form fixes.
+    pub fn mask(&self) -> u32 {
+        self.encoding.mask() | self.fix
+    }
+
+    /// Their values.
+    pub fn value(&self) -> u32 {
+        self.encoding.value() | self.val
+    }
+
+    /// The lines of a `forms.txt` text, skipping blank lines and comments.
+    ///
+    /// # Panics
+    ///
+    /// On a line [`FormLine::parse`] refuses.
+    pub fn all(text: &str) -> Vec<FormLine> {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| FormLine::parse(l).unwrap_or_else(|| panic!("forms.txt line {l}")))
+            .collect()
+    }
+}
+
+/// Whether `insn` is in a form part (an encoding restricted to some fixed
+/// bits, `forms.txt`) with a generated template whose feature, if it names
+/// one, the CPU `cpu` has.
+pub fn has_part(insn: &Insn, cpu: &Cpu) -> bool {
+    part_of(insn, cpu).is_some()
+}
+
+fn part_of(insn: &Insn, cpu: &Cpu) -> Option<GenFn> {
+    let (f, feature) = generated::part(insn.encoding, insn.word)?;
+    feature.is_none_or(|x| cpu.features.has(x)).then_some(f)
+}
+
 /// The slow-path code of an ordered, exclusive or atomic access that faults
 /// for alignment (see `align.rs`): there is no slow path, the guest takes
 /// an alignment fault, which the runtime reports like an undefined
@@ -69,7 +154,9 @@ pub const SLOW_FLAGS: u32 = 0x4650_5352;
 /// every operation of the template is exact under FPCR.FZ, for
 /// [`SLOW_FPCR_FZ`] when FPCR has a bit other than FZ set.
 pub fn lift_insn(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
-    let f = generated::template(insn.encoding).ok_or(LiftError::Unsupported(insn.encoding))?;
+    let f = part_of(&insn, cpu)
+        .or_else(|| generated::template(insn.encoding))
+        .ok_or(LiftError::Unsupported(insn.encoding))?;
     let run =
         |guard: bool, flags: bool, fz: bool| -> Result<(Block, bool, bool, bool), LiftError> {
             let mut b = Builder::new(regs::regs(), Width::W64, pc);
