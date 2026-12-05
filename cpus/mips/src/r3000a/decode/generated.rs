@@ -7,6 +7,22 @@
 /// A R3000A encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `MFC2`.
+    Mfc2,
+    /// `CFC2`.
+    Cfc2,
+    /// `MTC2`.
+    Mtc2,
+    /// `CTC2`.
+    Ctc2,
+    /// `COP2`.
+    Cop2,
+    /// `LWC2`.
+    Lwc2,
+    /// `SWC2`.
+    Swc2,
+    /// `RFE`.
+    Rfe,
     /// `ADD`.
     Add,
     /// `ADDI`.
@@ -131,16 +147,25 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "ADD", "ADDI", "ADDU", "ADDIU", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR",
-    "XORI", "LUI", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU",
-    "MFHI", "MFLO", "MTHI", "MTLO", "MULT", "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR",
-    "BEQ", "BNE", "BLTZ", "BLTZAL", "BGEZ", "BGEZAL", "BGTZ", "BLEZ", "SYSCALL", "BREAK", "LB",
-    "LBU", "LH", "LHU", "LW", "SB", "SH", "SW", "LWL", "LWR", "SWL", "SWR", "MFC0", "MTC0",
+    "MFC2", "CFC2", "MTC2", "CTC2", "COP2", "LWC2", "SWC2", "RFE", "ADD", "ADDI", "ADDU", "ADDIU",
+    "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "SLL", "SLLV", "SRA",
+    "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MFHI", "MFLO", "MTHI", "MTLO", "MULT",
+    "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR", "BEQ", "BNE", "BLTZ", "BLTZAL", "BGEZ",
+    "BGEZAL", "BGTZ", "BLEZ", "SYSCALL", "BREAK", "LB", "LBU", "LH", "LHU", "LW", "SB", "SH", "SW",
+    "LWL", "LWR", "SWL", "SWR", "MFC0", "MTC0",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Mfc2, 0xffe00000, 0x48000000, "cop2"),
+    (Encoding::Cfc2, 0xffe00000, 0x48400000, "cop2"),
+    (Encoding::Mtc2, 0xffe00000, 0x48800000, "cop2"),
+    (Encoding::Ctc2, 0xffe00000, 0x48c00000, "cop2"),
+    (Encoding::Cop2, 0xfe000000, 0x4a000000, "cop2"),
+    (Encoding::Lwc2, 0xfc000000, 0xc8000000, "cop2"),
+    (Encoding::Swc2, 0xfc000000, 0xe8000000, "cop2"),
+    (Encoding::Rfe, 0xffffffff, 0x42000010, "system"),
     (Encoding::Add, 0xfc0007ff, 0x00000020, "int"),
     (Encoding::Addi, 0xfc000000, 0x20000000, "int"),
     (Encoding::Addu, 0xfc0007ff, 0x00000021, "int"),

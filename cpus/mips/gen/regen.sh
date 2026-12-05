@@ -9,7 +9,7 @@ profiles="vr4300 r3000a"
 classes() {
     case $1 in
     vr4300) echo "int ldst branch system cop1" ;;
-    r3000a) echo "int" ;;
+    r3000a) echo "int ldst branch system cop2" ;;
     esac
 }
 for p in $profiles; do
@@ -22,10 +22,16 @@ for p in $profiles; do
     done
 done
 cargo build --locked -q -p relift-cpu-mips-gen
+overlays() {
+    case $1 in
+    r3000a) echo "cpus/mips/gen/r3000a.sail,cpus/mips/gen/gte.sail" ;;
+    *) echo "cpus/mips/gen/$1.sail" ;;
+    esac
+}
 for p in $profiles; do
     out=cpus/mips/src/$p/lift/generated
     for f in "decode:cpus/mips/src/$p/decode/generated.rs" $(for c in $(classes "$p"); do printf '%s ' "$c:$out/$c.rs"; done); do
-        "$target/debug/relift-cpu-mips-gen" gen "$1" "$2" "cpus/mips/gen/$p.sail" "${f%%:*}" > "${f#*:}.new"
+        "$target/debug/relift-cpu-mips-gen" gen "$1" "$2" "$(overlays "$p")" "${f%%:*}" > "${f#*:}.new"
         mv "${f#*:}.new" "${f#*:}"
     done
 done

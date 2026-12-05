@@ -37,13 +37,12 @@ pub static VR4300: Profile = Profile {
     has_slot: |n| vr4300::regs::slot(n).is_some(),
 };
 
-/// The R3000A (PlayStation CPU). A stub: only the `int` class has
-/// templates yet.
+/// The R3000A (PlayStation CPU).
 pub static R3000A: Profile = Profile {
     name: "r3000a",
     title: "R3000A",
     module: "crate::r3000a",
-    classes: &["int"],
+    classes: &["int", "ldst", "branch", "system", "cop2"],
     mnemonics: R3000A_MNEMONICS,
     has_slot: |n| r3000a::regs::slot(n).is_some(),
 };
@@ -233,4 +232,8 @@ const R3000A_MNEMONICS: Mnemonics = &[
     ("SWR", &["SWR"], "ldst"),
     ("MFC0", &["MFC0"], "system"),
     ("MTC0", &["MTC0"], "system"),
+    ("RFE", &["RFE"], "system"),
+    ("COP2_Move", &["MFC2", "CFC2", "MTC2", "CTC2"], "cop2"),
+    ("COP2_Cmd", &["COP2"], "cop2"),
+    ("COP2_Mem", &["LWC2", "SWC2"], "cop2"),
 ];

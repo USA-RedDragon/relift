@@ -3,9 +3,10 @@
  * Copyright (c) relift contributors, MIT. Behavior references: the LSI
  * LR33300 and R3000 manuals and psx-spx.
  *
- * A stub that proves the profile seam: it keeps the MIPS I decode clauses
- * and gives the `int` class its R3000A rules. The other classes, RFE, the
- * R3000A COP0 and the GTE (COP2) come later (cpus/mips/README.md).
+ * It keeps the MIPS I decode clauses and gives them the R3000A rules:
+ * 32-bit registers, little-endian memory, the load delay slot (loads write
+ * through the cut `wGPR_load`, LWL and LWR read through `rGPR_merge`),
+ * the R3000A COP0 with RFE, and COP2 (the GTE, gte.sail).
  *
  * Loaded after the model like vr4300.sail: every `function` here replaces
  * the model's function of that name, a `function clause` goes before the
@@ -83,6 +84,18 @@ function mips_run(x) = match x {
   None() => SignalException(ResI)
 }
 
+/* ---- cut functions (the lifter's St and the runtime) */
+val MIPS_Branch : bits(64) -> unit
+val MIPS_Cp0Sync : unit -> unit
+val MIPS_Cop2Usable : unit -> unit
+val rGPR_merge : bits(5) -> bits(64)
+val wGPR_load : (bits(5), bits(64)) -> unit
+
+function execute_branch(pc) = MIPS_Branch(pc)
+
+/* a load's value reaches its register one instruction late */
+$relift patch execute wGPR(rt) = memResult ==> wGPR_load(rt, memResult)
+
 /* the registers are always sign-extended 32-bit values */
 function NotWordVal (word) = false
 
@@ -115,4 +128,121 @@ function clause execute (DIVU(rs, rt)) = {
     LO = sign_extend(get_slice_int(32, quot_round_zero(n, d), 0));
     HI = sign_extend(get_slice_int(32, rem_round_zero(n, d), 0))
   }
+}
+
+/* ---- LWL, LWR, SWL and SWR on little-endian memory: the model's helper
+   for the opposite side gives the bytes the access touches */
+function clause execute(LWL(base, rt, offset)) = {
+  let (vAddr, size) = addrWrapperUnaligned(sign_extend(offset) + rGPR(base), LoadData, WR);
+  let pAddr = (TLBTranslate(vAddr, LoadData)) in {
+    reg_val = rGPR_merge(rt);
+    result : bits(32) = match size {
+      1 => MEMr_wrapper(pAddr, 1) @ reg_val[23 .. 0],
+      2 => MEMr_wrapper(pAddr, 2) @ reg_val[15 .. 0],
+      3 => MEMr_wrapper(pAddr, 3) @ reg_val[7 .. 0],
+      _ => MEMr_wrapper(pAddr, 4)
+    };
+    wGPR_load(rt, sign_extend(result))
+  }
+}
+function clause execute(LWR(base, rt, offset)) = {
+  let (vAddr, size) = addrWrapperUnaligned(sign_extend(offset) + rGPR(base), LoadData, WL);
+  let pAddr = (TLBTranslate(vAddr, LoadData)) in {
+    reg_val = rGPR_merge(rt);
+    result : bits(32) = match size {
+      1 => reg_val[31 .. 8] @ MEMr_wrapper(pAddr, 1),
+      2 => reg_val[31 .. 16] @ MEMr_wrapper(pAddr, 2),
+      3 => reg_val[31 .. 24] @ MEMr_wrapper(pAddr, 3),
+      _ => MEMr_wrapper(pAddr, 4)
+    };
+    wGPR_load(rt, sign_extend(result))
+  }
+}
+function clause execute(SWL(base, rt, offset)) = {
+  let (vAddr, size) = addrWrapperUnaligned(sign_extend(offset) + rGPR(base), StoreData, WR);
+  let pAddr = TLBTranslate(vAddr, StoreData) in {
+    reg_val = rGPR(rt);
+    match size {
+      1 => (MEMw_wrapper(pAddr, 1) = reg_val[31 .. 24]),
+      2 => (MEMw_wrapper(pAddr, 2) = reg_val[31 .. 16]),
+      3 => (MEMw_wrapper(pAddr, 3) = reg_val[31 .. 8]),
+      _ => (MEMw_wrapper(pAddr, 4) = reg_val[31 .. 0])
+    }
+  }
+}
+function clause execute(SWR(base, rt, offset)) = {
+  let (vAddr, size) = addrWrapperUnaligned(sign_extend(offset) + rGPR(base), StoreData, WL);
+  let pAddr = TLBTranslate(vAddr, StoreData) in {
+    reg_val = rGPR(rt);
+    match size {
+      1 => (MEMw_wrapper(pAddr, 1) = reg_val[7 .. 0]),
+      2 => (MEMw_wrapper(pAddr, 2) = reg_val[15 .. 0]),
+      3 => (MEMw_wrapper(pAddr, 3) = reg_val[23 .. 0]),
+      _ => (MEMw_wrapper(pAddr, 4) = reg_val[31 .. 0])
+    }
+  }
+}
+
+/* ---- COP0 of the R3000A: no TLB; SR, CAUSE, EPC, BadVAddr, PRID and the
+   breakpoint registers. Reads of the other numbers give 0. The breakpoint
+   registers hold their values; the breakpoints themselves do not fire. */
+register BPC : bits(32)
+register BDA : bits(32)
+register JUMPDEST : bits(32)
+register DCIC : bits(32)
+register BDAM : bits(32)
+register BPCM : bits(32)
+
+val cp0_read : bits(5) -> bits(32)
+function cp0_read (rd) = match rd {
+  0b00011 => BPC,
+  0b00101 => BDA,
+  0b00110 => JUMPDEST,
+  0b00111 => DCIC,
+  0b01000 => CP0BadVAddr[31 .. 0],
+  0b01001 => BDAM,
+  0b01011 => BPCM,
+  0b01100 => CP0Status.bits,
+  0b01101 => CP0Cause.bits,
+  0b01110 => CP0EPC[31 .. 0],
+  0b01111 => 0x00000002,
+  _ => 0x00000000
+}
+
+val cp0_write : (bits(5), bits(32)) -> unit
+function cp0_write (rd, v) = match rd {
+  0b00011 => BPC = v,
+  0b00101 => BDA = v,
+  0b00111 => DCIC = v & 0xFF80F03F,
+  0b01001 => BDAM = v,
+  0b01011 => BPCM = v,
+  0b01100 => {
+    CP0Status = Mk_StatusReg((v & 0xF24FFF3F) | (CP0Status.bits & 0x0DB000C0));
+    MIPS_Cp0Sync()
+  },
+  0b01101 => {
+    CP0Cause = Mk_CauseReg((CP0Cause.bits & 0xFFFFFCFF) | (v & 0x00000300));
+    MIPS_Cp0Sync()
+  },
+  _ => ()
+}
+
+function clause execute (MFC0(rt, rd, sel, double)) = {
+  checkCP0Access();
+  wGPR_load(rt, sign_extend(cp0_read(rd)))
+}
+function clause execute (MTC0(rt, rd, sel, double)) = {
+  checkCP0Access();
+  cp0_write(rd, rGPR(rt)[31 .. 0])
+}
+
+/* RFE: pop the KU/IE stack */
+union clause ast = RFE : unit
+function clause decode (0b01000010000000000000000000010000) = Some(RFE())
+function clause assembly (RFE()) = "rfe"
+function clause execute (RFE()) = {
+  checkCP0Access();
+  let sr = CP0Status.bits;
+  CP0Status = Mk_StatusReg(sr[31 .. 4] @ sr[5 .. 2]);
+  MIPS_Cp0Sync()
 }

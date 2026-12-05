@@ -11,7 +11,7 @@ folder. Neither the generator nor the Sail sources are needed to build;
 | Profile | Overlay | Classes |
 |---|---|---|
 | `vr4300` | `vr4300.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
-| `r3000a` | `r3000a.sail` | `int` (a stub, see `../README.md`) |
+| `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
 
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its

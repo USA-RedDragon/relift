@@ -27,6 +27,14 @@ pub(crate) trait Profile: Sized {
 
     /// Refuses an encoding that may not be in a delay slot.
     fn slot_ok(enc: Self::Enc) -> Result<(), Self::Err>;
+
+    /// Runs after the block's first instruction and before its delay slot:
+    /// the R3000A applies a load in flight here.
+    fn after_first(&mut self, _b: &mut Builder) {}
+
+    /// Runs when the block's last instruction is lifted, before the pending
+    /// registers are written: the R3000A leaves a load in flight here.
+    fn before_finish(&mut self, _b: &mut Builder) {}
 }
 
 /// A lifted block before [`finish`]: its encodings (the branch's first),
@@ -54,6 +62,7 @@ pub(crate) fn body<S: Profile>(
 ) -> Result<Body<S::Enc>, S::Err> {
     let enc = S::decode(word)?;
     S::template(enc)?(word, b, st)?;
+    st.after_first(b);
     let mut encs = vec![enc];
     let mut len = 4;
     let mut branch_tick = None;
@@ -71,8 +80,9 @@ pub(crate) fn body<S: Profile>(
             branch_tick = Some(b.push(Op::Tick(n), None).index());
         }
     }
+    st.core().tick(b);
+    st.before_finish(b);
     let c = st.core();
-    c.tick(b);
     c.finish(b);
     let after = match b.addr_width().bits() {
         64 => pc.wrapping_add(u64::from(len)),
