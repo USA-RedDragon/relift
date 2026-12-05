@@ -392,12 +392,18 @@ The Linux guests for IA-32 and x86-64 programs (`guests/linux`, `runtime/guests/
 
 The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windows.rs`) is in the coordinate-first list. What it does today: `relift import` takes an x86-64 PE program (its `.exe` and the DLLs it ships), lifts only those images, writes each back as a host PE of the same name, base and layout so the real loader resolves imports against the real system DLLs, and `relift run` runs it natively on Windows or under Wine elsewhere. System calls go to the real system DLLs, guest functions the system takes as callbacks get reverse stubs (`runtime/guests/windows/callbacks.txt`, generated tables from the Win32 metadata in `gen/win32-callbacks.txt`), and C++ and SEH exceptions work. The corpus in `guests/windows/guest/corpus` (hello, files, floats, threads, callbacks, C++, SEH, a window with drawn pixels, a D3D11 triangle and a Vulkan triangle) matches native output under Wine and in a Windows 11 virtual machine, on more than one Direct3D 11 provider; CI runs it under Wine in two parts (`scripts/ci/windows-corpus.sh`).
 
-#### Large images: Unity's Mono (medium, on branch `windows-m4`, not on main)
+#### Unity's Mono lifted (medium, on branch `windows-m4`, not on main)
 
-- Found on branch `windows-m4` (tip dd8a4159c, 23 commits not on main): Unity's `mono-2.0-bdwgc.dll` (SizeOfCode 0x572e00) lifts to a 2.27 GB code section in 3,524 objects. Two bugs came out of it, both fixed on that branch: Wine fills a section with one read and Linux returns at most 0x7ffff000 bytes a read, so the last 124 MiB loaded as zeros (dd8a4159c splits a section into pieces of at most 1 GiB); and the 3,524 objects made a 419 KB link command (4558c56c4 and 17d66e546 link through a response file). Native Mono under Wine 11.19 gives the same checksum as Linux mono (the branch's notes).
-- Missing: no record of a lifted Mono run after the split; the size itself (82 bytes of C per instruction in the branch's shard measurement) is the thing to bring down.
-- Where: `relift/src/windows.rs`, `core/build` (the response-file link), the branch's notes.
-- Verify: the lifted Mono DLL loaded by a Unity test program under Wine, output equal to the native run.
+- State on branch `windows-m4` (rebased on main 4f826d920): Unity's `mono-2.0-bdwgc.dll` lifts to a 107.6 MB image (1.24M instructions, 1.06 lifted copies per guest instruction, 3 m 32 s and 2.9 GB peak memory). Before the x86 gate's return-address fix it was 2.39 GB at 19.95 copies per instruction, which found two bugs fixed on the branch: a link command over the kernel's 128 KiB argument limit (every guest now links through a response file, `core/build`) and a section Wine loaded with its tail zero (the writer splits sections over 1 GiB). Native Mono under Wine 11.19 prints the same checksum as Linux mono. The lifted embedder starts Mono and prints its offset table, then stopped on `ret 0` (C2), which the branch now generates from the Sail model in both modes.
+- Missing: a full run of the lifted embedder with its checksum; guest faults delivered from lifted code (Mono's null references), designed in `.work/design/precise-faults.md`; run-time code from Mono's JIT (`.work/design/guest-jit.md`).
+- Where: `relift/src/windows.rs`, `guests/windows/guest/src/image.rs`, `runtime/guests/windows`, the branch's notes.
+- Verify: the lifted Mono DLL loaded by a test embedder under Wine and in the Windows VM, output equal to the native run.
+
+#### Images over 2 GiB (limit, not a relift bug)
+
+- Measured with a synthetic DLL (a small DLL plus one data section of a byte pattern, `spike/big` on branch `windows-m4`): Windows 11 24H2 (10.0.26100) loads a 1.5 GB image and refuses a 2.2 GB one (`LoadLibrary` error 193, ERROR_BAD_EXE_FORMAT). Wine 11.19 loads the 2.2 GB image but its bytes past 2 GiB of a section read wrong: Wine fills a section with one read, and Linux returns at most 0x7ffff000 bytes per read. A lifted image must stay under 2 GiB; at today's size per guest instruction UnityPlayer.dll (33.6 MB, about 4x Mono) would be about 0.5 GB.
+- Where: `guests/windows/guest/src/image.rs` (sections over 1 GiB are split for Wine; the 2 GiB total is a Windows limit).
+- Verify: the image writer refuses an image over 2 GiB with a message naming the module, instead of writing one Windows will not load.
 
 #### A real D3D11 game (large)
 
