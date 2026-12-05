@@ -467,6 +467,12 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 
 ---
 
+### Linux 64-bit GL/EGL forwarding: EGL extensions (small)
+
+- Missing: the x86-64 and AArch64 EGL thunks forward EGL 1.5 core only. An extension entry point a guest asks eglGetProcAddress for (`eglQueryDevicesEXT`, `eglGetPlatformDisplayEXT`, the `KHR_fence_sync` and `ANDROID_native_fence_sync` calls) has no thunk and gives the guest NULL, so a guest that enumerates EGL devices (SDL2's offscreen driver) fails to create a window.
+- Where: `gpus/apigen/egl-x86_64.toml`, `gpus/apigen/egl-aarch64.toml` (`[api] features` lists only `EGL_VERSION_*`), `runtime/gpuapi/lp64/egl_hand.c` (`tgh_eglGetProcAddress`).
+- Verify: a 64-bit scenario in `runtime/gpuapi/lp64/tests` that gets `eglQueryDevicesEXT` and `eglGetPlatformDisplayEXT` through eglGetProcAddress and opens an EGL device display, matching the native run.
+
 ## 3. Runtime and hosts
 
 ### Windows arm64: built, never run (medium)
