@@ -27,6 +27,7 @@ enum {
     MACH_VM_MAP = 4811,
     RECLAIM_ALLOCATE = 4822,
     RESTARTABLE_REGISTER = 8000,
+    RESTARTABLE_SYNCHRONIZE = 8001,
     KERN_FAILURE = 5,
     KERN_NOT_SUPPORTED = 46,
     KERN_RESOURCE_SHORTAGE = 6,
@@ -160,6 +161,13 @@ static int rr_cmp(const void *a, const void *b)
  * asynchronous signal, so a lifted thread is never interrupted inside a range and no restart is owed yet; the ranges
  * are kept for the layer that will.
  */
+/**
+ * @brief task_restartable_ranges_synchronize (task routine 8001): xnu resets every other thread of the task that is
+ * inside a registered range to its recovery point, then returns KERN_SUCCESS (restartable.c). The layer runs one guest
+ * thread and interrupts none, so there is nothing to reset: KERN_SUCCESS, the same gap as the ranges (GAPS.md).
+ */
+static int32_t restartable_synchronize(void) { return 0; }
+
 static int32_t restartable_register(uint64_t buf)
 {
     uint32_t n = 0;
@@ -233,6 +241,10 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
         return vm_map(buf, local, id);
     if (port == 0x103 && id == RECLAIM_ALLOCATE)
         return reclaim_allocate(buf, local, id);
+    if (port == 0x103 && id == RESTARTABLE_SYNCHRONIZE) {
+        reply_head(buf, 36, local, id, restartable_synchronize());
+        return 36;
+    }
     if (port == 0x103 && id == RESTARTABLE_REGISTER) {
         reply_head(buf, 36, local, id, restartable_register(buf));
         return 36;
