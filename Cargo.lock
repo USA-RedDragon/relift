@@ -1996,6 +1996,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ps1"
+version = "0.1.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cpu-mips",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-rtables"
 version = "0.1.0"
 dependencies = [

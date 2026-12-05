@@ -1,0 +1,237 @@
+//! The R3000A frontend of the PlayStation guest.
+//!
+//! Lifting is `relift-cpu-mips`'s r3000a profile, reshaped for the runtime's
+//! PS1 layer (`runtime/guests/ps1/run`):
+//!
+//! - a load or store is an I/O access whose class the address map
+//!   ([`io_map`]) gives: the first 2 MiB of physical memory is plain RAM,
+//!   anything else goes to the machine (`rl_ps1_io_read`,
+//!   `rl_ps1_io_write`);
+//! - every instruction ticks its cycles and every block ends in a sync
+//!   point, where the runtime takes interrupts;
+//! - `JAL` and `JALR` with a link register are calls, which open a host
+//!   frame (`rl_r3000a_call`); a return whose target is not the call's
+//!   return address (a `jr` whose delay slot loads, so it returns to a twin)
+//!   continues through the runtime (`rl_ps1_elsewhere`);
+//! - a guard runs its exception in the runtime (`rl_ps1_exception`);
+//! - an address in the twins' space is a twin ([`relift_cpu_mips::r3000a::lift::Twins`]):
+//!   the instruction that follows a load of one register, with that load
+//!   still in flight.
+
+use relift_cpu_mips::r3000a::decode::Encoding;
+use relift_cpu_mips::r3000a::lift::{self, EXC_GUARD, LiftError, Twins};
+use relift_cpu_mips::r3000a::regs;
+use relift_guest::{Frontend, Home, LiftFailure, ReturnLink};
+use relift_ir::{
+    AddrClass, Block, CryptoOp, Flow, FpOp, Inst, IoMap, IoRange, Op, Reg, RegFile, Width,
+};
+
+/// The end of RAM: physical addresses below it are plain memory.
+pub const RAM_END: u64 = 0x20_0000;
+
+/// The intrinsic of a call's host frame: the return address.
+pub const CALL: &str = "ps1.call";
+
+/// The address map: RAM is memory, everything else the machine's.
+#[must_use]
+pub fn io_map() -> IoMap {
+    IoMap {
+        ranges: vec![IoRange {
+            first: 0,
+            last: RAM_END - 1,
+            read: AddrClass::Memory,
+            write: AddrClass::Memory,
+        }],
+        default: AddrClass::Device,
+    }
+}
+
+/// The context field of slot `r` (`RL_R3000A_SLOTS` in `relift/r3000a/abi.h`).
+#[must_use]
+pub fn field(r: Reg) -> String {
+    const NAMED: [&str; 14] = [
+        "hi",
+        "lo",
+        "cp0_bad_vaddr",
+        "cp0_status",
+        "cp0_cause",
+        "cp0_epc",
+        "load_reg",
+        "load_val",
+        "bpc",
+        "bda",
+        "jumpdest",
+        "dcic",
+        "bdam",
+        "bpcm",
+    ];
+    match r.index() {
+        i @ 0..=31 => format!("r[{i}]"),
+        i @ 32..=45 => NAMED[i - 32].into(),
+        i @ 46..=77 => format!("gd[{}]", i - 46),
+        i @ 78..=109 => format!("gc[{}]", i - 78),
+        _ => "?".into(),
+    }
+}
+
+/// The frontend, for a program with `twins`.
+#[derive(Clone, Debug, Default)]
+pub struct Ps1 {
+    /// Where the program's twins are.
+    pub twins: Twins,
+}
+
+fn failure(word: u32, e: &LiftError) -> LiftFailure {
+    LiftFailure {
+        insn: u64::from(word),
+        message: e.to_string(),
+    }
+}
+
+fn le32(bytes: &[u8], at: usize) -> u32 {
+    bytes
+        .get(at..at + 4)
+        .map_or(0, |w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+}
+
+impl Ps1 {
+    /// Lifts the instruction `word` at `pc` (an address of the code or of a
+    /// twin), with `slot` the word after it.
+    ///
+    /// # Errors
+    ///
+    /// The instruction does not lift.
+    pub fn lift_at(&self, pc: u64, word: u32, slot: u32) -> Result<Block, LiftFailure> {
+        let l =
+            lift::lift_twin(&self.twins, pc as u32, word, slot).map_err(|e| failure(word, &e))?;
+        let mut b = l.block;
+        let (real, _) = self.twins.resolve(pc as u32);
+        let link = match l.encs[0] {
+            Encoding::Jal => true,
+            Encoding::Jalr => (word >> 11) & 31 != 0,
+            _ => false,
+        };
+        if link {
+            let ret = u64::from(real) + 8;
+            b.exit.flow = Flow::Call { ret };
+            b.insts.push(Inst {
+                op: Op::Const(relift_ir::Konst::new(u128::from(ret))),
+                width: Some(Width::W64),
+            });
+            let v = relift_ir::Value((b.insts.len() - 1) as u32);
+            b.insts.push(Inst {
+                op: Op::intrinsic(CALL, vec![v]),
+                width: None,
+            });
+        } else if matches!(l.encs[0], Encoding::Jr) && (word >> 21) & 31 == 31 {
+            b.exit.flow = Flow::Return;
+        }
+        b.insts.push(Inst {
+            op: Op::Sync,
+            width: None,
+        });
+        Ok(b)
+    }
+}
+
+impl Frontend for Ps1 {
+    fn granule(&self) -> u64 {
+        4
+    }
+
+    fn regs(&self) -> RegFile {
+        regs::regs()
+    }
+
+    fn stack_pointer(&self) -> Option<Reg> {
+        Some(regs::gpr(29))
+    }
+
+    fn link_register(&self) -> Option<Reg> {
+        Some(regs::gpr(31))
+    }
+
+    fn preserved(&self) -> Vec<Reg> {
+        (16..=23).chain([28, 29, 30]).map(regs::gpr).collect()
+    }
+
+    fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
+        self.lift_at(pc, le32(bytes, 0), le32(bytes, 4))
+    }
+
+    fn abi_headers(&self) -> &'static [&'static str] {
+        &["relift/r3000a/abi.h", "relift/ps1/run.h"]
+    }
+
+    fn home(&self, reg: Reg) -> Home {
+        Home::Field(format!("c->{}", field(reg)))
+    }
+
+    fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        match (name, args) {
+            (CALL, [ret]) => Some(format!("rl_r3000a_call(c, (uint64_t)({ret}))")),
+            _ => None,
+        }
+    }
+
+    fn trap(&self, code: u32) -> String {
+        format!("rl_ps1_trap(c, mem, {code:#x}u)")
+    }
+
+    fn undefined(&self, pc: u64, insn: u64) -> String {
+        format!(
+            "rl_undefined(c, mem, UINT64_C({pc:#x}), {:#x}u)",
+            insn as u32
+        )
+    }
+
+    fn monitor(&self) -> &'static str {
+        "0"
+    }
+
+    fn fp(
+        &self,
+        _op: FpOp,
+        _from: Width,
+        _to: Width,
+        _args: &[String],
+        _reg: &dyn Fn(Reg) -> String,
+    ) -> Option<String> {
+        None
+    }
+
+    fn crypto(&self, _op: CryptoOp, _arg: &str) -> Option<String> {
+        None
+    }
+
+    fn clock(&self) -> Option<&'static str> {
+        Some("c->time")
+    }
+
+    fn io_calls(&self) -> (&'static str, &'static str) {
+        ("rl_ps1_io_read", "rl_ps1_io_write")
+    }
+
+    fn return_link(&self) -> Option<ReturnLink> {
+        Some(ReturnLink {
+            elsewhere: "rl_ps1_elsewhere",
+        })
+    }
+
+    fn fp_state(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+
+    fn guard_state(&self, _code: u32) -> Option<Reg> {
+        None
+    }
+
+    fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        (code & EXC_GUARD != 0).then(|| {
+            format!(
+                "rl_ps1_exception(c, mem, {code:#x}u, UINT64_C({pc:#x}), {:#x}u)",
+                insn as u32
+            )
+        })
+    }
+}

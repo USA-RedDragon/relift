@@ -1,0 +1,21 @@
+[package]
+name = "relift-ps1"
+description = "The PlayStation guest: the R3000A frontend for the runtime's PS1 layer (RAM as plain memory and every other address through the machine, exact load delay with twin blocks only where a load leaves a block, calls that open host frames, a sync point after every block) and a PS-EXE lifted by discovery with twins at return addresses and jump-table targets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-cpu-mips = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
