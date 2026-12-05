@@ -161,6 +161,13 @@ void mac_die_by_signal(int sig);
 /** @brief The BRK hook (die.c): kills the process for xnu's fatal BRK range, -1 for any other immediate. */
 int mac_brk(rl_ctx *c, uint8_t *mem, uint32_t imm);
 
+/**
+ * @brief Anonymous memory as mach_vm_map with no memory object maps it: at at when anywhere is 0, else at the next
+ * free address aligned to mask + 1 (and to a page); zero-filled, with protection prot. Returns the address, 0 when it
+ * cannot.
+ */
+uint64_t mac_map_anon(uint64_t at, uint64_t size, uint64_t mask, int anywhere, uint32_t prot);
+
 /** @brief Fills the commpage. */
 void mac_commpage(void);
 

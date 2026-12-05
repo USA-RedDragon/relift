@@ -223,7 +223,9 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
         return 0;
     }
     case 15: {
-        uint64_t at = mac_alloc(a[2], (uint32_t)a[5] | 3);
+        uint64_t at = 0;
+        rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
+        at = mac_map_anon(at, a[2], a[3], (int)(a[4] & 1), (uint32_t)a[5]);
         if (!at)
             return 3;
         put64(a[1], at);

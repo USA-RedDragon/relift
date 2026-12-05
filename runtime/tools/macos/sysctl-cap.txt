@@ -120,3 +120,5 @@ hw.optional.armv8_3_compnum|6,102,140|2|01000000
 hw.optional.watchpoint|6,102,141|2|04000000
 hw.optional.breakpoint|6,102,142|2|06000000
 hw.optional.ucnormal_mem|6,102,143|2|01000000
+kern.boottime|1,21|5|47a8116b000000000726070000000000
+security.mac.lockdown_mode_state|103,101,108|2|00000000
