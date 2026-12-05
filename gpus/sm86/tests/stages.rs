@@ -899,7 +899,7 @@ fn a_geometry_program_as_compute_keeps_its_push_words_before_the_word_mask() {
     for at in [32, 40, 48, 56] {
         assert!(offs.contains(&at), "geometry push word at {at}: {offs:?}");
     }
-    assert!(PUSH_WORD_MASK >= 64 && PUSH_WORD_WINDOW == PUSH_WORD_MASK + 8);
+    const { assert!(PUSH_WORD_MASK >= 64 && PUSH_WORD_WINDOW == PUSH_WORD_MASK + 8) };
     assert!(
         !offs.contains(&PUSH_WORD_MASK) && !offs.contains(&PUSH_WORD_WINDOW),
         "{offs:?}"
