@@ -518,9 +518,18 @@ const char *rl_arm64_insn_kind(uint32_t insn, char *buf, size_t n)
     return buf;
 }
 
+static rl_arm64_brk_hook *g_brk_hook;
+
+void rl_arm64_set_brk_hook(rl_arm64_brk_hook *hook) { __atomic_store_n(&g_brk_hook, hook, __ATOMIC_RELEASE); }
+
 int rl_brk(rl_ctx *c, uint8_t *mem, uint32_t imm)
 {
-    (void)mem;
+    rl_arm64_brk_hook *hook = __atomic_load_n(&g_brk_hook, __ATOMIC_ACQUIRE);
+    if (hook) {
+        int h = hook(c, mem, imm);
+        if (h >= 0)
+            return h;
+    }
     uint32_t mode = rl_arm64_host_enter();
     int r = rl_guest_fatal(c, "breakpoint", "breakpoint BRK #%u", imm);
     rl_arm64_host_leave(mode);
