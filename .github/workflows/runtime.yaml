@@ -51,11 +51,12 @@ jobs:
           persist-credentials: false
 
       - name: Restore the cached packages
+        id: apt-restore-1
         if: runner.os == 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-runtime-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'runtime.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
           restore-keys: apt-runtime-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the Vulkan forwarding tests
@@ -70,11 +71,11 @@ jobs:
         run: scripts/ci/apt-install.sh gdb gdb-multiarch
 
       - name: Save the packages the install downloaded
-        if: runner.os == 'Linux'
+        if: (runner.os == 'Linux') && steps.apt-restore-1.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-runtime-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'runtime.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Build the runtime and run its tests in every layout
         run: scripts/ci/runtime-tests.sh

@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/wine-debs
-          key: wine-debs-${{ runner.os }}-${{ github.run_id }}
+          key: wine-debs-${{ runner.os }}-${{ hashFiles(format('.github/workflows/{0}', 'cross.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
           restore-keys: wine-debs-${{ runner.os }}-
 
       - name: Install wine to run the Windows program
@@ -100,11 +100,11 @@ jobs:
         run: scripts/ci/wine.sh "$RUNNER_TEMP/wine-debs"
 
       - name: Save the wine packages it downloaded
-        if: matrix.target == 'windows-x64' && steps.wine.outputs.downloaded == 'true'
+        if: (matrix.target == 'windows-x64' && steps.wine.outputs.downloaded == 'true') && steps.wine-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/wine-debs
-          key: wine-debs-${{ runner.os }}-${{ github.run_id }}-${{ matrix.guest }}
+          key: wine-debs-${{ runner.os }}-${{ hashFiles(format('.github/workflows/{0}', 'cross.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ matrix.guest }}
 
       - name: Show the Android NDK
         if: matrix.target == 'android-arm64'
