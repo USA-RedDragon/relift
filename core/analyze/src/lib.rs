@@ -451,13 +451,14 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
             slots.extend(frames().slots(r, at));
             slots
         };
+        let module = lifter.module;
+        let fe = lifter.fe;
         let facts = tables::Known {
             regs: &known,
             bounds: &bounded,
             frame: &frame,
+            fe,
         };
-        let module = lifter.module;
-        let fe = lifter.fe;
         let mut found = false;
         let mut resolved = Vec::new();
         for (pc, b) in jumps {
@@ -495,8 +496,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                     _ => None,
                 })
             };
-            let t =
-                tables::resolve(module, pc, &b, fe, &mut at, &entering, &facts).unwrap_or_default();
+            let t = tables::resolve(module, pc, &b, &mut at, &entering, &facts).unwrap_or_default();
             resolved.push((pc, t));
         }
         for (pc, t) in resolved {
