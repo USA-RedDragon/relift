@@ -12,7 +12,9 @@
  * on port 1 and a freshly formatted memory card in slot 1; ports 2 are
  * empty. With RELIFT_PS1_SIO_TRACE set, each SIO0 byte goes to that file as
  * a line "out in ack" (hex, hex, decimal cycles from the byte's start to
- * the /ACK, 0 for none).
+ * the /ACK, 0 for none). With RELIFT_PS1_MDEC_TRACE set, each MDEC word
+ * goes to that file as a line "kind word offset" (kind 0 a command taken,
+ * 1 a word the CPU read, 2 a word DMA1 read with its RAM offset in words).
  */
 #include "ps1run.h"
 
@@ -27,6 +29,15 @@ extern const rl_unit rl_unit_ps1;
 static rl_ps1 *g_m;
 static FILE *g_audio;
 static FILE *g_sio;
+static FILE *g_mdec;
+
+/** @brief Writes an MDEC word to the RELIFT_PS1_MDEC_TRACE file. */
+static void mdec_trace(void *user, uint32_t kind, uint32_t word, int32_t offset)
+{
+    (void)user;
+    fprintf(g_mdec, "%u %08x %d\n", kind, word, offset);
+    fflush(g_mdec);
+}
 static uint8_t g_card[RL_PS1_CARD_SIZE];
 
 /** @brief Writes an SIO0 byte to the RELIFT_PS1_SIO_TRACE file. */
@@ -135,6 +146,13 @@ int main(int argc, char **argv)
         if (!g_sio)
             return 11;
         rl_ps1_set_sio_trace(m, sio_trace, NULL);
+    }
+    const char *mdec_out = getenv("RELIFT_PS1_MDEC_TRACE");
+    if (mdec_out && *mdec_out) {
+        g_mdec = fopen(mdec_out, "w");
+        if (!g_mdec)
+            return 12;
+        rl_ps1_set_mdec_trace(m, mdec_trace, NULL);
     }
     g_shot = argc > 3 ? argv[3] : NULL;
     rl_at_process_exit(report);

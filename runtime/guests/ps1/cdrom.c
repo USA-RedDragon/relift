@@ -803,6 +803,6 @@ static void port_write(void *user, uint32_t w)
 
 void ps1_cdrom_attach(rl_ps1 *m)
 {
-    rl_ps1_dma_port p = {port_write, port_read, m, NULL};
+    rl_ps1_dma_port p = {port_write, port_read, m, NULL, NULL};
     rl_ps1_set_dma_port(m, 3, &p);
 }

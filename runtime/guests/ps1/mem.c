@@ -58,6 +58,8 @@ rl_ps1 *rl_ps1_create(void)
     ps1_spu_reset(m);
     ps1_spu_attach(m);
     ps1_sio_reset(m);
+    ps1_mdec_reset(m);
+    ps1_mdec_attach(m);
     m->ram_size = 0x00000B88u;
     return m;
 }
@@ -240,6 +242,10 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = ps1_sio_read(m, paddr, size);
             return true;
         }
+        if (paddr >= 0x1F801820u && paddr < 0x1F801828u) {
+            *value = reg_read(ps1_mdec_read(m, paddr & ~3u), paddr, size);
+            return true;
+        }
         if (paddr >= RL_PS1_CDROM && paddr < RL_PS1_CDROM + 4u) {
             uint32_t w = 0;
             for (uint32_t i = 0; i < size; i++)
@@ -322,6 +328,10 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
         }
         if (paddr >= 0x1F801040u && paddr < 0x1F801050u) {
             ps1_sio_write(m, paddr, size, value);
+            return true;
+        }
+        if (paddr >= 0x1F801820u && paddr < 0x1F801828u) {
+            ps1_mdec_write(m, paddr & ~3u, value);
             return true;
         }
         if (paddr >= RL_PS1_CDROM && paddr < RL_PS1_CDROM + 4u) {

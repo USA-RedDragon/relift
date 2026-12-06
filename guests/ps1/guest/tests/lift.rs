@@ -221,6 +221,17 @@ fn psn00b_pad_driver_on_the_runtime() {
     );
 }
 
+/// The MDEC test program (`cpus/mips/tests/ps1exe/mdec.c`): eight decodes
+/// (mono 4- and 8-bit, colour 15- and 24-bit, qscales 0 to 63, fed and read
+/// by the CPU or by DMA0 and DMA1) run to the marker. The harness it leaves
+/// is what `check/oracle/mednafen/mdec-compare.py` runs against the
+/// Mednafen oracle.
+#[test]
+fn the_mdec_exe_runs_on_the_runtime() {
+    let text = run_on_runtime("mdec", None);
+    assert!(text.contains("run: 1 2 0xC0FFEE"), "{text}");
+}
+
 /// Lifts `cpus/mips/tests/ps1exe/<name>.exe`, builds it with the runtime
 /// and the harness, runs it (with the disc whose cue sheet is given) and
 /// returns its stdout and stderr.

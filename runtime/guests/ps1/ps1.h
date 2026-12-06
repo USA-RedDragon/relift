@@ -225,6 +225,8 @@ typedef struct rl_ps1_dma_port {
     uint32_t (*read)(void *user);
     void *user;
     bool (*ready)(void *user);
+    /** @brief Optional: for a transfer to RAM, where the word just read goes, in words from the transfer's address (MDEC out re-orders macroblocks); NULL for none. */
+    int32_t (*offset)(void *user);
 } rl_ps1_dma_port;
 /** @brief Installs the device side of DMA channel ch (0 MDEC in, 1 MDEC out, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO); NULL removes it. Channel 6 (OTC) needs none. */
 RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma_port *port);
@@ -287,7 +289,10 @@ RL_RUNTIME_API char rl_ps1_disc_region(rl_ps1_disc *d);
  */
 RL_RUNTIME_API void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc);
 
-/** @brief Bytes in a memory card image: 1024 sectors of 128. */
+/** @brief Calls trace for each MDEC word: kind 0 a command word taken, 1 a data word the CPU read, 2 a data word DMA1 read, with offset the words it is moved by in RAM (the re-ordering of colour macroblocks). */
+RL_RUNTIME_API void rl_ps1_set_mdec_trace(rl_ps1 *m, void (*trace)(void *user, uint32_t kind, uint32_t word, int32_t offset), void *user);
+
+/** @brief Bytes of a memory card image: 1024 sectors of 128. */
 #define RL_PS1_CARD_SIZE 0x20000u
 /** @brief Connects (or disconnects) a digital pad on port 0 or 1 with the buttons held, a set bit per pressed button in psx-spx's order (bit 0 Select ... bit 15 Square). */
 RL_RUNTIME_API void rl_ps1_set_pad(rl_ps1 *m, uint32_t port, bool connected, uint16_t buttons);

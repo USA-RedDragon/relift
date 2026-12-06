@@ -1,0 +1,54 @@
+--- a/src/psx/mdec.cpp
++++ b/src/psx/mdec.cpp
+@@ -81,6 +81,24 @@
+ namespace MDFN_IEN_PSX
+ {
+ 
++static FILE* relift_mdec = NULL;
++static bool relift_mdec_init = false;
++static void relift_mdec_log(unsigned kind, uint32 w, int32 offs)
++{
++ if(!relift_mdec_init)
++ {
++  const char* fn = getenv("RELIFT_MDEC_TRACE");
++  relift_mdec_init = true;
++  if(fn && *fn)
++   relift_mdec = fopen(fn, "w");
++ }
++ if(relift_mdec)
++ {
++  fprintf(relift_mdec, "%u %08x %d\n", kind, w, offs);
++  fflush(relift_mdec);
++ }
++}
++
+ static int32 ClockCounter;
+ static unsigned MDRPhase;
+ static FastFIFO<uint32, 0x20> InFIFO;
+@@ -632,6 +650,7 @@
+   {
+    InCommand = false;
+    MDEC_READ_FIFO(Command);	// This must be the first MDEC_* macro used!
++   relift_mdec_log(0, Command, 0);
+    InCommand = true;
+    MDEC_EAT_CLOCKS(1);
+ 
+@@ -778,6 +797,7 @@
+   {
+    *offs = (*offs - RAMOffsetWWS*7);
+   }
++  relift_mdec_log(2, V, (int32)*offs);
+ 
+   RAMOffsetCounter--;
+   if(!RAMOffsetCounter)
+@@ -878,7 +898,10 @@
+  else
+  {
+   if(OutFIFO.CanRead())
++  {
+    ret = OutFIFO.Read();
++   relift_mdec_log(1, ret, 0);
++  }
+  }
+ 
+  //PSX_WARNING("[MDEC] Read: 0x%08x 0x%08x -- %d %d", A, ret, InputBuffer.CanRead(), InCounter);
