@@ -16,6 +16,30 @@ use relift_ir::{BinOp, Block, Endian, ExtKind, Flow, Next, Op, Reg, Value};
 
 use crate::Insn;
 
+/// Whether `x` and `y` of `b` are the same value: one value, or reads of
+/// one register with no write of it between them, through the same
+/// extracts and extensions (x86's `xor ebx, ebx` reads rbx twice).
+pub(crate) fn same(b: &Block, x: Value, y: Value) -> bool {
+    if x == y {
+        return true;
+    }
+    let (ix, iy) = (&b.insts[x.index()], &b.insts[y.index()]);
+    if ix.width != iy.width {
+        return false;
+    }
+    match (&ix.op, &iy.op) {
+        (Op::Get(r), Op::Get(s)) if r == s => {
+            let (lo, hi) = (x.index().min(y.index()), x.index().max(y.index()));
+            !b.insts[lo..hi]
+                .iter()
+                .any(|i| matches!(i.op, Op::Set(w, _) if w == *r))
+        }
+        (Op::Extract(a, l), Op::Extract(c, m)) => l == m && same(b, *a, *c),
+        (Op::Ext(k, a), Op::Ext(j, c)) => k == j && same(b, *a, *c),
+        _ => false,
+    }
+}
+
 /// The value of `v` given the known values of earlier ones.
 fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) -> Option<u128> {
     let inst = &b.insts[i];
@@ -25,6 +49,7 @@ fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) 
     let r = match &inst.op {
         Op::Const(c) => c.get(),
         Op::Get(r) => *known.get(r)?,
+        Op::Bin(BinOp::Xor | BinOp::Sub, x, y) if get(*x).is_none() && same(b, *x, *y) => 0,
         Op::Bin(op, x, y) => {
             let (x, y) = (get(*x)?, get(*y)?);
             match op {
@@ -192,12 +217,15 @@ fn meet(into: &mut HashMap<Reg, u128>, from: &HashMap<Reg, u128>) -> bool {
 /// Nothing is known at the entry; a call or trap keeps only the `preserved`
 /// registers, and a call whose return point is in `dead` (it never returns,
 /// [`crate::dead_returns`]) carries nothing there. A computed jump continues at the targets `tables` holds for it.
+/// A direct call to code `kept_by` can read keeps only the preserved
+/// registers its callee's code proves it gives back ([`crate::keeps`]).
 pub(crate) fn in_states(
     insts: &BTreeMap<u64, Insn>,
     tables: &BTreeMap<u64, Vec<u64>>,
     entry: u64,
     preserved: &[Reg],
     dead: &BTreeSet<u64>,
+    kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
 ) -> HashMap<u64, HashMap<Reg, u128>> {
     let mut ins: HashMap<u64, HashMap<Reg, u128>> = HashMap::new();
     ins.insert(entry, HashMap::new());
@@ -234,6 +262,11 @@ pub(crate) fn in_states(
         let mut succ = Vec::new();
         if matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_)) {
             out.retain(|r, _| preserved.contains(r));
+        }
+        if let (Flow::Call { .. }, Next::Const(t)) = (b.exit.flow, b.exit.next)
+            && let Some(kept) = kept_by(t)
+        {
+            out.retain(|r, _| kept.contains(r));
         }
         match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => succ.extend(b.select_targets()),
@@ -379,6 +412,7 @@ pub(crate) fn stack_frames(
     preserved: &[Reg],
     dead: &BTreeSet<u64>,
     sp: Reg,
+    kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
 ) -> Frames {
     let bits = insts
         .get(&entry)
@@ -474,6 +508,11 @@ pub(crate) fn stack_frames(
         }
         if matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_)) {
             out.regs.retain(|r, _| preserved.contains(r));
+        }
+        if let (Flow::Call { .. }, Next::Const(t)) = (b.exit.flow, b.exit.next)
+            && let Some(kept) = kept_by(t)
+        {
+            out.regs.retain(|r, _| kept.contains(r));
         }
         let succ: Vec<u64> = match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => b.select_targets(),
