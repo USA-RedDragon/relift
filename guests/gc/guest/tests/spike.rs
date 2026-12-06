@@ -350,3 +350,16 @@ fn the_libogc_ping_pong_prints_what_dolphin_logs() {
     let want: Vec<&str> = PINGPONG_DOLPHIN.lines().collect();
     assert_eq!(bus.uart_lines(), want, "after {steps} instructions");
 }
+
+const MIDRUN: &[u8] = include_bytes!("../../formats/tests/prog/midrun.dol");
+const MIDRUN_EXPECTED: &str = include_str!("../../formats/tests/prog/midrun-expected.txt");
+
+/// A decrementer interrupt falling due in the middle of a straight-line run
+/// is taken at an instruction inside it, with the run's register saved as it
+/// was there (`midrun.c` checks both itself).
+#[test]
+fn an_interrupt_mid_run_is_taken_at_its_instruction() {
+    let (bus, steps) = run(MIDRUN);
+    let want: Vec<&str> = MIDRUN_EXPECTED.lines().collect();
+    assert_eq!(bus.uart_lines(), want, "after {steps} instructions");
+}
