@@ -23,5 +23,9 @@ relift-build = { workspace = true }
 relift-cache = { workspace = true }
 relift-proc = { workspace = true }
 
+[lib]
+# No doc tests: the examples run as tests in tests/.
+doctest = false
+
 [lints]
 workspace = true
