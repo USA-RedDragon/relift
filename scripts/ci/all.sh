@@ -349,8 +349,11 @@ main() {
       # Every mac job of this run has ended and the lock keeps the next run
       # out: the test scratch the jobs left in the cache's target dirs (test
       # programs, lifted projects and their builds; 6 GB after one run) goes,
-      # as on a runner. The cargo builds stay.
-      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; true' || true
+      # as on a runner, and so does this run's copy of the tree. The cargo
+      # builds stay. A copy that is still there afterwards is reported.
+      left=$(ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; '"rm -rf \"\$HOME/$mac_dir\"; [ -e \"\$HOME/$mac_dir\" ] && echo left || echo gone") || left=unreachable
+      echo "$CI_MAC:$mac_dir after the mac jobs: $left" > "$logs/mac-scratch.log"
+      [ "$left" = gone ] || echo "all.sh: $CI_MAC:$mac_dir was not removed ($left)" >&2
     ) &
     mac_holder=$!
   fi
