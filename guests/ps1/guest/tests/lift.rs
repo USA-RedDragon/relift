@@ -256,6 +256,16 @@ fn a_jump_table_whose_offset_is_set_in_a_branch_delay_slot_is_resolved() {
     assert!(text.contains("run: 228348 1 0xC0FFEE"), "{text}");
 }
 
+/// Callbacks in a data table, called through a computed `jalr` (`fp.exe`):
+/// their addresses appear nowhere in the code, so discovery takes the data
+/// words that point at a function's frame setup as entries. Reports the fold
+/// `sum * 5 + f[i](i + 10)` (792).
+#[test]
+fn function_pointers_stored_in_data_are_entries() {
+    let text = run_on_runtime("fp", None);
+    assert!(text.contains("run: 792 0 0xC0FFEE"), "{text}");
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
 /// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
 /// writes the lifted C there) lifted and run on the runtime until it

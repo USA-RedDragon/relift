@@ -167,6 +167,30 @@ fn module(exe: &Exe, twins: &Twins, roots: Vec<Root>) -> Module {
     }
 }
 
+/// The function pointers stored in the program's data: every aligned word
+/// that is the address of a word-aligned instruction `addiu $sp, $sp, -n`
+/// (a function's frame setup) inside the text. A table of them (a vtable, a
+/// callback list) is called through a computed `jalr` that discovery can
+/// only follow when it knows the targets.
+fn stored_functions(exe: &Exe) -> Vec<u32> {
+    let ws = words(&exe.text);
+    let mut out: BTreeSet<u32> = BTreeSet::new();
+    for &w in &ws {
+        let Some(i) = w
+            .checked_sub(exe.addr)
+            .filter(|d| d % 4 == 0 && *d < exe.text.len() as u32)
+        else {
+            continue;
+        };
+        let at = ws[(i / 4) as usize];
+        // addiu sp, sp, imm with imm negative.
+        if at & 0xFFFF_8000 == 0x27BD_8000 {
+            out.insert(w);
+        }
+    }
+    out.into_iter().collect()
+}
+
 fn root(addr: u32, kind: RootKind) -> Root {
     Root {
         addr: u64::from(addr),
@@ -195,6 +219,9 @@ fn lift_with(exe: &Exe, bounded: bool, regs: Vec<u8>) -> Lifted {
     };
     let (slot_regs, rets) = computed_sites(exe);
     let mut roots = vec![root(exe.pc, RootKind::Entry)];
+    for f in stored_functions(exe) {
+        roots.push(root(f, RootKind::Pointer));
+    }
     for &r in &rets {
         roots.push(root(r, RootKind::Pointer));
     }
