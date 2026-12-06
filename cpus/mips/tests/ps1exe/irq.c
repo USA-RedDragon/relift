@@ -33,6 +33,8 @@ __attribute__((noinline, naked)) static u32 enter_critical(void) { __asm__ volat
 __attribute__((noinline, naked)) static void exit_critical(void) { __asm__ volatile(".set noreorder\n li $4,2\n syscall 0\n jr $31\n nop\n.set reorder"); }
 int main(void)
 {
+    for (u32 i = 0; i < 3000; i++) /* more calls than the host frame stack holds: returns must close their frames */
+        note();
     enq(1, (u32)&el);
     T2_COUNT = 0;
     T2_TARGET = 2000;

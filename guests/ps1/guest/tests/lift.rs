@@ -272,7 +272,9 @@ fn function_pointers_stored_in_data_are_entries() {
 /// registers restored afterwards) acknowledges it and returns nonzero, so
 /// the chain element's second function runs too. After three interrupts
 /// SysDeqIntRP removes the element. Reports 3 hits and 1 | 3 << 8 (removed,
-/// second function ran three times).
+/// second function ran three times). 3000 calls come first: each `jr ra`
+/// closes its call's host frame, or the interrupt could not find its own
+/// (the frame stack holds 1024).
 #[test]
 fn the_kernel_runs_interrupt_chains() {
     let text = run_on_runtime("irq", None);
