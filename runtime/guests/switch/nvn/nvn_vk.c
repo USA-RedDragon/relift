@@ -3725,6 +3725,7 @@ static void use_slot(uint32_t s)
     g.arena_used = g.arena_used_of[s];
     nvn_draw_slot(s);
     nvn_untile_slot(s);
+    nvn_astc_gpu_slot(s);
     nvn_texset_slot(s);
     nvn_dlss_slot(s);
     nvn_counters_slot(s);
@@ -4314,6 +4315,7 @@ static bool wait_slot(uint32_t s)
         nvn_mirror_flushed();
     finished_raise();
     nvn_untile_release(s);
+    nvn_astc_gpu_release(s);
     nvn_texset_release(s);
     nvn_draw_reset(s);
     nvn_dlss_reset(s);
@@ -6786,6 +6788,67 @@ static bool upload_decoded(replay *r, const vimg *v, uint32_t level, uint32_t la
 
 static bool upload_body(replay *r, vimg *v);
 
+/** @brief RELIFT_NVN_ASTC_CPU=1: ASTC is decoded on the CPU as before (a debugging aid for comparing the two). */
+static bool astc_gpu_wanted(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_ASTC_CPU");
+        on = !(e && *e && strcmp(e, "0"));
+    }
+    return on > 0;
+}
+
+/**
+ * @brief Uploads the ASTC image v by the GPU decoder: every level's blocks of every layer, as nvn_tex_read lays them out,
+ * go into one staging buffer, and a dispatch per level decodes them into the image. False when the bytes cannot be
+ * read or staged, or a dispatch cannot be recorded (the caller's batch then has nothing of it).
+ */
+static bool upload_astc_gpu(replay *r, vimg *v, VkImageSubresourceRange rr, uint32_t bpb, uint32_t bw, uint32_t bh)
+{
+    const nvn_tex_desc *d = &v->d;
+    uint64_t total = 0, at[NVN_TEX_MAX_LEVELS];
+    for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
+        at[l] = total;
+        total += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * rr.layerCount;
+    }
+    staging s;
+    if (!nvn_vk_staging_new(&s, total))
+        return false;
+    const uint8_t *src = nvn_rd("texture upload to decode on the GPU", r->mem, v->storage, d->size);
+    for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
+        uint64_t layer_bytes = (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb;
+        nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, 1 };
+        for (uint32_t k = 0; k < rr.layerCount; k++)
+            if (!nvn_tex_read(d, src, l, k, &rg, s.map + at[l] + layer_bytes * k)) {
+                nvn_vk_staging_free(&s);
+                return false;
+            }
+    }
+    nvn_vk_begin(r);
+    nvn_vk_barrier(g.cb);
+    bool srgb = astc_srgb(d->format) == 1;
+    for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
+        if (!nvn_astc_gpu_decode(g.cb, s.buf, at[l], v->image, l, rr.layerCount, bw, bh, srgb, w, h)) {
+            nvn_vk_staging_free(&s);
+            return false;
+        }
+    }
+    nvn_vk_barrier(g.cb);
+    uint64_t blocks = total / 16;
+    __atomic_fetch_add(&tx_total.astc, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&tx_total.astc_bytes, blocks * bw * bh * 4, __ATOMIC_RELAXED);
+    /* The dispatches read the staging buffer when the batch runs: it is kept until then, or the batch is waited for. */
+    if (nvn_untile_keep_buffer(s.buf, s.memory))
+        return true;
+    bool ok = nvn_vk_flush(r);
+    nvn_vk_staging_free(&s);
+    return ok;
+}
+
 /** @brief Why the last multisample upload failed, for the message of the image it stops. */
 static const char *ms_why = "";
 
@@ -7024,6 +7087,11 @@ static bool upload_body(replay *r, vimg *v)
         return true;
     }
     VkImageSubresourceRange rr = range_of(v);
+    /* ASTC on a host without it: the GPU decodes the blocks into the image (nvn_astc_gpu.c), bit for bit the CPU
+     * decoder's, unless the image has depth slices or the decoder is not up. */
+    bool gpu_astc = v->decoded && depth_of(d, 0) == 1 && astc_gpu_wanted() && nvn_astc_gpu_on();
+    if (gpu_astc)
+        return upload_astc_gpu(r, v, rr, bpb, bw, bh);
     uint64_t total = 0;
     for (uint32_t l = 0; l < rr.levelCount; l++) {
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;

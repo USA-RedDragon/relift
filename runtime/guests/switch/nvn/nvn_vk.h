@@ -2203,6 +2203,21 @@ void nvn_memsites_wrap(void);
 void nvn_memsites_totals(uint64_t *local, uint64_t *other);
 /** @brief RELIFT_NVN_MEM_SITES=1: logs the device memory alive by call site. */
 void nvn_memsites_report(void);
+/** @brief Whether ASTC blocks decode on the GPU (nvn_astc_gpu.c): its pipeline is up. */
+bool nvn_astc_gpu_on(void);
+/** @brief The batch slot the next decodes are recorded into (as nvn_untile_slot). */
+void nvn_astc_gpu_slot(uint32_t slot);
+/** @brief Frees what slot's finished batch held (as nvn_untile_release). */
+void nvn_astc_gpu_release(uint32_t slot);
+/**
+ * @brief Records into cb the decode of ASTC blocks (bw x bh footprint, packed rows of blocks per layer from offset of
+ * blocks) into level level, layers 0..layers-1 of the RGBA8 image (w x h texels), in GENERAL layout. False when the
+ * GPU decoder is not up or cannot take more this batch: the caller decodes on the CPU.
+ */
+bool nvn_astc_gpu_decode(VkCommandBuffer cb, VkBuffer blocks, uint64_t offset, VkImage image, uint32_t level,
+                         uint32_t layers, uint32_t bw, uint32_t bh, bool srgb, uint32_t w, uint32_t h);
+/** @brief The decode dispatches and blocks recorded so far. */
+void nvn_astc_gpu_counts(uint64_t *dispatches, uint64_t *blocks);
 /**
  * @brief Retires the host images a newer image over the same storage of the same pool superseded (a texture heap that
  * reuses its memory), when they went unused for idle presents, hold no bytes the guest storage lacks (or, written by
