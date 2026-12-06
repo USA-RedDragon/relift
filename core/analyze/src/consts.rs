@@ -185,12 +185,14 @@ fn meet(into: &mut HashMap<Reg, u128>, from: &HashMap<Reg, u128>) -> bool {
 /// The registers known to hold one constant when each instruction of the
 /// function at `entry` starts, by forward propagation over its control flow.
 /// Nothing is known at the entry; a call or trap keeps only the `preserved`
-/// registers. A computed jump continues at the targets `tables` holds for it.
+/// registers, and a call whose return point is in `dead` (it never returns,
+/// [`crate::dead_returns`]) carries nothing there. A computed jump continues at the targets `tables` holds for it.
 pub(crate) fn in_states(
     insts: &BTreeMap<u64, Insn>,
     tables: &BTreeMap<u64, Vec<u64>>,
     entry: u64,
     preserved: &[Reg],
+    dead: &BTreeSet<u64>,
 ) -> HashMap<u64, HashMap<Reg, u128>> {
     let mut ins: HashMap<u64, HashMap<Reg, u128>> = HashMap::new();
     ins.insert(entry, HashMap::new());
@@ -230,6 +232,7 @@ pub(crate) fn in_states(
         }
         match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => succ.extend(b.select_targets()),
+            (Flow::Call { ret }, _) if dead.contains(&ret) => {}
             (Flow::Call { ret }, _) => succ.push(ret),
             (_, Next::Const(t)) => succ.push(t),
             (
@@ -354,6 +357,7 @@ pub(crate) fn stack_frames(
     tables: &BTreeMap<u64, Vec<u64>>,
     entry: u64,
     preserved: &[Reg],
+    dead: &BTreeSet<u64>,
     sp: Reg,
 ) -> Frames {
     let bits = insts
@@ -453,6 +457,7 @@ pub(crate) fn stack_frames(
         }
         let succ: Vec<u64> = match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => b.select_targets(),
+            (Flow::Call { ret }, _) if dead.contains(&ret) => Vec::new(),
             (Flow::Call { ret }, _) => vec![ret],
             (_, Next::Dynamic(_)) => {
                 let mut t = tables.get(&pc).cloned().unwrap_or_default();

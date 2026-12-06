@@ -311,6 +311,30 @@ fn module_pads(module: &Module) -> Pads {
 /// A function's instructions, its jump tables and its landing pads.
 type Extent = (BTreeMap<u64, Insn>, BTreeMap<u64, Vec<u64>>, BTreeSet<u64>);
 
+/// The return points of the calls in `insts` that begin with the compiler's
+/// unreachable marker ([`Frontend::unreachable_trap`],
+/// [`Frontend::unreachable_insn`]): the call never returns, so dataflow
+/// carries no facts there. Discovery still follows the edge, and the code
+/// at the return point is lifted and stays resumable; another path into it
+/// brings its own facts.
+pub(crate) fn dead_returns(fe: &dyn Frontend, insts: &BTreeMap<u64, Insn>) -> BTreeSet<u64> {
+    insts
+        .values()
+        .filter_map(|i| match i {
+            Insn::Lifted(b) => match b.exit.flow {
+                Flow::Call { ret } => Some(ret),
+                _ => None,
+            },
+            Insn::Failed(_) => None,
+        })
+        .filter(|ret| match insts.get(ret) {
+            Some(Insn::Lifted(b)) => matches!(b.exit.flow, Flow::Trap(c) if fe.unreachable_trap(c)),
+            Some(Insn::Failed(f)) => fe.unreachable_insn(f),
+            None => false,
+        })
+        .collect()
+}
+
 /// Lifts the extent of the function at `entry`: everything reachable over
 /// [`successors`], over the jump tables found in it and from the landing
 /// pads that serve its calls.
@@ -358,14 +382,15 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         if jumps.is_empty() {
             break;
         }
-        let states = consts::in_states(&insts, &tables, entry, &preserved);
-        let bounds = ranges::in_states(&insts, &tables, entry, &preserved);
+        let dead = dead_returns(lifter.fe, &insts);
+        let states = consts::in_states(&insts, &tables, entry, &preserved, &dead);
+        let bounds = ranges::in_states(&insts, &tables, entry, &preserved, &dead);
         let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
         let sp = lifter.fe.stack_pointer();
         let stack = std::cell::OnceCell::new();
         let frames = || {
             stack.get_or_init(|| {
-                sp.map(|r| consts::stack_frames(&insts, &tables, entry, &preserved, r))
+                sp.map(|r| consts::stack_frames(&insts, &tables, entry, &preserved, &dead, r))
                     .unwrap_or_default()
             })
         };

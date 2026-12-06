@@ -171,6 +171,13 @@ impl Frontend for X86 {
         INTRINSICS
     }
 
+    fn unreachable_trap(&self, code: u32) -> bool {
+        // int3 (#BP, a software interrupt 3 with the address after it) and
+        // ud2 (#UD, fault vector 6)
+        code == relift_cpu_x86_rt::lift::INT_BASE + 3
+            || code == relift_cpu_x86_rt::lift::FAULT_BASE + 6
+    }
+
     fn trap(&self, code: u32) -> String {
         format!("rl_x86_trap(c, mem, {code:#x}u)")
     }

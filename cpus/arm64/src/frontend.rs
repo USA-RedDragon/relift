@@ -136,6 +136,16 @@ impl Frontend for Arm64 {
         })
     }
 
+    fn unreachable_trap(&self, code: u32) -> bool {
+        code & crate::lift::system::TRAP_BRK != 0
+    }
+
+    fn unreachable_insn(&self, failure: &LiftFailure) -> bool {
+        // UDF #imm16: the top 16 bits zero, refused as UNDEFINED (not a read
+        // past the image, which also reports a zero word)
+        failure.insn >> 16 == 0 && failure.message.starts_with("UDF")
+    }
+
     fn trap(&self, code: u32) -> String {
         if code & crate::lift::system::TRAP_BRK != 0 {
             return format!(
@@ -408,6 +418,23 @@ mod tests {
             assert!(f.wasm_intrinsic(name).is_some(), "{name} in wasm");
         }
         assert_eq!(f.wasm_intrinsic("arm64.none"), None);
+    }
+
+    /// `brk` and `udf` are the compiler's unreachable markers; `svc` (a
+    /// system call) and a read past the image are not.
+    #[test]
+    fn brk_and_udf_mark_unreachable_code_and_svc_does_not() {
+        let f = ARM64;
+        assert!(f.unreachable_trap(crate::lift::system::TRAP_BRK | 0x3e8));
+        assert!(!f.unreachable_trap(0x80));
+        let udf = f
+            .lift(&0u32.to_le_bytes(), 0x1000)
+            .expect_err("udf is refused");
+        assert!(f.unreachable_insn(&udf), "{}", udf.message);
+        let past = f.lift(&[], 0x1000).expect_err("past the image");
+        assert!(!f.unreachable_insn(&past));
+        let nop = f.lift(&0xd503_201fu32.to_le_bytes(), 0x1000);
+        assert!(nop.is_ok());
     }
 
     #[test]

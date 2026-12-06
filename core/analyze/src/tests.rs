@@ -307,7 +307,7 @@ fn a_sum_of_shifted_sign_bits_is_bounded() {
             )),
         ),
     ]);
-    let s = ranges::in_states(&insts, &Default::default(), 0x1000, &[]);
+    let s = ranges::in_states(&insts, &Default::default(), 0x1000, &[], &BTreeSet::new());
     assert_eq!(s[&0x1004][&Reg(1)], 3);
 }
 
@@ -911,7 +911,14 @@ fn stack_frames_follow_the_stack_and_frame_pointers_across_calls() {
             (pc, Insn::Lifted(Arc::new(b)))
         })
         .collect();
-    let frames = consts::stack_frames(&insts, &BTreeMap::new(), BASE, &Toy.preserved(), Reg(2));
+    let frames = consts::stack_frames(
+        &insts,
+        &BTreeMap::new(),
+        BASE,
+        &Toy.preserved(),
+        &BTreeSet::new(),
+        Reg(2),
+    );
     let v = 0x1234u64.to_le_bytes().to_vec();
     assert!(frames.slots(Reg(2), BASE + 0x10).is_empty());
     assert_eq!(
