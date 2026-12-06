@@ -3,7 +3,6 @@
 //! only where a computed jump or a load reaches them.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use relift_ps1::program::{Exe, lift, twin_regs};
 
@@ -56,11 +55,11 @@ fn the_emitted_c_passes_clang_syntax_only() {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1c"));
     std::fs::create_dir_all(&dir).expect("makes the output dir");
     for f in &l.output.files {
-        std::fs::write(dir.join(&f.name), &f.text).expect("writes");
+        relift_cache::write_if_changed(&dir.join(&f.name), f.text.as_bytes()).expect("writes");
     }
     let rt = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../runtime");
     for f in l.output.files.iter().filter(|f| f.name.ends_with(".c")) {
-        let out = Command::new("clang")
+        let out = relift_proc::command("clang")
             .args([
                 "-std=c11",
                 "-fsyntax-only",
@@ -98,7 +97,7 @@ fn the_test_exe_runs_on_the_runtime_with_the_expected_results() {
 /// p holds data bytes `(p + i) & 0xFF`, and its cue sheet; returns the
 /// sheet's path.
 fn test_disc(dir: &std::path::Path) -> PathBuf {
-    let bcd = |v: u32| ((v / 10) << 4 | v % 10) as u8;
+    let bcd = |v: u32| (((v / 10) << 4) | (v % 10)) as u8;
     let mut bin = Vec::new();
     for i in 0..30u32 {
         let pos = 150 + i;
@@ -115,11 +114,11 @@ fn test_disc(dir: &std::path::Path) -> PathBuf {
         }
         bin.extend_from_slice(&s);
     }
-    std::fs::write(dir.join("d.bin"), bin).expect("writes the bin");
+    relift_cache::write_if_changed(&dir.join("d.bin"), &bin).expect("writes the bin");
     let cue = dir.join("d.cue");
-    std::fs::write(
+    relift_cache::write_if_changed(
         &cue,
-        "FILE \"d.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n",
+        b"FILE \"d.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n",
     )
     .expect("writes the cue");
     cue
@@ -252,41 +251,52 @@ fn run_on_runtime_args(name: &str, args: &[&std::ffi::OsStr]) -> String {
     run_exe_on_runtime(name, &exe_path, args)
 }
 
+/// The runtime libraries the harnesses link, built once per test process
+/// into one folder that every test shares.
+fn runtime_libs() -> &'static [PathBuf] {
+    static LIBS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    LIBS.get_or_init(|| {
+        let rt = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../runtime"));
+        let build = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1run-rtb");
+        let libs: Vec<PathBuf> = [
+            "librelift_core.a",
+            "librelift_ps1_run.a",
+            "librelift_ps1.a",
+            "librelift_r3000a.a",
+        ]
+        .iter()
+        .map(|n| build.join(n))
+        .collect();
+        let mk = relift_proc::command("make")
+            .arg("-C")
+            .arg(&rt)
+            .arg("-j8")
+            .arg(format!("BUILD={}", build.display()))
+            .args(&libs)
+            .output()
+            .expect("runs make");
+        assert!(
+            mk.status.success(),
+            "{}",
+            String::from_utf8_lossy(&mk.stderr)
+        );
+        libs
+    })
+}
+
 /// [`run_on_runtime_args`] for the PS-EXE at `exe_path`.
 fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi::OsStr]) -> String {
-    let e = Exe::parse(&std::fs::read(&exe_path).expect("reads the exe")).expect("a PS-EXE");
+    let e = Exe::parse(&std::fs::read(exe_path).expect("reads the exe")).expect("a PS-EXE");
     let l = lift(&e, true);
     let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ps1run-{name}"));
     std::fs::create_dir_all(&tmp).expect("makes the dir");
     for f in &l.output.files {
-        std::fs::write(tmp.join(&f.name), &f.text).expect("writes");
+        relift_cache::write_if_changed(&tmp.join(&f.name), f.text.as_bytes()).expect("writes");
     }
     let rt = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../runtime"));
-    let build = tmp.join("rtb");
-    let libs: Vec<PathBuf> = [
-        "librelift_core.a",
-        "librelift_ps1_run.a",
-        "librelift_ps1.a",
-        "librelift_r3000a.a",
-    ]
-    .iter()
-    .map(|n| build.join(n))
-    .collect();
-    let mk = Command::new("make")
-        .arg("-C")
-        .arg(&rt)
-        .arg("-j8")
-        .arg(format!("BUILD={}", build.display()))
-        .args(&libs)
-        .output()
-        .expect("runs make");
-    assert!(
-        mk.status.success(),
-        "{}",
-        String::from_utf8_lossy(&mk.stderr)
-    );
+    let libs = runtime_libs();
     let bin = tmp.join("ps1run");
-    let mut cc = Command::new("clang");
+    let mut cc = relift_proc::command("clang");
     cc.args([
         "-std=c11",
         "-O1",
@@ -306,8 +316,8 @@ fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi:
     for f in l.output.files.iter().filter(|f| f.name.ends_with(".c")) {
         cc.arg(tmp.join(&f.name));
     }
-    cc.args(&libs)
-        .args(&libs)
+    cc.args(libs)
+        .args(libs)
         .args(["-lpthread", "-lm", "-ldl", "-o"])
         .arg(&bin);
     let out = cc.output().expect("runs clang");
@@ -316,8 +326,8 @@ fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi:
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let mut run = Command::new("timeout");
-    run.arg("120").arg(&bin).arg(&exe_path).args(args);
+    let mut run = relift_proc::command("timeout");
+    run.arg("120").arg(&bin).arg(exe_path).args(args);
     let out = run.output().expect("runs");
     format!(
         "stdout {} stderr {}",

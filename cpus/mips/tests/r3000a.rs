@@ -285,8 +285,7 @@ fn gte_known_answers() {
     let text = std::fs::read_to_string(format!("{root}/gte/test-all/tests.c")).expect("tests.c");
     let mut n = 0;
     let mut bad = Vec::new();
-    let mut it = text.split("{ // test ").skip(1);
-    while let Some(t) = it.next() {
+    for t in text.split("{ // test ").skip(1) {
         let nums = |from: &str, to: &str| -> Vec<u32> {
             let a = t.find(from).expect(from);
             let b = t[a..].find(to).map_or(t.len(), |x| a + x);

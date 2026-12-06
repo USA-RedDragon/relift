@@ -108,8 +108,10 @@ fn load_dest(w: u32) -> Option<u8> {
 }
 
 fn words(text: &[u8]) -> Vec<u32> {
-    text.chunks_exact(4)
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+    text.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_le_bytes(*c))
         .collect()
 }
 

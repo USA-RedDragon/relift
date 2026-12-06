@@ -17,5 +17,9 @@ relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
 
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
 [lints]
 workspace = true
