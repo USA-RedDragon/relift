@@ -13,6 +13,10 @@
 //! before it (the vertex descriptor and the vertex attribute table), so the
 //! decoder keeps those registers.
 
+pub mod state;
+
+pub use state::State;
+
 /// A CP register number: the vertex descriptor's low word.
 pub const CP_VCD_LO: u8 = 0x50;
 /// The vertex descriptor's high word (the texture coordinates).
@@ -128,7 +132,13 @@ pub enum Error {
     Opcode {
         /// The opcode byte.
         op: u8,
-        /// Its offset in the bytes given since the decoder was made.
+        /// Its offset in the bytes given since the decoder was made (in a
+        /// display list: in the list).
+        at: u64,
+    },
+    /// A display list ends inside a command, at the command's offset.
+    Truncated {
+        /// The command's offset in the list.
         at: u64,
     },
 }
@@ -137,6 +147,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Opcode { op, at } => write!(f, "opcode {op:#04x} at stream offset {at:#x}"),
+            Error::Truncated { at } => {
+                write!(f, "a display list ends inside the command at {at:#x}")
+            }
         }
     }
 }
@@ -269,6 +282,30 @@ impl Decoder {
         };
         self.pending = buf[i..].to_vec();
         r
+    }
+
+    /// Decodes a whole display list: its commands, with the CP loads in
+    /// it applied as they come; a command cut off at its end is an error
+    /// (the stream's pending bytes are not touched).
+    pub fn decode_list(&mut self, bytes: &[u8]) -> Result<Vec<Command>, Error> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            match self.one(&bytes[i..]) {
+                Ok(Some((cmd, n))) => {
+                    if let Command::Cp { reg, value } = cmd {
+                        self.cp[reg as usize] = value;
+                    }
+                    out.push(cmd);
+                    i += n;
+                }
+                Ok(None) => {
+                    return Err(Error::Truncated { at: i as u64 });
+                }
+                Err(op) => return Err(Error::Opcode { op, at: i as u64 }),
+            }
+        }
+        Ok(out)
     }
 
     /// The command at the start of `b` and its length, None when `b` holds
