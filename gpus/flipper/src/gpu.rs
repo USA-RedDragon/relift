@@ -113,18 +113,18 @@ impl std::fmt::Display for Fault {
     }
 }
 
-/// The viewport in EFB pixels as Vulkan takes it, from XF 0x101A to
-/// 0x101E and the scissor offset (BP 0x59): x, y, width, height, then the
-/// depth range 0 to 1. GX's y scale is negative for the usual viewport
-/// (clip y up), so the height is too: a negative-height viewport
-/// (Vulkan 1.1) gives the same mapping. The vertex program already applies
-/// XF's own depth range (0x101C, 0x101F), so the depth range is 0 to 1.
+/// The viewport in EFB pixels, from XF 0x101A to 0x101E and the scissor
+/// offset (BP 0x59): x and y of where clip (-1, +1) lands (the top left of
+/// the usual viewport), the width, the height downwards (clip y = -1 at
+/// y + height), then the depth range 0 to 1. A host flips it into a
+/// negative-height Vulkan viewport (y + height, -height). The vertex
+/// program already applies XF's own depth range (0x101C, 0x101F).
 pub fn viewport(st: &State) -> [f32; 6] {
     let f = |a: u16| f32::from_bits(st.xf(a));
     let off = st.bp[0x59];
     let (xo, yo) = (((off & 0x3FF) * 2) as f32, ((off >> 10 & 0x3FF) * 2) as f32);
     let (sx, sy, ox, oy) = (f(0x101A), f(0x101B), f(0x101D), f(0x101E));
-    [ox - xo - sx, oy - yo - sy, 2.0 * sx, 2.0 * sy, 0.0, 1.0]
+    [ox - xo - sx, oy - yo + sy, 2.0 * sx, -2.0 * sy, 0.0, 1.0]
 }
 
 /// The scissor box in EFB pixels, x0 y0 x1 y1 with the ends exclusive
@@ -341,7 +341,7 @@ mod tests {
         st.bp[0x20] = 0x156156;
         st.bp[0x21] = 0x3d5335;
         st.bp[0x59] = 0x02acab;
-        assert_eq!(viewport(&st), [0.0, 480.0, 640.0, -480.0, 0.0, 1.0]);
+        assert_eq!(viewport(&st), [0.0, 0.0, 640.0, 480.0, 0.0, 1.0]);
         assert_eq!(scissor(&st), [0, 0, 640, 480]);
         // A scissor offset moves both.
         st.bp[0x59] = (171 + 5) | 171 << 10;

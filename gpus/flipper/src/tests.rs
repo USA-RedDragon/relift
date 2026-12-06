@@ -496,7 +496,7 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
     );
     assert_eq!(&verts[14..16], &[1.0, 0.0], "and its texture coordinate");
     assert_eq!(*nregs, state::REGS_WORDS);
-    assert_eq!(*vp, [0.0, 480.0, 640.0, -480.0, 0.0, 1.0]);
+    assert_eq!(*vp, [0.0, 0.0, 640.0, 480.0, 0.0, 1.0]);
     assert_eq!(*sc, [0, 0, 640, 480]);
     let m = maps[0].as_ref().expect("map 0 sampled");
     assert!(maps[1..].iter().all(Option::is_none));
