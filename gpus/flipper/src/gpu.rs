@@ -1,0 +1,391 @@
+//! The GPU front end: the command stream in, events out. Each draw becomes
+//! its programs (generated once per [`Config`], by key), its vertices as
+//! triangle, line or point lists of floats, the register buffer, its
+//! texture maps decoded to RGBA8, the viewport and the scissor box; an EFB
+//! copy (BP 0x52) and a finish (BP 0x45, PE_DONE) are events of their own.
+//!
+//! Register layouts from YAGCD (chapter 5, the BP registers) and libogc's
+//! `gx.h` (zlib), facts only.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use crate::config::{Config, Unsupported};
+use crate::texture::TexMap;
+use crate::vertex::{self, Topology};
+use crate::{Command, Decoder, Error, State, shader};
+
+/// A draw's two programs and their key.
+#[derive(Debug)]
+pub struct Programs {
+    /// Equal keys, byte-equal programs.
+    pub key: u64,
+    /// The vertex program's SPIR-V.
+    pub vert: Vec<u32>,
+    /// The fragment program's SPIR-V.
+    pub frag: Vec<u32>,
+}
+
+/// A texture map a draw samples, decoded.
+#[derive(Clone, Debug)]
+pub struct Map {
+    /// The registers.
+    pub map: TexMap,
+    /// [`TexMap::id`] of its contents.
+    pub id: u64,
+    /// `width * height` RGBA8 texels, top row first.
+    pub rgba: Arc<Vec<u8>>,
+}
+
+/// One draw, ready for a host renderer.
+#[derive(Debug)]
+pub struct Draw {
+    /// The programs.
+    pub programs: Arc<Programs>,
+    /// What the vertices make.
+    pub topology: Topology,
+    /// [`shader::VERTEX_FLOATS`] floats a vertex, in list order.
+    pub vertices: Vec<f32>,
+    /// The register buffer ([`State::regs_words`]).
+    pub regs: Vec<u32>,
+    /// The maps the programs sample, by map number.
+    pub maps: [Option<Map>; 8],
+    /// See [`viewport`].
+    pub viewport: [f32; 6],
+    /// See [`scissor`].
+    pub scissor: [u32; 4],
+}
+
+/// An EFB copy (BP 0x52).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Copy {
+    /// The destination's physical address (BP 0x4B shifted back).
+    pub dest: u32,
+    /// To a texture (BP 0x52 bit 14 clear), else to the XFB.
+    pub to_texture: bool,
+    /// The EFB source rectangle: x, y, width, height (BP 0x49, 0x4A).
+    pub src: [u32; 4],
+    /// Clear the colour after the copy (bit 11 and PE_CMODE0's colour
+    /// update).
+    pub clear_color: bool,
+    /// Clear the alpha (bit 11, alpha update, and an EFB format with
+    /// alpha: PE_CONTROL format 2, RGBA6_Z24).
+    pub clear_alpha: bool,
+    /// Clear the depth (bit 11 and PE_ZMODE's update).
+    pub clear_z: bool,
+    /// The clear colour, R in the top byte then G, B, A (BP 0x4F holds A
+    /// and R, 0x50 G and B).
+    pub clear_rgba: u32,
+    /// The clear depth, 24 bits (BP 0x51).
+    pub clear_z_value: u32,
+    /// Copies to the XFB so far, this one included.
+    pub frame: u64,
+}
+
+/// What the stream makes, in stream order.
+#[derive(Debug)]
+pub enum Event<'a> {
+    /// A draw.
+    Draw(&'a Draw),
+    /// An EFB copy.
+    Copy(Copy),
+    /// PE_DONE: the stream reached a finish.
+    Finish,
+}
+
+/// Why a write did not go as sent: the stream could not be decoded (the
+/// rest of that write is dropped), or a draw was not drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// A decode error.
+    Stream(Error),
+    /// A draw skipped, with what it needs.
+    Draw(Unsupported),
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fault::Stream(e) => write!(f, "stream: {e}"),
+            Fault::Draw(u) => write!(f, "draw skipped, {u}"),
+        }
+    }
+}
+
+/// The viewport in EFB pixels as Vulkan takes it, from XF 0x101A to
+/// 0x101E and the scissor offset (BP 0x59): x, y, width, height, then the
+/// depth range 0 to 1. GX's y scale is negative for the usual viewport
+/// (clip y up), so the height is too: a negative-height viewport
+/// (Vulkan 1.1) gives the same mapping. The vertex program already applies
+/// XF's own depth range (0x101C, 0x101F), so the depth range is 0 to 1.
+pub fn viewport(st: &State) -> [f32; 6] {
+    let f = |a: u16| f32::from_bits(st.xf(a));
+    let off = st.bp[0x59];
+    let (xo, yo) = (((off & 0x3FF) * 2) as f32, ((off >> 10 & 0x3FF) * 2) as f32);
+    let (sx, sy, ox, oy) = (f(0x101A), f(0x101B), f(0x101D), f(0x101E));
+    [ox - xo - sx, oy - yo - sy, 2.0 * sx, 2.0 * sy, 0.0, 1.0]
+}
+
+/// The scissor box in EFB pixels, x0 y0 x1 y1 with the ends exclusive
+/// (BP 0x20, 0x21 hold the inclusive corners plus 342; BP 0x59 the
+/// offset plus 342, halved).
+pub fn scissor(st: &State) -> [u32; 4] {
+    let (tl, br, off) = (st.bp[0x20], st.bp[0x21], st.bp[0x59]);
+    let (xo, yo) = ((off & 0x3FF) as i32 * 2, (off >> 10 & 0x3FF) as i32 * 2);
+    let c = |v: u32, o: i32, add: i32| ((v & 0x7FF) as i32 - o + add).clamp(0, 1024) as u32;
+    [
+        c(tl >> 12, xo, 0),
+        c(tl, yo, 0),
+        c(br >> 12, xo, 1),
+        c(br, yo, 1),
+    ]
+}
+
+/// The copy BP 0x52 = `v` starts, with the state it reads.
+pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
+    let bp = &st.bp;
+    let clear = v >> 11 & 1 != 0;
+    let (ar, gb) = (bp[0x4F], bp[0x50]);
+    Copy {
+        dest: (bp[0x4B] & 0xFF_FFFF) << 5,
+        to_texture: v >> 14 & 1 == 0,
+        src: [
+            bp[0x49] & 0x3FF,
+            bp[0x49] >> 10 & 0x3FF,
+            (bp[0x4A] & 0x3FF) + 1,
+            (bp[0x4A] >> 10 & 0x3FF) + 1,
+        ],
+        clear_color: clear && bp[0x41] >> 3 & 1 != 0,
+        clear_alpha: clear && bp[0x41] >> 4 & 1 != 0 && bp[0x43] & 7 == 2,
+        clear_z: clear && bp[0x40] >> 4 & 1 != 0,
+        clear_rgba: (ar & 0xFF) << 24
+            | (gb >> 8 & 0xFF) << 16
+            | (gb & 0xFF) << 8
+            | (ar >> 8 & 0xFF),
+        clear_z_value: bp[0x51] & 0xFF_FFFF,
+        frame,
+    }
+}
+
+/// `n` bytes of main memory at physical address `addr` (a cached or
+/// uncached virtual address works too); zeros past its end.
+pub fn read(mem: &[u8], addr: u32, n: usize) -> Vec<u8> {
+    let a = (addr & 0x3FFF_FFFF) as usize;
+    let mut out = vec![0u8; n];
+    if a < mem.len() {
+        let k = n.min(mem.len() - a);
+        out[..k].copy_from_slice(&mem[a..a + k]);
+    }
+    out
+}
+
+/// The front end: the decoder, the register files, the programs made so
+/// far and the textures decoded so far.
+#[derive(Default)]
+pub struct Gpu {
+    dec: Decoder,
+    st: State,
+    programs: HashMap<Config, Result<Arc<Programs>, Unsupported>>,
+    textures: HashMap<u64, Arc<Vec<u8>>>,
+    frame: u64,
+}
+
+/// Decoded textures kept before the cache starts over.
+const TEXTURES_KEPT: usize = 256;
+
+impl Gpu {
+    /// The register files.
+    pub fn state(&self) -> &State {
+        &self.st
+    }
+
+    /// Feeds stream bytes (any length; a command may span calls), reading
+    /// display lists, arrays and textures from `mem` (main memory, guest
+    /// byte order), and gives `sink` each event in stream order. Returns
+    /// the first fault; the stream goes on after it.
+    pub fn write(
+        &mut self,
+        bytes: &[u8],
+        mem: &[u8],
+        sink: &mut dyn FnMut(Event),
+    ) -> Result<(), Fault> {
+        let (cmds, err) = self.dec.decode_lossy(bytes);
+        let mut first = err.map(Fault::Stream);
+        let Gpu {
+            dec,
+            st,
+            programs,
+            textures,
+            frame,
+        } = self;
+        for cmd in &cmds {
+            let mut on = |s: &State, c: &Command| match c {
+                Command::Draw {
+                    prim,
+                    vat,
+                    count,
+                    data,
+                } => {
+                    let r = draw(s, *prim, *vat, *count, data, mem, programs, textures);
+                    match r {
+                        Ok(d) => sink(Event::Draw(&d)),
+                        Err(u) => {
+                            first.get_or_insert(Fault::Draw(u));
+                        }
+                    }
+                }
+                Command::Bp { reg: 0x45, .. } => sink(Event::Finish),
+                Command::Bp { reg: 0x52, value } => {
+                    if value >> 14 & 1 != 0 {
+                        *frame += 1;
+                    }
+                    sink(Event::Copy(copy(s, *value, *frame)));
+                }
+                _ => {}
+            };
+            if let Err(e) = st.apply(cmd, dec, &mut |a, n| read(mem, a, n), &mut on) {
+                first.get_or_insert(Fault::Stream(e));
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+}
+
+/// The key of `c`: a hash of the configuration.
+fn key(c: &Config) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    c.hash(&mut h);
+    h.finish()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    s: &State,
+    prim: crate::Primitive,
+    vat: u8,
+    count: u16,
+    data: &[u8],
+    mem: &[u8],
+    programs: &mut HashMap<Config, Result<Arc<Programs>, Unsupported>>,
+    textures: &mut HashMap<u64, Arc<Vec<u8>>>,
+) -> Result<Draw, Unsupported> {
+    let c = Config::of(s, vat)?;
+    let p = programs
+        .entry(c.clone())
+        .or_insert_with(|| {
+            Ok(Arc::new(Programs {
+                key: key(&c),
+                vert: shader::vertex(&c)?,
+                frag: shader::fragment(&c)?,
+            }))
+        })
+        .clone()?;
+    let verts = vertex::unpack(&s.cp, vat, usize::from(count), data, &mut |a, n| {
+        read(mem, a, n)
+    });
+    let (topology, order) = vertex::expand(prim, usize::from(count));
+    let mut maps: [Option<Map>; 8] = Default::default();
+    for st in &c.stages {
+        let Some(m) = st.texmap else { continue };
+        if maps[usize::from(m)].is_some() {
+            continue;
+        }
+        let map = TexMap::of(&s.bp, usize::from(m));
+        let size = map
+            .size()
+            .ok_or_else(|| Unsupported(format!("texture map {m}'s format {}", map.format)))?;
+        let bytes = read(mem, map.addr, size);
+        let id = map.id(&bytes);
+        if textures.len() >= TEXTURES_KEPT && !textures.contains_key(&id) {
+            textures.clear();
+        }
+        let rgba = match textures.get(&id) {
+            Some(t) => t.clone(),
+            None => {
+                let t = Arc::new(map.decode(&bytes).expect("a format with a size decodes"));
+                textures.insert(id, t.clone());
+                t
+            }
+        };
+        maps[usize::from(m)] = Some(Map { map, id, rgba });
+    }
+    Ok(Draw {
+        programs: p,
+        topology,
+        vertices: vertex::gather(&verts, &order),
+        regs: s.regs_words(),
+        maps,
+        viewport: viewport(s),
+        scissor: scissor(s),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lesson8s_viewport_and_scissor() {
+        let mut st = State::default();
+        for (a, v) in [
+            (0x101Au16, 0x43a0_0000u32),
+            (0x101B, 0xc370_0000),
+            (0x101C, 0x4b7f_ffff),
+            (0x101D, 0x4425_8000),
+            (0x101E, 0x4411_8000),
+            (0x101F, 0x4b7f_ffff),
+        ] {
+            st.xf_regs[usize::from(a - 0x1000)] = v;
+        }
+        st.bp[0x20] = 0x156156;
+        st.bp[0x21] = 0x3d5335;
+        st.bp[0x59] = 0x02acab;
+        assert_eq!(viewport(&st), [0.0, 480.0, 640.0, -480.0, 0.0, 1.0]);
+        assert_eq!(scissor(&st), [0, 0, 640, 480]);
+        // A scissor offset moves both.
+        st.bp[0x59] = (171 + 5) | 171 << 10;
+        assert_eq!(viewport(&st)[0], -10.0);
+        assert_eq!(scissor(&st), [0, 0, 630, 480]);
+    }
+
+    #[test]
+    fn a_copy_takes_its_rectangle_destination_and_clears() {
+        let mut st = State::default();
+        st.bp[0x49] = 8 | 4 << 10;
+        st.bp[0x4A] = 0x077e7f;
+        st.bp[0x4B] = 0x009c4b;
+        st.bp[0x4F] = 0x00ff40;
+        st.bp[0x50] = 0x004080;
+        st.bp[0x51] = 0xffffff;
+        st.bp[0x40] = 0x17;
+        st.bp[0x41] = 0x4bc;
+        let c = copy(&st, 0x004803, 3);
+        assert_eq!(
+            c,
+            Copy {
+                dest: 0x9c4b << 5,
+                to_texture: false,
+                src: [8, 4, 640, 480],
+                clear_color: true,
+                clear_alpha: false,
+                clear_z: true,
+                clear_rgba: 0x4040_80ff,
+                clear_z_value: 0xffffff,
+                frame: 3,
+            }
+        );
+        st.bp[0x43] = 2;
+        assert!(copy(&st, 0x004803, 3).clear_alpha, "RGBA6_Z24 has alpha");
+        let t = copy(&st, 0x000803 & !(1 << 11), 3);
+        assert!(t.to_texture && !t.clear_color && !t.clear_z);
+    }
+
+    #[test]
+    fn memory_reads_take_virtual_addresses_and_pad_with_zeros() {
+        let mem = [1u8, 2, 3, 4];
+        assert_eq!(read(&mem, 0x8000_0002, 4), [3, 4, 0, 0]);
+        assert_eq!(read(&mem, 0xC000_0000, 2), [1, 2]);
+        assert_eq!(read(&mem, 0x100, 2), [0, 0]);
+    }
+}
