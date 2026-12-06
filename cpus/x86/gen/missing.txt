@@ -17,7 +17,7 @@ OpAF: not a concrete bool: D(Bool, "v12")
 OpC2: signature mismatch zero_extend [Bits]
 OpC4: no overload of read_mem for [Struct("MemRef")]
 OpC5: no overload of read_mem for [Struct("MemRef")]
-OpC8: not a concrete int: S(Int, "s24", 0)
+OpC8: not a concrete int: S(Int, "s27", 0)
 OpCA: signature mismatch zero_extend [Bits]
 OpCB: signature mismatch zero_extend [Bits]
 OpCE: select of Union and Union

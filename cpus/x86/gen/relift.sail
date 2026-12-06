@@ -17,6 +17,23 @@ $relift patch exec_rc* OF = blend(old_OF, OF, c_nz); ==> OF = blend(old_OF, OF, 
 $relift patch dispatch_2byte_gpr let old : qword = GPR[reg.gpr_idx]; ==> let old : qword = read_gpr_ref(64, reg);
 $relift patch dispatch_2byte_gpr GPR[reg.gpr_idx] = blend(GPR[reg.gpr_idx], kept, zf) ==> write_gpr_ref(64, reg, blend(read_gpr_ref(64, reg), kept, zf))
 
+// The model's push and pop write and read at SS.base + SP directly, past
+// seg_linear, so in long mode a canonical RSP at the edge of a half
+// (push from 0xFFFF800000000000 writes at 0xFFFF7FFFFFFFFFF8) reached
+// memory with no check. The manuals fault it: "#SS(0) If a memory address
+// referencing the SS segment is in a non-canonical form" (SDM Vol.2B PUSH,
+// POP, CALL, RET, ENTER, LEAVE, PUSHF, POPF, 64-Bit Mode Exceptions). Both
+// helpers raise it as seg_linear does for every other SS access; outside
+// long mode nothing changes.
+val relift_stack_canonical : qword -> unit
+function relift_stack_canonical(linear) =
+  if cur_mode == LongMode then {
+    let high : bits(17) = if CR4[12] == 0b1 then sign_extend(linear[63..56]) else linear[63..47];
+    if high != zeros() & high != ones() then raise_SS0()
+  }
+$relift patch push write_mem(get_seg_base(SS) + zero_extend(new_sp), v); ==> relift_stack_canonical(get_seg_base(SS) + zero_extend(new_sp));\n  write_mem(get_seg_base(SS) + zero_extend(new_sp), v);
+$relift patch pop let x : bits('n) = read_mem(get_seg_base(SS) + zero_extend(sp)); ==> relift_stack_canonical(get_seg_base(SS) + zero_extend(sp));\n  let x : bits('n) = read_mem(get_seg_base(SS) + zero_extend(sp));
+
 // Whether VEX.vvvv names a register is a bit of the template word
 // (cpus/x86/src/decode.rs VEX_V); vvvv itself is a lift-time value no
 // template splits on.
