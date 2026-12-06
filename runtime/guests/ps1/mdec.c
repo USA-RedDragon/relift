@@ -17,21 +17,35 @@
  * console captures, which it reproduces exactly: mdec/4bit (32 bytes),
  * mdec/8bit (64 bytes), mdec/step-by-step-log (512 words) and the VRAM of
  * mdec/frame in 15 bits (76,800 pixels) and 24 bits (115,200 halfwords,
- * 15 bits of each). The check/ MDEC oracle (Mednafen) rounds otherwise and
- * misses 10 of the 64 and 43 of the 512.
+ * 15 bits of each), by the CPU and by DMA1. The check/ MDEC oracle
+ * (Mednafen) rounds otherwise and misses 10 of the 64 and 43 of the 512.
+ * The status register follows the queue rules at IN_CAP below, which
+ * reproduce all 777 status reads of mdec/step-by-step-log.
  */
 #include "ps1_int.h"
 
 #include <string.h>
 
 /**
- * @brief FIFO sizes in words. inferred: psx-spx gives none. The ps1-tests
- * hardware log mdec/step-by-step-log has the CPU write 96 words before the
- * input reads full, with three 8x8 blocks (96 words) waiting to be read:
- * a 32-word input FIFO, a 64-word output FIFO and the block being
- * converted hold that. The oracle's 32-word output FIFO would drop input.
+ * @brief The queues, in words. inferred: psx-spx gives no sizes; these and
+ * the rules in run() reproduce every one of the 777 status reads of the
+ * ps1-tests console capture mdec/step-by-step-log (15-bit colour):
+ * - a 32-word input FIFO; the decoder starts taking from it only once it
+ *   holds 32 words (or the command's last word has arrived) and then
+ *   drains it;
+ * - an output FIFO that takes a whole converted block at once when it has
+ *   room for it, room being OUT_EXTRA words beyond one block (49 words at
+ *   15 bits); one more finished Y block can wait outside it;
+ * - the decoder does not take the word that would finish a block it has
+ *   nowhere to put (a Y block while one waits, the next Cr or Cb while a Y
+ *   block of the macroblock before still waits for its chroma), and that
+ *   word keeps the input FIFO's full flag up;
+ * - a Cr block is finished only once the output FIFO holds at most
+ *   OUT_EXTRA - 9 more words than a block (41 at 15 bits).
+ * Other depths keep the same extra room; only 15-bit colour is checked
+ * against the console.
  */
-enum { IN_CAP = 32, OUT_CAP = 64 };
+enum { IN_CAP = 32, OUT_EXTRA = 17, OUT_MAX = 48 + OUT_EXTRA };
 
 #define ST_OUT_EMPTY (1u << 31)
 #define ST_IN_FULL (1u << 30)
@@ -63,9 +77,44 @@ static uint32_t depth(const ps1_mdec *d) { return (d->cmd >> 27) & 3u; }
 
 static bool colour(const ps1_mdec *d) { return depth(d) >= 2; }
 
-static bool dreq0(const ps1_mdec *d) { return (d->ctrl & (1u << 30)) && d->busy && d->remaining != 0xFFFFu && in_free(d) >= 0x20u; }
+/** @brief Words of one output block (8x8 pixels) at the command's depth. */
+static uint32_t block_words(const ps1_mdec *d)
+{
+    static const uint8_t w[4] = {8, 16, 48, 32};
+    return w[depth(d)];
+}
 
-static bool dreq1(const ps1_mdec *d) { return (d->ctrl & (1u << 29)) && d->out_n >= 0x20u; }
+static uint32_t out_cap(const ps1_mdec *d) { return block_words(d) + OUT_EXTRA; }
+
+/** @brief Status bit 30: the input FIFO is full, or the decoder holds back the word that would finish a block it cannot put anywhere. */
+static bool in_full(const ps1_mdec *d) { return d->in_n >= IN_CAP || (d->stalled && d->in_n > 0); }
+
+static bool decoding(const ps1_mdec *d) { return d->busy && (d->cmd >> 29) == 1; }
+
+static bool dreq0(const ps1_mdec *d) { return (d->ctrl & (1u << 30)) && d->rx_left && !in_full(d); }
+
+/**
+ * @brief Status bit 27 (inferred, mdec/step-by-step-log): set while the
+ * output FIFO holds at least out_cap - 23 words (26 at 15 bits), or a
+ * finished block waits behind it, or the command is done and more than
+ * one word is left.
+ */
+static bool dreq1(const ps1_mdec *d)
+{
+    if (!(d->ctrl & (1u << 29)) || !d->out_n)
+        return false;
+    return d->out_n + 23u >= out_cap(d) || d->pend || (!d->rx_left && !decoding(d) && d->out_n > 1);
+}
+
+/** @brief DMA1 moves 20h-word blocks: it starts one when the words already out and the block waiting cover it, or the command is done. */
+static bool dma0_ready(const ps1_mdec *d) { return (d->ctrl & (1u << 30)) && d->rx_left && in_free(d) >= 0x20u; }
+
+static bool dma1_ready(const ps1_mdec *d)
+{
+    if (!(d->ctrl & (1u << 29)) || !d->out_n)
+        return false;
+    return d->out_n + (d->pend ? d->pix_n : 0) >= 0x20u || (!d->rx_left && !decoding(d));
+}
 
 /**
  * @brief The IDCT, pixel = S^T C S with S the scale table (row u, column
@@ -225,9 +274,31 @@ static bool rl_halfword(ps1_mdec *d, uint32_t h)
     } else {
         idct(d, d->y);
         encode(d, d->blk - 2u);
+        d->last_y = d->blk - 2u;
     }
     d->blk = d->blk == 5 ? 0 : d->blk + 1u;
     return d->pix_n != 0;
+}
+
+/** @brief The block (d->blk numbering) that word w would finish if the decoder took it, or -1. */
+static int32_t would_finish(const ps1_mdec *d, uint32_t w)
+{
+    uint32_t k = d->k;
+    for (uint32_t i = 0; i < 2; i++) {
+        uint32_t h = (w >> (16 * i)) & 0xFFFFu;
+        if (k == 0) {
+            if (h != 0xFE00u)
+                k = 1;
+            continue;
+        }
+        if (h != 0xFE00u) {
+            k += h >> 10;
+            if (k < 64 && ++k < 64)
+                continue;
+        }
+        return (int32_t)d->blk;
+    }
+    return -1;
 }
 
 static uint32_t in_pop(ps1_mdec *d)
@@ -240,18 +311,75 @@ static uint32_t in_pop(ps1_mdec *d)
 
 static void out_put(ps1_mdec *d, uint32_t w)
 {
-    d->out[(d->out_r + d->out_n) % OUT_CAP] = w;
+    d->out[(d->out_r + d->out_n) % OUT_MAX] = w;
     d->out_n++;
 }
 
-/** @brief Moves pixels into the output FIFO and takes input words while the pixel buffer is empty, until something blocks. */
+/** @brief Moves the finished block in the pixel buffer into the output FIFO when it has room for all of it. */
+static bool push_block(ps1_mdec *d)
+{
+    if (!d->pix_n || d->out_n + d->pix_n > out_cap(d))
+        return false;
+    for (uint32_t i = 0; i < d->pix_n; i++)
+        out_put(d, d->pix[i]);
+    d->pix_n = d->pix_r = 0;
+    d->pend = false;
+    return true;
+}
+
+/** @brief Takes one data word of a decode command, under the queue rules above; false when the decoder must wait. */
+static bool decode_word(ps1_mdec *d)
+{
+    int32_t c = would_finish(d, d->in[d->in_r]);
+    bool col = colour(d);
+    if (c >= 0) {
+        bool y = !col || c >= 2;
+        (void)y;
+        if (d->pend) {
+            d->stalled = true;
+            return false;
+        }
+        if (col && c == 0 && d->out_n + 8u > out_cap(d))
+            d->cr_wait = true;
+    }
+    uint32_t w = in_pop(d);
+    rl_halfword(d, w & 0xFFFFu);
+    rl_halfword(d, w >> 16);
+    if (d->pix_n && !push_block(d)) {
+        d->pend = true;
+        d->pend_blk = d->last_y;
+    }
+    d->remaining = (d->remaining - 1u) & 0xFFFFu;
+    if (d->remaining == 0xFFFFu)
+        d->busy = false;
+    return true;
+}
+
+/** @brief Runs the MDEC's queues until nothing can move. */
 static void run(rl_ps1 *m)
 {
     ps1_mdec *d = &m->mdec;
     for (;;) {
-        while (d->pix_r < d->pix_n && d->out_n < OUT_CAP)
-            out_put(d, d->pix[d->pix_r++]);
-        if (d->pix_r < d->pix_n || !d->in_n)
+        bool moved = false;
+        if (d->pend && push_block(d))
+            moved = true;
+        if (d->cr_wait && d->out_n + 8u <= out_cap(d)) {
+            d->cr_wait = false;
+            moved = true;
+        }
+        d->stalled = false;
+        if (d->busy && decoding(d)) {
+            if (!d->running && (d->in_n >= IN_CAP || (!d->rx_left && d->in_n)))
+                d->running = true;
+            if (d->running && d->in_n && !d->cr_wait && decode_word(d))
+                moved = true;
+            if (d->running && !d->in_n && !d->stalled && d->rx_left)
+                d->running = false;
+            if (moved)
+                continue;
+            break;
+        }
+        if (!d->in_n)
             break;
         if (!d->busy) {
             d->cmd = in_pop(d);
@@ -264,6 +392,7 @@ static void run(rl_ps1 *m)
                 d->remaining = (d->cmd - 1u) & 0xFFFFu;
                 d->out_n = d->out_r = 0;
                 d->pix_n = d->pix_r = 0;
+                d->pend = d->cr_wait = d->running = false;
                 d->k = 0;
                 d->blk = colour(d) ? 0 : 2;
                 d->dma_n = 0;
@@ -292,14 +421,16 @@ static void run(rl_ps1 *m)
         if (d->remaining == 0xFFFFu)
             d->busy = false;
     }
-    if (dreq0(d))
+    if (dma0_ready(d))
         ps1_dma_request(m, 0);
-    if (dreq1(d))
+    if (dma1_ready(d))
         ps1_dma_request(m, 1);
 }
 
 static void reset(ps1_mdec *d)
 {
+    d->rx_left = d->rx_cmd = 0;
+    d->pend = d->cr_wait = d->running = d->stalled = false;
     d->in_n = d->in_r = d->out_n = d->out_r = 0;
     d->pix_n = d->pix_r = 0;
     d->busy = false;
@@ -313,22 +444,23 @@ static void reset(ps1_mdec *d)
 }
 
 /**
- * @brief The status word (psx-spx MDEC1).
+ * @brief The status word (psx-spx MDEC1). Bits 0-15 count the words still
+ * to arrive for the last command received, minus one (psx-spx), dropping
+ * as each word is written, whether or not the decoder has taken it.
  *
- * inferred: Current Block (bits 16-18) reads 4 after reset and for a mono
- * command; for a colour one the block being decoded (0..3 Y1..Y4, 4 Cr, 5
- * Cb). psx-spx's "the current output block" while the output FIFO holds
- * data is not modelled; the hardware log (mdec/step-by-step-log) is
- * matched in its data words, not in these bits.
+ * inferred (mdec/step-by-step-log): Current Block (bits 16-18) is the
+ * waiting Y block when one waits, else the block being decoded (0..3 Y1..Y4,
+ * 4 Cr, 5 Cb; a Cr held back as in run() still reads 4), and 4 for mono
+ * and when idle; busy (bit 29) holds until the last word is read.
  */
 static uint32_t status(const ps1_mdec *d)
 {
     uint32_t v = 0;
     if (!d->out_n)
         v |= ST_OUT_EMPTY;
-    if (!in_free(d))
+    if (in_full(d))
         v |= ST_IN_FULL;
-    if (d->busy || d->pix_r < d->pix_n)
+    if (d->rx_left || d->busy || d->pend || d->cr_wait || d->out_n)
         v |= ST_BUSY;
     if (dreq0(d))
         v |= ST_DREQ0;
@@ -336,9 +468,13 @@ static uint32_t status(const ps1_mdec *d)
         v |= ST_DREQ1;
     v |= ((d->cmd >> 25) & 0xFu) << 23;
     uint32_t blk = 4;
-    if (d->busy && (d->cmd >> 29) == 1 && colour(d))
+    if (d->pend && colour(d))
+        blk = d->pend_blk;
+    else if (decoding(d) && colour(d) && !d->cr_wait)
         blk = d->blk < 2 ? d->blk + 4u : d->blk - 2u;
-    return v | blk << 16 | d->remaining;
+    uint32_t op = d->rx_cmd >> 29;
+    uint32_t rem = op >= 1 && op <= 3 ? (d->rx_left - 1u) & 0xFFFFu : d->rx_cmd & 0xFFFFu;
+    return v | blk << 16 | rem;
 }
 
 static uint32_t data_read(ps1_mdec *d)
@@ -346,7 +482,7 @@ static uint32_t data_read(ps1_mdec *d)
     if (!d->out_n)
         return 0;
     uint32_t w = d->out[d->out_r];
-    d->out_r = (d->out_r + 1u) % OUT_CAP;
+    d->out_r = (d->out_r + 1u) % OUT_MAX;
     d->out_n--;
     return w;
 }
@@ -379,6 +515,13 @@ void ps1_mdec_write(rl_ps1 *m, uint32_t paddr, uint32_t value)
     if (d->in_n < IN_CAP) {
         d->in[(d->in_r + d->in_n) % IN_CAP] = value;
         d->in_n++;
+        if (d->rx_left) {
+            d->rx_left--;
+        } else {
+            uint32_t op = value >> 29;
+            d->rx_cmd = value;
+            d->rx_left = op == 1 ? value & 0xFFFFu : op == 2 ? ((value & 1u) ? 32u : 16u) : op == 3 ? 32u : 0u;
+        }
     }
     run(m);
 }
@@ -391,7 +534,7 @@ static uint32_t dma_in_read(void *user)
     return 0;
 }
 
-static bool dma_in_ready(void *user) { return dreq0(&((rl_ps1 *)user)->mdec); }
+static bool dma_in_ready(void *user) { return dma0_ready(&((rl_ps1 *)user)->mdec); }
 
 static void dma_out_write(void *user, uint32_t word)
 {
@@ -432,7 +575,7 @@ static int32_t dma_out_offset(void *user)
     return (int32_t)dst - (int32_t)n;
 }
 
-static bool dma_out_ready(void *user) { return dreq1(&((rl_ps1 *)user)->mdec); }
+static bool dma_out_ready(void *user) { return dma1_ready(&((rl_ps1 *)user)->mdec); }
 
 void ps1_mdec_reset(rl_ps1 *m)
 {
