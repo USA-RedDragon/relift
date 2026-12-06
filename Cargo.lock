@@ -2000,10 +2000,12 @@ name = "relift-ps1"
 version = "0.1.0"
 dependencies = [
  "relift-analyze",
+ "relift-cache",
  "relift-cpu-mips",
  "relift-emit",
  "relift-guest",
  "relift-ir",
+ "relift-proc",
 ]
 
 [[package]]

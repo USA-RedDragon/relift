@@ -124,6 +124,13 @@ opt-level = 3
 [profile.dev.package.relift-cpu-sm83]
 opt-level = 3
 
+# The R3000A's generated GTE template is one function of ~18,000 bindings;
+# LLVM's debug-info scope walk recurses once per binding and overflows
+# rustc's stack (SIGSEGV on Linux, SIGBUS on macOS). Line tables are not
+# needed for generated templates.
+[profile.dev.package.relift-cpu-mips]
+debug = false
+
 [profile.release]
 strip = true
 opt-level = 3
