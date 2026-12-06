@@ -13,8 +13,10 @@
 //! before it (the vertex descriptor and the vertex attribute table), so the
 //! decoder keeps those registers.
 
+pub mod config;
 pub mod state;
 
+pub use config::{Config, Unsupported};
 pub use state::State;
 
 /// A CP register number: the vertex descriptor's low word.

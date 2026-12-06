@@ -220,3 +220,88 @@ fn a_display_list_cut_inside_a_command_is_an_error() {
         Err(Error::Truncated { at: 1 })
     );
 }
+
+/// The state of the first draw of devkitPro's neheGX lesson 8, as its
+/// stream left it (the registers the configuration reads).
+fn lesson8_state() -> State {
+    let mut st = State::default();
+    for (r, v) in [
+        (0x00u8, 0x000011u32),
+        (0x28, 0x049040),
+        (0xC0, 0x08AC8F),
+        (0xC1, 0x08F2D0),
+        (0xF3, 0x3F0000),
+        (0xF6, 0x018064),
+        (0xF7, 0x01806E),
+    ] {
+        st.bp[r as usize] = v;
+    }
+    st.cp[CP_VCD_LO as usize] = 0xA00;
+    st.cp[CP_VCD_HI as usize] = 1;
+    st.cp[CP_VAT_A as usize] = 1 | 4 << 1 | 4 << 10 | 1 << 21 | 4 << 22;
+    for (a, v) in [
+        (0x1009u16, 1u32),
+        (0x100E, 0x506),
+        (0x1010, 0x506),
+        (0x103F, 1),
+        (0x1040, 0x282),
+    ] {
+        st.apply(
+            &Command::Xf {
+                addr: a,
+                values: vec![v],
+            },
+            &mut Decoder::default(),
+            &mut |_, n| vec![0; n],
+            &mut |_, _| {},
+        )
+        .expect("applies");
+    }
+    st
+}
+
+#[test]
+fn lesson8s_draw_is_one_lit_channel_one_texgen_and_a_blend_stage() {
+    let c = Config::of(&lesson8_state(), 0).expect("drawable");
+    let lit = config::Channel {
+        mat_vertex: false,
+        lit: true,
+        lights: 1,
+        amb_vertex: false,
+        diffuse: 2,
+    };
+    assert_eq!(c.channels, [(lit, lit)]);
+    assert_eq!(
+        c.texgens,
+        [config::TexGen {
+            stq: true,
+            abc1: false,
+            source: 5
+        }]
+    );
+    assert_eq!(c.stages.len(), 1);
+    let s = c.stages[0];
+    assert_eq!((s.texmap, s.texcoord, s.channel), (Some(0), 0, 0));
+    // GX_BLEND's colour: lerp(RASC, ONE, TEXC) + ZERO (inputs 0xA RASC,
+    // 0xC ONE, 0x8 TEXC, 0xF ZERO). The alpha inputs as the stream set
+    // them: a ZERO, b TEXA, c RASA, d RASA.
+    assert_eq!(s.color.abcd, [0xA, 0xC, 0x8, 0xF]);
+    assert_eq!(s.alpha.abcd, [7, 4, 5, 5]);
+    assert!(s.color.clamp && s.alpha.clamp);
+    assert_eq!(c.swaps[0], [0, 1, 2, 3], "the identity swap");
+    assert_eq!(c.alpha_test, (7, 7, 0), "always passes");
+    assert!(!c.ortho);
+}
+
+#[test]
+fn configurations_not_drawn_yet_are_named() {
+    let mut st = lesson8_state();
+    st.bp[0xC0] |= 3 << 16;
+    assert_eq!(
+        Config::of(&st, 0),
+        Err(Unsupported("TEV stage 0's compare mode".into()))
+    );
+    let mut st = lesson8_state();
+    st.bp[0x00] |= 1 << 16;
+    assert!(Config::of(&st, 0).is_err(), "indirect stages");
+}
