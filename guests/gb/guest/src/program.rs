@@ -1045,7 +1045,8 @@ fn keyed_blocks(k: u16, blocks: &Blocks) -> Vec<(u64, Block, u64)> {
                 },
                 n @ Next::Dynamic(_) => n,
             };
-            Some((keyed(k, *at), b, *raw))
+            b.pc = keyed(k, *at);
+            Some((b.pc, b, *raw))
         })
         .collect()
 }
