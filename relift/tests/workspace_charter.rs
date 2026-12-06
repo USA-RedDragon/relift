@@ -759,6 +759,7 @@ const CHARTERS: &[Charter] = &[
             "relift-emit",
             "relift-guest",
             "relift-ir",
+            "relift-liftcache",
             "relift-objfile",
             "relift-proc",
         ],
