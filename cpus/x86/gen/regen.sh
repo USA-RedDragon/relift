@@ -26,12 +26,6 @@ for d in cpus/x86/templates/*; do
 done
 # shellcheck disable=SC2086 # one word per package flag
 cargo fmt $pkgs
-# Cut the long templates into parts (rustc needs far less memory for many
-# short functions than for a few long ones), on the formatted text, then
-# format the parts.
-"$gen" split cpus/x86/templates/*/src/lib.rs
-# shellcheck disable=SC2086
-cargo fmt $pkgs
 # Runs of builder statements become tables the template runtime runs.
 "$gen" tables cpus/x86/templates/*/src/lib.rs
 # shellcheck disable=SC2086
