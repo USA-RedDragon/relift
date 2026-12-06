@@ -268,8 +268,6 @@ struct Lifts {
     span: u64,
 }
 
-/// A RAM unit: the entry addresses it holds, and its functions as (entry, key, lifts).
-
 fn lift_function(
     fe: &Gb,
     rom: &[u8],
@@ -1051,12 +1049,15 @@ fn keyed_blocks(k: u16, blocks: &Blocks) -> Vec<(u64, Block, u64)> {
         .collect()
 }
 
+/// The instructions of one opcode key in a slot: (offset, block, span).
+type KeyBlocks = Vec<(u64, Block, u64)>;
+
 /// One slot of RAM: the function lifted for the address `pc` and the
 /// instruction of each opcode key in it.
 struct Slot {
     pc: u16,
     dispatch: Block,
-    keys: Vec<(u16, Vec<(u64, Block, u64)>)>,
+    keys: Vec<(u16, KeyBlocks)>,
 }
 
 fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
