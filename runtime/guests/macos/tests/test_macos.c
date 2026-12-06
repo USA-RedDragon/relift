@@ -453,11 +453,17 @@ TEST(getattrlist_volume_info_packs_as_the_mac_does)
     CHECK_EQ(mac_getattrlist(a, r), 0);
     uint32_t w[12];
     rl_vm_kernel_read(&mac.vm, w, m + 0x200, sizeof w);
+    mh_volume root;
+    CHECK(mh_volume_at("/", &root) == 0);
+    uint32_t dev = root.fsid0;
+#if !defined(__APPLE__)
     struct stat st;
     CHECK(stat("/", &st) == 0);
+    dev = (uint32_t)st.st_dev;
+#endif
     CHECK_EQ(w[0], 64u);
-    CHECK_EQ(w[1], (uint32_t)st.st_dev);
-    CHECK_EQ(w[2], (uint32_t)st.st_dev);
+    CHECK_EQ(w[1], dev);
+    CHECK_EQ(w[2], dev);
     CHECK_EQ(w[8], 0x07ffffffu);
     CHECK_EQ(w[9], 0x01ffffffu);
     uint8_t al2[24] = { 5, 0, 0, 0, 0, 0, 0, 8 };
