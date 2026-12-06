@@ -440,9 +440,9 @@ pub(crate) mod tests {
         chained_pe_holding(reach, false)
     }
 
-    /// [`chained_pe_with`]; with `table`, the fragment holds two 32-bit
-    /// offsets into the function (a jump table) instead of a `ret`, and its
-    /// range is the 8 bytes they take.
+    /// [`chained_pe_with`]; with `table`, the fragment holds 8 bytes of a
+    /// table the function loads from (bytes that also decode as code)
+    /// instead of a `ret`.
     pub(crate) fn chained_pe_holding(reach: bool, table: bool) -> Vec<u8> {
         let mut f = vec![0u8; 0x600];
         f[0] = b'M';
@@ -483,8 +483,10 @@ pub(crate) mod tests {
             f[at(0x100F)] = 0xC3;
         }
         if table {
-            f[at(0x1010)..at(0x1014)].copy_from_slice(&0x1000u32.to_le_bytes());
-            f[at(0x1014)..at(0x1018)].copy_from_slice(&0x1004u32.to_le_bytes());
+            // mov eax, [rcx*4 + 0x1010]: the function reads the fragment as
+            // its table, whose bytes (small numbers) also decode as code
+            f[at(0x1000)..at(0x1007)].copy_from_slice(&[0x8B, 0x04, 0x8D, 0x10, 0x10, 0, 0]);
+            f[at(0x1010)..at(0x1018)].copy_from_slice(&[0, 0, 1, 0, 1, 1, 0, 0]);
         } else {
             f[at(0x1010)] = 0xC3;
         }

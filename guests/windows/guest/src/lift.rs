@@ -115,40 +115,28 @@ fn function<'f>(
     }
 }
 
-/// Whether the unreached chained fragment `[at, end)` of the function at
-/// `parent` holds code: it is not a run of 32-bit offsets into its parent
-/// (the jump tables MSVC places inside a function's range, 9 of Mono's 11
-/// unreached fragments), and its first instructions decode, up to four or
-/// a transfer.
-fn looks_like_code(fe: &X64, module: &Module, at: u64, end: u64, parent: u64) -> bool {
-    let words: Vec<u32> = (at..end.min(at + 64))
-        .step_by(4)
-        .filter_map(|a| {
-            let b = module.bytes_at(a)?;
-            Some(u32::from_le_bytes(b.get(..4)?.try_into().ok()?))
-        })
-        .collect();
-    let into_parent = words
-        .iter()
-        .filter(|&&w| (parent..at).contains(&(module.base + u64::from(w))))
-        .count();
-    if words.len() >= 2 && into_parent * 2 >= words.len() {
+/// Whether the unreached chained fragment at `at` is data its function
+/// `parent` uses as a table: an instruction of the parent loads from memory
+/// with the fragment's address (or its offset from the image base, the
+/// form MSVC's `[base + index * scale + rva]` table loads take) as a
+/// constant. That is the evidence, not whether the bytes decode: a byte
+/// table of small numbers decodes as `add` instructions (Mono +0x16428c).
+fn is_table(analysis: &relift_analyze::Analysis, module: &Module, at: u64, parent: u64) -> bool {
+    let Some(f) = analysis.functions.get(&parent) else {
         return false;
-    }
-    let mut pc = at;
-    for _ in 0..4 {
-        let Some(bytes) = module.bytes_at(pc) else {
+    };
+    let wanted = [u128::from(at), u128::from(at - module.base)];
+    f.insts.values().any(|i| {
+        let relift_analyze::Insn::Lifted(b) = i else {
             return false;
         };
-        let Ok(b) = relift_guest::Frontend::lift(fe, &bytes[..bytes.len().min(15)], pc) else {
-            return false;
-        };
-        pc += u64::from(b.len.max(1));
-        if !matches!(b.exit.next, relift_ir::Next::Const(n) if n == pc) || pc >= end {
-            return true;
-        }
-    }
-    true
+        b.insts
+            .iter()
+            .any(|i| matches!(i.op, relift_ir::Op::Load { .. }))
+            && b.insts
+                .iter()
+                .any(|i| matches!(i.op, relift_ir::Op::Const(k) if wanted.contains(&k.get())))
+    })
 }
 
 /// A chained fragment: its start, its end and its parent's start.
@@ -177,7 +165,7 @@ pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_
     let (code, data): (Vec<Fragment>, Vec<Fragment>) = program::chained_fragments(img)
         .into_iter()
         .filter(|(a, _, _)| !held.contains(a))
-        .partition(|&(a, end, parent)| looks_like_code(&fe, &module, a, end, parent));
+        .partition(|&(a, _, parent)| !is_table(&analysis, &module, a, parent));
     let uncovered: Vec<u64> = code.into_iter().map(|(a, _, _)| a).collect();
     let data: Vec<u64> = data.into_iter().map(|(a, _, _)| a).collect();
     if !uncovered.is_empty() {
@@ -282,9 +270,9 @@ mod tests {
         }
     }
 
-    /// An unreached fragment that holds 32-bit offsets into its function (a
-    /// jump table MSVC put inside the function's range) is named as data and
-    /// never rooted: lifting it as code would make bad instructions.
+    /// An unreached fragment its function loads from (a table MSVC put
+    /// inside the function's range) is named as data and never rooted, even
+    /// when its bytes decode: lifting it as code would make bad instructions.
     #[test]
     fn an_unreached_fragment_holding_a_table_is_data_not_a_root() {
         let bytes = crate::program::tests::chained_pe_holding(false, true);
