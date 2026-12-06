@@ -523,6 +523,11 @@ static inline void nvn_vk_call_note(void) { __atomic_fetch_add(&nvn_vk_call_seq,
  * guest thread's id, what kind of wait it was and on what. Nothing without the timeline.
  */
 void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi);
+/**
+ * @brief Which calibrated-timestamps extension of exts relift enables: 'K' for VK_KHR_calibrated_timestamps, else 'E'
+ * for VK_EXT_calibrated_timestamps (the same calls with an EXT suffix; all some drivers carry), else 0.
+ */
+char nvn_vk_calibrated_pick(const VkExtensionProperties *exts, uint32_t n);
 /** @brief Opens the timeline at path instead of RELIFT_NVN_TIMELINE's (NULL closes it); for tests. */
 void nvn_vk_tline_open(const char *path);
 
@@ -2345,6 +2350,12 @@ void nvn_gpuprof_entered(uint32_t s);
 void nvn_gpuprof_handed(uint32_t s);
 /** @brief What a thread was doing for gpu.profile's split of the time between batches, by priority. */
 enum { SPAN_WAIT, SPAN_LOCK, SPAN_CORE, SPAN_BLOCK, SPAN_PACE, SPAN_REPLAY, SPAN_PRESENT, SPAN_KINDS };
+/**
+ * @brief Without calibrated timestamps: the offset that puts GPU-clock ns (timestamp ticks times the period) on the
+ * host's monotonic clock, as the GPU profile's last report placed it from each batch's submit and retire times, and the
+ * spread of that placement. False before the first report or with the profile off.
+ */
+bool nvn_gpuprof_host_offset(int64_t *off_ns, int64_t *spread_ns);
 /** @brief The calling thread did kind from lo to hi (host clock, nvn_gpuprof_now); kept while gpu.profile is on. */
 void nvn_gpuprof_span(int kind, int64_t lo, int64_t hi);
 /** @brief A wait for a batch blocked from start_ns to end_ns, at the site nvn_wait_site names. */

@@ -88,7 +88,8 @@ static int64_t now_ns(void);
 /**
  * @brief RELIFT_NVN_TIMELINE=path: one line per event on the host's monotonic clock (ns), for a per-present timeline:
  * S seq begin submit (a batch's recording start and its submit), W seq start end tid site (a wait for batch seq),
- * G seq start end (when the device ran it, from its timestamps through a calibrated clock pair), P n t tid (a present),
+ * G seq start end [spread] (when the device ran it, from its timestamps through a calibrated clock pair, or without
+ * one through the GPU profile's placement from batch bounds, with the placement's spread in ns), P n t tid (a present),
  * R start end tid (a replay call), K tid lo woken hi guest-thread kind what (a guest thread blocked in the kernel from lo,
  * woken at woken, holding its core again at hi; kind sync, mutex, condvar, arbiter or sleep; what the arbiter, mutex or
  * condition variable address, or the first waited object's kernel type for sync).
@@ -891,16 +892,39 @@ typedef struct calibrated_info {
 #define TIME_DOMAIN_CLOCK_MONOTONIC 1u
 
 static VkResult (*domains_fn)(VkPhysicalDevice, uint32_t *, uint32_t *);
+/** @brief Which calibrated-timestamps extension the device enabled: 'K' (KHR), 'E' (EXT), 0 none. */
+static char calibrated_ext;
+
+char nvn_vk_calibrated_pick(const VkExtensionProperties *exts, uint32_t n)
+{
+    char pick = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (!strcmp(exts[i].extensionName, "VK_KHR_calibrated_timestamps"))
+            return 'K';
+        /* Drivers that carry only the EXT form (Turnip on kgsl, the Thor): the same calls, named with EXT. */
+        if (!strcmp(exts[i].extensionName, "VK_EXT_calibrated_timestamps"))
+            pick = 'E';
+    }
+    return pick;
+}
 static VkResult (*calibrated_fn)(VkDevice, uint32_t, const calibrated_info *, uint64_t *, uint64_t *);
 
 static void calibration_start(void)
 {
     bool ok = false;
+    bool ext = g.calibrated;
+    uint32_t ndom = 0, dom[16];
 #if defined(__linux__)
+    if (g.calibrated && calibrated_ext == 'E') {
+        void *dfn = (void *)VK(vkGetInstanceProcAddr)(g.instance, "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT");
+        if (dfn)
+            memcpy(&domains_fn, &dfn, sizeof domains_fn);
+    }
     if (g.calibrated && domains_fn) {
-        void *fn = (void *)VK(vkGetDeviceProcAddr)(g.dev, "vkGetCalibratedTimestampsKHR");
+        void *fn = (void *)VK(vkGetDeviceProcAddr)(g.dev, calibrated_ext == 'E' ? "vkGetCalibratedTimestampsEXT"
+                                                                                 : "vkGetCalibratedTimestampsKHR");
         memcpy(&calibrated_fn, &fn, sizeof calibrated_fn);
-        uint32_t n = 0, dom[16];
+        uint32_t n = 0;
         bool device = false, mono = false;
         if (calibrated_fn && domains_fn(g.phys, &n, NULL) == VK_SUCCESS && n) {
             n = n > 16 ? 16 : n;
@@ -909,14 +933,22 @@ static void calibration_start(void)
                     device |= dom[i] == TIME_DOMAIN_DEVICE;
                     mono |= dom[i] == TIME_DOMAIN_CLOCK_MONOTONIC;
                 }
+            ndom = n;
         }
         ok = calibrated_fn && device && mono;
     }
 #endif
     g.calibrated = ok;
-    if (!ok)
+    if (!ok) {
+        char doms[64] = "";
+        size_t l = 0;
+        for (uint32_t i = 0; i < ndom && l < sizeof doms; i++)
+            l += (size_t)snprintf(doms + l, sizeof doms - l, "%s%u", i ? "," : "", dom[i]);
         rl_log(RL_LOG_INFO, "nvn",
-               "no calibrated timestamps on this host: timestamp reports take the batch's end as the CPU saw it");
+               "no calibrated timestamps on this host: timestamp reports take the batch's end as the CPU saw it "
+               "(extension %s, domains query %s, vkGetCalibratedTimestampsKHR %s, domains [%s])",
+               ext ? "on" : "absent", domains_fn ? "found" : "missing", calibrated_fn ? "found" : "missing", doms);
+    }
 }
 
 bool nvn_vk_calibrated(void) { return g.calibrated; }
@@ -1107,10 +1139,12 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         } else if (!strcmp(exts[i].extensionName, "VK_NV_viewport_swizzle")) {
             rl_vkdev_add_ext(b, "VK_NV_viewport_swizzle");
             g.viewport_swizzle = true;
-        } else if (!strcmp(exts[i].extensionName, "VK_KHR_calibrated_timestamps")) {
-            rl_vkdev_add_ext(b, "VK_KHR_calibrated_timestamps");
-            g.calibrated = true;
         }
+    calibrated_ext = exts ? nvn_vk_calibrated_pick(exts, next) : 0;
+    if (calibrated_ext) {
+        rl_vkdev_add_ext(b, calibrated_ext == 'K' ? "VK_KHR_calibrated_timestamps" : "VK_EXT_calibrated_timestamps");
+        g.calibrated = true;
+    }
     free(exts);
     feat.f12 = (VkPhysicalDeviceVulkan12Features){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                                                    .pNext = f13 };
@@ -4222,9 +4256,15 @@ static bool wait_slot(uint32_t s)
             VK_SUCCESS)
     {
         tm.gpu_ns += (uint64_t)((double)(ts[1] - ts[0]) * gpu_ts.period_ns);
+        int64_t off, spread;
         if (tline_on() && tline.cal)
             tline_put("G %llu %lld %lld\n", (unsigned long long)pending[s].seq, (long long)tline_host(ts[0]),
                       (long long)tline_host(ts[1]));
+        else if (tline_on() && nvn_gpuprof_host_offset(&off, &spread))
+            /* placed by the GPU profile's batch bounds: a fourth field gives the placement's spread in ns */
+            tline_put("G %llu %lld %lld %lld\n", (unsigned long long)pending[s].seq,
+                      (long long)((double)ts[0] * gpu_ts.period_ns) + off,
+                      (long long)((double)ts[1] * gpu_ts.period_ns) + off, (long long)spread);
     }
     if (ok && gpu_ts.pool && batch_log_on()) {
         /* One line per batch: when it was handed to the driver (host clock), and when the device ran it (device
