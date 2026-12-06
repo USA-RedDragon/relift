@@ -1797,6 +1797,7 @@ dependencies = [
  "relift-cpu-ppc",
  "relift-emit",
  "relift-gc-formats",
+ "relift-gpu-flipper",
  "relift-guest",
  "relift-ir",
  "relift-proc",

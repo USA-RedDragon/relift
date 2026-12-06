@@ -539,6 +539,7 @@ const CHARTERS: &[Charter] = &[
             "relift-cpu-ppc",
             "relift-emit",
             "relift-gc-formats",
+            "relift-gpu-flipper",
             "relift-guest",
             "relift-ir",
         ],
