@@ -11,8 +11,8 @@
 
 use std::collections::HashMap;
 
-use relift_sail::ir::{self, Stmt};
-use relift_sail::stage::{Line, Template};
+use relift_sail::ir::{self, Ex, Stmt};
+use relift_sail::stage::{self, Line, Template};
 
 /// Templates with more `let` bindings than this are flattened.
 pub const LIMIT: usize = 1000;
@@ -26,18 +26,18 @@ const KINDS: &[(&str, &str, &str, &str)] = &[
     ("s", "bool", "sb", "bool"),
 ];
 
-/// The binding a statement declares: (kind, number, the value's text with
-/// its `;`). A `let` the CPU layer wrote as text counts by its text.
-fn binding(s: &Stmt) -> Option<(usize, u32, String)> {
+/// The binding a statement declares: (kind, number, its value). A `let`
+/// the CPU layer wrote as text counts by its text.
+fn binding(s: &Stmt) -> Option<(usize, u32, Ex)> {
     let (name, ty, value) = match s {
-        Stmt::Let { name, ty, rhs } => (name.to_string(), ty.unwrap_or(""), format!("{rhs};")),
+        Stmt::Let { name, ty, rhs } => (name.to_string(), ty.unwrap_or(""), rhs.clone()),
         Stmt::Text(t) => {
             let rest = t.trim_start().strip_prefix("let ")?;
             let (lhs, v) = rest.split_once(" = ")?;
             if lhs.contains(':') {
                 return None;
             }
-            (lhs.to_string(), "", v.to_string())
+            (lhs.to_string(), "", Ex::Text(v.strip_suffix(';')?.into()))
         }
         _ => return None,
     };
@@ -69,7 +69,7 @@ pub fn flatten(t: &Template) -> String {
     if count <= LIMIT {
         return t.code.clone();
     }
-    let slot = |w: &str| -> Option<String> {
+    let slot = |w: &str| -> Option<Ex> {
         let c = w.chars().next()?;
         let digits = &w[1..];
         if !(c == 'v' || c == 's')
@@ -80,30 +80,20 @@ pub fn flatten(t: &Template) -> String {
         }
         let n: u32 = digits.parse().unwrap_or(u32::MAX);
         let &k = kind_of.get(&(c, n))?;
-        Some(format!("{}[{digits}]", KINDS[k].2))
+        Some(ir::slot(KINDS[k].2, n))
     };
-    let mut out = String::with_capacity(t.code.len() + 1024);
+    let mut out = Vec::with_capacity(t.lines.len() + 4);
     let mut opened = false;
     for l in &t.lines {
-        match l {
-            Line::Stmt(s) => match binding(s) {
-                Some((_, _, value)) => {
-                    let name = s.def().map_or_else(
-                        || {
-                            let t = s.to_string();
-                            t[4..].split(" = ").next().unwrap_or("").to_string()
-                        },
-                        str::to_string,
-                    );
-                    out.push_str(&ir::rename_text(&name, &slot));
-                    out.push_str(" = ");
-                    out.push_str(&ir::rename_text(&value, &slot));
-                }
-                None => out.push_str(&s.rename(&slot).to_string()),
-            },
-            Line::Raw(r) => out.push_str(&ir::rename_text(r, &slot)),
-        }
-        out.push('\n');
+        out.push(match l {
+            Line::Stmt(s) => Line::Stmt(match binding(s) {
+                Some((k, n, value)) => Stmt::Set(ir::slot(KINDS[k].2, n), value.subst(&slot)),
+                None => s.subst(&slot),
+            }),
+            Line::Raw(r) => Line::Raw(ir::rename_text(r, &|w: &str| {
+                slot(w).map(|e| e.to_string())
+            })),
+        });
         if let Line::Raw(r) = l
             && !opened
             && r.starts_with("pub(super) fn ")
@@ -118,14 +108,14 @@ pub fn flatten(t: &Template) -> String {
                     } else {
                         "0"
                     };
-                    out.push_str(&format!(
-                        "    let mut {arr}: Vec<{ty}> = vec![{init}; {}];\n",
+                    out.push(Line::Raw(format!(
+                        "    let mut {arr}: Vec<{ty}> = vec![{init}; {}];",
                         max[k]
-                    ));
+                    )));
                 }
             }
             opened = true;
         }
     }
-    out
+    stage::render(&out)
 }
