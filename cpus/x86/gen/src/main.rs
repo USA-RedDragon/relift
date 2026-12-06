@@ -10,7 +10,6 @@
 //! relift-cpu-x86-gen gen64 SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR REPO_ROOT MISSING_TXT
 //! relift-cpu-x86-gen kat|kat-fp|kat-avx SAIL_LIB MODEL_DIR RUNNER OUT_DIR
-//! relift-cpu-x86-gen tables FILE...
 //! ```
 //!
 //! A command with the suffix `64` (`gen64`, `try64`, `missing64`,
@@ -794,7 +793,10 @@ fn fix_leaf(e: &Ex, fix: &dyn Fn(&str) -> String) -> Option<Ex> {
 
 /// The templates of `ok` prepared, with the runs they repeat moved into
 /// the shared crate's helpers, and that crate's `lib.rs`.
-fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, Vec<Vec<Line>>, String) {
+/// The shared crate's helpers, as IR lines, and its `lib.rs` up to them.
+type Helpers = (String, Vec<Vec<Line>>);
+
+fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, Vec<Vec<Line>>, Helpers) {
     let codes: Vec<Vec<Line>> = ok.iter().map(|(_, t)| prepare(t)).collect();
     let o = outline::outline(&codes);
     eprintln!("{} shared helpers", o.count);
@@ -812,16 +814,12 @@ fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, Vec<Vec<Line>>,
     } else {
         "use relift_cpu_x86_rt::regs;\n\n"
     });
-    for h in &o.helpers {
-        lib.push_str(&stage::render(h));
-        lib.push('\n');
-    }
     let ok = ok
         .iter()
         .map(|(op, _)| *op)
         .zip(o.codes.iter().map(|c| stage::render(c)))
         .collect();
-    (ok, o.codes, lib)
+    (ok, o.codes, (lib, o.helpers))
 }
 
 /// The Rust name of the current mode's shared crate.
@@ -885,7 +883,7 @@ fn render_manifest(class: &str, k: usize) -> String {
 
 /// Every file of the current mode's templates, as (path from the
 /// repository root, text).
-fn render_all(ok: &[(Op, stage::Template)]) -> Vec<(String, String)> {
+fn render_all(ok: &[(Op, stage::Template)]) -> Result<Vec<(String, String)>, String> {
     let set = if bits() == "64" {
         "generated64"
     } else {
@@ -896,16 +894,18 @@ fn render_all(ok: &[(Op, stage::Template)]) -> Vec<(String, String)> {
     } else {
         "encoding"
     };
-    let (shaped, lines, lib) = outlined(ok);
+    let (shaped, lines, (mut lib, helpers)) = outlined(ok);
     // Crates are assigned by the whole templates' sizes; the split parts
     // stay in their template's crate.
     let at = assign(&shaped);
-    let cut: Vec<(Op, String)> = shaped
-        .iter()
-        .zip(&lines)
-        .map(|((o, _), l)| (*o, stage::render(&split(l))))
-        .collect();
+    let cut: Vec<Vec<Line>> = lines.iter().map(|l| split(l)).collect();
     let sdir = format!("cpus/x86/templates/{}-shared", bits());
+    let mut pass = relift_sail::tables::Pass::new(&tables::SPEC, &format!("{sdir}/src/lib.rs"));
+    for h in &helpers {
+        lib.push_str(&stage::render(&pass.template(h)?));
+        lib.push('\n');
+    }
+    let lib = pass.finish(&lib);
     let mut out = vec![
         (
             format!("cpus/x86/src/lift/{set}/mod.rs"),
@@ -921,18 +921,21 @@ fn render_all(ok: &[(Op, stage::Template)]) -> Vec<(String, String)> {
     for class in &CLASSES[1..] {
         for k in 0..chunks(class) {
             let dir = chunk_dir(class, k);
-            out.push((
-                format!("{dir}/src/lib.rs"),
-                render_chunk(&cut, &at, class, k),
-            ));
+            let path = format!("{dir}/src/lib.rs");
+            let mut pass = relift_sail::tables::Pass::new(&tables::SPEC, &path);
+            let mut mine: Vec<(Op, String)> = Vec::new();
+            for (i, (o, _)) in shaped.iter().enumerate() {
+                if class_of(o) == *class && at[i] == k {
+                    mine.push((*o, stage::render(&pass.template(&cut[i])?)));
+                }
+            }
+            let text = render_chunk(&mine, &vec![k; mine.len()], class, k);
+            out.push((path, pass.finish(&text)));
             out.push((format!("{dir}/Cargo.toml"), render_manifest(class, k)));
         }
     }
-    out
+    Ok(out)
 }
-
-/// A rewrite of one formatted file: its path and text to the new text.
-type Pass = fn(&str, &str) -> Result<String, String>;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -942,36 +945,10 @@ fn main() -> ExitCode {
         );
         ExitCode::from(2)
     };
-    let pass: Option<Pass> = match args.get(1).map(String::as_str) {
-        Some("tables") => Some(tables::tables),
-        _ => None,
-    };
-    if let Some(pass) = pass {
-        for path in &args[2..] {
-            let text = match std::fs::read_to_string(path) {
-                Ok(t) => t,
-                Err(e) => {
-                    eprintln!("{path}: {e}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let text = match pass(path, &text) {
-                Ok(t) => t,
-                Err(e) => {
-                    eprintln!("{e}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            if let Err(e) = relift_cache::write_if_changed(Path::new(path), text.as_bytes()) {
-                eprintln!("{path}: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-        return ExitCode::SUCCESS;
-    }
     if args.len() < 4 {
         return usage();
     }
+
     let cmd = match args[1].strip_suffix("64") {
         Some(c) => {
             MODE.with(|m| m.set(Mode::Long));
@@ -1118,7 +1095,14 @@ fn main() -> ExitCode {
                 ok.len(),
                 ok.len() + bad.len()
             );
-            for (rel, text) in render_all(&ok) {
+            let files = match render_all(&ok) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            for (rel, text) in files {
                 let p = Path::new(out).join(rel);
                 if let Err(e) = relift_cache::write_if_changed(&p, text.as_bytes()) {
                     eprintln!("{}: {e}", p.display());

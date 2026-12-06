@@ -1,7 +1,7 @@
 //! The data form of the Sail templates' straight-line statements, shared by
 //! every template generator (`cpus/*/gen`).
 //!
-//! Works on a formatted file of generated templates: each run of at least
+//! Works on the generated templates as IR lines: each run of at least
 //! [`MIN_RUN`] statements that make one builder call (or, for a CPU whose
 //! [`Spec::state`] allows it, one state call) on value slots and literals
 //! becomes a static table of `relift_rtables::Op`s and one call of its
@@ -17,9 +17,17 @@
 //! which the pass does not read fails the pass, naming the file and line;
 //! an operand of another form (a scalar, a local value, a computed
 //! register) stays code by design.
+//!
+//! [`Pass`] does the same on templates as IR lines, before any text is
+//! printed: it reads builder calls from the statement trees, and only a
+//! CPU layer's own statement text (state calls) by its text.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
+
+use crate::ir::{self, Ex, Stmt};
+use crate::stage::Line;
 
 /// The fewest statements a run needs to become a table.
 const MIN_RUN: usize = 2;
@@ -45,157 +53,335 @@ pub struct Spec {
     pub run_at: Option<&'static str>,
 }
 
-/// One statement of the text: its lines `[start, end)`, its indent, and its
-/// table entry with whether its slots are a helper's, if it has one.
-struct Stmt {
-    start: usize,
-    end: usize,
-    ind: String,
-    op: Option<(String, bool)>,
+/// The tables pass over the templates of one file as IR lines (see the
+/// module documentation): [`Pass::template`] for each template in file
+/// order, then [`Pass::finish`] on the printed file.
+pub struct Pass<'s> {
+    spec: &'s Spec,
+    file: String,
+    ids: HashMap<String, usize>,
+    statics: String,
+    runs: usize,
 }
 
-/// A run that becomes one table: its lines, indent, whether its slots are a
-/// helper's, and its entries.
-struct Run {
-    start: usize,
-    end: usize,
-    ind: String,
-    at: bool,
-    ops: Vec<String>,
-}
+impl<'s> Pass<'s> {
+    /// A pass for the file `file` (named in errors).
+    #[must_use]
+    pub fn new(spec: &'s Spec, file: &str) -> Pass<'s> {
+        Pass {
+            spec,
+            file: file.to_string(),
+            ids: HashMap::new(),
+            statics: String::new(),
+            runs: 0,
+        }
+    }
 
-/// `text`, a formatted template crate's `lib.rs`, with its runs as tables;
-/// the text unchanged when it has none.
-///
-/// # Errors
-///
-/// A builder or state call of a table shape that is not a table entry and
-/// has no scalar operand, which the pass would otherwise leave as code
-/// unnoticed: `file` and the line, with the statement.
-pub fn tables(spec: &Spec, file: &str, text: &str) -> Result<String, String> {
-    let flat;
-    let text = if spec.flatten {
-        flat = flatten(text);
-        flat.as_str()
-    } else {
-        text
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    let mut stmts: Vec<Stmt> = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let t = lines[i].trim_start();
-        if starts_stmt(spec, t) {
-            let mut j = i;
-            let mut joined = String::new();
-            while j < lines.len() {
-                joined.push_str(lines[j].trim());
-                if lines[j].trim_end().ends_with(';') {
-                    break;
-                }
-                j += 1;
+    /// One template's lines, flattened when the spec says so, with its runs
+    /// as table calls.
+    ///
+    /// # Errors
+    ///
+    /// A table-shaped call the pass cannot read, or a helper's run for a
+    /// CPU without helpers: the file, the function and the statement.
+    pub fn template(&mut self, lines: &[Line]) -> Result<Vec<Line>, String> {
+        let flat;
+        let lines = if self.spec.flatten {
+            flat = flatten_ir(lines);
+            &flat
+        } else {
+            lines
+        };
+        let fname = lines
+            .iter()
+            .find_map(|l| match l {
+                Line::Raw(r) if r.contains("fn ") => Some(r.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        let err = |e: String, s: &Stmt| format!("{}: {fname}: {e}: {s}", self.file);
+        let mut ops: Vec<Option<(String, bool)>> = Vec::with_capacity(lines.len());
+        for l in lines {
+            let Line::Stmt(s) = l else {
+                ops.push(None);
+                continue;
+            };
+            if let Stmt::If(_, inner) = s
+                && candidate(self.spec, inner)
+                && stmt_op(self.spec, inner).is_none()
+            {
+                unread_stmt(self.spec, inner).map_err(|e| err(e, inner))?;
             }
-            if j < lines.len() {
-                let ind = lines[i][..lines[i].len() - t.len()].to_string();
-                let c = compact(&joined);
-                let op = op_of(spec, &c);
-                if op.is_none() {
-                    unread(spec, &c).map_err(|e| format!("{file}:{}: {e}: {c}", i + 1))?;
-                }
-                stmts.push(Stmt {
-                    start: i,
-                    end: j + 1,
-                    ind,
-                    op,
-                });
-                i = j + 1;
+            if !candidate(self.spec, s) {
+                ops.push(None);
                 continue;
             }
-        }
-        i += 1;
-    }
-    let mut runs: Vec<Run> = Vec::new();
-    let mut k = 0;
-    while k < stmts.len() {
-        let Some((first, at)) = &stmts[k].op else {
-            k += 1;
-            continue;
-        };
-        let (start, mut end, ind) = (stmts[k].start, stmts[k].end, stmts[k].ind.clone());
-        let mut ops = vec![first.clone()];
-        let mut m = k + 1;
-        while m < stmts.len()
-            && stmts[m].start == end
-            && stmts[m].ind == ind
-            && let Some((op, a)) = &stmts[m].op
-            && a == at
-        {
-            ops.push(op.clone());
-            end = stmts[m].end;
-            m += 1;
-        }
-        if ops.len() >= MIN_RUN && ops.iter().any(|o| !o.starts_with("Op::Used(")) {
-            runs.push(Run {
-                start,
-                end,
-                ind,
-                at: *at,
-                ops,
-            });
-        }
-        k = m.max(k + 1);
-    }
-    if runs.is_empty() && !spec.flatten {
-        return Ok(text.to_string());
-    }
-    let mut ids: HashMap<String, usize> = HashMap::new();
-    let mut statics = String::new();
-    let mut out = String::with_capacity(text.len());
-    let mut next = 0;
-    for (n, l) in lines.iter().enumerate() {
-        if let Some(Run {
-            start,
-            end,
-            ind,
-            at,
-            ops,
-        }) = runs.get(next)
-            && n >= *start
-        {
-            if n == *start {
-                let body = ops.join(", ");
-                let fresh = ids.len();
-                let id = *ids.entry(body.clone()).or_insert(fresh);
-                if id == fresh {
-                    let _ = writeln!(
-                        statics,
-                        "\n/// Table {id}.\nstatic T{id}: [Op; {}] = [{body}];",
-                        ops.len()
-                    );
-                }
-                let call = if *at { spec.run_at } else { Some(spec.run) };
-                let call = call.ok_or_else(|| {
-                    format!(
-                        "{file}:{}: a helper's run, but the CPU has no helpers",
-                        start + 1
-                    )
-                })?;
-                let _ = writeln!(out, "{ind}{call}&T{id});");
+            let op = stmt_op(self.spec, s);
+            if op.is_none() {
+                unread_stmt(self.spec, s).map_err(|e| err(e, s))?;
             }
-            if n + 1 == *end {
-                next += 1;
-            }
-            continue;
+            ops.push(op);
         }
-        out.push_str(l);
-        out.push('\n');
-        if l.starts_with(spec.after) {
-            out.push_str(spec.use_line);
+        let mut out = Vec::with_capacity(lines.len());
+        let mut k = 0;
+        while k < lines.len() {
+            let Some((first, at)) = &ops[k] else {
+                out.push(lines[k].clone());
+                k += 1;
+                continue;
+            };
+            let mut run = vec![first.clone()];
+            let mut m = k + 1;
+            while let Some(Some((op, a))) = ops.get(m)
+                && a == at
+            {
+                run.push(op.clone());
+                m += 1;
+            }
+            if run.len() < MIN_RUN || run.iter().all(|o| o.starts_with("Op::Used(")) {
+                out.extend(lines[k..m].iter().cloned());
+                k = m;
+                continue;
+            }
+            let call = if *at {
+                self.spec.run_at
+            } else {
+                Some(self.spec.run)
+            };
+            let call = call.ok_or_else(|| {
+                format!(
+                    "{}: {fname}: a helper's run, but the CPU has no helpers",
+                    self.file
+                )
+            })?;
+            let body = run.join(", ");
+            let fresh = self.ids.len();
+            let id = *self.ids.entry(body.clone()).or_insert(fresh);
+            if id == fresh {
+                let _ = writeln!(
+                    self.statics,
+                    "\n/// Table {id}.\nstatic T{id}: [Op; {}] = [{body}];",
+                    run.len()
+                );
+            }
+            self.runs += 1;
+            out.push(Line::Stmt(Stmt::Text(format!("{call}&T{id});").into())));
+            k = m;
+        }
+        Ok(out)
+    }
+
+    /// The printed file `text` with the tables' `use` line and the tables;
+    /// `text` as it is when no template had a run and nothing was flattened.
+    #[must_use]
+    pub fn finish(self, text: &str) -> String {
+        if self.runs == 0 && !self.spec.flatten {
+            return text.to_string();
+        }
+        let mut out = String::with_capacity(text.len() + self.statics.len() + 64);
+        for l in text.lines() {
+            out.push_str(l);
             out.push('\n');
+            if l.starts_with(self.spec.after) {
+                out.push_str(self.spec.use_line);
+                out.push('\n');
+            }
         }
+        out.push_str(&self.statics);
+        out
     }
-    out.push_str(&statics);
-    Ok(out)
+}
+
+/// Whether statement `s` may be a table entry: a write of a value slot, or
+/// (for a CPU whose tables hold state) a register write or byte mark.
+fn candidate(spec: &Spec, s: &Stmt) -> bool {
+    match s {
+        Stmt::Set(l, _) => matches!(l, Ex::Index(a, _) if &**a == "v"),
+        Stmt::Code(_) | Stmt::Text(_) => starts_stmt(spec, s.to_string().trim_start()),
+        _ => false,
+    }
+}
+
+/// The table entry of statement `s` and whether its slots are a helper's:
+/// read from the tree for a builder call, from the text for a CPU layer's
+/// statement.
+fn stmt_op(spec: &Spec, s: &Stmt) -> Option<(String, bool)> {
+    if let Stmt::Set(lhs, Ex::Call(f, args)) = s
+        && let Some(call) = f.strip_prefix("b.")
+    {
+        let (d, at) = slot_of(lhs)?;
+        return builder_op(call, d, at, args).map(|o| (o, at));
+    }
+    op_of(spec, &compact(&s.to_string()))
+}
+
+/// [`unread`] of statement `s`, read as [`stmt_op`] reads it.
+fn unread_stmt(spec: &Spec, s: &Stmt) -> Result<(), String> {
+    if let Stmt::Set(_, Ex::Call(f, args)) = s
+        && let Some(call) = f.strip_prefix("b.")
+    {
+        let Some(&(_, n)) = CALLS.iter().find(|(c, _)| *c == call) else {
+            return Ok(());
+        };
+        if !args.iter().all(table_arg) {
+            return Ok(());
+        }
+        if args.len() != n {
+            return Err(format!("b.{call} with the wrong number of arguments"));
+        }
+        return Err("a table-shaped call the pass cannot read".into());
+    }
+    unread(spec, &compact(&s.to_string()))
+}
+
+/// A value slot and whether it is a helper's: `v[N]`, or
+/// `v[usize::from(i_v[N]) & m_v]`.
+fn slot_of(e: &Ex) -> Option<(u16, bool)> {
+    let Ex::Index(a, i) = e else {
+        return None;
+    };
+    if &**a != "v" {
+        return None;
+    }
+    match &**i {
+        Ex::Atom(n) => Some((lit_u16(n)?, false)),
+        Ex::Bin(x, "&", m) if matches!(&**m, Ex::Atom(m) if &**m == "m_v") => match &**x {
+            Ex::Call(f, args) if &**f == "usize::from" => match args.as_slice() {
+                [Ex::Index(ia, k)] if &**ia == "i_v" => match &**k {
+                    Ex::Atom(k) => Some((lit_u16(k)?, true)),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether an argument has a form a table entry holds (see
+/// [`table_operands`]).
+fn table_arg(e: &Ex) -> bool {
+    if slot_of(e).is_some() {
+        return true;
+    }
+    match e {
+        Ex::Atom(a) => table_operands(a),
+        Ex::Call(f, args) if &**f == "Width::new" => {
+            matches!(args.as_slice(), [Ex::Atom(n)] if n.bytes().all(|c| c.is_ascii_digit()))
+        }
+        _ => false,
+    }
+}
+
+/// The table entry of `v[d] = b.<call>(args)`, with slots of one form.
+fn builder_op(call: &str, d: u16, at: bool, args: &[Ex]) -> Option<String> {
+    let slot = |e: &Ex| -> Option<u16> {
+        let (n, a) = slot_of(e)?;
+        (a == at).then_some(n)
+    };
+    let atom = |e: &Ex| -> Option<String> {
+        match e {
+            Ex::Atom(a) => Some(a.to_string()),
+            Ex::Call(f, xs) if &**f == "Width::new" => match xs.as_slice() {
+                [Ex::Atom(n)] => Some(format!("Width::new({n})")),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let w = |e: &Ex| width(&atom(e)?);
+    let k = |e: &Ex| konst(&atom(e)?);
+    let lo = |e: &Ex| lit_u16(&atom(e)?);
+    let op = |e: &Ex, p: &str| -> Option<String> {
+        let a = atom(e)?;
+        name(a.strip_prefix(p)?).map(str::to_string)
+    };
+    Some(match (call, args) {
+        ("konst", [x, c]) => format!("Op::Konst({d}, {}, {})", w(x)?, k(c)?),
+        ("extract", [a, l, x]) => {
+            format!("Op::Extract({d}, {}, {}, {})", slot(a)?, lo(l)?, w(x)?)
+        }
+        ("concat", [a, b]) => format!("Op::Concat({d}, {}, {})", slot(a)?, slot(b)?),
+        ("sext", [a, x]) => format!("Op::Sext({d}, {}, {})", slot(a)?, w(x)?),
+        ("zext", [a, x]) => format!("Op::Zext({d}, {}, {})", slot(a)?, w(x)?),
+        ("bin", [o, a, b]) => format!(
+            "Op::Bin({d}, BinOp::{}, {}, {})",
+            op(o, "BinOp::")?,
+            slot(a)?,
+            slot(b)?
+        ),
+        ("cmp", [o, a, b]) => format!(
+            "Op::Cmp({d}, CmpOp::{}, {}, {})",
+            op(o, "CmpOp::")?,
+            slot(a)?,
+            slot(b)?
+        ),
+        ("select", [c, a, b]) => {
+            format!("Op::Select({d}, {}, {}, {})", slot(c)?, slot(a)?, slot(b)?)
+        }
+        ("not", [a]) => format!("Op::Not({d}, {})", slot(a)?),
+        ("and", [a, b]) => format!("Op::And({d}, {}, {})", slot(a)?, slot(b)?),
+        ("or", [a, b]) => format!("Op::Or({d}, {}, {})", slot(a)?, slot(b)?),
+        _ => return None,
+    })
+}
+
+/// One template's lines with its values `vN` as slots `v[N]` of one
+/// array, declared after the signature.
+fn flatten_ir(lines: &[Line]) -> Vec<Line> {
+    let Some(sig) = lines.iter().position(|l| {
+        matches!(l, Line::Raw(r) if r.starts_with("pub(super) fn ") && r.trim_end().ends_with('{'))
+    }) else {
+        return lines.to_vec();
+    };
+    let max: Cell<Option<u32>> = Cell::new(None);
+    let num = |w: &str| -> Option<u32> {
+        let n = w.strip_prefix('v')?;
+        (n.as_bytes().first()?.is_ascii_digit())
+            .then(|| n.parse().ok())
+            .flatten()
+    };
+    let slot = |w: &str| -> Option<Ex> {
+        let n = num(w)?;
+        max.set(Some(max.get().map_or(n, |m| m.max(n))));
+        Some(ir::slot("v", n))
+    };
+    let mut body = Vec::with_capacity(lines.len());
+    for l in &lines[sig + 1..] {
+        body.push(match l {
+            Line::Raw(r) => Line::Raw(ir::rename_text(r, &|w: &str| {
+                slot(w).map(|e| e.to_string())
+            })),
+            Line::Stmt(Stmt::Let {
+                name,
+                ty: None,
+                rhs,
+            }) if num(name).is_some() => {
+                let d = slot(name).unwrap_or_else(|| ir::atom(name.clone()));
+                Line::Stmt(Stmt::Set(d, rhs.subst(&slot)))
+            }
+            Line::Stmt(Stmt::Text(t))
+                if let Some(r) = t.strip_prefix("let ")
+                    && let Some((n, rest)) = r.split_once(" = ")
+                    && num(n).is_some()
+                    && let Some(rest) = rest.strip_suffix(';') =>
+            {
+                let d = slot(n).unwrap_or_else(|| ir::atom(n));
+                Line::Stmt(Stmt::Set(d, ir::subst_text(&rest.into(), &slot)))
+            }
+            Line::Stmt(s) => Line::Stmt(s.subst(&slot)),
+        });
+    }
+    let mut out = lines[..=sig].to_vec();
+    if let Some(m) = max.get() {
+        out.push(Line::Raw(format!(
+            "    let mut v = vec![relift_ir::Value(0); {}];",
+            m + 1
+        )));
+    }
+    out.extend(body);
+    out
 }
 
 /// The builder calls a table entry can make, with their argument counts.
@@ -481,124 +667,11 @@ fn name(s: &str) -> Option<&str> {
     (!s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric())).then_some(s)
 }
 
-/// `text` with each template's values `vN` as slots `v[N]` of one array,
-/// declared at the top of the template.
-fn flatten(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + text.len() / 8);
-    let mut cur: Vec<String> = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        if !inside && line.starts_with("pub(super) fn ") {
-            inside = true;
-        }
-        if inside {
-            cur.push(line.to_string());
-            if line == "}" {
-                out.push_str(&flatten_fn(&cur));
-                cur.clear();
-                inside = false;
-            }
-        } else {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    for l in cur {
-        out.push_str(&l);
-        out.push('\n');
-    }
-    out
-}
-
-/// One template, `lines` from its signature to its closing brace, flattened.
-fn flatten_fn(lines: &[String]) -> String {
-    let mut max: Option<u32> = None;
-    let mut body = String::new();
-    let mut sig = true;
-    let mut head = String::new();
-    for l in lines {
-        if sig {
-            head.push_str(l);
-            head.push('\n');
-            if l.trim_end().ends_with('{') {
-                sig = false;
-            }
-            continue;
-        }
-        let r = rename(l, &mut max);
-        let t = r.trim_start();
-        let ind = &r[..r.len() - t.len()];
-        match t.strip_prefix("let v[") {
-            Some(rest) => {
-                let _ = writeln!(body, "{ind}v[{rest}");
-            }
-            None => {
-                body.push_str(&r);
-                body.push('\n');
-            }
-        }
-    }
-    match max {
-        Some(m) => format!(
-            "{head}    let mut v = vec![relift_ir::Value(0); {}];\n{body}",
-            m + 1
-        ),
-        None => format!("{head}{body}"),
-    }
-}
-
-/// `line` with each identifier `vN` as `v[N]`, noting the largest `N`;
-/// string literals are left alone.
-fn rename(line: &str, max: &mut Option<u32>) -> String {
-    let b = line.as_bytes();
-    let ident = |x: u8| x.is_ascii_alphanumeric() || x == b'_';
-    let mut out = String::with_capacity(line.len() + 16);
-    let mut i = 0;
-    let mut in_str = false;
-    while i < b.len() {
-        let c = b[i];
-        if in_str {
-            out.push(c as char);
-            if c == b'\\' && i + 1 < b.len() {
-                out.push(b[i + 1] as char);
-                i += 2;
-                continue;
-            }
-            in_str = c != b'"';
-            i += 1;
-            continue;
-        }
-        if c == b'"' {
-            in_str = true;
-            out.push('"');
-            i += 1;
-            continue;
-        }
-        if ident(c) && (i == 0 || !ident(b[i - 1])) {
-            let mut j = i;
-            while j < b.len() && ident(b[j]) {
-                j += 1;
-            }
-            let w = &line[i..j];
-            match w.strip_prefix('v').and_then(|n| n.parse::<u32>().ok()) {
-                Some(n) if w.len() > 1 && w.as_bytes()[1].is_ascii_digit() => {
-                    *max = Some(max.map_or(n, |m| m.max(n)));
-                    let _ = write!(out, "v[{n}]");
-                }
-                _ => out.push_str(w),
-            }
-            i = j;
-            continue;
-        }
-        out.push(c as char);
-        i += 1;
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::{atom, b, num, slot, width};
+    use crate::stage::render;
 
     const PLAIN: Spec = Spec {
         flatten: false,
@@ -618,37 +691,152 @@ mod tests {
         run_at: None,
     };
 
+    fn func(sig: &str, body: Vec<Stmt>) -> Vec<Line> {
+        let mut l = vec![Line::Raw(sig.into())];
+        l.extend(body.into_iter().map(Line::Stmt));
+        l.push(Line::Raw("}".into()));
+        l
+    }
+
+    fn let_v(n: u32, rhs: Ex) -> Stmt {
+        Stmt::Let {
+            name: format!("v{n}").into(),
+            ty: None,
+            rhs,
+        }
+    }
+
+    fn run(spec: &Spec, f: &[Line]) -> Result<String, String> {
+        let mut p = Pass::new(spec, "f.rs");
+        let l = p.template(f)?;
+        Ok(p.finish(&format!("use rt::x;\n\n{}", render(&l))))
+    }
+
+    const SIG: &str =
+        "pub(super) fn A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {";
+
     #[test]
     fn a_spec_without_state_leaves_state_calls_as_code() {
-        let text = "use rt::x;\n\npub(super) fn A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {\n    let v1 = st.get(b, regs::CF);\n    let v2 = b.not(v1);\n    let v3 = b.not(v2);\n    Ok(())\n}\n";
-        let out = tables(&FLAT, "f.rs", text).expect("tables");
-        assert!(out.contains("    v[1] = st.get(b, regs::CF);\n    tab::run(b, &mut v, &T0);\n"));
+        let f = func(
+            SIG,
+            vec![
+                Stmt::Text("let v1 = st.get(b, regs::CF);".into()),
+                let_v(2, b("not", vec![atom("v1")])),
+                let_v(3, b("not", vec![atom("v2")])),
+            ],
+        );
+        let out = run(&FLAT, &f).expect("tables");
+        assert!(out.contains("v[1] = st.get(b, regs::CF);\ntab::run(b, &mut v, &T0);\n"));
+        assert!(out.contains("    let mut v = vec![relift_ir::Value(0); 4];\n"));
         assert!(out.contains("static T0: [Op; 2] = [Op::Not(2, 1), Op::Not(3, 2)];"));
+        assert!(out.contains("use rt::x;\nuse t::{self, Op};\n"));
     }
 
     #[test]
     fn a_spec_with_state_tables_state_calls() {
-        let text = "use rt::x;\n\npub fn A(b: &mut Builder, st: &mut St<'_>) {\n    v[1] = st.get(b, regs::CF);\n    st.set(b, regs::ZF, v[1], None);\n}\n";
-        let out = tables(&PLAIN, "f.rs", text).expect("tables");
-        assert!(out.contains("    tab::run(b, st, &mut v, &T0);\n}"));
+        let f = func(
+            "pub fn A(b: &mut Builder, st: &mut St<'_>) {",
+            vec![
+                Stmt::Set(slot("v", 1), Ex::Text("st.get(b, regs::CF)".into())),
+                Stmt::Code(Ex::Seq(vec![
+                    Ex::Text("st.set(b, regs::ZF, ".into()),
+                    slot("v", 1),
+                    Ex::Text(", None);".into()),
+                ])),
+            ],
+        );
+        let out = run(&PLAIN, &f).expect("tables");
+        assert!(out.contains("tab::run(b, st, &mut v, &T0);\n}"));
         assert!(out.contains("[Op::Get(1, regs::CF), Op::Set(regs::ZF, 1)];"));
     }
 
     #[test]
-    fn a_helper_s_masked_slots_read_as_its_slots() {
+    fn a_helper_s_masked_slots_read_as_its_slots_and_need_helpers() {
+        let at = |k: u32| {
+            Ex::Index(
+                "v".into(),
+                Box::new(ir::bin(
+                    ir::call("usize::from", vec![slot("i_v", k)]),
+                    "&",
+                    atom("m_v"),
+                )),
+            )
+        };
+        let f = func(
+            "pub fn h0(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 2]) {",
+            vec![
+                Stmt::Set(at(1), b("not", vec![at(0)])),
+                Stmt::Set(at(0), b("not", vec![at(1)])),
+            ],
+        );
         let spec = Spec {
             run_at: Some("tab::run_at(b, st, v, i_v, "),
             ..PLAIN
         };
-        let text = "use rt::x;\n\npub fn h0(b: &mut Builder, st: &mut St<'_>, v: &mut [Value], i_v: &[u16; 2]) {\n    let m_v = v.len().wrapping_sub(1);\n    v[usize::from(i_v[1]) & m_v] = b.not(v[usize::from(i_v[0]) & m_v]);\n    v[usize::from(i_v[0]) & m_v] = b.not(v[usize::from(i_v[1]) & m_v]);\n}\n";
-        let out = tables(&spec, "f.rs", text).expect("tables");
-        assert!(out.contains("    tab::run_at(b, st, v, i_v, &T0);\n}"));
+        let out = run(&spec, &f).expect("tables");
+        assert!(out.contains("tab::run_at(b, st, v, i_v, &T0);\n}"));
         assert!(out.contains("[Op::Not(1, 0), Op::Not(0, 1)];"));
+        assert!(run(&PLAIN, &f).is_err());
     }
 
     #[test]
-    fn a_helper_run_for_a_cpu_without_helpers_fails() {
-        let text = "use rt::x;\n\npub fn h0(b: &mut Builder, v: &mut [Value], i_v: &[u16; 2]) {\n    v[usize::from(i_v[1])] = b.not(v[usize::from(i_v[0])]);\n    v[usize::from(i_v[0])] = b.not(v[usize::from(i_v[1])]);\n}\n";
-        assert!(tables(&PLAIN, "f.rs", text).is_err());
+    fn a_table_shaped_call_it_cannot_read_fails_naming_it() {
+        let f = func(
+            SIG,
+            vec![let_v(1, b("bin", vec![atom("BinOp::Add"), atom("v0")]))],
+        );
+        let e = run(&FLAT, &f).expect_err("an unread call");
+        assert!(
+            e.contains("f.rs: ") && e.contains("b.bin with the wrong number of arguments"),
+            "{e}"
+        );
+        let f = func(
+            SIG,
+            vec![let_v(
+                2,
+                b("extract", vec![atom("v0"), num(99_999_999), width(8)]),
+            )],
+        );
+        let e = run(&FLAT, &f).expect_err("an unread call");
+        assert!(
+            e.contains("a table-shaped call the pass cannot read"),
+            "{e}"
+        );
+        let f = func(
+            SIG,
+            vec![
+                Stmt::Text("let xp30 = if s19 { v1 } else { v2 };".into()),
+                let_v(3, b("select", vec![atom("xp30"), atom("v1"), atom("v2")])),
+                let_v(4, b("konst", vec![width(8), atom("s3")])),
+            ],
+        );
+        assert!(
+            !run(&FLAT, &f)
+                .expect("operands no table holds stay code")
+                .contains("tab::run(")
+        );
+    }
+
+    #[test]
+    fn equal_runs_share_a_table_and_byte_marks_alone_stay_code() {
+        let two = || {
+            vec![
+                let_v(1, b("not", vec![atom("v0")])),
+                let_v(2, b("not", vec![atom("v1")])),
+            ]
+        };
+        let mut p = Pass::new(&FLAT, "f.rs");
+        let a = render(&p.template(&func(SIG, two())).expect("a"));
+        let c = render(&p.template(&func(SIG, two())).expect("b"));
+        assert!(a.contains("&T0);") && c.contains("&T0);"));
+        assert!(!p.finish("").contains("T1"));
+        let f = func(
+            "pub fn A(b: &mut Builder, st: &mut St<'_>) {",
+            vec![
+                Stmt::Text("st.used(1);".into()),
+                Stmt::Text("st.used(2);".into()),
+            ],
+        );
+        assert!(!run(&PLAIN, &f).expect("tables").contains("tab::run"));
     }
 }
