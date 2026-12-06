@@ -21,9 +21,14 @@ typedef __int128 rl_e_s128;
         if (RL_UNLIKELY(__atomic_load_n(&rl_gdb_bp_armed, __ATOMIC_RELAXED)))                                          \
             rl_gdb_bp_at(c, c->pc, 1);                                                                                 \
     } while (0)
+/* The shared sync slow path's halves of RL_E_BP: the inline test, and the stop at the instruction (registers stored). */
+#define RL_E_BP_ARMED() RL_UNLIKELY(__atomic_load_n(&rl_gdb_bp_armed, __ATOMIC_RELAXED))
+#define RL_E_BP_STOP(next) (RL_E_BP_ARMED() ? rl_gdb_bp_at(c, (next), 0) : (void)0)
 #else
 #define RL_E_BP(next, store, reload) ((void)0)
 #define RL_E_BP_ENTRY() ((void)0)
+#define RL_E_BP_ARMED() 0
+#define RL_E_BP_STOP(next) ((void)0)
 #endif
 
 #if defined(RL_GDB_BREAKS)

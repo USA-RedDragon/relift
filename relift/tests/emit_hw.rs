@@ -642,12 +642,6 @@ fn clang(cc: &Path, args: &[String]) {
 /// Emits `blocks` as functions `F_k`, compiles them with the mock scheduler
 /// into `dir` and returns the program.
 fn build(cc: &Path, blocks: &[Block], dir: &Path) -> PathBuf {
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::create_dir_all(dir.join("inc")).expect("the scratch dir is creatable");
-    write(
-        &dir.join("inc/hwabi.h"),
-        format!("{ABI_H}{}#endif\n", mockabi::DISPATCH_H).as_bytes(),
-    );
     let fns: Vec<Function<'_>> = blocks
         .iter()
         .enumerate()
@@ -663,9 +657,21 @@ fn build(cc: &Path, blocks: &[Block], dir: &Path) -> PathBuf {
             entries: Default::default(),
         })
         .collect();
+    compile(cc, &fns, dir, HARNESS, &[])
+}
+
+/// Emits `fns`, compiles them with `harness` into `dir` (`extra`: more
+/// clang flags) and returns the program.
+fn compile(cc: &Path, fns: &[Function<'_>], dir: &Path, harness: &str, extra: &[&str]) -> PathBuf {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir.join("inc")).expect("the scratch dir is creatable");
+    write(
+        &dir.join("inc/hwabi.h"),
+        format!("{ABI_H}{}#endif\n", mockabi::DISPATCH_H).as_bytes(),
+    );
     let out = emit(
         &Hw,
-        &fns,
+        fns,
         &[],
         &Options {
             io_map: gb_map(),
@@ -674,11 +680,11 @@ fn build(cc: &Path, blocks: &[Block], dir: &Path) -> PathBuf {
     );
     assert_eq!(out.undefined, 0, "every block is expressed");
     let mut cases = String::from("#include <hwabi.h>\n");
-    for f in &fns {
+    for f in fns {
         cases.push_str(&format!("RL_LIFTED({});\n", f.name));
     }
     cases.push_str("const rl_fn cases[] = {\n");
-    for f in &fns {
+    for f in fns {
         cases.push_str(&format!("    {},\n", f.name));
     }
     cases.push_str(&format!(
@@ -689,7 +695,7 @@ fn build(cc: &Path, blocks: &[Block], dir: &Path) -> PathBuf {
     write(&sources[0], cases.as_bytes());
     write(
         &sources[1],
-        format!("{HARNESS}{}", mockabi::DISPATCH_C).as_bytes(),
+        format!("{harness}{}", mockabi::DISPATCH_C).as_bytes(),
     );
     for f in &out.files {
         write(&dir.join(&f.name), f.text.as_bytes());
@@ -710,7 +716,9 @@ fn build(cc: &Path, blocks: &[Block], dir: &Path) -> PathBuf {
         format!("-I{}", dir.join("inc").display()),
         format!("-I{}", dir.display()),
     ]
-    .into();
+    .into_iter()
+    .chain(extra.iter().map(|f| f.to_string()))
+    .collect();
     let objs: Vec<PathBuf> = (0..sources.len())
         .map(|i| dir.join(format!("o{i}.o")))
         .collect();
@@ -877,5 +885,140 @@ fn section_13_blocks_match_the_interpreter() {
     assert!(
         seen > 0 && caught == seen,
         "mutation control: caught {caught}/{seen}"
+    );
+}
+
+/// The breakpoint harness: `rl_gdb_bp_at` records each instruction boundary
+/// the lifted code offers the debugger (pc and register `a`, which the
+/// emitted code stored first), and `rl_sync` each sync it was called for.
+const BP_HARNESS: &str = r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <hwabi.h>
+
+static uint8_t buf[WINDOW + EXTRA];
+int rl_gdb_bp_armed;
+int rl_gdb_watch_armed;
+static uint64_t stops[64][2], syncs[64];
+static unsigned nstop, nsync;
+
+void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry)
+{
+    if (!entry && nstop < 64) { stops[nstop][0] = pc; stops[nstop][1] = c->a; nstop++; }
+}
+void rl_gdb_watch_note(uint64_t addr, uint64_t len) { (void)addr; (void)len; }
+uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return RL_OK; }
+uint64_t rl_io_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size) { (void)c; (void)mem; (void)addr; (void)size; return 0; }
+void rl_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value) { (void)c; (void)mem; (void)addr; (void)size; (void)value; }
+int rl_sync(rl_ctx *c, uint8_t *mem, uint64_t next) { (void)c; (void)mem; if (nsync < 64) syncs[nsync++] = next; return RL_OK; }
+
+extern const rl_fn cases[];
+extern const unsigned case_count;
+
+/* argv[1]: armed (0 or 1), argv[2]: budget. Prints the stops, then the syncs. */
+int main(int argc, char **argv)
+{
+    static rl_ctx ctx;
+    if (argc != 3)
+        return 2;
+    rl_gdb_bp_armed = atoi(argv[1]);
+    ctx.a = 0x10;
+    ctx.time.budget = atoi(argv[2]);
+    ctx.time.deadline = 1000;
+    ctx.pc = 0;
+    if (cases[0](&ctx, buf) != RL_OK)
+        return 3;
+    for (unsigned i = 0; i < nstop; i++)
+        printf("stop %llx a=%llx\n", (unsigned long long)stops[i][0], (unsigned long long)stops[i][1]);
+    for (unsigned i = 0; i < nsync; i++)
+        printf("sync %llx\n", (unsigned long long)syncs[i]);
+    return 0;
+}
+"#;
+
+/// A breakpoint inside a straight-line run stops at its exact pc, also at
+/// a sign-extended address (32-bit MIPS, 0xffffffff80000200): every
+/// sync point of the run offers its next pc to the debugger, with the
+/// registers of that point, whether the sync points share one out-of-line
+/// slow path (as here) or not. Its control: the run's syncs go out of line.
+#[test]
+fn a_breakpoint_inside_a_run_stops_at_its_exact_pc() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    for (base, tag) in [(0x200u64, "low"), (0xffff_ffff_8000_0200, "sign-extended")] {
+        breakpoints_stop_in_a_run(&cc, base, tag);
+    }
+}
+
+fn breakpoints_stop_in_a_run(cc: &Path, base: u64, tag: &str) {
+    // Four instructions at base..base+3: a += 1, 4 cycles, a sync point.
+    let blocks: Vec<Block> = (0..4u64)
+        .map(|i| {
+            let pc = base + i;
+            let mut b = Builder::new(file(), Width::W16, pc);
+            let a = b.get(Reg(0));
+            let one = b.konst(Width::W8, 1);
+            let s = b.bin(BinOp::Add, a, one);
+            b.set(Reg(0), s);
+            b.tick(4);
+            b.sync();
+            b.jump(1, pc + 1)
+        })
+        .collect();
+    let f = Function {
+        entry: base,
+        name: "F_0".into(),
+        guest_name: None,
+        span: 4,
+        insts: blocks
+            .iter()
+            .map(|b| (b.pc, Insn::Lifted { block: b, raw: 0 }))
+            .collect(),
+        tables: BTreeMap::new(),
+        pads: Default::default(),
+        guesses: Default::default(),
+        entries: Default::default(),
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("emit-hw-bp-{tag}"));
+    let exe = compile(cc, &[f], &dir, BP_HARNESS, &["-DRL_GDB_BREAKS"]);
+    let shard: String = std::fs::read_dir(&dir)
+        .expect("the scratch dir lists")
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with("shard"))
+        .map(|e| std::fs::read_to_string(e.path()).expect("the shard reads"))
+        .collect();
+    assert!(
+        shard.contains("goto rl_sync0"),
+        "control: the run's sync points share the slow path\n{shard}"
+    );
+    let go = |armed: &str, budget: &str| {
+        let out = relift_proc::command(&exe)
+            .args([armed, budget])
+            .output()
+            .expect("the harness runs");
+        assert!(out.status.success(), "harness exit {:?}", out.status);
+        String::from_utf8(out.stdout).expect("the output is text")
+    };
+    let lines = |kind: &str, with_a: bool| -> String {
+        (1..=4u64)
+            .map(|i| match with_a {
+                true => format!("{kind} {:x} a={:x}\n", base + i, 0x10 + i),
+                false => format!("{kind} {:x}\n", base + i),
+            })
+            .collect()
+    };
+    assert_eq!(
+        go("1", "1000"),
+        lines("stop", true),
+        "{tag}, armed: a stop at every instruction boundary, with its own registers, and no sync"
+    );
+    assert_eq!(go("0", "1000"), "", "{tag}, not armed: no stop and no sync");
+    assert_eq!(
+        go("1", "-100"),
+        lines("stop", true) + &lines("sync", false),
+        "{tag}, armed with the budget spent: the stops (printed first), and every sync at its next pc"
     );
 }

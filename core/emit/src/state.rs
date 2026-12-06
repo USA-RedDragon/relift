@@ -78,6 +78,9 @@ struct Shape {
     guard: bool,
     /// Whether it ends in a sync point.
     sync: bool,
+    /// Whether that sync point's slow path is the shared one
+    /// ([`shares_sync`]).
+    shared_sync: bool,
     /// Whether it has no block and only stores and leaves.
     failed: bool,
 }
@@ -98,6 +101,17 @@ pub(crate) struct Plan {
     /// Whether the guards share slow paths (each of at most
     /// `SHARED_GUARDS` guards), and what each stores and reloads.
     shared: Option<(Regs, Regs)>,
+    /// Whether the sync points [`shares_sync`] picks share slow paths, and
+    /// what each stores and reloads.
+    shared_sync: Option<(Regs, Regs)>,
+}
+
+/// Whether the sync point that ends `b` can go to a slow path shared with
+/// other sync points: its exit is a plain jump to a constant address, so
+/// after the sync the instruction only goes on there.
+pub(crate) fn shares_sync(b: &Block) -> bool {
+    matches!(b.insts.last().map(|i| &i.op), Some(Op::Sync))
+        && matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(_)))
 }
 
 impl Plan {
@@ -150,6 +164,19 @@ impl Plan {
     pub(crate) fn shared(&self) -> Option<&(Regs, Regs)> {
         self.shared.as_ref()
     }
+
+    /// The stores and reloads of the slow paths the piece's sync points
+    /// share, when they share them.
+    pub(crate) fn shared_sync(&self) -> Option<&(Regs, Regs)> {
+        self.shared_sync.as_ref()
+    }
+
+    /// Whether the sync point that ends `pc` goes to the shared slow path.
+    pub(crate) fn sync_shared_at(&self, pc: u64) -> bool {
+        self.at
+            .get(&pc)
+            .is_some_and(|&k| self.shapes[k].shared_sync)
+    }
 }
 
 /// The plan of the piece over `pcs` (all of them in the piece, in address
@@ -168,6 +195,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
                 sets: empty.clone(),
                 guard: false,
                 sync: false,
+                shared_sync: false,
                 failed: false,
             };
             let Some(b) = env.blocks.get(pc) else {
@@ -189,6 +217,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
                 }
             }
             s.sync = clock && matches!(b.insts.last().map(|i| &i.op), Some(Op::Sync));
+            s.shared_sync = s.sync && shares_sync(b);
             s
         })
         .collect();
@@ -205,6 +234,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         lp_reg,
         empty,
         shared: None,
+        shared_sync: None,
     };
     let blocks: Vec<Option<&Block>> = pcs.iter().map(|pc| env.blocks.get(pc)).collect();
     // The in-piece successors an instruction reaches with its locals as
@@ -270,6 +300,25 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         }
         u
     });
+    // Likewise, with more than one sync point picked, they jump to one slow
+    // path that stores what any of them may find dirty after its writes.
+    // The stores take the locals as they are when the jump is made, so every
+    // register stored must hold its value at each sync point that jumps.
+    let syncs = p.shapes.iter().filter(|s| s.shared_sync).count();
+    let sync_store = (syncs > 1).then(|| {
+        let mut u = p.empty.clone();
+        for (k, s) in p.shapes.iter().enumerate() {
+            if s.shared_sync {
+                u.union(&p.dirty_in[k].with(&s.sets));
+            }
+        }
+        u
+    });
+    if sync_store.is_none() {
+        for s in &mut p.shapes {
+            s.shared_sync = false;
+        }
+    }
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); pcs.len()];
     for (k, js) in jumps.iter().enumerate() {
         for &j in js.iter().chain(&pre[k]) {
@@ -294,6 +343,12 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             } else {
                 exit.clone()
             };
+            let mut end = end;
+            if s.shared_sync
+                && let Some(u) = &sync_store
+            {
+                end.union(u);
+            }
             let mut live = s.gets.with(&end.without(&s.sets));
             if s.guard {
                 live.union(shared_store.as_ref().unwrap_or(&p.dirty_in[k]));
@@ -314,6 +369,15 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             }
         }
     }
+    p.shared_sync = sync_store.map(|u| {
+        let mut r = p.empty.clone();
+        for (k, s) in p.shapes.iter().enumerate() {
+            if s.shared_sync {
+                r.union(&p.exit_live[k]);
+            }
+        }
+        (u, r)
+    });
     p.shared = shared_store.map(|u| {
         let mut r = p.empty.clone();
         for (k, b) in blocks.iter().enumerate() {
