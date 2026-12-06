@@ -1,0 +1,241 @@
+//! The C runtime sources packed into the binary: `relift/build.rs` packs
+//! `runtime/` with [`pack`], and [`unpack`] writes the pack out under the
+//! cache when the source tree this relift was built from is not there (a
+//! relift copied to another machine, or a release download), so the
+//! default `runtime-dir` works everywhere.
+//!
+//! The pack is zstd over a list of files, each its path's length (u32 LE),
+//! the path (`/`-separated, relative to `runtime/`), its size (u64 LE) and
+//! its bytes. `tests` and `devtests` folders and hidden files are left out,
+//! as [`crate::build::mirror_runtime`] leaves them out of a build.
+
+use std::io::{Read, Write};
+use std::path::Path;
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "relift/build.rs packs; the binary only unpacks")
+)]
+/// Whether `name`, a file or folder name under `runtime/`, goes in the pack.
+fn kept(name: &str) -> bool {
+    !(name.starts_with('.') || name == "tests" || name == "devtests")
+}
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "relift/build.rs packs; the binary only unpacks")
+)]
+fn walk(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
+    let mut entries: Vec<_> = std::fs::read_dir(root.join(rel))?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !kept(&name) {
+            continue;
+        }
+        let path = if rel.is_empty() {
+            name
+        } else {
+            format!("{rel}/{name}")
+        };
+        let ty = e.file_type()?;
+        if ty.is_dir() {
+            walk(root, &path, out)?;
+        } else if ty.is_file() {
+            out.push((path.clone(), std::fs::read(root.join(&path))?));
+        }
+    }
+    Ok(())
+}
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "relift/build.rs packs; the binary only unpacks")
+)]
+/// The pack of the runtime sources under `root`, in path order.
+///
+/// # Errors
+/// When a file under `root` cannot be read.
+pub(crate) fn pack(root: &Path) -> std::io::Result<Vec<u8>> {
+    let mut files = Vec::new();
+    walk(root, "", &mut files)?;
+    let mut raw = Vec::new();
+    for (path, data) in &files {
+        let n = u32::try_from(path.len()).map_err(std::io::Error::other)?;
+        raw.extend_from_slice(&n.to_le_bytes());
+        raw.extend_from_slice(path.as_bytes());
+        raw.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        raw.extend_from_slice(data);
+    }
+    let mut enc = zstd::Encoder::new(Vec::new(), 10)?;
+    enc.write_all(&raw)?;
+    enc.finish()
+}
+
+/// The files of `pack`, as (relative path, bytes).
+///
+/// # Errors
+/// When the pack does not decompress or a record is cut short or names a
+/// path outside the folder.
+pub(crate) fn files(pack: &[u8]) -> std::io::Result<Vec<(String, Vec<u8>)>> {
+    let mut raw = Vec::new();
+    zstd::Decoder::new(pack)?.read_to_end(&mut raw)?;
+    let bad = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "a runtime pack record is cut short",
+        )
+    };
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    let take = |at: &mut usize, n: usize| -> std::io::Result<&[u8]> {
+        let s = raw
+            .get(*at..at.checked_add(n).ok_or_else(bad)?)
+            .ok_or_else(bad)?;
+        *at += n;
+        Ok(s)
+    };
+    while at < raw.len() {
+        let n = u32::from_le_bytes(take(&mut at, 4)?.try_into().map_err(|_| bad())?) as usize;
+        let path = String::from_utf8(take(&mut at, n)?.to_vec()).map_err(std::io::Error::other)?;
+        if path
+            .split('/')
+            .any(|c| c.is_empty() || c == "." || c == "..")
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("a runtime pack path leaves its folder: {path}"),
+            ));
+        }
+        let size = u64::from_le_bytes(take(&mut at, 8)?.try_into().map_err(|_| bad())?);
+        let data = take(
+            &mut at,
+            usize::try_from(size).map_err(std::io::Error::other)?,
+        )?
+        .to_vec();
+        out.push((path, data));
+    }
+    Ok(out)
+}
+
+/// Writes the files of `pack` under `dst` (made fresh beside it, then
+/// renamed into place, so a half-written folder is never used) unless
+/// `dst` already holds them, which its `.complete` file says.
+///
+/// # Errors
+/// When the pack is damaged or the folder cannot be written.
+pub(crate) fn unpack(pack: &[u8], dst: &Path) -> std::io::Result<()> {
+    if dst.join(".complete").is_file() {
+        return Ok(());
+    }
+    let parent = dst
+        .parent()
+        .ok_or_else(|| std::io::Error::other("the runtime folder has no parent"))?;
+    std::fs::create_dir_all(parent)?;
+    let tmp = parent.join(format!(
+        ".{}.{}",
+        dst.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    for (path, data) in files(pack)? {
+        let p = tmp.join(&path);
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        relift_cache::write_if_changed(&p, &data)?;
+    }
+    relift_cache::write_if_changed(&tmp.join(".complete"), b"")?;
+    match std::fs::rename(&tmp, dst) {
+        Ok(()) => Ok(()),
+        // Another relift unpacked the same pack first.
+        Err(_) if dst.join(".complete").is_file() => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!("relift-runtime-pack-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_pack_unpacks_to_the_same_files_without_tests_or_hidden_ones() {
+        let d = scratch("roundtrip");
+        let src = d.join("src");
+        for (p, s) in [
+            ("core/a.c", "int a;"),
+            ("core/include/relift/a.h", "#pragma once"),
+            ("guests/windows/callbacks.txt", "x"),
+            ("core/tests/t.c", "skip"),
+            (".hidden", "skip"),
+        ] {
+            let f = src.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            relift_cache::write_if_changed(&f, s.as_bytes()).unwrap();
+        }
+        let pack = pack(&src).unwrap();
+        let dst = d.join("out").join("rt");
+        unpack(&pack, &dst).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dst.join("core/a.c")).unwrap(),
+            "int a;"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dst.join("core/include/relift/a.h")).unwrap(),
+            "#pragma once"
+        );
+        assert!(dst.join("guests/windows/callbacks.txt").is_file());
+        assert!(!dst.join("core/tests").exists());
+        assert!(!dst.join(".hidden").exists());
+        // A second unpack keeps the complete folder as it is.
+        relift_cache::write_if_changed(&dst.join("core/a.c"), b"changed").unwrap();
+        unpack(&pack, &dst).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dst.join("core/a.c")).unwrap(),
+            "changed"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_path_that_leaves_the_folder_is_refused() {
+        let mut raw = Vec::new();
+        let p = b"../x";
+        raw.extend_from_slice(&(p.len() as u32).to_le_bytes());
+        raw.extend_from_slice(p);
+        raw.extend_from_slice(&1u64.to_le_bytes());
+        raw.push(0);
+        let pack = zstd::encode_all(&raw[..], 1).unwrap();
+        assert!(files(&pack).is_err());
+    }
+
+    #[test]
+    fn the_embedded_pack_holds_the_runtime_every_build_reads() {
+        let files = files(crate::build::RUNTIME_PACK).unwrap();
+        let names: std::collections::BTreeSet<&str> =
+            files.iter().map(|(p, _)| p.as_str()).collect();
+        for need in [
+            "core/include/relift/abi_core.h",
+            "guests/windows/callbacks.txt",
+            "Makefile",
+        ] {
+            assert!(names.contains(need), "{need} is missing from the pack");
+        }
+        assert!(!names.iter().any(|n| n.split('/').any(|c| c == "tests")));
+    }
+}

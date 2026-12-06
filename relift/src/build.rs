@@ -27,6 +27,10 @@ use crate::ui::Ui;
 /// `runtime-dir` setting is empty.
 pub(crate) const RUNTIME_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime");
 
+/// The runtime sources this relift was built with, packed
+/// ([`crate::runtime_pack`]): the default when [`RUNTIME_DIR`] is not there.
+pub(crate) const RUNTIME_PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.pack"));
+
 fn read_toml(path: &Path) -> Result<toml::Table, BoxError> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     text.parse::<toml::Table>()
@@ -2109,13 +2113,72 @@ pub(crate) fn build_plans(
     Ok(finished)
 }
 
-/// The runtime sources: the `runtime-dir` setting, or the ones this
-/// binary was built beside.
+/// The runtime sources: the `runtime-dir` setting, else the ones this
+/// binary was built beside (a relink after a runtime change needs no new
+/// relift), else the copy packed into the binary, unpacked once into the
+/// cache under the pack's hash. When the copy cannot be written, the path
+/// beside the binary, so the build names what is missing.
 pub(crate) fn runtime_dir(settings: &Settings) -> PathBuf {
-    if settings.runtime_dir.as_os_str().is_empty() {
-        PathBuf::from(RUNTIME_DIR)
-    } else {
-        settings.runtime_dir.clone()
+    pick_runtime(
+        &settings.runtime_dir,
+        Path::new(RUNTIME_DIR),
+        crate::import::cache_root(settings).ok().as_deref(),
+    )
+}
+
+/// [`runtime_dir`] from the `setting`, the source tree's runtime `beside`
+/// and the cache root.
+fn pick_runtime(setting: &Path, beside: &Path, cache: Option<&Path>) -> PathBuf {
+    if !setting.as_os_str().is_empty() {
+        return setting.to_path_buf();
+    }
+    if beside.join("core").is_dir() {
+        return beside.to_path_buf();
+    }
+    cache
+        .and_then(packed_runtime)
+        .unwrap_or_else(|| beside.to_path_buf())
+}
+
+/// [`RUNTIME_PACK`] unpacked under the cache root `cache`.
+fn packed_runtime(cache: &Path) -> Option<PathBuf> {
+    use sha2::Digest;
+    let hash = sha2::Sha256::digest(RUNTIME_PACK);
+    let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let dst = cache.join("runtime").join(hex);
+    crate::runtime_pack::unpack(RUNTIME_PACK, &dst).ok()?;
+    Some(dst)
+}
+
+#[cfg(test)]
+mod runtime_dir_tests {
+    use super::*;
+
+    #[test]
+    fn without_a_source_tree_the_packed_runtime_is_unpacked_into_the_cache() {
+        let cache = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!("relift-packed-runtime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        let gone = cache.join("no-source-tree").join("runtime");
+        let rt = pick_runtime(Path::new(""), &gone, Some(&cache));
+        assert!(rt.starts_with(cache.join("runtime")), "{}", rt.display());
+        assert!(rt.join("core/include/relift/abi_core.h").is_file());
+        assert!(rt.join("guests/windows/callbacks.txt").is_file());
+        // The same folder again, already complete.
+        assert_eq!(pick_runtime(Path::new(""), &gone, Some(&cache)), rt);
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[test]
+    fn the_source_tree_and_the_setting_come_first() {
+        let beside = Path::new(RUNTIME_DIR);
+        assert_eq!(pick_runtime(Path::new(""), beside, None), beside);
+        assert_eq!(
+            pick_runtime(Path::new("/x/rt"), beside, None),
+            Path::new("/x/rt")
+        );
     }
 }
 
@@ -2962,11 +3025,7 @@ pub fn run_run(
     let (mods, _) = load(&import)?;
     let placed = program::place(mods);
     let known = parse_entries(&std::fs::read_to_string(built.out.join(ENTRIES))?)?;
-    let rt = if settings.runtime_dir.as_os_str().is_empty() {
-        PathBuf::from(RUNTIME_DIR)
-    } else {
-        settings.runtime_dir.clone()
-    };
+    let rt = runtime_dir(settings);
     let abi = crate::dev::abi_version(&rt.join("core/include/relift/abi_core.h"))?;
     let hot = built.out.join("dev").join("hot");
     let _ = std::fs::remove_dir_all(&hot);

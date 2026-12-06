@@ -1,9 +1,14 @@
 //! Bakes the hash of the lifting sources into the binary
 //! (`RELIFT_LIFT_HASH`), so the analysis and emit caches are keyed on what
-//! decides their content and not on the whole executable.
+//! decides their content and not on the whole executable, and packs the C
+//! runtime sources into `$OUT_DIR/runtime.pack` (`runtime_pack.rs`), so a
+//! relift without its source tree beside it still builds programs.
 
 #[path = "lift_hash.rs"]
 mod lift_hash;
+#[path = "src/runtime_pack.rs"]
+#[allow(dead_code, reason = "build.rs uses only the writer")]
+mod runtime_pack;
 
 use std::path::Path;
 
@@ -23,4 +28,10 @@ fn main() {
     let h = lift_hash::hash(root).expect("the lifting sources can be read");
     let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
     println!("cargo:rustc-env=RELIFT_LIFT_HASH={hex}");
+    let out =
+        Path::new(&std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("runtime.pack");
+    println!("cargo:rerun-if-changed=../runtime");
+    println!("cargo:rerun-if-changed=src/runtime_pack.rs");
+    let pack = runtime_pack::pack(&root.join("runtime")).expect("the runtime sources can be read");
+    relift_cache::write_if_changed(&out, &pack).expect("the runtime pack can be written");
 }

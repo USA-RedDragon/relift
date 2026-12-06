@@ -71,7 +71,9 @@ relift-testguest = { workspace = true }
 serde_json = { workspace = true }
 
 [build-dependencies]
+relift-cache = { workspace = true }
 sha2 = { workspace = true }
+zstd = { workspace = true }
 
 [dev-dependencies]
 relift-cpu-arm32-analyze = { workspace = true }
