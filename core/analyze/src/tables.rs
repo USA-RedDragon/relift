@@ -558,16 +558,26 @@ fn resolve_with(
         {
             continue;
         }
+        // A register known at the body is still a candidate, after the
+        // others: on the paths found so far the index may be one constant
+        // (a loop counter's first value) while the rest of its range comes
+        // over edges that only the table itself reaches. Such a candidate
+        // takes its bound only from the check, never from the known value.
         let mut read = Vec::new();
+        let mut known_read = Vec::new();
         let mut written = BTreeSet::new();
         for b in &body {
             for r in live_reads(b) {
                 if !written.contains(&r)
                     && !read.contains(&r)
-                    && !seeds.contains_key(&r)
+                    && !known_read.contains(&r)
                     && b.regs.width(r).bits() > 1
                 {
-                    read.push(r);
+                    if seeds.contains_key(&r) {
+                        known_read.push(r);
+                    } else {
+                        read.push(r);
+                    }
                 }
             }
             for i in &b.insts {
@@ -599,7 +609,13 @@ fn resolve_with(
             st.regs[r.index()] = u128::from(idx);
         };
         let distinct = |t: &[u64]| t.iter().collect::<BTreeSet<_>>().len();
-        'cand: for r in read {
+        let unknown = read.len();
+        read.extend(known_read);
+        'cand: for (ci, r) in read.into_iter().enumerate() {
+            let was_known = ci >= unknown;
+            if was_known && best.is_some() {
+                break;
+            }
             if crossed && !fe.preserved().contains(&r) {
                 continue;
             }
@@ -718,7 +734,11 @@ fn resolve_with(
                 .get(&r)
                 .and_then(|&m| u64::try_from(m).ok()?.checked_add(1))
                 .filter(|&n| n <= MAX_ENTRIES);
-            let Some(bound) = checked.or(ranged) else {
+            let Some(bound) = (if was_known {
+                checked
+            } else {
+                checked.or(ranged)
+            }) else {
                 continue;
             };
             let mut targets = Vec::new();
