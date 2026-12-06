@@ -65,6 +65,8 @@ pub enum Stmt {
     Set(Ex, Ex),
     /// A CPU layer's statement with its slots structured (see [`Ex::Seq`]).
     Code(Ex),
+    /// `e;`: a call made for its effect.
+    Expr(Ex),
 }
 
 impl From<String> for Ex {
@@ -345,7 +347,75 @@ impl Ex {
     }
 }
 
+impl Ex {
+    /// Calls `f` on every piece of text the expression prints apart from
+    /// its punctuation: atoms, text, call paths, method names, array
+    /// names, cast types and operators.
+    pub fn pieces<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+        match self {
+            Ex::Atom(a) | Ex::Text(a) => f(a),
+            Ex::Call(n, args) => {
+                f(n);
+                args.iter().for_each(|a| a.pieces(f));
+            }
+            Ex::Method(r, m, args) => {
+                r.pieces(f);
+                f(m);
+                args.iter().for_each(|a| a.pieces(f));
+            }
+            Ex::Bin(a, o, b) => {
+                a.pieces(f);
+                f(o);
+                b.pieces(f);
+            }
+            Ex::Not(a) | Ex::Paren(a) => a.pieces(f),
+            Ex::Cast(a, t) => {
+                a.pieces(f);
+                f(t);
+            }
+            Ex::If(c, a, b) => {
+                c.pieces(f);
+                a.pieces(f);
+                b.pieces(f);
+            }
+            Ex::Index(n, i) => {
+                f(n);
+                i.pieces(f);
+            }
+            Ex::Seq(v) => v.iter().for_each(|a| a.pieces(f)),
+        }
+    }
+}
+
 impl Stmt {
+    /// Calls `f` on every piece of text the statement prints apart from
+    /// the punctuation its own form adds (see [`Ex::pieces`]); a throw
+    /// gives its whole text.
+    pub fn pieces<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+        match self {
+            Stmt::Let { name, ty, rhs } => {
+                f("let");
+                f(name);
+                if let Some(t) = ty {
+                    f(t);
+                }
+                rhs.pieces(f);
+            }
+            Stmt::If(c, s) => {
+                f("if");
+                c.pieces(f);
+                s.pieces(f);
+            }
+            Stmt::Throw(_) => f("return Err(LiftError(ENC))"),
+            Stmt::Text(t) => f(t),
+            Stmt::Set(l, r) => {
+                l.pieces(f);
+                r.pieces(f);
+            }
+            Stmt::Code(e) | Stmt::Expr(e) => e.pieces(f),
+        }
+    }
+
     /// The local a `let` defines.
     pub fn def(&self) -> Option<&str> {
         match self {
@@ -368,7 +438,7 @@ impl Stmt {
                 l.idents(f);
                 r.idents(f);
             }
-            Stmt::Code(e) => e.idents(f),
+            Stmt::Code(e) | Stmt::Expr(e) => e.idents(f),
         }
     }
 
@@ -396,6 +466,7 @@ impl Stmt {
                 Stmt::Set(l, r.map(f))
             }
             Stmt::Code(e) => Stmt::Code(e.map(f)),
+            Stmt::Expr(e) => Stmt::Expr(e.map(f)),
         }
     }
 
@@ -417,7 +488,7 @@ impl Stmt {
             Stmt::Throw(_) => false,
             Stmt::Text(t) => t.contains(name),
             Stmt::Set(l, r) => l.mentions(name) || r.mentions(name),
-            Stmt::Code(e) => e.mentions(name),
+            Stmt::Code(e) | Stmt::Expr(e) => e.mentions(name),
         }
     }
 
@@ -435,6 +506,7 @@ impl Stmt {
             Stmt::Text(t) => Stmt::Text(rename_text(t, f).into()),
             Stmt::Set(l, r) => Stmt::Set(l.rename(f), r.rename(f)),
             Stmt::Code(e) => Stmt::Code(e.rename(f)),
+            Stmt::Expr(e) => Stmt::Expr(e.rename(f)),
         }
     }
 }
@@ -552,6 +624,7 @@ impl fmt::Display for Stmt {
             Stmt::Text(t) => f.write_str(t),
             Stmt::Set(l, r) => write!(f, "{l} = {r};"),
             Stmt::Code(e) => write!(f, "{e}"),
+            Stmt::Expr(e) => write!(f, "{e};"),
         }
     }
 }
