@@ -235,6 +235,9 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
 {
+    rl_fn f = g_lookup_hook ? g_lookup_hook(c, c->pc) : NULL;
+    if (f)
+        RL_MUSTTAIL return f(c, mem);
     g_stats.misses++;
     rl_miss_info m = {c->pc, c->pend.pc, RL_MISS_JUMP, 0};
     c->pend.pc = 0;

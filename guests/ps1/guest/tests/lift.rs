@@ -220,6 +220,44 @@ fn psn00b_pad_driver_on_the_runtime() {
     );
 }
 
+/// The kernel in C (`runtime/guests/ps1/run/kernel.c`): `kern.exe` calls
+/// the A0h and B0h vectors through Psy-Q's stubs (FlushCache,
+/// ChangeClearPad, OpenEvent, EnableEvent, DeliverEvent, TestEvent,
+/// CloseEvent) and the syscalls of EnterCriticalSection and
+/// ExitCriticalSection. It reports 753 = 0xF1 (the event handle's top byte)
+/// + 0x200 (TestEvent: 0 before DeliverEvent, 1 once after, 0 again, 0 after
+/// CloseEvent) and 11: Status.IEc was on, EnterCriticalSection returned 1,
+/// IEc was off inside, ExitCriticalSection turned it on.
+#[test]
+fn the_kernel_calls_run_on_the_runtime() {
+    let text = run_on_runtime("kern", None);
+    assert!(text.contains("run: 753 11 0xC0FFEE"), "{text}");
+}
+
+/// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
+/// by `RELIFT_PS1_HOMEBREW_CUE`) lifted and run on the runtime until it
+/// stops; prints what the harness reports. Without the variable it prints
+/// a note and checks nothing. The game's licence decides where it lives:
+/// outside the repository.
+#[test]
+fn homebrew_game_on_the_runtime() {
+    let Some(exe) = std::env::var_os("RELIFT_PS1_HOMEBREW_EXE") else {
+        eprintln!("skip: RELIFT_PS1_HOMEBREW_EXE not set; no homebrew game run");
+        return;
+    };
+    let cue = std::env::var_os("RELIFT_PS1_HOMEBREW_CUE").unwrap_or_else(|| "-".into());
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1run-homebrew");
+    std::fs::create_dir_all(&dir).expect("makes the dir");
+    let png = dir.join("screen.png");
+    let text = run_exe_on_runtime(
+        "homebrew",
+        std::path::Path::new(&exe),
+        &[cue.as_os_str(), png.as_os_str()],
+    );
+    eprintln!("{text}");
+    assert!(text.contains("run:"), "{text}");
+}
+
 /// The MDEC test program (`cpus/mips/tests/ps1exe/mdec.c`): eight decodes
 /// (mono 4- and 8-bit, colour 15- and 24-bit, qscales 0 to 63, fed and read
 /// by the CPU or by DMA0 and DMA1) run to the marker. The harness it leaves

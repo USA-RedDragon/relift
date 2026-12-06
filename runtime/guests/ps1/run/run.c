@@ -69,13 +69,10 @@ int rl_ps1_exception(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32
 uint64_t rl_ps1_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 {
     (void)pc;
+    /* A callee that ended in an exception or a redirect returns RL_PENDING with the redirect set; the caller passes it on, it is no guest address. */
+    if (to == RL_PENDING)
+        return RL_PENDING;
     return (uint64_t)rl_r3000a_redirect(c, to);
-}
-
-int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
-{
-    (void)mem;
-    return rl_guest_fatal(c, "ps1", "trap %u: none is emitted yet", code);
 }
 
 static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
@@ -110,6 +107,7 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     r->c->machine = m;
     rl_ps1_attach(m, r->s, r->k);
     g_run = r;
+    rl_ps1_kernel_install();
     rl_sched_set_irq(r->k, irq_enter);
     rl_sched_set_irq_return(r->k, irq_return);
     r->c->r[28] = x->gp;

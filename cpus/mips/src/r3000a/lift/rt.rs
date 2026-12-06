@@ -209,10 +209,15 @@ impl St {
         self.core.set(b, regs::gte_ctrl(n), v, g);
     }
 
-    /// The model register `name` (HI, LO, a COP0 or GTE register),
-    /// sign-extended.
+    /// The model register `name`: HI and LO sign-extended to 64 bits (the
+    /// model multiplies in 64), the COP0 and debug registers at their 32
+    /// bits (the model's Mfc0 and Mtc0 mask and select them as words).
     pub fn reg(&mut self, b: &mut Builder, name: &str) -> Value {
-        self.get64(b, St::named(name))
+        if name == "HI" || name == "LO" {
+            self.get64(b, St::named(name))
+        } else {
+            self.core.get(b, St::named(name))
+        }
     }
 
     /// Writes the low word of `v` to the model register `name`.

@@ -1,0 +1,66 @@
+--- a/src/psx/psx.cpp	2026-12-06 12:57:17.127809508 -0600
++++ b/src/psx/psx.cpp	2026-12-06 12:57:24.685608103 -0600
+@@ -20,6 +20,11 @@
+ */
+ 
+ #include "psx.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <string>
++#include <unistd.h>
+ #include "mdec.h"
+ #include "frontio.h"
+ #include "timer.h"
+@@ -1192,6 +1197,51 @@
+ 
+  FIO->UpdateOutput();
+ 
++ {
++  // relift: RELIFT_FRAME_DUMP=<prefix> RELIFT_FRAME_LIST=<n,n,...> writes frame n's picture as <prefix><n>.ppm;
++  // RELIFT_FRAME_EXIT=<n> ends the run after frame n and prints the count.
++  static unsigned relift_frame = 0;
++  static const char* dump = getenv("RELIFT_FRAME_DUMP");
++  static const char* list = getenv("RELIFT_FRAME_LIST");
++  static const char* stop = getenv("RELIFT_FRAME_EXIT");
++  relift_frame++;
++  if(dump && list && !espec->skip)
++  {
++   char key[16];
++   snprintf(key, sizeof key, ",%u,", relift_frame);
++   std::string l = std::string(",") + list + ",";
++   if(l.find(key) != std::string::npos)
++   {
++    const MDFN_Surface* sf = espec->surface;
++    int y0 = espec->DisplayRect.y, h = espec->DisplayRect.h, x0 = espec->DisplayRect.x, w = espec->DisplayRect.w;
++    if(espec->LineWidths && espec->LineWidths[0] != ~0 && h > 0)
++     w = espec->LineWidths[y0];
++    char fn[512];
++    snprintf(fn, sizeof fn, "%s%u.ppm", dump, relift_frame);
++    FILE* o = fopen(fn, "wb");
++    if(o)
++    {
++     fprintf(o, "P6\n%d %d\n255\n", w, h);
++     for(int y = 0; y < h; y++)
++      for(int x = 0; x < w; x++)
++      {
++       uint32 px = sf->pixels[(y0 + y) * sf->pitchinpix + x0 + x];
++       int r, g, b, a;
++       sf->format.DecodeColor(px, r, g, b, a);
++       fputc(r, o); fputc(g, o); fputc(b, o);
++      }
++     fclose(o);
++    }
++   }
++  }
++  if(stop && relift_frame >= (unsigned)atoi(stop))
++  {
++   fprintf(stderr, "relift: frames %u\n", relift_frame);
++   fflush(stderr);
++   _exit(0);
++  }
++ }
++
+  // Save memcards if dirty.
+  if(!psf_loader)
+  {

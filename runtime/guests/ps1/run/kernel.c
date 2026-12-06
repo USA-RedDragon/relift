@@ -1,0 +1,149 @@
+/**
+ * @file kernel.c
+ * @brief The kernel a PS-EXE calls, in C (ps1run.h): the A0h, B0h and C0h
+ * call vectors (function number in $t1), the syscalls of
+ * EnterCriticalSection and ExitCriticalSection, and a small event table.
+ * relift never reads the console's BIOS: a call that is not here stops the
+ * guest with its name and number, so each missing function is found by a
+ * program that uses it.
+ *
+ * Facts: psx-spx "BIOS Function Summary" (the numbers and arguments) and
+ * "BIOS Event Functions".
+ */
+#include "ps1run.h"
+
+#include <stdint.h>
+
+#define EVENTS 32u
+#define EVENT_HANDLE 0xF1000000u
+
+/** @brief Event states: free, open (disabled), enabled, and ready (delivered, not yet tested). */
+enum { EV_FREE, EV_OPEN, EV_ENABLED, EV_READY };
+
+typedef struct event {
+    uint32_t state;
+    uint32_t cls;
+    uint32_t spec;
+    uint32_t mode;
+    uint32_t handler;
+} event;
+
+static event g_events[EVENTS];
+
+/** @brief Leaves the vector the way a `jr $ra` does (the caller has set $v0): a lifted function returns the guest address it goes on at. */
+static uint64_t back(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->time.budget -= 4;
+    return c->r[31];
+}
+
+static event *event_of(uint32_t h) { return (h & 0xFFFFFF00u) == EVENT_HANDLE && (h & 0xFFu) < EVENTS ? &g_events[h & 0xFFu] : NULL; }
+
+static uint32_t open_event(rl_ctx *c)
+{
+    for (uint32_t i = 0; i < EVENTS; i++) {
+        if (g_events[i].state == EV_FREE) {
+            g_events[i] = (event){EV_OPEN, c->r[4], c->r[5], c->r[6], c->r[7]};
+            return EVENT_HANDLE | i;
+        }
+    }
+    return 0xFFFFFFFFu;
+}
+
+static uint32_t deliver(uint32_t cls, uint32_t spec)
+{
+    for (uint32_t i = 0; i < EVENTS; i++)
+        if (g_events[i].state >= EV_ENABLED && g_events[i].cls == cls && g_events[i].spec == spec)
+            g_events[i].state = EV_READY;
+    return 0;
+}
+
+static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
+{
+    switch (c->r[9]) {
+    case 0x44: /* FlushCache: the lifted code has no instruction cache to flush. */
+        return (c->r[2] = (0), back(c, mem));
+    default:
+        return (uint64_t)rl_guest_fatal(c, "ps1", "kernel call A(%02Xh) is not implemented", c->r[9]);
+    }
+}
+
+static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
+{
+    event *e;
+    switch (c->r[9]) {
+    case 0x07: /* DeliverEvent(class, spec) */
+        return (c->r[2] = (deliver(c->r[4], c->r[5])), back(c, mem));
+    case 0x08: /* OpenEvent(class, spec, mode, handler) */
+        return (c->r[2] = (open_event(c)), back(c, mem));
+    case 0x09: /* CloseEvent(event) */
+        if ((e = event_of(c->r[4])))
+            e->state = EV_FREE;
+        return (c->r[2] = (e != NULL), back(c, mem));
+    case 0x0B: /* TestEvent(event): 1 once, if delivered */
+        if ((e = event_of(c->r[4])) && e->state == EV_READY) {
+            e->state = EV_ENABLED;
+            return (c->r[2] = (1), back(c, mem));
+        }
+        return (c->r[2] = (0), back(c, mem));
+    case 0x0C: /* EnableEvent(event) */
+        if ((e = event_of(c->r[4])) && e->state == EV_OPEN)
+            e->state = EV_ENABLED;
+        return (c->r[2] = (e != NULL), back(c, mem));
+    case 0x0D: /* DisableEvent(event) */
+        if ((e = event_of(c->r[4])) && e->state >= EV_ENABLED)
+            e->state = EV_OPEN;
+        return (c->r[2] = (e != NULL), back(c, mem));
+    case 0x5B: /* ChangeClearPad(int): the pad driver is the runtime's. */
+        return (c->r[2] = (0), back(c, mem));
+    default:
+        return (uint64_t)rl_guest_fatal(c, "ps1", "kernel call B(%02Xh) is not implemented", c->r[9]);
+    }
+}
+
+static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return (uint64_t)rl_guest_fatal(c, "ps1", "kernel call C(%02Xh) is not implemented", c->r[9]);
+}
+
+/**
+ * @brief A `syscall` instruction (trap code 8; the program goes on at the
+ * next word): $a0 picks the call. EnterCriticalSection returns whether
+ * interrupts were on in $v0 and turns them off; ExitCriticalSection turns
+ * them on.
+ */
+int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
+{
+    (void)mem;
+    if (code != 8u)
+        return rl_guest_fatal(c, "ps1", "trap %u is not implemented", code);
+    switch (c->r[4]) {
+    case 1:
+        c->r[2] = (c->cp0_status & RL_R3000A_SR_IEC) != 0;
+        c->cp0_status &= ~(uint32_t)RL_R3000A_SR_IEC;
+        break;
+    case 2:
+        c->cp0_status |= RL_R3000A_SR_IEC;
+        break;
+    default:
+        return rl_guest_fatal(c, "ps1", "syscall %u is not implemented", c->r[4]);
+    }
+    rl_r3000a_cp0_sync(c);
+    c->time.budget -= 8;
+    return 0;
+}
+
+static rl_fn kernel_lookup(rl_ctx *c, uint64_t pc)
+{
+    (void)c;
+    switch (pc & 0x1FFFFFFFu) {
+    case 0xA0: return kernel_a;
+    case 0xB0: return kernel_b;
+    case 0xC0: return kernel_c;
+    default: return NULL;
+    }
+}
+
+void rl_ps1_kernel_install(void) { rl_r3000a_set_lookup_hook(kernel_lookup); }
