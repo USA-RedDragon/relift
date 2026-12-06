@@ -13,6 +13,7 @@
 #include "ps1run.h"
 
 #include <stdint.h>
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,11 @@ static event g_events[EVENTS];
 static uint32_t g_chain[4];
 /** @brief Set by ReturnFromException while the chain runs: the handlers of lower priority are skipped. */
 static bool g_chain_done;
+/** @brief The exit structure of SetCustomExitFromException (guest address), 0 for the kernel's own default: its function runs after the chains with the registers it holds. */
+static uint32_t g_exit;
+/** @brief Where ReturnFromException goes while the exception handler runs guest code (it never returns on the console), and whether that is so now. */
+static jmp_buf g_rfe;
+static bool g_in_exception;
 
 static uint32_t rd32(rl_ctx *c, uint32_t a)
 {
@@ -88,16 +94,39 @@ static uint32_t open_event(rl_ctx *c)
     return 0xFFFFFFFFu;
 }
 
-static uint32_t deliver(uint32_t cls, uint32_t spec)
+/** @brief DeliverEvent: an enabled event of the class and spec runs its callback (mode 1000h, staying busy) or is marked ready (mode 2000h). */
+static uint32_t deliver(rl_ctx *c, uint8_t *mem, uint32_t cls, uint32_t spec)
+{
+    for (uint32_t i = 0; i < EVENTS; i++) {
+        event *e = &g_events[i];
+        if (e->state < EV_ENABLED || e->cls != cls || e->spec != spec)
+            continue;
+        if (e->mode == 0x1000u && e->handler)
+            call_guest(c, mem, e->handler);
+        else if (e->mode != 0x1000u)
+            e->state = EV_READY;
+    }
+    return 0;
+}
+
+/** @brief UnDeliverEvent: ready mode 2000h events of the class and spec go back to busy. */
+static void undeliver(uint32_t cls, uint32_t spec)
 {
     for (uint32_t i = 0; i < EVENTS; i++)
-        if (g_events[i].state >= EV_ENABLED && g_events[i].cls == cls && g_events[i].spec == spec)
-            g_events[i].state = EV_READY;
-    return 0;
+        if (g_events[i].state == EV_READY && g_events[i].cls == cls && g_events[i].spec == spec && g_events[i].mode == 0x2000u)
+            g_events[i].state = EV_ENABLED;
+}
+
+static void ktrace(const char *v, rl_ctx *c)
+{
+    static unsigned n;
+    if (getenv("RELIFT_KDBG") && n++ < 300)
+        fprintf(stderr, "k %s(%02Xh) a0=%x a1=%x a2=%x ra=%x\n", v, c->r[9], c->r[4], c->r[5], c->r[6], c->r[31]);
 }
 
 static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
 {
+    ktrace("A", c);
     switch (c->r[9]) {
     case 0x49: /* GPU_cw(word): a GP0 command word */
         rl_ps1_gp0(rl_ps1_run_current()->m, c->r[4]);
@@ -113,10 +142,11 @@ static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
 
 static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
 {
+    ktrace("B", c);
     event *e;
     switch (c->r[9]) {
     case 0x07: /* DeliverEvent(class, spec) */
-        return (c->r[2] = (deliver(c->r[4], c->r[5])), back(c, mem));
+        return (c->r[2] = (deliver(c, mem, c->r[4], c->r[5])), back(c, mem));
     case 0x08: /* OpenEvent(class, spec, mode, handler) */
         return (c->r[2] = (open_event(c)), back(c, mem));
     case 0x09: /* CloseEvent(event) */
@@ -143,16 +173,42 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
             fwrite(rl_ps1_ram(rl_ps1_run_current()->m) + src, 1, len, stderr);
         return (c->r[2] = len, back(c, mem));
     }
-    case 0x0A: /* UnDeliverEvent(class, spec): no state to undo in the table */
+    case 0x0A: /* WaitEvent(event): 0 when disabled; else runs the machine (interrupts included) until it is ready, then 1 */
+        if (!(e = event_of(c->r[4])) || e->state < EV_ENABLED)
+            return (c->r[2] = 0, back(c, mem));
+        for (uint64_t spins = 0; e->state != EV_READY; spins++) {
+            if (spins > 200000000u)
+                return (uint64_t)rl_guest_fatal(c, "ps1", "WaitEvent(0x%08x) never became ready", c->r[4]);
+            uint32_t keep[32];
+            memcpy(keep, c->r, sizeof keep);
+            c->time.budget = 0;
+            if (rl_sync(c, mem, c->r[31]) != RL_OK)
+                return RL_PENDING;
+            memcpy(c->r, keep, sizeof keep);
+        }
+        e->state = EV_ENABLED;
+        return (c->r[2] = 1, back(c, mem));
+    case 0x20: /* UnDeliverEvent(class, spec) */
+        undeliver(c->r[4], c->r[5]);
         return (c->r[2] = 0, back(c, mem));
+    case 0x57: { /* GetB0Table: the table is kernel memory; its entry 91 points at kernel data a C library clears at start */
+        wr32(c, 0x874 + 364, 0x1000);
+        return (c->r[2] = 0x874, back(c, mem));
+    }
     case 0x12: /* InitPad(buf1, siz1, buf2, siz2): the pad driver is the runtime's */
     case 0x13: /* StartPad */
         return (c->r[2] = 1, back(c, mem));
-    case 0x17: /* ReturnFromException: from a chain element it skips the lower priorities */
-        g_chain_done = true;
+    case 0x17: /* ReturnFromException: ends the exception at once, the lower priorities and the exit's function skipped */
+        if (g_in_exception) {
+            g_chain_done = true;
+            longjmp(g_rfe, 1);
+        }
         return (c->r[2] = 0, back(c, mem));
     case 0x18: /* SetDefaultExitFromException */
-    case 0x19: /* SetCustomExitFromException(addr): the exit is the kernel's own here */
+        g_exit = 0;
+        return (c->r[2] = 0, back(c, mem));
+    case 0x19: /* SetCustomExitFromException(addr) */
+        g_exit = c->r[4];
         return (c->r[2] = 0, back(c, mem));
     case 0x5B: /* ChangeClearPad(int): the pad driver is the runtime's. */
         return (c->r[2] = (0), back(c, mem));
@@ -163,6 +219,7 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
 
 static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
 {
+    ktrace("C", c);
     switch (c->r[9]) {
     case 0x02: { /* SysEnqIntRP(priority, struc): at the head of the chain */
         uint32_t p = c->r[4] & 3u;
@@ -206,6 +263,9 @@ static uint64_t kernel_exception(rl_ctx *c, uint8_t *mem)
     uint32_t saved[32], hi = c->hi, lo = c->lo, epc = c->cp0_epc;
     memcpy(saved, c->r, sizeof saved);
     g_chain_done = false;
+    uint32_t depth0 = c->depth;
+    g_in_exception = true;
+    if (setjmp(g_rfe) == 0) {
     for (uint32_t p = 0; p < 4 && !g_chain_done; p++) {
         for (uint32_t e = g_chain[p]; e && !g_chain_done; e = rd32(c, e)) {
             uint32_t first = rd32(c, e + 8), second = rd32(c, e + 4);
@@ -213,6 +273,22 @@ static uint64_t kernel_exception(rl_ctx *c, uint8_t *mem)
                 call_guest(c, mem, second);
         }
     }
+    if (!g_chain_done && g_exit) {
+        /* The exit's function runs with the registers of its structure (pc, sp, fp, s0..s7, gp) and $v0 = 1, and ends in ReturnFromException. */
+        uint32_t x = g_exit, pc = rd32(c, x);
+        c->r[29] = rd32(c, x + 4);
+        c->r[30] = rd32(c, x + 8);
+        for (uint32_t i = 0; i < 8; i++)
+            c->r[16 + i] = rd32(c, x + 12 + 4 * i);
+        c->r[28] = rd32(c, x + 0x2C);
+        c->r[2] = 1;
+        c->r[4] = c->r[5] = c->r[6] = c->r[7] = 0;
+        if (pc)
+            call_guest(c, mem, pc);
+    }
+    }
+    g_in_exception = false;
+    c->depth = depth0;
     memcpy(c->r, saved, sizeof saved);
     c->hi = hi;
     c->lo = lo;
