@@ -312,6 +312,13 @@ RL_RUNTIME_API uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem);
 RL_RUNTIME_API __attribute__((cold)) uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc);
 
 /**
+ * @brief The function a landing pad's table entry names: a computed jump to the pad (an unwinder's
+ * install step) records {RL_PEND_UNWIND, pc, sp}, so every host frame returns until the one whose
+ * stack pointer after its call equals sp reaches the pad. Returns RL_PENDING.
+ */
+RL_RUNTIME_API uint64_t rl_x64_pad_resume(rl_ctx *c, uint8_t *mem);
+
+/**
  * @brief Runs the guest from entry until it returns to the address on top of
  * the guest stack when it was called (the caller pushed it): RL_OK, or
  * RL_PENDING with the pending record set.

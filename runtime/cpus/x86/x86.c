@@ -118,6 +118,16 @@ uint64_t rl_x86_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
     return RL_PENDING;
 }
 
+uint64_t rl_x86_pad_resume(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->pend.pc = c->pc;
+    c->pend.sp = c->r[4];
+    c->pend.kind = RL_PEND_UNWIND;
+    c->pend.code = 0;
+    return RL_PENDING;
+}
+
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
     rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));

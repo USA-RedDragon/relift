@@ -87,6 +87,10 @@ impl Frontend for X64 {
         Some(regs::RSP)
     }
 
+    fn pad_resume(&self) -> Option<&'static str> {
+        Some("rl_x64_pad_resume")
+    }
+
     fn preserved(&self) -> Vec<Reg> {
         vec![
             regs::RBX,

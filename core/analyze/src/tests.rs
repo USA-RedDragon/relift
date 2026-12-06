@@ -502,6 +502,45 @@ fn a_jump_table_check_skips_stores_between_compare_and_branch() {
 }
 
 #[test]
+fn a_jump_table_body_may_follow_a_call_that_keeps_the_index_register() {
+    // The compiler called a function between the bound check and the table load (x86-64
+    // libunwind's stepWithDwarf does); the index lives in r2, which the call preserves.
+    let table = BASE + 0x48;
+    let m = module(
+        &[
+            word(0x04, 3, 0),              // 0x00 li r3, 0
+            word(0x05, 3, 2),              // 0x04 add r3, r2
+            word(0x09, 3, (-3i16) as u16), // 0x08 addi r3, -3
+            word(0x0d, 3, 0),              // 0x0c cmpz r3
+            branch(0x0e, 0, 9),            // 0x10 bz +9 -> 0x34
+            branch(0x02, 0, 12),           // 0x14 bl 0x44
+            word(0x04, 0, table as u16),   // 0x18 li r0, table
+            word(0x05, 2, 2),              // 0x1c add r2, r2
+            word(0x05, 2, 2),              // 0x20 add r2, r2
+            word(0x05, 2, 2),              // 0x24 add r2, r2 (r2 *= 8)
+            word(0x05, 0, 2),              // 0x28 add r0, r2
+            word(0x0a, 0, 0),              // 0x2c ld r0, [r0]
+            word(0x06, 0, 0),              // 0x30 br r0
+            word(0x03, 0, 0),              // 0x34 ret
+            word(0x03, 0, 0),              // 0x38 ret
+            word(0x03, 0, 0),              // 0x3c ret
+            word(0x03, 0, 0),              // 0x40 ret
+            word(0x03, 0, 0),              // 0x44 ret (the callee)
+        ],
+        &[0x1000u64 + 0x38, 0x1000 + 0x3c, 0x1000 + 0x40]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&BASE].tables[&(BASE + 0x30)],
+        [BASE + 0x38, BASE + 0x3c, BASE + 0x40]
+    );
+}
+
+#[test]
 fn a_jump_table_body_leaves_out_loads_the_target_does_not_need() {
     // The compiler scheduled a load from an argument pointer between the
     // check and the table load; the body runs without it, so it cannot fault.
