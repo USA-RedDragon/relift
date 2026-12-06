@@ -148,16 +148,48 @@ int rl_gc_lc_dma(rl_gc *m, uint32_t dmau, uint32_t dmal)
 
 void rl_gc_set_now(rl_gc *m, uint64_t tb) { m->now = tb; }
 
-bool rl_gc_external(const rl_gc *m) { return (m->intsr & m->intmr) != 0; }
+static uint16_t stored_u16(const rl_gc *m, uint32_t a)
+{
+    return (uint16_t)(m->stored[a & 0xFFFFu] << 8 | m->stored[(a + 1u) & 0xFFFFu]);
+}
+
+/* Whether VI display interrupt n is raised: enabled, and its line passed in
+ * some field since the guest last wrote it (the IR bus's model,
+ * guests/gc/guest/src/bus.rs). */
+static bool vi_di(const rl_gc *m, unsigned n)
+{
+    uint16_t hi = stored_u16(m, RL_GC_VI_DI0 + 4u * n);
+    if (!(hi & (1u << 12)))
+        return false;
+    uint64_t at = (uint64_t)((hi & 0x3FFu) % RL_GC_VI_LINES) * RL_GC_VI_LINE;
+    uint64_t since = m->vi_ack[n];
+    uint64_t t = since / RL_GC_VI_FIELD * RL_GC_VI_FIELD + at;
+    if (t <= since)
+        t += RL_GC_VI_FIELD;
+    return t <= m->now;
+}
+
+static uint32_t intsr_now(const rl_gc *m)
+{
+    uint32_t v = m->intsr;
+    for (unsigned n = 0; n < 4; n++)
+        if (vi_di(m, n))
+            v |= RL_GC_PI_VI;
+    return v;
+}
+
+bool rl_gc_external(const rl_gc *m) { return (intsr_now(m) & m->intmr) != 0; }
 
 /* The register blocks of devices not modelled yet, whose writes are stored
- * and read back (VI, MI, DSP, DI, SI, AI). DICFG (0xCC006024) reads 0
+ * and read back (CP, PE, VI but its display interrupts' status bits, MI,
+ * DSP, DI, SI, AI). DICFG (0xCC006024) reads 0
  * (inferred: YAGCD 5.7 documents only that bit 0 latches the DIDD bus at
  * reset). */
 static bool stored_regs(uint32_t a, unsigned n)
 {
     static const uint32_t blocks[][2] = {
-        {0xCC002000u, 0x100u}, {0xCC004000u, 0x80u}, {0xCC005000u, 0x200u},
+        {0xCC000000u, 0x80u},  {0xCC001000u, 0x100u}, {0xCC002000u, 0x100u},
+        {0xCC004000u, 0x80u},  {0xCC005000u, 0x200u},
         {0xCC006000u, 0x40u},  {0xCC006400u, 0x100u}, {0xCC006C00u, 0x20u},
     };
     for (size_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++)
@@ -173,7 +205,7 @@ static bool stored_regs(uint32_t a, unsigned n)
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
     if (n == 4 && (a == RL_GC_PI_INTSR || a == RL_GC_PI_INTMR))
-        return a == RL_GC_PI_INTSR ? m->intsr : m->intmr;
+        return a == RL_GC_PI_INTSR ? intsr_now(m) | RL_GC_PI_RSWST : m->intmr;
     if (n == 2 && (a == DSP_MAIL_HI || a == DSP_MAIL_LO)) {
         bool here = m->dsp_mail && m->now >= m->dsp_mail_at;
         if (!here)
@@ -185,8 +217,14 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
     }
     if (stored_regs(a, n)) {
         uint32_t v = 0;
-        for (unsigned i = 0; i < n; i++)
-            v = v << 8 | m->stored[(a & 0xFFFFu) + i];
+        for (unsigned i = 0; i < n; i++) {
+            uint32_t k = a + i;
+            uint8_t b = m->stored[k & 0xFFFFu];
+            /* A display interrupt's status bit (bit 15 of its high half). */
+            if (k >= RL_GC_VI_DI0 && k < RL_GC_VI_DI0 + 16u && (k - RL_GC_VI_DI0) % 4u == 0)
+                b = (uint8_t)((b & 0x7Fu) | (vi_di(m, (k - RL_GC_VI_DI0) / 4u) ? 0x80u : 0u));
+            v = v << 8 | b;
+        }
         return v;
     }
     if (in_lc(a, n)) {
@@ -220,6 +258,12 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
         return;
     }
     if (stored_regs(a, n)) {
+        /* A write to a display interrupt's high half acknowledges it. */
+        for (unsigned d = 0; d < 4; d++) {
+            uint32_t k = RL_GC_VI_DI0 + 4u * d;
+            if (a <= k && k < a + n)
+                m->vi_ack[d] = m->now;
+        }
         for (unsigned i = 0; i < n; i++)
             m->stored[(a & 0xFFFFu) + i] = (uint8_t)(v >> (8 * (n - 1 - i)));
         /* The DSP control register: a write with the reset bit resets the
