@@ -529,7 +529,7 @@ pub fn lift_with<T: Target>(
             i,
             (&found[i], &supersets[i]),
             image_id,
-            &reason,
+            (&reason, cold),
             sink,
         )
     })
@@ -592,7 +592,7 @@ fn emit_module(
     index: usize,
     (found, superset): (&Found, &relift_analyze::total::Superset),
     image_id: [u8; 32],
-    reason: &Option<String>,
+    (reason, cold): (&Option<String>, bool),
     sink: &Sink<'_>,
 ) -> Lifted {
     let module = &found.module;
@@ -647,6 +647,7 @@ fn emit_module(
             image_id,
             trampoline,
             preempt_resume: true,
+            cold_unit: cold,
             ..Options::default()
         },
         &mut |_, _| {},
