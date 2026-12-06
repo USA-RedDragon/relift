@@ -155,7 +155,7 @@ pub fn place(insn: &Insn, g: &mut Guest, r: &mut Rng) {
 fn canonical(p: u64) -> bool {
     let va = crate::emu::layout();
     let p = if va.tbid {
-        p << 8 >> 8 | (p >> 55 & 1) * (0xff << 56)
+        (p << 8 >> 8) | ((p >> 55 & 1) * (0xff << 56))
     } else {
         p
     };
