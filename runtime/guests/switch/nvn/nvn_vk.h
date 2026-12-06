@@ -218,14 +218,21 @@ typedef struct vimg {
     /** @brief The texture set keeps it for a registered texture's id (nvn_texset_sync_registered). */
     bool synced;
     /**
-     * @brief Made by the registered sync alone and placed in memory outside the device (RELIFT_NVN_SYNC_SYSMEM), which
-     * the device samples over the bus; the first lookup by any other path moves it into device memory (nvn_vk_to_device).
+     * @brief In memory outside the device, which the device samples over the bus: made by the registered sync alone (a
+     * decoded ASTC image, or any with RELIFT_NVN_SYNC_SYSMEM), or a decoded ASTC image moved back by nvn_vk_demote_idle;
+     * the first lookup by any other path moves it into device memory (nvn_vk_to_device).
      */
     bool sysmem;
     /** @brief What the image was made with (pNext NULL): a move to device memory makes its twin from it. */
     VkImageCreateInfo ci;
     /** @brief The present it was made in, and the present of its last use (a read through sync_alias or a bind as a target). */
     uint64_t made_present, used_present;
+    /**
+     * @brief The present of its last use by anything but the registered sync (a draw's bind, a copy, a target): a decoded
+     * ASTC image unused that long goes back to system memory (nvn_vk_demote_idle). 0 for one the sync made and nothing
+     * else used yet.
+     */
+    uint64_t hot_present;
     /** @brief For a multisample image: what its sample moves keep (nvn_msaa.c), made at its first move. */
     struct nvn_msaa_img *msaa;
     /** @brief For a depth image: the color twin its GPU moves go through (nvn_untile.c), made at its first move. */
@@ -1003,6 +1010,21 @@ void nvn_vk_sync_sysmem_set(int on);
 bool nvn_vk_to_device(replay *r, vimg *v);
 /** @brief Images moved to device memory by nvn_vk_to_device and their bytes, since the start. */
 void nvn_vk_moved_stats(uint64_t *images, uint64_t *bytes);
+/**
+ * @brief Whether v is a decoded ASTC image in device memory that the GPU never wrote and that nothing but the registered
+ * sync has used for idle presents up to presents: one nvn_vk_demote_idle moves to system memory.
+ */
+bool nvn_vk_demotable(const vimg *v, uint64_t presents, uint64_t idle);
+/**
+ * @brief Moves decoded ASTC images (the RGBA8 images ASTC textures decode into on a host without ASTC) that are
+ * nvn_vk_demotable and not a render target into system memory by a copy on the device, until budget bytes have moved:
+ * the texels and every slot that names them stay the same, sampled over the bus until a draw's bind, a copy or a target
+ * moves the image back (nvn_vk_to_device). Images are never freed this way, so a handle any program reads still finds
+ * its image. Nothing on a device without system memory. Returns how many moved.
+ */
+uint32_t nvn_vk_demote_idle(replay *r, uint64_t idle, uint64_t budget);
+/** @brief Images moved to system memory by nvn_vk_demote_idle and their bytes, since the start. */
+void nvn_vk_demoted_stats(uint64_t *images, uint64_t *bytes);
 bool nvn_vk_staging_new(staging *s, uint64_t size);
 /** @brief A staging buffer the CPU reads after the device writes it: host-cached memory where the device has it. */
 bool nvn_vk_readback_new(staging *s, uint64_t size);

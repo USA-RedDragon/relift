@@ -392,3 +392,119 @@ TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_deco
            "decoder\n", bw, bh, bad);
     CHECK_EQ(bad, 0u);
 }
+
+/** @brief How many of image v's levels (of texture d over k's memory) differ from the CPU decoder's texels. */
+static uint32_t levels_differing(rig *k, vimg *v, const nvn_tex_desc *d)
+{
+    uint32_t bpb = 0, bw = 0, bh = 0;
+    if (!nvn_tex_format(d->format, &bpb, &bw, &bh))
+        return UINT32_MAX;
+    uint64_t at[4], total = 0;
+    for (uint32_t l = 0; l < 4; l++) {
+        at[l] = total;
+        total += 4ull * (d->width >> l) * (d->height >> l);
+    }
+    staging out;
+    if (!nvn_vk_readback_new(&out, total) || !nvn_vk_begin(&k->r))
+        return UINT32_MAX;
+    nvn_vk_barrier(g.cb);
+    for (uint32_t l = 0; l < 4; l++) {
+        VkBufferImageCopy bc = { .bufferOffset = at[l], .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 },
+                                 .imageExtent = { d->width >> l, d->height >> l, 1 } };
+        VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &bc);
+    }
+    nvn_vk_barrier(g.cb);
+    if (!nvn_vk_flush(&k->r))
+        return UINT32_MAX;
+    VK(vkQueueWaitIdle)(g.queue);
+    static uint8_t guest_blocks[16 * 50 * 30], want[200 * 120 * 4];
+    uint32_t bad = 0;
+    for (uint32_t l = 0; l < 4; l++) {
+        uint32_t w = d->width >> l, h = d->height >> l;
+        nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, 1 };
+        if (!nvn_tex_read(d, k->mem + d->offset, l, 0, &rg, guest_blocks))
+            return UINT32_MAX;
+        nvn_astc_image(bw, bh, false, w, h, guest_blocks, want);
+        bad += memcmp(out.map + at[l], want, 4ull * w * h) != 0;
+    }
+    nvn_vk_staging_free(&out);
+    return bad;
+}
+
+/**
+ * A decoded ASTC image lives where its use puts it, with the CPU decoder's texels in every place: the registered sync
+ * makes it in system memory, a draw's lookup moves it to device memory, a demotion leaves one in use alone and moves one
+ * idle long enough back to system memory, and a lookup brings it back again.
+ */
+TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels)
+{
+    static rig k;
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = sizeof k.mem;
+    }
+    memset(&k, 0, sizeof k);
+    k.r.c = &k.c;
+    k.r.mem = k.mem;
+    k.r.st = &k.st;
+    const uint64_t gpool = 0x1110, tex = 0x1310;
+    CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
+                       .offset = 0x40000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(d.offset + d.size <= sizeof k.mem);
+    for (uint64_t i = 0; i < d.size; i += 16)
+        random_block(k.mem + d.offset + i);
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    k.c.x[1] = 11;
+    k.c.x[2] = tex;
+    k.c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&k.c, k.mem);
+    CHECK_EQ(nvn_texset_sync_registered(&k.r), RL_OK);
+    CHECK(nvn_vk_flush(&k.r));
+    vimg *v = (vimg *)nvn_texset_slot_image(11);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    if (!v->decoded) {
+        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
+        return;
+    }
+    VkMemoryRequirements req;
+    VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req);
+    bool outside = nvn_vk_mem_type_outside(req.memoryTypeBits) >= 0;
+    CHECK_EQ(v->sysmem, outside);
+    CHECK_EQ(v->hot_present, 0u);
+    CHECK_EQ(levels_differing(&k, v, &d), 0u);
+    CHECK(nvn_vk_image(&k.r, tex) == v);
+    CHECK(!v->sysmem);
+    CHECK_EQ(v->hot_present, g.presents);
+    CHECK_EQ(levels_differing(&k, v, &d), 0u);
+    uint64_t was_images, was_bytes, images, bytes;
+    nvn_vk_demoted_stats(&was_images, &was_bytes);
+    CHECK_EQ(nvn_vk_demote_idle(&k.r, 300, UINT64_MAX), 0u);
+    CHECK(!v->sysmem);
+    CHECK(!nvn_vk_demotable(v, g.presents + 299, 300));
+    CHECK(nvn_vk_demotable(v, g.presents + 300, 300));
+    g.presents += 300;
+    /* the registered sync's own lookups do not keep it in device memory */
+    CHECK_EQ(nvn_texset_sync_registered(&k.r), RL_OK);
+    VkImage old = v->image;
+    CHECK_EQ(nvn_vk_demote_idle(&k.r, 300, UINT64_MAX), outside ? 1u : 0u);
+    CHECK_EQ(v->sysmem, outside);
+    CHECK(outside ? v->image != old : v->image == old);
+    CHECK(nvn_texset_slot_image(11) == v);
+    nvn_vk_demoted_stats(&images, &bytes);
+    CHECK_EQ(images - was_images, outside ? 1u : 0u);
+    CHECK_EQ(levels_differing(&k, v, &d), 0u);
+    CHECK(nvn_vk_image(&k.r, tex) == v);
+    CHECK(!v->sysmem);
+    CHECK_EQ(levels_differing(&k, v, &d), 0u);
+    printf("    decoded ASTC 200x120, 4 levels: system memory %s; texels equal the CPU decoder's after the sync, the move "
+           "to the device, the demotion and the move back\n",
+           outside ? "exists" : "absent (nothing moves)");
+}
