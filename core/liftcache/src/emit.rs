@@ -17,7 +17,7 @@ use std::thread::JoinHandle;
 use relift_emit::Key;
 use relift_ir::{BinError, Reader, put_str, put_uvar};
 
-use crate::import::BoxError;
+use crate::BoxError;
 
 const MAGIC: &[u8; 4] = b"RLES";
 const FORMAT: u32 = 1;

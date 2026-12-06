@@ -223,15 +223,7 @@ impl Stage {
         hot: &Layout,
     ) -> Result<(crate::total::Superset, bool), BoxError> {
         let path = self.cache_dir.join(format!("{i}.cold.zst"));
-        let mut h = std::hash::DefaultHasher::new();
-        for o in hot.functions.values() {
-            std::hash::Hash::hash(&(o.entry, &o.runs), &mut h);
-        }
-        let key = format!(
-            "cold {} {:016x}",
-            cache::key(&self.tool, module),
-            std::hash::Hasher::finish(&h)
-        );
+        let key = cache::superset_key(&cache::key(&self.tool, module), hot);
         if let Some(layout) = cache::read(&path, &key) {
             return Ok((crate::total::Superset { layout, roots: 0 }, true));
         }
