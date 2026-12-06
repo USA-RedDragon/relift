@@ -317,12 +317,9 @@ static uint64_t kernel_exception(rl_ctx *c, uint8_t *mem)
     rl_r3000a_rfe(c);
     rl_r3000a_cp0_sync(c);
     c->time.budget -= 40;
-    rl_fn j = rl_jump_find(c, epc);
-    if (!j) {
-        c->pend.pc = 0;
-        return rl_dispatch_jump_miss(c, mem);
-    }
-    return j(c, mem);
+    /* The interrupted code resumes where the scheduler's interrupt entry left it: this closes the entry's host frame, as a lifted return to the frame does. */
+    c->pc = epc;
+    return rl_r3000a_irq_return(c, mem);
 }
 
 /**

@@ -292,6 +292,10 @@ struct rl_ps1 {
     uint64_t now;
     ps1_timer timer[3];
     rl_event timer_event[3];
+    rl_event vblank_event;
+    uint64_t vblanks;
+    void (*vblank_hook)(void *user, uint64_t count);
+    void *vblank_user;
     ps1_dma dma[7];
     rl_ps1_dma_port dma_port[7];
     rl_event dma_event[7];
@@ -320,6 +324,7 @@ struct rl_ps1 {
 uint64_t ps1_now(const rl_ps1 *m);
 /** @brief The counters at reset: 0, mode with no interrupt request (bit 10 set). */
 void ps1_timers_reset(rl_ps1 *m);
+void ps1_vblank_attach(rl_ps1 *m);
 /** @brief A read of the timer registers (0x1F801100 to 0x1F80112F). */
 bool ps1_timers_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value);
 /** @brief A write of the timer registers. */
