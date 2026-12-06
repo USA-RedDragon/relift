@@ -10,6 +10,13 @@
 //! `program` (the Mac's file), `args` (one argument per line), `out.txt`,
 //! `err.txt` and `rc.txt` from the Mac's run, and `cwd/`, the folder it ran
 //! in. Skipped with a note when either is unset.
+//!
+//! The lifted C compiles at -O0 (`relift build --dev`, as e2e_linux does)
+//! into one cache directory the cases share, so a later case reuses the
+//! system libraries an earlier one compiled. Measured cold on the lane's PC
+//! (32 cores, shared with other builds): the three builds alone 286 s, this
+//! test 688 s; at -O2 about 10 minutes per distinct program. The programs
+//! must match the Mac at -O0 as at -O2.
 
 mod tiny;
 
@@ -78,7 +85,7 @@ fn run_case(case: &Path, dsc: &Path, cache: &str, root: &Path) -> Vec<String> {
     );
     let out = tiny::relift_env(
         &project,
-        &["--cache-dir", cache, "-j", "8", "build"],
+        &["--cache-dir", cache, "-j", "8", "build", "--dev"],
         &[("RELIFT_TEST_SEED", "off")],
     );
     assert!(
