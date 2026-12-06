@@ -416,12 +416,13 @@ pub(crate) fn compile_layers(
         }
         let store = croot.join(format!("{}-lifted", layers.cache));
         let mut entries = Vec::new();
+        let stamp = now_secs();
         for (dir, files) in groups {
             let cold = dir
                 .strip_prefix(cdir)
                 .is_ok_and(|r| r.components().any(|c| c.as_os_str() == "cold"));
             let flags = if cold { &cold_flags } else { &lifted_flags };
-            entries.push(shared_lifted(&cc, flags, &store, dir, files)?);
+            entries.push(shared_lifted(&cc, flags, &store, dir, files, stamp)?);
         }
         n += build_shared(
             &entries,
@@ -497,28 +498,44 @@ pub(crate) fn compile_layers(
     Ok(())
 }
 
-/// One entry of the shared lifted store, ready to build: its compiles, the
-/// object they link into and the lock that keeps another build out of it
-/// until it is built.
+/// One entry of the shared lifted store, ready to build: the compiles of
+/// its objects not in the object store yet, every object it links, the
+/// module object they link into and the lock that keeps another build out
+/// of it until it is built.
 struct SharedEntry {
     cc: Vec<String>,
     compiles: Vec<Compile>,
+    objects: Vec<PathBuf>,
     output: PathBuf,
     _lock: std::fs::File,
 }
 
+/// The name of the object store beside a shared lifted store: one object
+/// per distinct compile, named by the hash of what reaches the compiler.
+const OBJECTS_DIR: &str = "objects";
+
+/// The file of a store entry that lists the objects it links.
+const OBJECTS_FILE: &str = "objects";
+
 /// The entry of the C files `files` of one lifted unit directory `dir` in
-/// the store `store`, keyed by the content of the files, the compiler and
-/// the flags: the sources are copied into the entry so the compile
-/// commands do not name the project, and a later build of the same
-/// libraries finds the object and compiles nothing. [`build_shared`]
-/// builds it.
+/// the store `store`, keyed by what reaches the compiler: the content of
+/// the files and the prelude, the compiler, the flags but their include
+/// directories, and the runtime headers the files include there
+/// ([`header_closure`]), by name and content. So the key holds wherever the
+/// runtime sits (a worktree or checkout of its own, which before made every
+/// entry new) and moves when a header the lifted code reads changes. The
+/// sources are copied into the entry so the compile commands do not name
+/// the project. Each file's object is kept once in the object store
+/// ([`OBJECTS_DIR`] beside `store`) under the same kind of key for that file
+/// alone: an entry whose module changed compiles only its files that
+/// changed, and links the rest from the store. [`build_shared`] builds it.
 fn shared_lifted(
     cc: &[String],
     flags: &[String],
     store: &Path,
     dir: &Path,
     files: Vec<&PathBuf>,
+    stamp: u64,
 ) -> Result<SharedEntry, BoxError> {
     let mut texts: Vec<(String, Vec<u8>)> = Vec::new();
     for f in files {
@@ -529,52 +546,342 @@ fn shared_lifted(
         texts.push((name, std::fs::read(f)?));
     }
     let prelude = std::fs::read(dir.join(relift_emit::PRELUDE_NAME))?;
-    let mut hashed = format!("{cc:?}\n{flags:?}\n").into_bytes();
-    hashed.extend_from_slice(&prelude);
+    let roots: Vec<PathBuf> = flags
+        .iter()
+        .filter_map(|f| f.strip_prefix("-I"))
+        .map(PathBuf::from)
+        .collect();
+    let keyed_flags: Vec<&String> = flags.iter().filter(|f| !f.starts_with("-I")).collect();
+    let mut common = format!(
+        "{}\n{keyed_flags:?}\n",
+        compiler_identity(cc, &store.with_extension("compilers"))
+    )
+    .into_bytes();
+    common.extend_from_slice(&relift_switch_formats::sha256(&prelude));
+    let sources: Vec<&[u8]> = texts
+        .iter()
+        .map(|(_, t)| t.as_slice())
+        .chain([prelude.as_slice()])
+        .collect();
+    for (name, sum) in header_closure(&sources, &roots) {
+        common.extend_from_slice(name.as_bytes());
+        common.extend_from_slice(&sum);
+    }
+    let hex = |h: &[u8]| -> String { h.iter().map(|b| format!("{b:02x}")).collect() };
+    let mut hashed = common.clone();
     for (n, t) in &texts {
         hashed.extend_from_slice(n.as_bytes());
         hashed.extend_from_slice(&relift_switch_formats::sha256(t));
     }
-    let key: String = relift_switch_formats::sha256(&hashed)[..12]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let key = hex(&relift_switch_formats::sha256(&hashed)[..12]);
     let entry = store.join(key);
     std::fs::create_dir_all(&entry)?;
     let lock = relift_cache::lock_file(&entry.join("lock"))?;
     lock.lock()?;
     std::fs::create_dir_all(entry.join("src"))?;
     relift_cache::write_if_changed(&entry.join("src").join(relift_emit::PRELUDE_NAME), &prelude)?;
+    let objects_dir = objects_dir(store);
     let mut compiles = Vec::new();
+    let mut objects = Vec::new();
     for (n, t) in &texts {
         let src = entry.join("src").join(n);
         relift_cache::write_if_changed(&src, t)?;
-        compiles.push(Compile {
-            src: src.clone(),
-            obj: entry.join("obj").join(n).with_extension("o"),
-            flags: flags.to_vec(),
-            pool: None,
-            stage: 0,
-        });
+        let mut one = common.clone();
+        one.extend_from_slice(&relift_switch_formats::sha256(t));
+        let k = hex(&relift_switch_formats::sha256(&one)[..16]);
+        let obj = objects_dir.join(&k[..2]).join(format!("{k}.o"));
+        if !obj.exists() {
+            compiles.push(Compile {
+                src,
+                obj: obj.clone(),
+                flags: flags.to_vec(),
+                pool: None,
+                stage: 0,
+            });
+        }
+        objects.push(obj);
     }
-    relift_cache::write_if_changed(&entry.join(USED_FILE), now_secs().to_string().as_bytes())?;
+    let list: String = objects
+        .iter()
+        .map(|o| format!("{}\n", o.display()))
+        .collect();
+    relift_cache::write_if_changed(&entry.join(OBJECTS_FILE), list.as_bytes())?;
+    relift_cache::write_if_changed(&entry.join(USED_FILE), stamp.to_string().as_bytes())?;
     let output = entry.join("module.o");
     Ok(SharedEntry {
         cc: cc.to_vec(),
         compiles,
+        objects,
         output,
         _lock: lock,
     })
 }
 
-/// The file of a store entry that holds when a build last used it, in
-/// seconds since the Unix epoch.
+/// What names the compiler `cc` in a store key: the SHA-256 of the files
+/// that compile, not where they are. For clang that is the program `-###`
+/// names for the compile (`-cc1`; a wrapper script's target), the clang and
+/// LLVM libraries it loads (`libclang-cpp`, `libLLVM`, found beside it in
+/// `../lib` or in the system's library folders) and the headers of its
+/// resource folder (`-print-resource-dir`); another compiler is its program
+/// file. Two builds of one version differ; the same files unpacked in
+/// another folder (a remote host's toolchain folder, renamed per version)
+/// keep every key. The hash is kept in `memo` by each file's path, size and
+/// modification time, so a toolchain is read once. When nothing can be
+/// found, the command itself stands in.
+fn compiler_identity(cc: &[String], memo: &Path) -> String {
+    static SEEN: std::sync::Mutex<Vec<(Vec<String>, String)>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, id)) = seen.iter().find(|(c, _)| c == cc) {
+        return id.clone();
+    }
+    let id = compiler_files(cc).map_or_else(|| format!("{cc:?}"), |f| hash_memoized(&f, memo));
+    seen.push((cc.to_vec(), id.clone()));
+    id
+}
+
+/// The files of [`compiler_identity`], or `None` when the compiler cannot
+/// be asked.
+fn compiler_files(cc: &[String]) -> Option<Vec<PathBuf>> {
+    let (prog, rest) = cc.split_first()?;
+    let ask = |args: &[&str]| {
+        relift_proc::command(prog)
+            .args(rest)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()
+    };
+    let o = ask(&["-###", "-x", "c", "-c", "/dev/null", "-o", "/dev/null"])?;
+    let text = String::from_utf8_lossy(&o.stderr).into_owned();
+    let real = text
+        .lines()
+        .find(|l| l.contains("\"-cc1\""))
+        .and_then(|l| {
+            l.trim()
+                .strip_prefix('"')?
+                .split('"')
+                .next()
+                .map(PathBuf::from)
+        })
+        .filter(|p| p.is_file());
+    let Some(real) = real else {
+        let p = crate::build::tool(Path::new(prog), prog).unwrap_or_else(|| PathBuf::from(prog));
+        return std::fs::canonicalize(p).ok().map(|p| vec![p]);
+    };
+    let real = std::fs::canonicalize(&real).unwrap_or(real);
+    let mut files = vec![real.clone()];
+    let bytes = std::fs::read(&real).ok()?;
+    let lib_dirs: Vec<PathBuf> = real
+        .parent()
+        .and_then(Path::parent)
+        .map(|t| t.join("lib"))
+        .into_iter()
+        .chain(["/usr/lib", "/usr/lib64", "/usr/local/lib"].map(PathBuf::from))
+        .collect();
+    for stem in ["libclang-cpp.so.", "libLLVM.so.", "libLLVM-"] {
+        for name in needed_names(&bytes, stem) {
+            if let Some(f) = lib_dirs.iter().map(|d| d.join(&name)).find(|f| f.is_file()) {
+                files.push(std::fs::canonicalize(&f).unwrap_or(f));
+            }
+        }
+    }
+    if let Some(o) = ask(&["-print-resource-dir"]) {
+        let dir = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
+        let mut headers = Vec::new();
+        collect_files(&dir.join("include"), &mut headers);
+        headers.sort();
+        files.extend(headers);
+    }
+    Some(files)
+}
+
+/// The library names starting with `stem` inside `bytes` (a program's
+/// dynamic string table names the libraries it needs).
+fn needed_names(bytes: &[u8], stem: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let s = stem.as_bytes();
+    let mut i = 0;
+    while let Some(k) = bytes[i..].windows(s.len()).position(|w| w == s) {
+        let start = i + k;
+        let end = bytes[start..]
+            .iter()
+            .position(|b| !b.is_ascii_graphic())
+            .map_or(bytes.len(), |e| start + e);
+        let name = &bytes[start..end];
+        if name.len() > s.len() && name.len() < 64 {
+            let n = String::from_utf8_lossy(name).into_owned();
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+        i = start + s.len();
+    }
+    out
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            collect_files(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+/// The SHA-256 of the contents of `files`, in order, read from the memo
+/// file `memo` when every file's path, size and modification time are as
+/// they were when it was written.
+fn hash_memoized(files: &[PathBuf], memo: &Path) -> String {
+    let hex = |h: &[u8]| -> String { h.iter().map(|b| format!("{b:02x}")).collect() };
+    let mut stat = String::new();
+    for f in files {
+        let m = std::fs::metadata(f).ok();
+        let time = m
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        stat.push_str(&format!(
+            "{}\t{}\t{time}\n",
+            f.display(),
+            m.map_or(0, |m| m.len())
+        ));
+    }
+    let key = hex(&relift_switch_formats::sha256(stat.as_bytes()));
+    let old = std::fs::read_to_string(memo).unwrap_or_default();
+    if let Some(h) = old.lines().find_map(|l| l.strip_prefix(&format!("{key} "))) {
+        return h.to_string();
+    }
+    use sha2::Digest as _;
+    let mut h = sha2::Sha256::new();
+    for f in files {
+        let name = f
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        h.update(name.as_bytes());
+        if let Ok(mut file) = std::fs::File::open(f) {
+            use std::io::Read as _;
+            let mut buf = vec![0u8; 1 << 20];
+            while let Ok(n) = file.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                h.update(&buf[..n]);
+            }
+        }
+    }
+    let sum = hex(&h.finalize());
+    if let Some(d) = memo.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = relift_cache::write_if_changed(memo, format!("{old}{key} {sum}\n").as_bytes());
+    sum
+}
+
+/// The object store beside the shared lifted store `store`.
+fn objects_dir(store: &Path) -> PathBuf {
+    let name = store
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    store.with_file_name(format!("{name}-{OBJECTS_DIR}"))
+}
+
+/// The names `#include` lines of the C text `text` name, with whether each
+/// is quoted (`"x.h"`) rather than angled (`<x.h>`).
+fn includes(text: &[u8]) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    for line in text.split(|&b| b == b'\n') {
+        let Ok(line) = std::str::from_utf8(line) else {
+            continue;
+        };
+        let Some(rest) = line.trim_start().strip_prefix('#') else {
+            continue;
+        };
+        let Some(rest) = rest.trim_start().strip_prefix("include") else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let (close, quoted) = match rest.chars().next() {
+            Some('"') => ('"', true),
+            Some('<') => ('>', false),
+            _ => continue,
+        };
+        if let Some(name) = rest[1..].split(close).next() {
+            out.push((name.to_string(), quoted));
+        }
+    }
+    out
+}
+
+/// The runtime headers the C texts `sources` include, directly or through
+/// other headers, found below the include directories `roots`: each by the
+/// index of its directory and its name there, with the SHA-256 of its
+/// content, sorted. A quoted name is looked up beside the header that names
+/// it first. Names found in no root (the C library's) are left out: the
+/// compiler stands for them. Every `#include` counts, whatever conditional
+/// it sits in, so the set may be larger than what one compile reads, never
+/// smaller.
+fn header_closure(sources: &[&[u8]], roots: &[PathBuf]) -> Vec<(String, [u8; 32])> {
+    let mut found: std::collections::BTreeMap<String, [u8; 32]> = std::collections::BTreeMap::new();
+    let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let mut todo: Vec<(String, bool, Option<(usize, PathBuf)>)> = sources
+        .iter()
+        .flat_map(|t| includes(t))
+        .map(|(n, q)| (n, q, None))
+        .collect();
+    while let Some((name, quoted, from)) = todo.pop() {
+        let beside = from
+            .filter(|_| quoted)
+            .map(|(r, rel)| (r, rel.parent().map(|p| p.join(&name)).unwrap_or_default()));
+        let hit = beside
+            .into_iter()
+            .chain(
+                roots
+                    .iter()
+                    .enumerate()
+                    .map(|(r, _)| (r, PathBuf::from(&name))),
+            )
+            .find(|(r, rel)| roots[*r].join(rel).is_file());
+        let Some((r, rel)) = hit else {
+            continue;
+        };
+        let path = roots[r].join(&rel);
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read(&path) else {
+            continue;
+        };
+        found.insert(
+            format!("{r}:{}", rel.display()),
+            relift_switch_formats::sha256(&text),
+        );
+        for (n, q) in includes(&text) {
+            todo.push((n, q, Some((r, rel.clone()))));
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// The file of a store entry that holds when a build last used it: the
+/// build's start, in seconds since the Unix epoch, the same for every entry
+/// one build uses.
 const USED_FILE: &str = "used";
 
-/// How many entries of a shared lifted store [`prune_store`] keeps: the
-/// libraries of the last few programs built (each entry is one library,
-/// 50 to 300 MB of objects).
-const STORE_KEEP: usize = 48;
+/// How many builds' entries of a shared lifted store [`prune_store`] keeps:
+/// the libraries of the last few builds, whatever their number (Neverball
+/// alone has 658; a count of entries, 48 before, dropped the entries, and
+/// with them the objects, of the build before the last).
+const STORE_KEEP: usize = 4;
 
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
@@ -582,8 +889,8 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Removes all but the `keep` most recently used entries of the shared
-/// lifted store `store` (each key is a content hash, so a store left alone
+/// Removes the entries of the shared lifted store `store` that none of the
+/// `keep` most recent builds used (each key is a content hash, so a store left alone
 /// grows by every library change; one machine's held 277 entries, 43 GB).
 /// An entry another build holds is never removed: its lock is taken
 /// without waiting first, and an entry whose lock is held, this build's
@@ -605,13 +912,58 @@ fn prune_store(store: &Path, keep: usize) {
             (used, p)
         })
         .collect();
-    entries.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    for (_, path) in entries.into_iter().skip(keep) {
+    let mut stamps: Vec<u64> = entries.iter().map(|e| e.0).collect();
+    stamps.sort_unstable_by(|a, b| b.cmp(a));
+    stamps.dedup();
+    let oldest_kept = stamps.get(keep.saturating_sub(1)).copied().unwrap_or(0);
+    let mut removed = false;
+    for (used, path) in entries {
+        if used >= oldest_kept && used > 0 && keep > 0 {
+            continue;
+        }
         let Ok(lock) = std::fs::File::open(path.join("lock")) else {
             continue;
         };
         if lock.try_lock().is_ok() {
-            let _ = std::fs::remove_dir_all(&path);
+            removed |= std::fs::remove_dir_all(&path).is_ok();
+        }
+    }
+    if removed {
+        prune_objects(store);
+    }
+}
+
+/// Removes the objects of the object store beside `store` that no entry of
+/// `store` lists. An entry lists its objects before they are built, so a
+/// build that is under way keeps its own.
+fn prune_objects(store: &Path) {
+    let Ok(dir) = std::fs::read_dir(store) else {
+        return;
+    };
+    let mut listed = std::collections::HashSet::new();
+    for e in dir.flatten() {
+        let Ok(text) = std::fs::read_to_string(e.path().join(OBJECTS_FILE)) else {
+            continue;
+        };
+        listed.extend(text.lines().map(PathBuf::from));
+    }
+    let Ok(shards) = std::fs::read_dir(objects_dir(store)) else {
+        return;
+    };
+    for shard in shards.flatten() {
+        let Ok(objs) = std::fs::read_dir(shard.path()) else {
+            continue;
+        };
+        for o in objs.flatten() {
+            let p = o.path();
+            let obj = if p.extension().is_some_and(|x| x == "d") {
+                p.with_extension("")
+            } else {
+                p.clone()
+            };
+            if !listed.contains(&obj) {
+                let _ = std::fs::remove_file(&p);
+            }
         }
     }
 }
@@ -635,15 +987,32 @@ fn build_shared<W: std::io::Write>(
     (ui, row): (&mut relift_progress::Reporter<W>, usize),
 ) -> Result<usize, BoxError> {
     let jobs = relift_build::job_count(jobs).max(1);
-    // An entry is named by the hash of its sources, compiler and flags, so
-    // one whose module object exists is built: it stays out of the graph,
-    // whose Ninja log (in this project's folder) never saw its objects and
-    // would compile them again.
+    // An entry is named by the hash of what its compiles read, so one whose
+    // module object exists is built: it stays out of the graph, whose Ninja
+    // log (in this project's folder) never saw its objects and would build
+    // them again. Likewise an object the store holds is only linked.
+    let modules = entries.len() as u64;
     let entries: Vec<&SharedEntry> = entries.iter().filter(|e| !e.output.exists()).collect();
+    let linked_before = modules - entries.len() as u64;
     let Some(first) = entries.first() else {
+        ui.note(&Line::new().text(format!(
+            "lifted modules: 0 objects compiled, all {modules} modules were built"
+        )));
         return Ok(0);
     };
-    let mut compiles: Vec<Compile> = entries.iter().flat_map(|e| e.compiles.clone()).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut compiles: Vec<Compile> = entries
+        .iter()
+        .flat_map(|e| e.compiles.iter())
+        .filter(|c| seen.insert(c.obj.clone()))
+        .cloned()
+        .collect();
+    let reused = entries
+        .iter()
+        .flat_map(|e| e.objects.iter())
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+        .saturating_sub(compiles.len()) as u64;
     let pools = crate::build::memory_pools(&mut compiles, jobs);
     let graph = relift_build::Graph {
         cc: first.cc.clone(),
@@ -652,7 +1021,7 @@ fn build_shared<W: std::io::Write>(
             .iter()
             .map(|e| relift_build::Link {
                 output: e.output.clone(),
-                inputs: e.compiles.iter().map(|c| c.obj.clone()).collect(),
+                inputs: e.objects.clone(),
                 flags: ["-r", "-nostdlib"].map(String::from).into(),
             })
             .collect(),
@@ -662,14 +1031,14 @@ fn build_shared<W: std::io::Write>(
     // modules to link, so the log can say how far along both are.
     let todo = relift_build::graph_steps(&graph, dir, ninja)?;
     let objects = todo.iter().filter(|w| w.starts_with("cc ")).count() as u64;
-    let to_link = todo.iter().filter(|w| w.starts_with("link ")).count() as u64;
-    let modules = entries.len() as u64;
-    let linked_before = modules.saturating_sub(to_link);
     let progress = |objs: u64, linked: u64| relift_progress::Metrics {
         done: objs,
         total: Some(objects),
         unit: "objects",
-        note: Some(format!("modules {}/{modules}", linked_before + linked)),
+        note: Some(format!(
+            "modules {}/{modules}, {reused} objects reused",
+            linked_before + linked
+        )),
         elapsed: true,
         ..relift_progress::Metrics::default()
     };
@@ -689,7 +1058,8 @@ fn build_shared<W: std::io::Write>(
         }
     })?;
     ui.note(&Line::new().text(format!(
-        "lifted modules: {objs} objects compiled, {linked} of {modules} modules linked"
+        "lifted modules: {objs} objects compiled, {reused} reused, {} of {modules} modules built",
+        linked_before + linked
     )));
     Ok(steps)
 }
@@ -745,6 +1115,7 @@ mod tests {
         let cc = dir.join("fakecc");
         let script = format!(
             r#"#!/bin/sh
+case "$1" in -###|-print-resource-dir) exit 1;; esac
 out=; src=; dep=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -807,9 +1178,13 @@ echo obj > "$out"
             std::fs::write(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
             let paths: Vec<PathBuf> = files.iter().map(|f| dir.join(f)).collect();
             for p in &paths {
-                std::fs::write(p, format!("int {unit};")).unwrap();
+                std::fs::write(
+                    p,
+                    format!("int {};", p.file_stem().unwrap().to_string_lossy()),
+                )
+                .unwrap();
             }
-            entries.push(shared_lifted(&cc, &[], &store, &dir, paths.iter().collect()).unwrap());
+            entries.push(shared_lifted(&cc, &[], &store, &dir, paths.iter().collect(), 1).unwrap());
         }
         let mut ui = relift_progress::Reporter::new(
             Vec::new(),
@@ -829,7 +1204,7 @@ echo obj > "$out"
             "{out}"
         );
         assert!(
-            out.contains("5 objects compiled, 2 of 2 modules linked"),
+            out.contains("5 objects compiled, 0 reused, 2 of 2 modules built"),
             "{out}"
         );
         let s = spans(&log);
@@ -863,5 +1238,205 @@ echo obj > "$out"
     #[test]
     fn two_entries_compile_side_by_side_without_ninja() {
         two_entries(None, "direct");
+    }
+
+    /// The sources a fake compiler's log says it compiled.
+    #[cfg(unix)]
+    fn compiled(log: &Path) -> Vec<String> {
+        spans(log).into_keys().collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_changed_module_compiles_only_its_changed_files_and_a_moved_runtime_none() {
+        let Some(ninja) = relift_build::find_tool("ninja") else {
+            relift_build::skip_test("no ninja on PATH");
+            return;
+        };
+        let base = std::env::temp_dir().join(format!("relift-layers-reuse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let log = base.join("log");
+        let cc = vec![fake_cc(&base, &log)];
+        let store = base.join("store");
+        let dir = base.join("c");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
+        let names = ["s0.c", "s1.c", "s2.c"];
+        let paths: Vec<PathBuf> = names.iter().map(|n| dir.join(n)).collect();
+        for (p, n) in paths.iter().zip(names) {
+            std::fs::write(p, format!("#include <rt.h>\nint {};\n", &n[..2])).unwrap();
+        }
+        let build = |inc: &Path| {
+            std::fs::create_dir_all(inc).unwrap();
+            std::fs::write(inc.join("rt.h"), "int rt;\n").unwrap();
+            let _ = std::fs::remove_file(&log);
+            let flags = [format!("-I{}", inc.display())];
+            let e = shared_lifted(&cc, &flags, &store, &dir, paths.iter().collect(), 1).unwrap();
+            let mut ui = relift_progress::Reporter::new(
+                Vec::new(),
+                Box::new(relift_progress::SystemClock::new()),
+                relift_progress::Mode::Plain,
+                false,
+                80,
+                relift_progress::Verbosity::Normal,
+            );
+            let row = ui.row("");
+            ui.begin(row, "compile");
+            build_shared(&[e], &base.join("graph"), (Some(&ninja), 2), (&mut ui, row)).unwrap();
+            if log.exists() {
+                compiled(&log)
+            } else {
+                Vec::new()
+            }
+        };
+        assert_eq!(build(&base.join("rt1")).len(), 3);
+        std::fs::write(&paths[1], "#include <rt.h>\nint changed;\n").unwrap();
+        assert_eq!(build(&base.join("rt1")), ["s1.c"], "one file changed");
+        assert!(
+            build(&base.join("rt2")).is_empty(),
+            "the same runtime elsewhere"
+        );
+        std::fs::write(&paths[1], "#include <rt.h>\nint s1;\n").unwrap();
+        assert!(
+            build(&base.join("rt3")).is_empty(),
+            "back to a module built before"
+        );
+        std::fs::write(base.join("rt3/rt.h"), "int other;\n").unwrap();
+        let flags = [format!("-I{}", base.join("rt3").display())];
+        let e = shared_lifted(&cc, &flags, &store, &dir, paths.iter().collect(), 1).unwrap();
+        assert_eq!(e.compiles.len(), 3, "a changed header the files include");
+        drop(e);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn pruning_keeps_the_objects_a_kept_entry_lists() {
+        let base = std::env::temp_dir().join(format!("relift-layers-pobj-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let store = base.join("lifted");
+        let objs = objects_dir(&store).join("ab");
+        std::fs::create_dir_all(&objs).unwrap();
+        let (kept, gone) = (objs.join("abk.o"), objs.join("abg.o"));
+        for o in [&kept, &gone] {
+            std::fs::write(o, "o").unwrap();
+        }
+        let new = entry(&store, "new", Some(500));
+        std::fs::write(new.join(OBJECTS_FILE), format!("{}\n", kept.display())).unwrap();
+        let old = entry(&store, "old", Some(100));
+        std::fs::write(old.join(OBJECTS_FILE), format!("{}\n", gone.display())).unwrap();
+        prune_store(&store, 1);
+        assert!(kept.exists() && !gone.exists() && !old.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn an_entry_key_follows_the_runtime_headers_its_files_include() {
+        let base = std::env::temp_dir().join(format!("relift-layers-hdr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let inc = base.join("inc");
+        std::fs::create_dir_all(inc.join("relift/x64")).unwrap();
+        std::fs::write(inc.join("relift/x64/abi.h"), "#include \"../core.h\"\n").unwrap();
+        std::fs::write(inc.join("relift/core.h"), "int a;\n").unwrap();
+        std::fs::write(inc.join("other.h"), "int b;\n").unwrap();
+        let dir = base.join("c");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(relift_emit::PRELUDE_NAME), "#include <stdint.h>\n").unwrap();
+        let src = dir.join("shard0000.c");
+        std::fs::write(&src, "#include <relift/x64/abi.h>\nint f;\n").unwrap();
+        let flags = [format!("-I{}", inc.display())];
+        let store = base.join("store");
+        let key = || {
+            let e = shared_lifted(&["cc".into()], &flags, &store, &dir, vec![&src], 1).unwrap();
+            e.output.parent().unwrap().to_path_buf()
+        };
+        let first = key();
+        std::fs::write(inc.join("other.h"), "int c;\n").unwrap();
+        assert_eq!(key(), first, "a header no file includes keeps the key");
+        std::fs::write(inc.join("relift/core.h"), "int d;\n").unwrap();
+        assert_ne!(key(), first, "a header included through another moves it");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A fake toolchain in `dir`: a wrapper `bin/clang` that execs
+    /// `real/clang`, which answers `-###` with its own path, needs
+    /// `libLLVM.so.99`, and names `lib/clang/99` as its resource folder.
+    #[cfg(unix)]
+    fn toolchain(dir: &Path, llvm: &str) -> Vec<String> {
+        use std::os::unix::fs::PermissionsExt as _;
+        for d in ["bin", "real", "lib/clang/99/include"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let real = dir.join("real/clang");
+        std::fs::write(
+            &real,
+            "#!/bin/sh\n# needs libLLVM.so.99\ncase \"$1\" in\n  -print-resource-dir) echo \"$(dirname \"$0\")/../lib/clang/99\";;\n  *) echo \" \\\"$0\\\" \\\"-cc1\\\"\" >&2;;\nesac\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("lib/libLLVM.so.99"), llvm).unwrap();
+        std::fs::write(
+            dir.join("lib/clang/99/include/stddef.h"),
+            "typedef long size_t;",
+        )
+        .unwrap();
+        let wrap = dir.join("bin/clang");
+        std::fs::write(
+            &wrap,
+            format!("#!/bin/sh\nexec {} \"$@\"\n", real.display()),
+        )
+        .unwrap();
+        for f in [&real, &wrap] {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        vec![wrap.display().to_string()]
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_compiler_is_keyed_by_its_files_wherever_they_are() {
+        let base = std::env::temp_dir().join(format!("relift-layers-ccid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let memo = base.join("memo");
+        let id = |cc: &[String]| hash_memoized(&compiler_files(cc).unwrap(), &memo);
+        let a = toolchain(&base.join("tc-1"), "llvm build 1");
+        let files = compiler_files(&a).unwrap();
+        assert!(files.iter().any(|f| f.ends_with("real/clang")), "{files:?}");
+        assert!(
+            files.iter().any(|f| f.ends_with("libLLVM.so.99")),
+            "{files:?}"
+        );
+        assert!(files.iter().any(|f| f.ends_with("stddef.h")), "{files:?}");
+        let b = toolchain(&base.join("tc-2"), "llvm build 1");
+        let c = toolchain(&base.join("tc-3"), "llvm build 2");
+        assert_eq!(id(&a), id(&b), "the same files in another folder");
+        assert_ne!(id(&a), id(&c), "another build of the library");
+        assert!(std::fs::read_to_string(&memo).unwrap().lines().count() >= 3);
+        std::fs::write(
+            base.join("tc-1/lib/clang/99/include/stddef.h"),
+            "typedef int size_t;",
+        )
+        .unwrap();
+        assert_ne!(id(&a), id(&b), "a changed resource header");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn pruning_counts_builds_not_entries() {
+        let store =
+            std::env::temp_dir().join(format!("relift-layers-builds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&store);
+        let first: Vec<PathBuf> = (0..60)
+            .map(|i| entry(&store, &format!("a{i}"), Some(100)))
+            .collect();
+        let second: Vec<PathBuf> = (0..60)
+            .map(|i| entry(&store, &format!("b{i}"), Some(200)))
+            .collect();
+        prune_store(&store, 2);
+        assert!(
+            first.iter().chain(&second).all(|e| e.exists()),
+            "two builds of 60 stay"
+        );
+        prune_store(&store, 1);
+        assert!(second.iter().all(|e| e.exists()) && first.iter().all(|e| !e.exists()));
+        let _ = std::fs::remove_dir_all(&store);
     }
 }

@@ -22,6 +22,7 @@ fn main() {
         .iter()
         .chain(lift_hash::GLUE)
         .chain(lift_hash::GLUE_FILES)
+        .chain(lift_hash::LINUX_GLUE_FILES)
     {
         println!("cargo:rerun-if-changed=../{c}");
     }
@@ -34,4 +35,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/runtime_pack.rs");
     let pack = runtime_pack::pack(&root.join("runtime")).expect("the runtime sources can be read");
     relift_cache::write_if_changed(&out, &pack).expect("the runtime pack can be written");
+    let h = lift_hash::linux_hash(root).expect("the Linux lifting sources can be read");
+    let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
+    println!("cargo:rustc-env=RELIFT_LIFT_HASH_LINUX={hex}");
 }

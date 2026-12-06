@@ -899,7 +899,7 @@ pub fn build(
         shard_bytes: (settings.emit.shard_kib as usize).max(1) << 10,
         cache: Some(relift_liftcache::Dir {
             path: out.clone(),
-            tool: crate::mods::cache::lift_hash(),
+            tool: crate::mods::cache::lift_hash_linux(),
         }),
     };
     let results = lift::lift_program(placed, (program.arch, p.cpu), id, &emit, &write)

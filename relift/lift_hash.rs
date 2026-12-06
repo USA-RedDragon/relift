@@ -12,8 +12,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Bump when the meaning of a cache entry changes without a source change.
-pub const FORMAT: u32 = 1;
+/// Bump when the meaning of a cache entry changes without a source change
+/// (2: Rust comments are left out).
+pub const FORMAT: u32 = 2;
 
 /// The crates whose whole folder is hashed, relative to the workspace root:
 /// the transitive closure of `relift-analyze`, `relift-emit`, `relift-guest`
@@ -97,6 +98,63 @@ pub const GLUE: &[&str] = &["relift/src/a64", "relift/src/mods"];
 /// superset's discovery.
 pub const GLUE_FILES: &[&str] = &["relift/src/total.rs"];
 
+/// The crates that decide what the Linux guest's analysis and emit make:
+/// the transitive closure of `relift-linux` (the test
+/// `every_crate_the_linux_guest_links_is_in_its_hash` keeps it so). A
+/// change to another guest or CPU leaves the Linux caches alone.
+pub const LINUX_CRATES: &[&str] = &[
+    "core/analyze",
+    "core/cache",
+    "core/emit",
+    "core/guest",
+    "core/host",
+    "core/ir",
+    "core/liftcache",
+    "core/objfile",
+    "core/proc",
+    "core/rtables",
+    "cpus/arm64",
+    "cpus/x86",
+    "cpus/x86/rt",
+    "cpus/x86/templates/32-base-0",
+    "cpus/x86/templates/32-base-1",
+    "cpus/x86/templates/32-base-2",
+    "cpus/x86/templates/32-m0f-0",
+    "cpus/x86/templates/32-m0f-1",
+    "cpus/x86/templates/32-m0f-2",
+    "cpus/x86/templates/32-m0f38-0",
+    "cpus/x86/templates/32-m0f3a-0",
+    "cpus/x86/templates/32-shared",
+    "cpus/x86/templates/32-v0f-0",
+    "cpus/x86/templates/32-v0f-1",
+    "cpus/x86/templates/32-v0f-2",
+    "cpus/x86/templates/32-v0f38-0",
+    "cpus/x86/templates/32-v0f38-1",
+    "cpus/x86/templates/32-v0f3a-0",
+    "cpus/x86/templates/64-base-0",
+    "cpus/x86/templates/64-base-1",
+    "cpus/x86/templates/64-base-2",
+    "cpus/x86/templates/64-base-3",
+    "cpus/x86/templates/64-m0f-0",
+    "cpus/x86/templates/64-m0f-1",
+    "cpus/x86/templates/64-m0f-2",
+    "cpus/x86/templates/64-m0f-3",
+    "cpus/x86/templates/64-m0f38-0",
+    "cpus/x86/templates/64-m0f3a-0",
+    "cpus/x86/templates/64-shared",
+    "cpus/x86/templates/64-v0f-0",
+    "cpus/x86/templates/64-v0f-1",
+    "cpus/x86/templates/64-v0f-2",
+    "cpus/x86/templates/64-v0f38-0",
+    "cpus/x86/templates/64-v0f38-1",
+    "cpus/x86/templates/64-v0f3a-0",
+    "guests/linux/guest",
+];
+
+/// The files of the `relift` crate that feed the Linux guest's lifting: its
+/// driver (emit options, the cold copy) and the cold superset's discovery.
+pub const LINUX_GLUE_FILES: &[&str] = &["relift/src/linux.rs", "relift/src/total.rs"];
+
 fn skip(rel: &str) -> bool {
     rel.split('/')
         .any(|c| matches!(c, "target" | "tests" | "benches" | ".git"))
@@ -138,36 +196,190 @@ fn walk(
 ///
 /// A listed folder cannot be read.
 pub fn files(root: &Path) -> io::Result<Vec<PathBuf>> {
-    let listed: BTreeSet<PathBuf> = CRATES.iter().chain(GLUE).map(|c| root.join(c)).collect();
+    files_of(root, CRATES.iter().chain(GLUE), GLUE_FILES)
+}
+
+/// The files of the folders `dirs` (a nested crate not among them left out)
+/// and the single files `single` under `root`, sorted.
+fn files_of<'a>(
+    root: &Path,
+    dirs: impl Iterator<Item = &'a &'a str>,
+    single: &[&str],
+) -> io::Result<Vec<PathBuf>> {
+    let listed: BTreeSet<PathBuf> = dirs.map(|c| root.join(c)).collect();
     let mut out = BTreeSet::new();
     for c in &listed {
         walk(root, c, &mut out, &listed)?;
     }
-    out.extend(GLUE_FILES.iter().map(|f| root.join(f)));
+    out.extend(single.iter().map(|f| root.join(f)));
     Ok(out.into_iter().collect())
 }
 
 /// The SHA-256 of [`FORMAT`] and every file of [`files`], by relative name
-/// and content.
+/// and content (a Rust file's without its comments, [`strip_comments`]).
 ///
 /// # Errors
 ///
 /// A listed folder or file cannot be read.
 pub fn hash(root: &Path) -> io::Result<[u8; 32]> {
+    hash_files(root, &files(root)?)
+}
+
+/// [`hash`] of the Linux guest's lifting sources only: [`LINUX_CRATES`]
+/// and [`LINUX_GLUE_FILES`].
+///
+/// # Errors
+///
+/// A listed folder or file cannot be read.
+pub fn linux_hash(root: &Path) -> io::Result<[u8; 32]> {
+    hash_files(
+        root,
+        &files_of(root, LINUX_CRATES.iter(), LINUX_GLUE_FILES)?,
+    )
+}
+
+fn hash_files(root: &Path, files: &[PathBuf]) -> io::Result<[u8; 32]> {
     use sha2::{Digest as _, Sha256};
     let mut h = Sha256::new();
     h.update(FORMAT.to_le_bytes());
-    for f in files(root)? {
+    for f in files {
         let rel = f
             .strip_prefix(root)
-            .unwrap_or(&f)
+            .unwrap_or(f)
             .to_string_lossy()
             .replace('\\', "/");
         h.update((rel.len() as u64).to_le_bytes());
         h.update(rel.as_bytes());
-        let b = fs::read(&f)?;
+        let mut b = fs::read(f)?;
+        if f.extension().is_some_and(|e| e == "rs")
+            && let Ok(text) = std::str::from_utf8(&b)
+        {
+            b = strip_comments(text).into_bytes();
+        }
         h.update((b.len() as u64).to_le_bytes());
         h.update(&b);
     }
     Ok(h.finalize().into())
+}
+
+/// `text` (Rust source) without its comments, doc comments included, and
+/// without the blank lines and trailing spaces they leave: what the compiler
+/// reads, so a comment-only change keeps the hash. Strings, raw strings,
+/// byte strings and character literals are kept whole, so a `//` or `/*`
+/// inside one is not taken for a comment.
+pub fn strip_comments(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            let mut depth = 0;
+            while i < b.len() {
+                if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            out.push(b' ');
+        } else if c == b'r' && raw_start(b, i).is_some() && !ident_before(b, i) {
+            let (hashes, body) = raw_start(b, i).unwrap_or((0, i));
+            let mut j = body;
+            loop {
+                if j >= b.len() {
+                    break;
+                }
+                if b[j] == b'"'
+                    && b[j + 1..]
+                        .iter()
+                        .take(hashes)
+                        .filter(|&&h| h == b'#')
+                        .count()
+                        == hashes
+                    && b.len() >= j + 1 + hashes
+                {
+                    j += 1 + hashes;
+                    break;
+                }
+                j += 1;
+            }
+            out.extend_from_slice(&b[i..j]);
+            i = j;
+        } else if c == b'"' {
+            let mut j = i + 1;
+            while j < b.len() && b[j] != b'"' {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            j = (j + 1).min(b.len());
+            out.extend_from_slice(&b[i..j]);
+            i = j;
+        } else if c == b'\'' {
+            // A character literal ('a', '\n', '"', '\u{1F600}', a multibyte
+            // character) or a lifetime ('a), which has no closing quote.
+            let j = if b.get(i + 1) == Some(&b'\\') {
+                let mut j = i + 2;
+                while j < b.len() && b[j] != b'\'' {
+                    j += 1;
+                }
+                j + 1
+            } else {
+                let len = text[i + 1..].chars().next().map_or(1, char::len_utf8);
+                if b.get(i + 1 + len) == Some(&b'\'') {
+                    i + 2 + len
+                } else {
+                    i + 1
+                }
+            };
+            let j = j.min(b.len());
+            out.extend_from_slice(&b[i..j]);
+            i = j;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    let s = String::from_utf8_lossy(&out);
+    let mut t = String::with_capacity(s.len());
+    for line in s.lines() {
+        let line = line.trim_end();
+        if !line.is_empty() {
+            t.push_str(line);
+            t.push('\n');
+        }
+    }
+    t
+}
+
+/// At `i`, the start of a raw string (`r"`, `r#"`, `br"`): the number of
+/// `#` and where its body starts.
+fn raw_start(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    let mut j = i + 1;
+    let mut hashes = 0;
+    while b.get(j) == Some(&b'#') {
+        hashes += 1;
+        j += 1;
+    }
+    (b.get(j) == Some(&b'"')).then_some((hashes, j + 1))
+}
+
+/// Whether the byte before `i` continues an identifier (so the `r` at `i`
+/// is part of a name such as `bar"`... or `br`'s `b`, which is fine).
+fn ident_before(b: &[u8], i: usize) -> bool {
+    i > 0 && {
+        let p = b[i - 1];
+        (p.is_ascii_alphanumeric() || p == b'_')
+            && !(p == b'b' && (i < 2 || !(b[i - 2].is_ascii_alphanumeric() || b[i - 2] == b'_')))
+    }
 }

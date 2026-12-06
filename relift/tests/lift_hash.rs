@@ -34,7 +34,10 @@ fn tree(name: &str) -> PathBuf {
         put(&root, &format!("{c}/src/lib.rs"), c.as_bytes());
         put(&root, &format!("{c}/Cargo.toml"), b"[package]\n");
     }
-    for f in lift_hash::GLUE_FILES {
+    for f in lift_hash::GLUE_FILES
+        .iter()
+        .chain(lift_hash::LINUX_GLUE_FILES)
+    {
         put(&root, f, f.as_bytes());
     }
     root
@@ -161,4 +164,85 @@ fn the_real_tree_hashes_and_ignores_the_runtime() {
     assert!(files.iter().all(|f| !f.starts_with(root.join("runtime"))));
     assert!(files.iter().all(|f| !f.starts_with(root.join("gpus"))));
     assert!(files.iter().any(|f| f.ends_with("core/emit/src/lib.rs")));
+}
+
+#[test]
+fn a_comment_change_keeps_the_hash_and_a_code_change_moves_it() {
+    let root = tree("lift-hash-comment");
+    let code = "fn a() -> &'static str {\n    let c = '\"';\n    \"// not a comment\"\n}\n";
+    put(&root, "core/emit/src/lib.rs", code.as_bytes());
+    let (all, linux) = (hash(&root), lift_hash::linux_hash(&root).expect("hash"));
+    put(
+        &root,
+        "core/emit/src/lib.rs",
+        format!(
+            "//! A new doc line.\n/* a block /* nested */ */\n{}  // trailing\n\n",
+            code.trim_end()
+        )
+        .as_bytes(),
+    );
+    assert_eq!(hash(&root), all, "comments and blank lines");
+    assert_eq!(lift_hash::linux_hash(&root).expect("hash"), linux);
+    put(
+        &root,
+        "core/emit/src/lib.rs",
+        code.replace("// not a comment", "// not a comment!")
+            .as_bytes(),
+    );
+    assert_ne!(hash(&root), all, "text after // inside a string is code");
+    assert_ne!(lift_hash::linux_hash(&root).expect("hash"), linux);
+}
+
+#[test]
+fn the_linux_hash_moves_only_with_the_linux_guests_sources() {
+    let root = tree("lift-hash-linux");
+    let before = lift_hash::linux_hash(&root).expect("hash");
+    put(&root, "guests/switch/guest/src/lib.rs", b"changed");
+    put(&root, "cpus/mips/src/lib.rs", b"changed");
+    put(&root, "relift/src/a64/x.rs", b"fn x() {}");
+    assert_eq!(lift_hash::linux_hash(&root).expect("hash"), before);
+    for c in lift_hash::LINUX_CRATES {
+        let root = tree("lift-hash-linux-inside");
+        let before = lift_hash::linux_hash(&root).expect("hash");
+        put(&root, &format!("{c}/src/lib.rs"), b"fn changed() {}");
+        assert_ne!(lift_hash::linux_hash(&root).expect("hash"), before, "{c}");
+    }
+    for f in lift_hash::LINUX_GLUE_FILES {
+        let root = tree("lift-hash-linux-glue");
+        let before = lift_hash::linux_hash(&root).expect("hash");
+        put(&root, f, b"fn changed() {}");
+        assert_ne!(lift_hash::linux_hash(&root).expect("hash"), before, "{f}");
+    }
+}
+
+#[test]
+fn every_crate_the_linux_guest_links_is_in_its_hash() {
+    let root = workspace();
+    let ws = fs::read_to_string(root.join("Cargo.toml")).expect("workspace manifest");
+    let path_of = |name: &str| -> String {
+        ws.lines()
+            .find(|l| l.starts_with(&format!("{name} = ")))
+            .and_then(|l| l.split("path = \"").nth(1))
+            .and_then(|r| r.split('"').next())
+            .unwrap_or_else(|| panic!("{name} has no path in the workspace manifest"))
+            .to_string()
+    };
+    let listed: BTreeSet<&str> = lift_hash::LINUX_CRATES.iter().copied().collect();
+    let mut todo = vec!["guests/linux/guest".to_string()];
+    let mut seen = BTreeSet::new();
+    while let Some(c) = todo.pop() {
+        if !seen.insert(c.clone()) {
+            continue;
+        }
+        assert!(
+            listed.contains(c.as_str()),
+            "the Linux guest links {c}, which its hash leaves out"
+        );
+        for (d, own) in deps_of(&root, &c) {
+            todo.push(match own {
+                Some(rel) => Path::new(&c).join(rel).to_string_lossy().into_owned(),
+                None => path_of(&d),
+            });
+        }
+    }
 }
