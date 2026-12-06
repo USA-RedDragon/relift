@@ -337,8 +337,69 @@ fn a_sum_of_shifted_sign_bits_is_bounded() {
             )),
         ),
     ]);
-    let s = ranges::in_states(&insts, &Default::default(), 0x1000, &[], &BTreeSet::new());
+    let s = ranges::in_states(
+        &insts,
+        &Default::default(),
+        0x1000,
+        &[],
+        &BTreeSet::new(),
+        &|_| None,
+    );
     assert_eq!(s[&0x1004][&Reg(1)], 3);
+}
+
+fn xor_self_states(
+    write_between: bool,
+) -> std::collections::HashMap<u64, std::collections::HashMap<Reg, u128>> {
+    // x86's `xor ebx, ebx`: two reads of one register, their low halves
+    // xored and zero-extended back, with nothing known about the register.
+    use relift_ir::{Builder, Exit, Width};
+    let mut b = Builder::new(Toy.regs(), Width::W64, 0x1000);
+    let x = b.get(Reg(1));
+    let lo = b.extract(x, 0, Width::W32);
+    if write_between {
+        let other = b.get(Reg(0));
+        b.set(Reg(1), other);
+    }
+    let y = b.get(Reg(1));
+    let lo2 = b.extract(y, 0, Width::W32);
+    let z = b.xor(lo, lo2);
+    let wide = b.zext(z, Width::W64);
+    b.set(Reg(1), wide);
+    let blk = b.finish(
+        4,
+        Exit {
+            next: relift_ir::Next::Const(0x1004),
+            flow: relift_ir::Flow::Jump,
+        },
+    );
+    let insts = std::collections::BTreeMap::from([
+        (0x1000, Insn::Lifted(std::sync::Arc::new(blk))),
+        (
+            0x1004,
+            Insn::Lifted(std::sync::Arc::new(
+                Toy.lift(&word(0x03, 0, 0), 0x1004).unwrap(),
+            )),
+        ),
+    ]);
+    consts::in_states(
+        &insts,
+        &Default::default(),
+        0x1000,
+        &[],
+        &BTreeSet::new(),
+        &|_| None,
+    )
+}
+
+#[test]
+fn a_register_xored_with_itself_is_zero() {
+    assert_eq!(xor_self_states(false)[&0x1004].get(&Reg(1)), Some(&0));
+}
+
+#[test]
+fn two_reads_around_a_write_are_not_the_same_value() {
+    assert_eq!(xor_self_states(true)[&0x1004].get(&Reg(1)), None);
 }
 
 #[test]
@@ -1217,6 +1278,7 @@ fn stack_frames_follow_the_stack_and_frame_pointers_across_calls() {
         &Toy.preserved(),
         &BTreeSet::new(),
         Reg(2),
+        &|_| None,
     );
     let v = 0x1234u64.to_le_bytes().to_vec();
     assert!(frames.slots(Reg(2), BASE + 0x10).is_empty());

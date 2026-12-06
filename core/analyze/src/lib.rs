@@ -20,6 +20,7 @@ mod consts;
 pub mod escape;
 mod incremental;
 mod inline;
+mod keeps;
 mod ranges;
 mod slots;
 pub mod stack;
@@ -151,6 +152,9 @@ struct Lifter<'a> {
     module: &'a Module,
     cache: HashMap<u64, Insn, PcHash>,
     pads: &'a Pads,
+    /// What each called function's code proves about the preserved
+    /// registers ([`keeps`]), by entry.
+    keeps: HashMap<u64, keeps::Proof, PcHash>,
 }
 
 impl<'a> Lifter<'a> {
@@ -160,9 +164,88 @@ impl<'a> Lifter<'a> {
             module,
             cache: HashMap::default(),
             pads,
+            keeps: HashMap::default(),
         }
     }
 
+    /// The preserved registers a call to `target` keeps: the frontend's
+    /// preserved ones less those the callee's code proves it changes
+    /// ([`keeps`]); `None` when `target` is not code of the module (an
+    /// import, a computed target) or the frontend names no stack pointer,
+    /// so the calling convention stands.
+    fn kept_by(&mut self, target: u64) -> Option<Vec<Reg>> {
+        let sp = self.fe.stack_pointer()?;
+        if !self.module.is_code(target) {
+            return None;
+        }
+        let regs: Vec<Reg> = self
+            .fe
+            .preserved()
+            .into_iter()
+            .filter(|&r| r != sp)
+            .collect();
+        let proof = self.code_keeps(target, &regs, keeps::DEPTH);
+        let mut kept: Vec<Reg> = regs
+            .into_iter()
+            .filter(|r| !proof.clobbered.contains(r))
+            .collect();
+        kept.push(sp);
+        Some(kept)
+    }
+
+    fn code_keeps(&mut self, target: u64, regs: &[Reg], depth: u32) -> keeps::Proof {
+        if let Some(k) = self.keeps.get(&target) {
+            return keeps::Proof {
+                kept: k
+                    .kept
+                    .iter()
+                    .copied()
+                    .filter(|r| regs.contains(r))
+                    .collect(),
+                clobbered: k
+                    .clobbered
+                    .iter()
+                    .copied()
+                    .filter(|r| regs.contains(r))
+                    .collect(),
+            };
+        }
+        if !self.module.is_code(target) {
+            return keeps::Proof::default();
+        }
+        let Some(sp) = self.fe.stack_pointer() else {
+            return keeps::Proof::default();
+        };
+        // A recursive call proves nothing about itself.
+        self.keeps.insert(target, keeps::Proof::default());
+        let fe = self.fe;
+        let k = keeps::keeps(fe, self, target, regs, sp, depth);
+        if depth == keeps::DEPTH {
+            self.keeps.insert(target, k.clone());
+        } else {
+            self.keeps.remove(&target);
+        }
+        k
+    }
+}
+
+impl keeps::Code for Lifter<'_> {
+    fn block(&mut self, pc: u64) -> Option<Arc<Block>> {
+        if !self.module.is_code(pc) {
+            return None;
+        }
+        match self.get(pc) {
+            Insn::Lifted(b) => Some(b),
+            Insn::Failed(_) => None,
+        }
+    }
+
+    fn keeps(&mut self, target: u64, regs: &[Reg], depth: u32) -> keeps::Proof {
+        self.code_keeps(target, regs, depth)
+    }
+}
+
+impl Lifter<'_> {
     /// Drops the cached instructions below `next`, the entry explored
     /// next (all of them when there is none): code below an entry is
     /// rarely part of its extent.
@@ -428,15 +511,30 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         }
         let dead = dead_returns(lifter.fe, &insts);
         let live = live_from(&insts, &tables, &pads, entry, &dead);
-        let states = consts::in_states(&insts, &tables, entry, &preserved, &dead);
-        let bounds = ranges::in_states(&insts, &tables, entry, &preserved, &dead);
+        let calls: Vec<u64> = insts
+            .values()
+            .filter_map(|i| match i {
+                Insn::Lifted(b) => match (b.exit.flow, b.exit.next) {
+                    (Flow::Call { .. }, Next::Const(t)) => Some(t),
+                    _ => None,
+                },
+                Insn::Failed(_) => None,
+            })
+            .collect();
+        let kept: HashMap<u64, Option<Vec<Reg>>> =
+            calls.into_iter().map(|t| (t, lifter.kept_by(t))).collect();
+        let kept_by = |t: u64| kept.get(&t).cloned().flatten();
+        let states = consts::in_states(&insts, &tables, entry, &preserved, &dead, &kept_by);
+        let bounds = ranges::in_states(&insts, &tables, entry, &preserved, &dead, &kept_by);
         let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
         let sp = lifter.fe.stack_pointer();
         let stack = std::cell::OnceCell::new();
         let frames = || {
             stack.get_or_init(|| {
-                sp.map(|r| consts::stack_frames(&insts, &tables, entry, &preserved, &dead, r))
-                    .unwrap_or_default()
+                sp.map(|r| {
+                    consts::stack_frames(&insts, &tables, entry, &preserved, &dead, r, &kept_by)
+                })
+                .unwrap_or_default()
             })
         };
         let known = |a: u64| {
