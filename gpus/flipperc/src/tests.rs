@@ -1,0 +1,181 @@
+use super::*;
+
+/// Frame 1 of devkitPro's neheGX lesson 8 as its CPU wrote the gather pipe.
+const LESSON8: &[u8] = include_bytes!("../../flipper/src/testdata/lesson08-frame1.fifo");
+
+/// A draw's fields as the sink saw them: key, program sizes, primitive,
+/// the first vertex, register words, map 0's used flag and width, the
+/// viewport, the scissor and texel (5, 9) of map 0.
+type SeenDraw = (
+    u64,
+    usize,
+    usize,
+    u32,
+    Vec<f32>,
+    u32,
+    [u32; 2],
+    [f32; 4],
+    [u32; 4],
+    u32,
+);
+
+#[derive(Default)]
+struct Seen {
+    log: Vec<String>,
+    draw: Option<SeenDraw>,
+    copies: Vec<RlflCopy>,
+}
+
+unsafe extern "C" fn on_draw(user: *mut c_void, d: *const RlflDraw) {
+    // SAFETY: the test's user is a Seen; the draw is valid during the call.
+    let (s, d) = unsafe { (&mut *(user as *mut Seen), &*d) };
+    s.log.push("draw".into());
+    // SAFETY: every pointer holds the counts beside it during the call.
+    let verts =
+        unsafe { std::slice::from_raw_parts(d.vertices, d.vertex_count as usize * VERTEX_FLOATS) };
+    let m = d.maps[0];
+    // SAFETY: a used map's rgba holds width * height texels.
+    let px = unsafe { (m.rgba.add((9 * 128 + 5) * 4) as *const u32).read_unaligned() };
+    // SAFETY: as above.
+    let magic = unsafe { (*d.vert, *d.frag) };
+    assert_eq!(magic, (0x0723_0203, 0x0723_0203), "SPIR-V magic");
+    s.draw = Some((
+        d.key,
+        d.vert_words,
+        d.frag_words,
+        d.prim as u32,
+        verts[..16].to_vec(),
+        d.regs_words,
+        [m.used, m.width],
+        [d.vp_x, d.vp_y, d.vp_w, d.vp_h],
+        d.scissor,
+        px,
+    ));
+    assert!(d.maps[1..].iter().all(|m| m.used == 0));
+}
+
+unsafe extern "C" fn on_copy(user: *mut c_void, c: *const RlflCopy) {
+    // SAFETY: as in on_draw.
+    let (s, c) = unsafe { (&mut *(user as *mut Seen), &*c) };
+    s.log.push("copy".into());
+    s.copies.push(RlflCopy { ..*c });
+}
+
+unsafe extern "C" fn on_finish(user: *mut c_void) {
+    // SAFETY: as in on_draw.
+    unsafe { &mut *(user as *mut Seen) }
+        .log
+        .push("finish".into());
+}
+
+/// A main memory holding lesson 8's texture (RGB565 128x128 at 0xE86 << 5)
+/// with each 4x4 tile filled with its number.
+fn mem1() -> Vec<u8> {
+    let mut mem = vec![0u8; 24 << 20];
+    let tex = 0xE86usize << 5;
+    for t in 0..32 * 32 {
+        for k in 0..16 {
+            mem[tex + 32 * t + 2 * k..][..2].copy_from_slice(&(t as u16).to_be_bytes());
+        }
+    }
+    mem
+}
+
+#[test]
+fn the_abi_hands_lesson8s_frame_to_the_sink() {
+    assert_eq!(rlfl_abi(), 1);
+    let mem = mem1();
+    let mut seen = Seen::default();
+    let sink = RlflSink {
+        user: &mut seen as *mut Seen as *mut c_void,
+        draw: Some(on_draw),
+        copy: Some(on_copy),
+        finish: Some(on_finish),
+    };
+    // SAFETY: mem and seen outlive g; the sink's functions match their users.
+    unsafe {
+        let g = rlfl_new(mem.as_ptr(), mem.len(), &sink);
+        assert!(!g.is_null());
+        // Gather pipe bursts of 32 bytes: commands span calls.
+        for b in LESSON8.chunks(32) {
+            assert_eq!(rlfl_write(g, b.as_ptr(), b.len()), 0);
+        }
+        assert_eq!(std::ffi::CStr::from_ptr(rlfl_error(g)).to_bytes(), b"");
+        rlfl_free(g);
+    }
+    assert_eq!(seen.log, ["copy", "draw", "copy", "finish"]);
+    let (key, vw, fw, prim, verts, regs, map, vp, sc, px) = seen.draw.expect("a draw");
+    assert_ne!(key, 0);
+    assert!(vw > 100 && fw > 100);
+    assert_eq!(prim, 0, "triangles");
+    assert_eq!(&verts[..3], &[-1.0, 1.0, 1.0]);
+    assert_eq!(&verts[14..16], &[1.0, 0.0]);
+    assert_eq!(regs, 0x1208);
+    assert_eq!(map, [1, 128]);
+    assert_eq!(vp, [0.0, 0.0, 640.0, 480.0]);
+    assert_eq!(sc, [0, 0, 640, 480]);
+    // Texel (5, 9): tile 65, blue 1 and green 2 widened: R 0, G 8, B 8, A 255.
+    assert_eq!(px.to_ne_bytes(), [0, 8, 8, 255]);
+    assert_eq!(
+        seen.copies[1],
+        RlflCopy {
+            dest: 0x138960,
+            to_texture: 0,
+            src: [0, 0, 640, 480],
+            clear_color: 1,
+            clear_alpha: 0,
+            clear_z: 1,
+            clear_rgba: 0x0000_00ff,
+            clear_zvalue: 0xFF_FFFF,
+            frame: 2,
+        }
+    );
+}
+
+#[test]
+fn errors_are_reported_and_the_stream_goes_on() {
+    let mut seen = Seen::default();
+    let sink = RlflSink {
+        user: &mut seen as *mut Seen as *mut c_void,
+        draw: None,
+        copy: None,
+        finish: Some(on_finish),
+    };
+    // SAFETY: no memory, a sink with a valid user.
+    unsafe {
+        let g = rlfl_new(std::ptr::null(), 0, &sink);
+        let bad = [0x13u8, 0x61];
+        assert_eq!(rlfl_write(g, bad.as_ptr(), bad.len()), -1);
+        let msg = std::ffi::CStr::from_ptr(rlfl_error(g))
+            .to_string_lossy()
+            .into_owned();
+        assert!(msg.contains("opcode 0x13"), "{msg}");
+        let finish = [0x61u8, 0x45, 0, 0, 2];
+        assert_eq!(rlfl_write(g, finish.as_ptr(), finish.len()), 0);
+        assert_eq!(rlfl_write(g, std::ptr::null(), 0), 0);
+        rlfl_free(g);
+        assert!(rlfl_new(std::ptr::null(), 1, &sink).is_null());
+        rlfl_free(std::ptr::null_mut());
+        let g = rlfl_new(std::ptr::null(), 0, std::ptr::null());
+        assert_eq!(rlfl_write(g, finish.as_ptr(), finish.len()), 0, "no sink");
+        rlfl_free(g);
+    }
+    assert_eq!(seen.log, ["finish"]);
+}
+
+#[test]
+fn the_structs_have_the_headers_layout() {
+    use std::mem::{offset_of, size_of};
+    // rlfl.h on a 64-bit host (C rules: each field at its alignment); the
+    // C runner (tests/c/rlfl_run.c) asserts the same numbers.
+    // rlfl_map 40 bytes; rlfl_draw: vertices at 48, regs at 64, maps at 80.
+    assert_eq!(size_of::<RlflMap>(), 40);
+    assert_eq!(offset_of!(RlflMap, rgba), 24);
+    assert_eq!(offset_of!(RlflDraw, prim), 40);
+    assert_eq!(offset_of!(RlflDraw, vertices), 48);
+    assert_eq!(offset_of!(RlflDraw, regs), 64);
+    assert_eq!(offset_of!(RlflDraw, maps), 80);
+    assert_eq!(offset_of!(RlflDraw, scissor), 80 + 8 * 40 + 24);
+    assert_eq!(offset_of!(RlflCopy, frame), 48);
+    assert_eq!(size_of::<RlflCopy>(), 56);
+}
