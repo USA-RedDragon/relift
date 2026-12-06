@@ -96,15 +96,16 @@ impl State {
         }
     }
 
-    /// Applies `cmd`. Each draw it makes is given to `on_draw` with the
-    /// state of its point in the stream: a plain draw at once, a display
-    /// list's draws in order, each after the loads before it in the list.
+    /// Applies `cmd`. Each draw it makes and each BP load (after it is
+    /// applied) is given to `on_event` with the state of its point in the
+    /// stream: a plain command at once, a display list's in order, each
+    /// after the loads before it in the list.
     pub fn apply(
         &mut self,
         cmd: &Command,
         dec: &mut Decoder,
         mem: &mut dyn FnMut(u32, usize) -> Vec<u8>,
-        on_draw: &mut dyn FnMut(&State, &Command),
+        on_event: &mut dyn FnMut(&State, &Command),
     ) -> Result<(), Error> {
         match cmd {
             Command::Cp { reg, value } => self.cp[*reg as usize] = *value,
@@ -120,6 +121,7 @@ impl State {
                     *r = (*r & !self.bp_mask) | (value & self.bp_mask);
                     self.bp_mask = 0xFF_FFFF;
                 }
+                on_event(self, cmd);
             }
             Command::Xf { addr, values } => {
                 for (k, v) in values.iter().enumerate() {
@@ -152,10 +154,10 @@ impl State {
                 for c in dec.decode_list(&bytes)? {
                     // A display list may not call another (YAGCD); one that
                     // does is applied the same way.
-                    self.apply(&c, dec, mem, on_draw)?;
+                    self.apply(&c, dec, mem, on_event)?;
                 }
             }
-            Command::Draw { .. } => on_draw(self, cmd),
+            Command::Draw { .. } => on_event(self, cmd),
             Command::Nop | Command::InvalidateVertexCache => {}
         }
         Ok(())

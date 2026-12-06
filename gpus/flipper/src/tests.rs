@@ -197,7 +197,11 @@ fn a_display_list_and_an_indexed_load_read_guest_memory() {
             c,
             &mut d,
             &mut |a, n| ram[a as usize..a as usize + n].to_vec(),
-            &mut |st, c| draws.push((st.cp[CP_VCD_LO as usize], c.clone())),
+            &mut |st, c| {
+                if matches!(c, Command::Draw { .. }) {
+                    draws.push((st.cp[CP_VCD_LO as usize], c.clone()));
+                }
+            },
         )
         .expect("applies");
     }
@@ -423,4 +427,125 @@ fn a_harder_tev_setup_gives_valid_spirv() {
     }
     let plain = shader::fragment(&Config::of(&lesson8_state(), 0).unwrap()).unwrap();
     assert_ne!(f, plain, "the setups give different programs");
+}
+
+/// Frame 1 of devkitPro's neheGX lesson 8 as its CPU wrote the gather
+/// pipe (one textured quad draw of 24 vertices, two copies to the XFB, a
+/// finish).
+const LESSON8_FIFO: &[u8] = include_bytes!("testdata/lesson08-frame1.fifo");
+
+#[test]
+fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
+    // A synthetic main memory: lesson 8's texture (RGB565 128x128 at
+    // 0xE86 << 5) filled tile by tile with the tile's number.
+    let mut mem = vec![0u8; 0x18_0000];
+    let tex = 0xE86usize << 5;
+    for t in 0..32 * 32 {
+        for k in 0..16 {
+            let at = tex + 32 * t + 2 * k;
+            mem[at..at + 2].copy_from_slice(&(t as u16).to_be_bytes());
+        }
+    }
+    let mut gpu = Gpu::default();
+    let mut log = Vec::new();
+    let mut draws = Vec::new();
+    for burst in LESSON8_FIFO.chunks(32) {
+        gpu.write(burst, &mem, &mut |e| match e {
+            Event::Draw(d) => {
+                log.push("draw".to_string());
+                draws.push((
+                    d.programs.key,
+                    d.programs.vert.clone(),
+                    d.programs.frag.clone(),
+                    d.topology,
+                    d.vertices.clone(),
+                    d.maps.clone(),
+                    d.viewport,
+                    d.scissor,
+                    d.regs.len(),
+                ));
+            }
+            Event::Copy(c) => log.push(format!(
+                "copy {:#x} {} {:?} {}",
+                c.dest, c.to_texture, c.src, c.frame
+            )),
+            Event::Finish => log.push("finish".into()),
+        })
+        .expect("the stream decodes and its draw is drawn");
+    }
+    assert_eq!(
+        log,
+        [
+            "copy 0x138960 false [0, 0, 640, 480] 1",
+            "draw",
+            "copy 0x138960 false [0, 0, 640, 480] 2",
+            "finish"
+        ]
+    );
+    let (_, vert, frag, topo, verts, maps, vp, sc, nregs) = &draws[0];
+    assert_eq!(*topo, vertex::Topology::Triangles);
+    assert_eq!(
+        verts.len(),
+        36 * shader::VERTEX_FLOATS,
+        "6 quads, 12 triangles"
+    );
+    assert_eq!(
+        &verts[0..3],
+        &[-1.0, 1.0, 1.0],
+        "the first vertex's position"
+    );
+    assert_eq!(&verts[14..16], &[1.0, 0.0], "and its texture coordinate");
+    assert_eq!(*nregs, state::REGS_WORDS);
+    assert_eq!(*vp, [0.0, 480.0, 640.0, -480.0, 0.0, 1.0]);
+    assert_eq!(*sc, [0, 0, 640, 480]);
+    let m = maps[0].as_ref().expect("map 0 sampled");
+    assert!(maps[1..].iter().all(Option::is_none));
+    assert_eq!((m.map.width, m.map.height, m.map.format), (128, 128, 4));
+    assert_eq!((m.map.wrap_s, m.map.mag_linear), (1, true));
+    // Texel (5, 9): tile (1, 2) of 32 a row, number 65 = blue 1, green 2.
+    let px = &m.rgba[(9 * 128 + 5) * 4..][..4];
+    assert_eq!(px, [0, 8, 8, 255]);
+    let ok = validates("l8fifo-vert", vert) & validates("l8fifo-frag", frag);
+    if !ok {
+        eprintln!("spirv-val not on PATH: programs generated, not validated");
+    }
+    // The same frame again: the same key, the same texture id.
+    let mut again = Vec::new();
+    gpu.write(LESSON8_FIFO, &mem, &mut |e| {
+        if let Event::Draw(d) = e {
+            again.push((d.programs.key, d.maps[0].as_ref().unwrap().id));
+        }
+    })
+    .unwrap();
+    assert_eq!(again, [(draws[0].0, m.id)]);
+}
+
+#[test]
+fn a_bad_opcode_is_reported_and_the_stream_goes_on() {
+    let mut gpu = Gpu::default();
+    let mut n = 0;
+    let r = gpu.write(&[0x00, 0x13, 0x61, 0x45], &[], &mut |_| n += 1);
+    assert_eq!(
+        r,
+        Err(gpu::Fault::Stream(Error::Opcode { op: 0x13, at: 1 }))
+    );
+    let r = gpu.write(&bp(0x45, 2), &[], &mut |e| {
+        assert!(matches!(e, Event::Finish));
+        n += 1;
+    });
+    assert_eq!((r, n), (Ok(()), 1), "resynchronized at the next write");
+}
+
+#[test]
+fn a_draw_not_drawn_yet_is_named_and_skipped() {
+    let mut gpu = Gpu::default();
+    let mut s = lesson8_format();
+    // GEN_MODE: one indirect stage.
+    s.extend(bp(0x00, 1 << 16));
+    s.extend([0x80, 0, 0]);
+    s.extend(bp(0x45, 2));
+    let mut ev = 0;
+    let r = gpu.write(&s, &[], &mut |_| ev += 1);
+    assert!(matches!(r, Err(gpu::Fault::Draw(_))));
+    assert_eq!(ev, 1, "only the finish");
 }

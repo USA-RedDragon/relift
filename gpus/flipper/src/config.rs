@@ -161,7 +161,7 @@ const BP_TREF0: usize = 0x28;
 const BP_TEV_COLOR0: usize = 0xC0;
 const BP_ALPHA_COMPARE: usize = 0xF3;
 const BP_KSEL0: usize = 0xF6;
-const BP_FOG_TYPE: usize = 0xEE;
+const BP_FOG_TYPE: usize = 0xF1;
 const BP_IND_CMD0: usize = 0x10;
 
 impl Config {

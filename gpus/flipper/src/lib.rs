@@ -14,12 +14,14 @@
 //! decoder keeps those registers.
 
 pub mod config;
+pub mod gpu;
 pub mod shader;
 pub mod state;
 pub mod texture;
 pub mod vertex;
 
 pub use config::{Config, Unsupported};
+pub use gpu::{Event, Gpu};
 pub use state::State;
 
 /// A CP register number: the vertex descriptor's low word.
@@ -262,11 +264,22 @@ impl Decoder {
     /// command kept from earlier calls; keeps any incomplete tail for the
     /// next call.
     pub fn decode(&mut self, bytes: &[u8]) -> Result<Vec<Command>, Error> {
+        match self.decode_lossy(bytes) {
+            (out, None) => Ok(out),
+            (_, Some(e)) => Err(e),
+        }
+    }
+
+    /// As [`Decoder::decode`], but keeps the commands before an error: on
+    /// an opcode the processor lacks, the commands before it and the
+    /// error; the bytes from it on are dropped, so the next call starts
+    /// afresh.
+    pub fn decode_lossy(&mut self, bytes: &[u8]) -> (Vec<Command>, Option<Error>) {
         self.pending.extend_from_slice(bytes);
         let buf = std::mem::take(&mut self.pending);
         let mut out = Vec::new();
         let mut i = 0;
-        let r = loop {
+        let err = loop {
             match self.one(&buf[i..]) {
                 Ok(Some((cmd, n))) => {
                     if let Command::Cp { reg, value } = cmd {
@@ -276,17 +289,20 @@ impl Decoder {
                     i += n;
                     self.offset += n as u64;
                 }
-                Ok(None) => break Ok(out),
+                Ok(None) => break None,
                 Err(op) => {
-                    break Err(Error::Opcode {
+                    let e = Error::Opcode {
                         op,
                         at: self.offset,
-                    });
+                    };
+                    self.offset += (buf.len() - i) as u64;
+                    i = buf.len();
+                    break Some(e);
                 }
             }
         };
         self.pending = buf[i..].to_vec();
-        r
+        (out, err)
     }
 
     /// Decodes a whole display list: its commands, with the CP loads in
