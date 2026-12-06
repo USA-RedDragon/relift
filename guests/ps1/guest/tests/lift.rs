@@ -294,6 +294,16 @@ fn the_default_vblank_handler_delivers_root_counter_3() {
     assert!(text.contains("run: 10 0 0xC0FFEE"), "{text}");
 }
 
+/// A switch whose bound check's branch has a store in its delay slot
+/// (`jt3.exe`, a spill the compiler scheduled there): discovery runs the
+/// check, which used to fault on the store, and resolves the table. Reports
+/// the fold `sum * 7 + pick(i)` (228348) and the default (1).
+#[test]
+fn a_jump_table_whose_bound_check_stores_in_a_delay_slot_is_resolved() {
+    let text = run_on_runtime("jt3", None);
+    assert!(text.contains("run: 228348 1 0xC0FFEE"), "{text}");
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
 /// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
 /// writes the lifted C there) lifted and run on the runtime until it

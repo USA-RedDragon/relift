@@ -157,12 +157,10 @@ impl GuestMemory for Image<'_> {
         Ok(())
     }
 
-    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), Fault> {
-        Err(Fault {
-            addr,
-            size: u32::try_from(data.len()).unwrap_or(u32::MAX),
-            write: true,
-        })
+    fn write(&mut self, _addr: u64, _data: &[u8]) -> Result<(), Fault> {
+        // A store in a bound check's branch delay slot (a spill the compiler
+        // scheduled there) does not feed the jump: it is dropped, the run goes on.
+        Ok(())
     }
 }
 
