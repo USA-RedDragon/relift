@@ -28,6 +28,7 @@ for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs
   cpus/arm32/src/decode/generated.rs cpus/arm32/src/lift/generated \
   cpus/mips/src/vr4300/decode/generated.rs cpus/mips/src/vr4300/lift/generated \
   cpus/mips/src/r3000a/decode/generated.rs cpus/mips/src/r3000a/lift/generated \
+  cpus/mips/src/r5900/decode/generated.rs cpus/mips/src/r5900/lift/generated \
   cpus/rsp/src/decode/generated.rs cpus/rsp/src/lift/generated \
   cpus/z80/src/lift/generated.rs cpus/x86/src/lift/generated cpus/x86/gen/missing.txt \
   cpus/x86/src/lift/generated64 cpus/x86/gen/missing64.txt; do

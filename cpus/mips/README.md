@@ -9,6 +9,7 @@ generated files are committed and never edited by hand.
 | Profile | CPU | Overlay | State |
 |---|---|---|---|
 | `vr4300` | Nintendo 64 CPU: MIPS III, 64-bit registers, FPU, TLB | `gen/vr4300.sail` | complete |
+| `r5900` | PlayStation 2 CPU (Emotion Engine core): MIPS III with 128-bit registers, two multiply pipelines, SA and the MMI | `gen/r5900.sail`, `gen/r5900-mmi.sail` | lifts the integer and MMI instructions; loads, stores, branches, COP0, the FPU and VU0 next (`.work/design/ps2-ee.md`) |
 | `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail`, `gen/gte.sail` | lifts every MIPS I instruction and the GTE; the 1150 ps1-tests GTE answers pass; no runtime layer yet |
 
 ```sh
@@ -41,6 +42,7 @@ src/
 tests/
   lift.rs, ctx_layout.rs    VR4300
   r3000a.rs                 the R3000A stub
+  r5900.rs                  the R5900 integer and MMI known answers
 ```
 
 A profile owns everything that differs between CPUs: the register file and

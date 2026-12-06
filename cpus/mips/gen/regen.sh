@@ -5,11 +5,12 @@ if [ $# -ne 2 ]; then
     exit 2
 fi
 target=${CARGO_TARGET_DIR:-target}
-profiles="vr4300 r3000a"
+profiles="vr4300 r3000a r5900"
 classes() {
     case $1 in
     vr4300) echo "int ldst branch system cop1" ;;
     r3000a) echo "int ldst branch system cop2" ;;
+    r5900) echo "int mmi" ;;
     esac
 }
 for p in $profiles; do
@@ -25,6 +26,7 @@ cargo build --locked -q -p relift-cpu-mips-gen
 overlays() {
     case $1 in
     r3000a) echo "cpus/mips/gen/r3000a.sail,cpus/mips/gen/gte.sail" ;;
+    r5900) echo "cpus/mips/gen/r5900.sail,cpus/mips/gen/r5900-mmi.sail" ;;
     *) echo "cpus/mips/gen/$1.sail" ;;
     esac
 }
