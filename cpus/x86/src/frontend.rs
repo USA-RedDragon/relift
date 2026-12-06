@@ -84,6 +84,10 @@ impl Frontend for X86 {
         Some(regs::ESP)
     }
 
+    fn pad_resume(&self) -> Option<&'static str> {
+        Some("rl_x86_pad_resume")
+    }
+
     fn preserved(&self) -> Vec<Reg> {
         vec![regs::EBX, regs::ESP, regs::EBP, regs::ESI, regs::EDI]
     }

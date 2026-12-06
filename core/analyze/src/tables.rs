@@ -387,6 +387,21 @@ pub(crate) fn resolve(
     entering: &dyn Fn(u64) -> Option<Arc<Block>>,
     known: &Known<'_>,
 ) -> Option<Vec<u64>> {
+    // A call right before the body may be a call that never returns, which the body follows in
+    // the flow graph; the walk crosses a call only when it finds nothing without.
+    resolve_with(module, pc, jump, block_at, entering, known, false)
+        .or_else(|| resolve_with(module, pc, jump, block_at, entering, known, true))
+}
+
+fn resolve_with(
+    module: &Module,
+    pc: u64,
+    jump: &Block,
+    block_at: &mut dyn FnMut(u64) -> Option<(u64, Arc<Block>)>,
+    entering: &dyn Fn(u64) -> Option<Arc<Block>>,
+    known: &Known<'_>,
+    cross: bool,
+) -> Option<Vec<u64>> {
     let all = known;
     let fe = known.fe;
     let frame = known.frame;
@@ -402,23 +417,44 @@ pub(crate) fn resolve(
     let sp = fe.stack_pointer();
     let mut body = vec![Arc::new(jump.clone())];
     let mut at = pc;
+    // The straight-line blocks before a call the walk crossed, and whether it did: a call the body
+    // follows (arguments set, `call`, then the table load) leaves the check's register in a
+    // preserved one, which the call does not change.
+    let mut before_call: Vec<Arc<Block>> = Vec::new();
+    let mut crossed = false;
     let branch = loop {
-        if body.len() > RUN_BACK {
+        if body.len() + before_call.len() > RUN_BACK {
             return None;
         }
         let prev = block_at(at);
         match prev {
+            Some((a, b))
+                if cross
+                    && !crossed
+                    && matches!(b.exit.flow, Flow::Call { ret } if ret == at)
+                    && matches!(b.exit.next, Next::Const(_)) =>
+            {
+                crossed = true;
+                at = a;
+            }
             Some((a, b)) if falls_into(&b, at) && !matches!(b.exit.next, Next::Select { .. }) => {
-                if !stores_to_stack(&b, sp) {
-                    return None;
+                if crossed {
+                    before_call.push(b);
+                } else {
+                    if !stores_to_stack(&b, sp) {
+                        return None;
+                    }
+                    body.insert(0, b);
                 }
-                body.insert(0, b);
                 at = a;
             }
             Some((_, b)) if falls_into(&b, at) => break Some(b),
             _ => break entering(at),
         }
     };
+    // Where the bound check leaves for the body: the body's start, or past a call the walk
+    // crossed, the first block after the check's branch.
+    let enter = at;
     let start = body[0].pc;
     // The body is entered from the bound check's branch, so what holds
     // after that branch holds at the body, whatever else flows into it (a
@@ -492,6 +528,10 @@ pub(crate) fn resolve(
         };
         let distinct = |t: &[u64]| t.iter().collect::<BTreeSet<_>>().len();
         'cand: for r in read {
+            if crossed && (!fe.preserved().contains(&r) || before_call.iter().any(|b| writes(b, r)))
+            {
+                continue;
+            }
             let checked = branch
                 .as_ref()
                 .filter(|_| skip == 0)
@@ -564,7 +604,7 @@ pub(crate) fn resolve(
                         let Some(after) = run_seq(&check, &mut st, &mut mem, fe) else {
                             break 'chk None;
                         };
-                        if after != start {
+                        if after != enter {
                             bound = Some(idx);
                             break;
                         }
@@ -601,6 +641,7 @@ pub(crate) fn resolve(
         }
     }
     if best.is_none()
+        && !crossed
         && let Some(branch) = &branch
     {
         best = slot_index(module, &sliced, branch, start, granule, block_at, all);
