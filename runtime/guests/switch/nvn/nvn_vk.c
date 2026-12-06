@@ -7585,6 +7585,8 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred);
 static vimg *sync_alias(replay *r, vimg *v)
 {
     v->used_present = g.presents;
+    if (!nvn_texset_syncing())
+        v->hot_present = g.presents;
     if (v->sync_pending) {
         v->sync_pending = false;
         return sync_from(r, v, v->sync_since, true);
@@ -7596,6 +7598,7 @@ static vimg *sync_alias(replay *r, vimg *v)
 static vimg *defer_sync(vimg *v)
 {
     v->used_present = g.presents;
+    v->hot_present = g.presents;
     if (!v->sync_pending) {
         v->sync_pending = true;
         v->sync_since = v->written;
@@ -8197,6 +8200,10 @@ uint32_t nvn_vk_retired_count(void) { return g.nretired; }
 /** @brief Presents between sweeps for superseded host images, and the presents one must have gone unused. */
 #define SUPERSEDE_EVERY 30u
 #define SUPERSEDE_IDLE 120u
+/** @brief Presents between demotions of idle decoded ASTC images, the presents one must have gone unused, and the most bytes one demotion moves. */
+#define DEMOTE_EVERY 30u
+#define DEMOTE_IDLE 300u
+#define DEMOTE_BYTES (256ull << 20)
 
 /** @brief One host image in a superseded sweep: its pool, the guest range it covers, when it was made, its index. */
 typedef struct span_row {
@@ -8472,6 +8479,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     v->storage = storage;
     v->d = *d;
     v->made_present = v->used_present = g.presents;
+    v->hot_present = nvn_texset_syncing() ? 0 : g.presents;
     v->pool_serial = nvn_obj_serial(d->pool, NVN_POOL);
     v->format = f;
     v->aspect = aspect;
@@ -8542,7 +8550,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size };
     int32_t t = -1;
     if (!target && !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT && nvn_texset_syncing() &&
-        nvn_vk_sync_sysmem_on())
+        (v->decoded || nvn_vk_sync_sysmem_on()))
         t = nvn_vk_mem_type_outside(req.memoryTypeBits);
     v->sysmem = t >= 0;
     if (t < 0)
@@ -9464,9 +9472,17 @@ static void rt_view_again(rt *t)
     t->view = whole ? t->v->view : sub_view(t->v, t->level, t->layer, 1, drawn);
 }
 
-bool nvn_vk_to_device(replay *r, vimg *v)
+/** @brief Decoded ASTC images moved back to system memory by nvn_vk_demote_idle, and their bytes. */
+static uint64_t demoted_images, demoted_bytes;
+
+/**
+ * @brief Moves v into device memory (to_sys false) or system memory (to_sys true): a twin image in that memory takes
+ * all of its levels and layers by a copy on the device, v takes the twin's image, memory and views, the old ones are
+ * freed once the batch being recorded has run, and the slots and render target state naming v are written again.
+ */
+static bool image_move(replay *r, vimg *v, bool to_sys)
 {
-    if (!v->sysmem)
+    if (v->sysmem == to_sys)
         return true;
     int32_t t = -1;
     VkImage image = NULL;
@@ -9481,7 +9497,8 @@ bool nvn_vk_to_device(replay *r, vimg *v)
     }
     if (husk && grown && VK(vkCreateImage)(g.dev, &v->ci, NULL, &image) == VK_SUCCESS) {
         VK(vkGetImageMemoryRequirements)(g.dev, image, &req);
-        t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        t = to_sys ? nvn_vk_mem_type_outside(req.memoryTypeBits)
+                   : nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                                      .allocationSize = req.size,
                                      .memoryTypeIndex = (uint32_t)t };
@@ -9490,12 +9507,15 @@ bool nvn_vk_to_device(replay *r, vimg *v)
             t = -1;
     }
     if (t < 0) {
-        /* the image stays in system memory: it reads the same, only slower */
         if (memory)
             VK(vkFreeMemory)(g.dev, memory, NULL);
         if (image)
             VK(vkDestroyImage)(g.dev, image, NULL);
         free(husk);
+        /* a demotion that finds no room leaves the image in device memory: it reads the same */
+        if (to_sys)
+            return true;
+        /* the image stays in system memory: it reads the same, only slower */
         (void)rl_report_unknown(0x4e564e53594d4f56ull, "nvn",
                                 "an image in system memory could not be moved to device memory (no room or no memory): "
                                 "it stays there");
@@ -9554,7 +9574,7 @@ bool nvn_vk_to_device(replay *r, vimg *v)
     husk->image = v->image;
     husk->memory = v->memory;
     husk->memory_size = v->memory_size;
-    husk->sysmem = true;
+    husk->sysmem = v->sysmem;
     husk->view = v->view;
     memcpy(husk->views, v->views, sizeof husk->views);
     husk->rate_view = v->rate_view;
@@ -9564,12 +9584,18 @@ bool nvn_vk_to_device(replay *r, vimg *v)
     husk->retire_after = nvn_vk_submitted() + 1;
     g.retired[g.nretired++] = husk;
     image_bytes_live += req.size;
-    moved_images++;
-    moved_bytes += req.size;
+    if (to_sys) {
+        demoted_images++;
+        demoted_bytes += req.size;
+        image_bytes_sysmem += req.size;
+    } else {
+        moved_images++;
+        moved_bytes += req.size;
+    }
     v->image = image;
     v->memory = memory;
     v->memory_size = req.size;
-    v->sysmem = false;
+    v->sysmem = to_sys;
     v->view = NULL;
     memset(v->views, 0, sizeof v->views);
     v->rate_view = NULL;
@@ -9591,6 +9617,40 @@ bool nvn_vk_to_device(replay *r, vimg *v)
                 rt_view_again(&st->color[i]);
     }
     return nvn_texset_image_moved(r, v);
+}
+
+bool nvn_vk_to_device(replay *r, vimg *v) { return image_move(r, v, false); }
+
+bool nvn_vk_demotable(const vimg *v, uint64_t presents, uint64_t idle)
+{
+    return v->decoded && !v->sysmem && !v->written && presents - v->hot_present >= idle;
+}
+
+uint32_t nvn_vk_demote_idle(replay *r, uint64_t idle, uint64_t budget)
+{
+    if (nvn_vk_mem_type_outside(~0u) < 0)
+        return 0;
+    uint32_t n = 0;
+    uint64_t moved = 0;
+    for (uint32_t i = 0; i < g.nimages && moved < budget; i++) {
+        vimg *v = g.images[i];
+        if (!nvn_vk_demotable(v, g.presents, idle) || image_named(v))
+            continue;
+        uint64_t before = demoted_images;
+        if (!image_move(r, v, true))
+            return n;
+        if (demoted_images != before) {
+            n++;
+            moved += v->memory_size;
+        }
+    }
+    return n;
+}
+
+void nvn_vk_demoted_stats(uint64_t *images, uint64_t *bytes)
+{
+    *images = demoted_images;
+    *bytes = demoted_bytes;
 }
 
 static int set_render_targets(replay *r, const nvn_cmd *e)
@@ -11250,10 +11310,10 @@ static void images_report(void)
                                  (double)top[t].idle / 1048576.0);
     rl_log(RL_LOG_INFO, "nvn",
            "host images: %u holding %.1f MiB of device memory, %.1f MiB of it in system memory (%llu moved to the device, "
-           "%.1f MiB; %u retired, waiting to be freed; %llu superseded by a newer image over their storage so far, "
-           "%.1f MiB); %s",
+           "%.1f MiB; %llu decoded ASTC moved back to system memory, %.1f MiB; %u retired, waiting to be freed; %llu "
+           "superseded by a newer image over their storage so far, %.1f MiB); %s",
            k, (double)live / 1048576.0, (double)sys / 1048576.0, (unsigned long long)moved_images,
-           (double)moved_bytes / 1048576.0, retired, (unsigned long long)superseded_images,
+           (double)moved_bytes / 1048576.0, (unsigned long long)demoted_images, (double)demoted_bytes / 1048576.0, retired, (unsigned long long)superseded_images,
            (double)superseded_bytes / 1048576.0, by_pool);
 }
 
@@ -13400,6 +13460,10 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     /* Every SUPERSEDE_EVERY presents: host images whose storage a newer image took over, idle a while, go. */
     if (n % SUPERSEDE_EVERY == 0)
         (void)nvn_vk_retire_superseded(SUPERSEDE_IDLE);
+    /* Every DEMOTE_EVERY presents: decoded ASTC images no draw, copy or target used for DEMOTE_IDLE presents go back to
+     * system memory (at most DEMOTE_BYTES a time), where the registered sync's handles still read the same texels. */
+    if (n % DEMOTE_EVERY == DEMOTE_EVERY / 2)
+        (void)nvn_vk_demote_idle(&r, DEMOTE_IDLE, DEMOTE_BYTES);
     if (tline_on()) {
         tline.cal = nvn_vk_calibrate(&tline.cal_gpu, &tline.cal_ns);
         tline_put("P %llu %lld %ld\n", (unsigned long long)n, (long long)pres_t0, tline_tid());

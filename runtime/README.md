@@ -565,6 +565,15 @@ such an image by any other path (a draw's handle bind, a render target, a copy, 
 copy on the GPU into a new image, whose views the texture set slots and render target state take. `in system memory`
 and `moved to the device` in the line above count them; the snapshot's images.tsv has a `sysmem` column.
 
+Decoded ASTC (on a host that cannot sample ASTC, each ASTC texture is decoded into an RGBA8 image, 4 to 16 times the
+guest's bytes) always follows that placement, without the setting: an image the registered-texture sync makes lives in
+system memory until a draw, a copy or a render target uses it, and one that nothing but the sync has used for 300
+presents (and the GPU never wrote) goes back to system memory, at most 256 MiB every 30 presents. A move is a copy on
+the GPU of every level and layer, so the texels and every slot naming the image stay the same, and no image is ever
+freed this way: a handle any program reads still finds its image. `decoded ASTC moved back to system memory` in the line
+above counts them. Ocarina's field on an RTX 3090: the game's device memory peak 11.7 GiB, from 16.1 to 18.5 GiB with
+every decoded image in device memory.
+
 ## Where a thread waits (Android)
 
 `runtime/tools/offcpu.py` sums a thread's off-CPU time by stack from a simpleperf profile. Record with
