@@ -96,7 +96,7 @@ main() {
     jobs+=(cross-nds-windows-x64 cross-nds-windows-arm64 cross-nds-android-arm64)
     for t in "${image_targets[@]}"; do jobs+=("image-$t"); done
   fi
-  jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-tests-workspace-x86 mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift)
+  jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-tests-workspace-x86 mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift-1 mac-tests-relift-2)
   jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-gb mac-tests-relift-e2e-tiny mac-tests-relift-e2e-tools mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
   jobs+=(mac-cross-n64-ios-arm64 mac-cross-sms-ios-arm64 mac-cross-macos-x64 mac-cross-gba-macos-x64)
   jobs+=(mac-cross-n64-macos-x64 mac-cross-sms-macos-x64 mac-runtime-tests)
@@ -191,6 +191,7 @@ main() {
       lint | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
       mac-runtime-tests) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
+      mac-tests-relift-[12]) wf=ci.yaml:macos-relift ;;
       mac-tests-*) wf=ci.yaml:macos-${1#mac-tests-} ;;
       image-*) wf=ci.yaml:cross ;;
       runtime-charter) wf=runtime.yaml:charter ;;
@@ -280,7 +281,7 @@ main() {
         case $1 in
           mac-runtime-tests) on_mac "$1" runtime "scripts/ci/runtime-tests.sh" ;;
           mac-tests-workspace-*) on_mac "$1" debug "scripts/ci/tests.sh workspace ${1#mac-tests-workspace-}" ;;
-          mac-tests-relift) on_mac "$1" debug "scripts/ci/tests.sh relift" ;;
+          mac-tests-relift-[12]) on_mac "$1" debug "scripts/ci/tests.sh relift ${1#mac-tests-relift-}" ;;
           mac-tests-relift-e2e-slow) on_mac "$1" debug "scripts/ci/tests.sh e2e-slow" ;;
           mac-tests-relift-e2e-gb) on_mac "$1" debug "scripts/ci/tests.sh e2e-gb" ;;
           mac-tests-relift-e2e-tiny) on_mac "$1" debug "scripts/ci/tests.sh e2e-tiny" ;;
