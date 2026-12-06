@@ -259,11 +259,12 @@ fn a_jump_table_whose_offset_is_set_in_a_branch_delay_slot_is_resolved() {
 /// Callbacks in a data table, called through a computed `jalr` (`fp.exe`):
 /// their addresses appear nowhere in the code, so discovery takes the data
 /// words that point at a function's frame setup as entries. Reports the fold
-/// `sum * 5 + f[i](i + 10)` (792).
+/// `sum * 5 + f[i](i + 10)` (792), and a callback whose address is only
+/// built in code (`lui; addiu`) and handed to a function: 4 + 100.
 #[test]
 fn function_pointers_stored_in_data_are_entries() {
     let text = run_on_runtime("fp", None);
-    assert!(text.contains("run: 792 0 0xC0FFEE"), "{text}");
+    assert!(text.contains("run: 792 104 0xC0FFEE"), "{text}");
 }
 
 /// The kernel's interrupt chains (`irq.exe`): SysEnqIntRP puts a handler in

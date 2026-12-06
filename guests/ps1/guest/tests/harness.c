@@ -15,6 +15,7 @@
  * the /ACK, 0 for none). With RELIFT_PS1_MDEC_TRACE set, each MDEC word
  * goes to that file as a line "kind word offset" (kind 0 a command taken,
  * 1 a word the CPU read, 2 a word DMA1 read with its RAM offset in words).
+ * With RELIFT_PS1_TIME_LIMIT=n, the run reports and ends after n seconds.
  */
 #include "ps1run.h"
 
@@ -22,7 +23,10 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <string.h>
+#include <unistd.h>
 
 extern const rl_unit rl_unit_ps1;
 
@@ -97,6 +101,14 @@ static void report(void)
     fflush(stdout);
 }
 
+/** @brief RELIFT_PS1_TIME_LIMIT seconds: ends the process through its exit path (which reports) for a program that never stores the marker. */
+static void *time_limit(void *arg)
+{
+    sleep((unsigned)(uintptr_t)arg);
+    rl_process_exit(0);
+    return NULL;
+}
+
 static const rl_guest_desc guest = {.name = "ps1", .page_size = 0x1000, .address_bits = 32, .tick_hz = 33868800};
 
 int main(int argc, char **argv)
@@ -156,6 +168,11 @@ int main(int argc, char **argv)
     }
     g_shot = argc > 3 ? argv[3] : NULL;
     rl_at_process_exit(report);
+    const char *limit = getenv("RELIFT_PS1_TIME_LIMIT");
+    if (limit && atoi(limit) > 0) {
+        pthread_t t;
+        pthread_create(&t, NULL, time_limit, (void *)(uintptr_t)atoi(limit));
+    }
     rl_ps1_run r;
     if (rl_ps1_run_init(&r, m, &x) != 0)
         return 6;

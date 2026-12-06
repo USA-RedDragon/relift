@@ -168,8 +168,9 @@ fn module(exe: &Exe, twins: &Twins, roots: Vec<Root>) -> Module {
 }
 
 /// The function pointers stored in the program's data: every aligned word
-/// that is the address of a word-aligned instruction `addiu $sp, $sp, -n`
-/// (a function's frame setup) inside the text. A table of them (a vtable, a
+/// that is the address of a word-aligned instruction inside the text that
+/// is `addiu $sp, $sp, -n` (a function's frame setup) or follows a `jr ra`
+/// and its delay slot. A table of them (a vtable, a
 /// callback list) is called through a computed `jalr` that discovery can
 /// only follow when it knows the targets.
 fn stored_functions(exe: &Exe) -> Vec<u32> {
@@ -182,10 +183,42 @@ fn stored_functions(exe: &Exe) -> Vec<u32> {
         else {
             continue;
         };
-        let at = ws[(i / 4) as usize];
-        // addiu sp, sp, imm with imm negative.
-        if at & 0xFFFF_8000 == 0x27BD_8000 {
+        let k = (i / 4) as usize;
+        let at = ws[k];
+        // addiu sp, sp, imm with imm negative, or the word after a
+        // `jr ra` and its delay slot (a leaf function, or one that sets
+        // up its frame later).
+        if at & 0xFFFF_8000 == 0x27BD_8000 || (k >= 2 && ws[k - 2] == 0x03E0_0008) {
             out.insert(w);
+        }
+    }
+    // The same addresses built in code: `lui rt, hi` then `addiu`/`ori rt, rt, lo`
+    // a few words later (a callback handed to a registering function).
+    for (k, &w) in ws.iter().enumerate() {
+        if w >> 26 != 0x0F {
+            continue;
+        }
+        let rt = (w >> 16) & 31;
+        for &n in ws.iter().skip(k + 1).take(6) {
+            let (op, rs) = (n >> 26, (n >> 21) & 31);
+            if (op == 0x09 || op == 0x0D) && rs == rt {
+                let hi = (w & 0xFFFF) << 16;
+                let lo = n & 0xFFFF;
+                let a = if op == 0x09 {
+                    hi.wrapping_add(i32::from(n as u16 as i16) as u32)
+                } else {
+                    hi | lo
+                };
+                if let Some(d) = a
+                    .checked_sub(exe.addr)
+                    .filter(|d| d % 4 == 0 && *d < exe.text.len() as u32)
+                {
+                    let j = (d / 4) as usize;
+                    if ws[j] & 0xFFFF_8000 == 0x27BD_8000 || (j >= 2 && ws[j - 2] == 0x03E0_0008) {
+                        out.insert(a);
+                    }
+                }
+            }
         }
     }
     out.into_iter().collect()
