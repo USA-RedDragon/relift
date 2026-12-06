@@ -34,6 +34,12 @@ pub enum Ex {
     If(Box<Ex>, Box<Ex>, Box<Ex>),
     /// Rust text a CPU layer wrote.
     Text(Rc<str>),
+    /// `a[i]`: a slot of a template's value array (`v[3]`, `s_u128[5]`),
+    /// or of a helper's (`v[usize::from(i_v[2]) & m_v]`).
+    Index(Rc<str>, Box<Ex>),
+    /// Pieces printed one after another: CPU-layer text whose slots are
+    /// [`Ex::Index`] nodes between [`Ex::Text`] pieces.
+    Seq(Vec<Ex>),
 }
 
 /// A statement.
@@ -55,6 +61,10 @@ pub enum Stmt {
     Throw(&'static str),
     /// A statement a CPU layer wrote as Rust text.
     Text(Rc<str>),
+    /// `lhs = rhs;`: a flattened template's write of a slot.
+    Set(Ex, Ex),
+    /// A CPU layer's statement with its slots structured (see [`Ex::Seq`]).
+    Code(Ex),
 }
 
 impl From<String> for Ex {
@@ -141,6 +151,74 @@ pub fn width(w: u32) -> Ex {
     call("Width::new", vec![num(w)])
 }
 
+/// Slot `n` of array `a`: `a[n]`.
+pub fn slot(a: &str, n: u32) -> Ex {
+    Ex::Index(a.into(), Box::new(num(n)))
+}
+
+/// The array and number of a plain slot `a[n]`.
+pub fn plain_slot(e: &Ex) -> Option<(&str, u32)> {
+    match e {
+        Ex::Index(a, i) => match &**i {
+            Ex::Atom(n) => Some((a, n.parse().ok()?)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `t` as pieces: each identifier token `g` maps becomes its expression,
+/// the text between stays text (string literals untouched); `t` itself
+/// when `g` maps nothing.
+pub fn subst_text(t: &Rc<str>, g: &dyn Fn(&str) -> Option<Ex>) -> Ex {
+    let b = t.as_bytes();
+    let ident = |x: u8| x.is_ascii_alphanumeric() || x == b'_';
+    let mut parts: Vec<Ex> = Vec::new();
+    let mut from = 0;
+    let mut i = 0;
+    let mut in_str = false;
+    while i < b.len() {
+        let c = b[i];
+        if in_str {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            in_str = c != b'"';
+            i += 1;
+            continue;
+        }
+        if c == b'"' {
+            in_str = true;
+            i += 1;
+            continue;
+        }
+        if ident(c) && (i == 0 || !ident(b[i - 1])) {
+            let mut j = i;
+            while j < b.len() && ident(b[j]) {
+                j += 1;
+            }
+            if let Some(e) = g(&t[i..j]) {
+                if from < i {
+                    parts.push(Ex::Text(t[from..i].into()));
+                }
+                parts.push(e);
+                from = j;
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    if parts.is_empty() {
+        return Ex::Text(t.clone());
+    }
+    if from < t.len() {
+        parts.push(Ex::Text(t[from..].into()));
+    }
+    Ex::Seq(parts)
+}
+
 impl Ex {
     /// Calls `f` on every atom and text leaf, in order.
     pub fn leaves<'a>(&'a self, f: &mut dyn FnMut(&'a Ex)) {
@@ -161,7 +239,53 @@ impl Ex {
                 a.leaves(f);
                 b.leaves(f);
             }
+            Ex::Index(_, i) => i.leaves(f),
+            Ex::Seq(v) => v.iter().for_each(|a| a.leaves(f)),
         }
+    }
+
+    /// The expression with each node `f` gives a replacement for replaced,
+    /// visiting nodes top-down in the order they print; `f` is not called
+    /// inside a node it replaced.
+    pub fn map(&self, f: &mut dyn FnMut(&Ex) -> Option<Ex>) -> Ex {
+        if let Some(e) = f(self) {
+            return e;
+        }
+        let ms = |v: &[Ex], f: &mut dyn FnMut(&Ex) -> Option<Ex>| -> Vec<Ex> {
+            v.iter().map(|a| a.map(f)).collect()
+        };
+        match self {
+            Ex::Atom(_) | Ex::Text(_) => self.clone(),
+            Ex::Call(n, args) => Ex::Call(n.clone(), ms(args, f)),
+            Ex::Method(x, m, args) => {
+                let x = x.map(f);
+                Ex::Method(Box::new(x), m, ms(args, f))
+            }
+            Ex::Bin(a, o, b) => {
+                let a = a.map(f);
+                Ex::Bin(Box::new(a), o, Box::new(b.map(f)))
+            }
+            Ex::Not(a) => not(a.map(f)),
+            Ex::Paren(a) => paren(a.map(f)),
+            Ex::Cast(a, t) => cast(a.map(f), t),
+            Ex::If(c, a, b) => {
+                let c = c.map(f);
+                let a = a.map(f);
+                ite(c, a, b.map(f))
+            }
+            Ex::Index(n, i) => Ex::Index(n.clone(), Box::new(i.map(f))),
+            Ex::Seq(v) => Ex::Seq(ms(v, f)),
+        }
+    }
+
+    /// The expression with each atom, and each identifier token of a text
+    /// leaf, that `g` maps replaced by its expression.
+    pub fn subst(&self, g: &dyn Fn(&str) -> Option<Ex>) -> Ex {
+        self.map(&mut |e| match e {
+            Ex::Atom(a) => Some(g(a).unwrap_or_else(|| e.clone())),
+            Ex::Text(t) => Some(subst_text(t, g)),
+            _ => None,
+        })
     }
 
     /// Calls `f` on every identifier the expression reads, in order: the
@@ -192,6 +316,8 @@ impl Ex {
             Ex::Bin(a, _, b) => a.mentions(name) || b.mentions(name),
             Ex::Not(a) | Ex::Paren(a) | Ex::Cast(a, _) => a.mentions(name),
             Ex::If(c, a, b) => c.mentions(name) || a.mentions(name) || b.mentions(name),
+            Ex::Index(_, i) => i.mentions(name),
+            Ex::Seq(v) => v.iter().any(|a| a.mentions(name)),
         }
     }
 
@@ -213,6 +339,8 @@ impl Ex {
             Ex::Paren(a) => paren(r(a)),
             Ex::Cast(a, t) => cast(r(a), t),
             Ex::If(c, a, b) => ite(r(c), r(a), r(b)),
+            Ex::Index(n, i) => Ex::Index(n.clone(), Box::new(r(i))),
+            Ex::Seq(v) => Ex::Seq(rs(v)),
         }
     }
 }
@@ -236,7 +364,49 @@ impl Stmt {
             }
             Stmt::Throw(_) => {}
             Stmt::Text(t) => idents(t).for_each(f),
+            Stmt::Set(l, r) => {
+                l.idents(f);
+                r.idents(f);
+            }
+            Stmt::Code(e) => e.idents(f),
         }
+    }
+
+    /// The statement with its expressions mapped by `f` (see [`Ex::map`]),
+    /// in print order; a text statement is given to `f` as an [`Ex::Text`]
+    /// and becomes [`Stmt::Code`] when `f` replaces it.
+    pub fn map(&self, f: &mut dyn FnMut(&Ex) -> Option<Ex>) -> Stmt {
+        match self {
+            Stmt::Let { name, ty, rhs } => Stmt::Let {
+                name: name.clone(),
+                ty: *ty,
+                rhs: rhs.map(f),
+            },
+            Stmt::If(c, s) => {
+                let c = c.map(f);
+                Stmt::If(c, Box::new(s.map(f)))
+            }
+            Stmt::Throw(k) => Stmt::Throw(k),
+            Stmt::Text(t) => match Ex::Text(t.clone()).map(f) {
+                Ex::Text(u) => Stmt::Text(u),
+                e => Stmt::Code(e),
+            },
+            Stmt::Set(l, r) => {
+                let l = l.map(f);
+                Stmt::Set(l, r.map(f))
+            }
+            Stmt::Code(e) => Stmt::Code(e.map(f)),
+        }
+    }
+
+    /// The statement with atoms and text tokens `g` maps replaced (see
+    /// [`Ex::subst`]); a `let`'s own name is not.
+    pub fn subst(&self, g: &dyn Fn(&str) -> Option<Ex>) -> Stmt {
+        self.map(&mut |e| match e {
+            Ex::Atom(a) => Some(g(a).unwrap_or_else(|| e.clone())),
+            Ex::Text(t) => Some(subst_text(t, g)),
+            _ => None,
+        })
     }
 
     /// Whether the statement names `name` in a call or text.
@@ -246,6 +416,8 @@ impl Stmt {
             Stmt::If(c, s) => c.mentions(name) || s.mentions(name),
             Stmt::Throw(_) => false,
             Stmt::Text(t) => t.contains(name),
+            Stmt::Set(l, r) => l.mentions(name) || r.mentions(name),
+            Stmt::Code(e) => e.mentions(name),
         }
     }
 
@@ -261,6 +433,8 @@ impl Stmt {
             Stmt::If(c, s) => Stmt::If(c.rename(f), Box::new(s.rename(f))),
             Stmt::Throw(k) => Stmt::Throw(k),
             Stmt::Text(t) => Stmt::Text(rename_text(t, f).into()),
+            Stmt::Set(l, r) => Stmt::Set(l.rename(f), r.rename(f)),
+            Stmt::Code(e) => Stmt::Code(e.rename(f)),
         }
     }
 }
@@ -354,6 +528,8 @@ impl fmt::Display for Ex {
             Ex::Paren(a) => write!(f, "({a})"),
             Ex::Cast(a, t) => write!(f, "{a} as {t}"),
             Ex::If(c, a, b) => write!(f, "if {c} {{ {a} }} else {{ {b} }}"),
+            Ex::Index(a, i) => write!(f, "{a}[{i}]"),
+            Ex::Seq(v) => v.iter().try_for_each(|e| write!(f, "{e}")),
         }
     }
 }
@@ -374,6 +550,8 @@ impl fmt::Display for Stmt {
             Stmt::If(c, s) => write!(f, "if {c} {{ {s} }}"),
             Stmt::Throw(k) => write!(f, "return Err(LiftError::{k}(ENC));"),
             Stmt::Text(t) => f.write_str(t),
+            Stmt::Set(l, r) => write!(f, "{l} = {r};"),
+            Stmt::Code(e) => write!(f, "{e}"),
         }
     }
 }
@@ -418,5 +596,14 @@ mod tests {
         assert_eq!(u, ["s3", "st", "set", "b", "regs", "A", "v4", "v9"]);
         let r = s.rename(&|n| (n == "v4" || n == "v9").then(|| format!("v[{}]", &n[1..])));
         assert_eq!(r.to_string(), "if s3 { st.set(b, regs::A, v[4], \"v9\"); }");
+        let q =
+            s.subst(&|n| (n == "v4" || n == "v9").then(|| slot("v", n[1..].parse().unwrap_or(0))));
+        assert_eq!(q.to_string(), r.to_string());
+        let mut found = Vec::new();
+        q.map(&mut |e| {
+            found.extend(plain_slot(e).map(|(a, n)| format!("{a}{n}")));
+            None
+        });
+        assert_eq!(found, ["v4"]);
     }
 }

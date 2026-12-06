@@ -39,9 +39,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use relift_cpu_x86::decode::{Map, Mode, word};
-use relift_sail::ir::{self, Stmt};
+use relift_sail::ir::{self, Ex, Stmt};
 use relift_sail::model::Model;
-use relift_sail::stage::{self, Form};
+use relift_sail::stage::{self, Form, Line};
 
 use cut::{MAP, MODE, VEX, X86};
 
@@ -279,7 +279,10 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
         let ok: Vec<(Op, String)> = ok.into_iter().map(|(o, t)| (o, t.code)).collect();
         return Ok(render_dispatch(&ok));
     }
-    let ok: Vec<(Op, String)> = ok.iter().map(|(o, t)| (*o, prepare(t))).collect();
+    let ok: Vec<(Op, String)> = ok
+        .iter()
+        .map(|(o, t)| (*o, stage::render(&prepare(t))))
+        .collect();
     Ok((0..chunks(class))
         .map(|k| render_chunk(&ok, class, k))
         .collect())
@@ -305,31 +308,31 @@ fn missing(ok: usize, bad: &[String]) -> String {
 /// scope, so the long chains of a large template overflow its stack; the
 /// arrays leave the template one scope deep. Reads the template's
 /// statements; a `let` the CPU layer wrote as text counts by its text.
-fn flatten(t: &stage::Template) -> String {
+fn flatten(t: &stage::Template) -> Vec<Line> {
     let mut types: std::collections::HashMap<u32, String> = Default::default();
     let mut vmax: Option<u32> = None;
     let mut smax: std::collections::BTreeMap<String, u32> = Default::default();
     let sig = t
         .lines
         .iter()
-        .position(|l| matches!(l, stage::Line::Raw(r) if r.contains("fn ") && r.trim_end().ends_with('{')))
+        .position(|l| matches!(l, Line::Raw(r) if r.contains("fn ") && r.trim_end().ends_with('{')))
         .unwrap_or(0);
-    let head = stage::render(&t.lines[..=sig.min(t.lines.len().saturating_sub(1))]);
-    let head = head
-        .strip_suffix('\n')
-        .unwrap_or(&head)
-        .replace("st: &mut St)", "st: &mut St<'_>)");
-    let mut body = String::new();
+    let mut out: Vec<Line> = t.lines[..=sig.min(t.lines.len().saturating_sub(1))]
+        .iter()
+        .map(|l| Line::Raw(l.to_string().replace("st: &mut St)", "st: &mut St<'_>)")))
+        .collect();
+    let mut body: Vec<Line> = Vec::new();
     for line in t.lines.iter().skip(sig + 1) {
         let s = match line {
-            stage::Line::Raw(r) => {
-                body.push_str(&ir::rename_text(r, &|w: &str| slot(w, &types, vmax)));
-                body.push('\n');
+            Line::Raw(r) => {
+                body.push(Line::Raw(ir::rename_text(r, &|w: &str| {
+                    slot(w, &types, vmax).map(|e| e.to_string())
+                })));
                 continue;
             }
-            stage::Line::Stmt(s) => s,
+            Line::Stmt(s) => s,
         };
-        match s {
+        body.push(Line::Stmt(match s {
             Stmt::Let {
                 name,
                 ty: Some(ty),
@@ -339,11 +342,11 @@ fn flatten(t: &stage::Template) -> String {
                 .is_some_and(|n| n.parse::<u32>().is_ok()) =>
             {
                 let n: u32 = name[1..].parse().unwrap_or(0);
-                let rest = rhs.rename(&|w: &str| slot(w, &types, vmax));
+                let rest = rhs.subst(&|w: &str| slot(w, &types, vmax));
                 types.insert(n, ty.to_string());
                 let m = smax.entry(ty.to_string()).or_insert(n);
                 *m = (*m).max(n);
-                body.push_str(&format!("s_{ty}[{n}] = {rest};\n"));
+                Stmt::Set(ir::slot(&format!("s_{ty}"), n), rest)
             }
             Stmt::Let {
                 name,
@@ -355,53 +358,47 @@ fn flatten(t: &stage::Template) -> String {
             {
                 let n: u32 = name[1..].parse().unwrap_or(0);
                 vmax = Some(vmax.map_or(n, |m| m.max(n)));
-                let rest = rhs.rename(&|w: &str| slot(w, &types, vmax));
-                body.push_str(&format!("v[{n}] = {rest};\n"));
+                Stmt::Set(
+                    ir::slot("v", n),
+                    rhs.subst(&|w: &str| slot(w, &types, vmax)),
+                )
             }
             Stmt::Text(t)
                 if let Some(r) = t.strip_prefix("let v")
                     && let Some((n, rest)) = r.split_once(" = ")
+                    && let Some(rest) = rest.strip_suffix(';')
                     && let Ok(n) = n.parse::<u32>() =>
             {
                 vmax = Some(vmax.map_or(n, |m| m.max(n)));
-                let rest = ir::rename_text(rest, &|w: &str| slot(w, &types, vmax));
-                body.push_str(&format!("v[{n}] = {rest}\n"));
+                let rest = ir::subst_text(&rest.into(), &|w: &str| slot(w, &types, vmax));
+                Stmt::Set(ir::slot("v", n), rest)
             }
-            _ => {
-                body.push_str(&s.rename(&|w: &str| slot(w, &types, vmax)).to_string());
-                body.push('\n');
-            }
-        }
+            _ => s.subst(&|w: &str| slot(w, &types, vmax)),
+        }));
     }
-    let mut out = head;
-    out.push('\n');
     if let Some(m) = vmax {
-        out.push_str(&format!(
-            "    let mut v = vec![relift_ir::Value(0); {}];\n",
+        out.push(Line::Raw(format!(
+            "    let mut v = vec![relift_ir::Value(0); {}];",
             (m + 1).next_power_of_two()
-        ));
+        )));
     }
     for (ty, m) in &smax {
-        out.push_str(&format!(
-            "    let mut s_{ty}: Vec<{ty}> = vec![Default::default(); {}];\n",
+        out.push(Line::Raw(format!(
+            "    let mut s_{ty}: Vec<{ty}> = vec![Default::default(); {}];",
             (m + 1).next_power_of_two()
-        ));
+        )));
     }
-    out.push_str(&body);
+    out.extend(body);
     out
 }
 
 /// The array element of [`flatten`]'s binding `w`, if it is one: `vN` up
 /// to the highest `v` bound so far, `sN` of a bound type.
-fn slot(
-    w: &str,
-    types: &std::collections::HashMap<u32, String>,
-    vmax: Option<u32>,
-) -> Option<String> {
+fn slot(w: &str, types: &std::collections::HashMap<u32, String>, vmax: Option<u32>) -> Option<Ex> {
     let num = |p: &str| w.strip_prefix(p).and_then(|n| n.parse::<u32>().ok());
     match (num("v"), num("s")) {
-        (Some(n), _) if vmax.is_some_and(|m| n <= m) => Some(format!("v[{n}]")),
-        (_, Some(n)) if types.contains_key(&n) => Some(format!("s_{}[{n}]", types[&n])),
+        (Some(n), _) if vmax.is_some_and(|m| n <= m) => Some(ir::slot("v", n)),
+        (_, Some(n)) if types.contains_key(&n) => Some(ir::slot(&format!("s_{}", types[&n]), n)),
         _ => None,
     }
 }
@@ -703,25 +700,65 @@ fn render_chunk(ok: &[(Op, String)], class: &str, k: usize) -> String {
 
 /// `t`, one template as the evaluator wrote it, as the template crates
 /// hold it: flattened, public, and with the paths of the template runtime.
-fn prepare(t: &stage::Template) -> String {
-    let mut code = flatten(t)
-        .replace("pub(super) fn ", "pub fn ")
-        .replace("crate::", "relift_cpu_x86_rt::");
-    if bits() == "64" {
-        code = code
-            .replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
-            .replace(
-                "LiftError::Unsupported(ENC)",
-                "LiftError::Unsupported64(ENC)",
-            );
+fn prepare(t: &stage::Template) -> Vec<Line> {
+    let long = bits() == "64";
+    let fix = |x: &str| -> String {
+        let x = x
+            .replace("pub(super) fn ", "pub fn ")
+            .replace("crate::", "relift_cpu_x86_rt::");
+        if long {
+            x.replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
+                .replace(
+                    "LiftError::Unsupported(ENC)",
+                    "LiftError::Unsupported64(ENC)",
+                )
+        } else {
+            x
+        }
+    };
+    flatten(t)
+        .iter()
+        .map(|l| match l {
+            Line::Raw(r) => Line::Raw(fix(r)),
+            Line::Stmt(s) => Line::Stmt(fix_stmt(s, &fix, long)),
+        })
+        .collect()
+}
+
+/// `s` with `fix` applied to its text, call paths and atoms, and with
+/// 64-bit mode's error kinds when `long`.
+fn fix_stmt(s: &Stmt, fix: &dyn Fn(&str) -> String, long: bool) -> Stmt {
+    match s {
+        Stmt::Throw(k) if long => Stmt::Throw(match *k {
+            "Undefined" => "Undefined64",
+            "Unsupported" => "Unsupported64",
+            k => k,
+        }),
+        Stmt::If(c, inner) => Stmt::If(fix_ex(c, fix), Box::new(fix_stmt(inner, fix, long))),
+        _ => s.map(&mut |e| fix_leaf(e, fix)),
     }
-    code
+}
+
+fn fix_ex(e: &Ex, fix: &dyn Fn(&str) -> String) -> Ex {
+    e.map(&mut |x| fix_leaf(x, fix))
+}
+
+fn fix_leaf(e: &Ex, fix: &dyn Fn(&str) -> String) -> Option<Ex> {
+    match e {
+        Ex::Atom(a) => Some(ir::atom(fix(a))),
+        Ex::Text(t) => Some(Ex::Text(fix(t).into())),
+        Ex::Call(n, args) => Some(Ex::Call(
+            fix(n).into(),
+            args.iter().map(|a| fix_ex(a, fix)).collect(),
+        )),
+        _ => None,
+    }
 }
 
 /// The templates of `ok` prepared, with the runs they repeat moved into
 /// the shared crate's helpers, and that crate's `lib.rs`.
 fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, String) {
-    let codes: Vec<String> = ok.iter().map(|(_, t)| prepare(t)).collect();
+    let codes: Vec<String> = ok.iter().map(|(_, t)| stage::render(&prepare(t))).collect();
     let o = outline::outline(&codes);
     eprintln!("{} shared helpers", o.count);
     let long = bits() == "64";
