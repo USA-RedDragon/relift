@@ -506,6 +506,10 @@ typedef enum nvn_dyn {
 bool nvn_dyn_changed(nvn_dyn state, const void *val, size_t n);
 /** @brief Forgets every shadowed value: the next set of each state is made. */
 void nvn_dyn_reset(void);
+/** @brief The pipeline the bound-state cache holds as bound at at (NULL: none, the next bind is recorded). */
+VkPipeline nvn_cmd_held_pipeline(VkPipelineBindPoint at);
+/** @brief The ASTC decoder's compute pipeline (NULL until it is up), for tests. */
+VkPipeline nvn_astc_gpu_pipeline(void);
 
 /**
  * @brief Binds the command buffer g.cb makes only where it would change what is bound: each of these skips a bind the

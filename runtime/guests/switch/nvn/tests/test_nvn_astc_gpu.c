@@ -508,3 +508,41 @@ TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels
            "to the device, the demotion and the move back\n",
            outside ? "exists" : "absent (nothing moves)");
 }
+
+/**
+ * A decode binds its own compute pipeline and set: the layer's bound-state cache must not still name what was bound
+ * before, or the game's next dispatch with that pipeline skips its bind and runs with the decoder's.
+ */
+TEST(nvn_astc_gpu_decode_leaves_the_bound_state_cache_clear)
+{
+    static rig k;
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_astc_gpu_on())
+        return;
+    memset(&k, 0, sizeof k);
+    k.r.c = &k.c;
+    k.r.mem = k.mem;
+    k.r.st = &k.st;
+    VkBuffer src = 0;
+    VkDeviceMemory sm = 0;
+    uint8_t *smap = NULL;
+    CHECK(host_buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &src, &sm, &smap));
+    if (!smap)
+        return;
+    random_block(smap);
+    CHECK(nvn_vk_begin(&k.r));
+    VkImage img = 0;
+    VkDeviceMemory im = 0;
+    CHECK(rgba_image(g.cb, false, 4, 4, 1, 1, &img, &im));
+    VkPipeline p = nvn_astc_gpu_pipeline();
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p);
+    CHECK(nvn_cmd_held_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE) == p);
+    CHECK(nvn_astc_gpu_decode(g.cb, src, 0, img, 0, 1, 4, 4, false, 4, 4));
+    CHECK(nvn_cmd_held_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE) == NULL);
+    CHECK(nvn_vk_flush(&k.r));
+    VK(vkQueueWaitIdle)(g.queue);
+    VK(vkDestroyImage)(g.dev, img, NULL);
+    VK(vkFreeMemory)(g.dev, im, NULL);
+    VK(vkDestroyBuffer)(g.dev, src, NULL);
+    VK(vkFreeMemory)(g.dev, sm, NULL);
+}

@@ -83,6 +83,8 @@ static bool ready(void)
 
 bool nvn_astc_gpu_on(void) { return ready(); }
 
+VkPipeline nvn_astc_gpu_pipeline(void) { return ready() ? A.pipe : NULL; }
+
 bool nvn_astc_gpu_room(uint32_t dispatches) { return ready() && A.nviews[A.cur] + dispatches <= SETS_PER_SLOT; }
 
 void nvn_astc_gpu_slot(uint32_t slot) { A.cur = slot % NVN_SLOTS; }
