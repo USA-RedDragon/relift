@@ -1,0 +1,6 @@
+relift gc midrun test
+run result: 00000100
+interrupts: 00000001
+taken inside the run: 00000001
+saved r3 is r3 at srr0: 00000001
+the end
