@@ -294,6 +294,7 @@ struct rl_ps1 {
     rl_event timer_event[3];
     rl_event vblank_event;
     uint64_t vblanks;
+    uint64_t vblank_base;
     void (*vblank_hook)(void *user, uint64_t count);
     void *vblank_user;
     ps1_dma dma[7];

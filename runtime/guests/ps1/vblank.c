@@ -2,15 +2,19 @@
  * @file vblank.c
  * @brief The vertical blank (ps1.h): once per frame the GPU's vertical
  * retrace raises I_STAT bit 0 (IRQ0) whether or not the display is on. A
- * frame is 263 lines of 3413 video cycles, a video cycle being 7/11 of a CPU
- * cycle (NTSC, 59.826 Hz), counted from reset.
+ * frame is 263 lines of 3413 cycles of the NTSC video clock (53.693175 MHz,
+ * 59.826 Hz); frame n ends at CPU cycle floor(n * 3413 * 263 * 33868800 /
+ * 53693175) after attach, so no rounding accumulates.
  *
- * Facts: psx-spx "GPU Timings". inferred: the first retrace is a whole frame
- * after reset, and PAL is not modeled.
+ * Facts: psx-spx "GPU Timings" (video clock, lines, refresh rate). The
+ * oracle agrees: Mednafen makes 736.98 SPU samples per frame over 2700
+ * frames (768 CPU cycles each), 59.839 Hz. inferred: the first retrace is a
+ * whole frame after attach; PAL is not modeled.
  */
 #include "ps1_int.h"
 
-enum { FRAME_CYCLES = 3413u * 263u * 7u / 11u };
+/** @brief The CPU cycle, from attach, at which frame n ends. */
+static uint64_t frame_end(uint64_t n) { return n * 3413u * 263u * 33868800u / 53693175u; }
 
 static void fire(rl_sched *s, rl_event *e, uint64_t when)
 {
@@ -19,7 +23,8 @@ static void fire(rl_sched *s, rl_event *e, uint64_t when)
     rl_ps1_irq_raise(m, RL_PS1_IRQ_VBLANK);
     if (m->vblank_hook)
         m->vblank_hook(m->vblank_user, m->vblanks);
-    rl_sched_post(s, e, when + FRAME_CYCLES);
+    (void)when;
+    rl_sched_post(s, e, m->vblank_base + frame_end(m->vblanks + 1));
 }
 
 void ps1_vblank_attach(rl_ps1 *m)
@@ -29,7 +34,10 @@ void ps1_vblank_attach(rl_ps1 *m)
     m->vblank_event.fire = fire;
     m->vblank_event.opaque = m;
     if (!rl_event_queued(&m->vblank_event))
-        rl_sched_post(m->s, &m->vblank_event, ps1_now(m) + FRAME_CYCLES);
+    {
+        m->vblank_base = ps1_now(m);
+        rl_sched_post(m->s, &m->vblank_event, m->vblank_base + frame_end(1));
+    }
 }
 
 uint64_t rl_ps1_vblanks(const rl_ps1 *m) { return m->vblanks; }
