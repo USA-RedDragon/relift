@@ -204,6 +204,7 @@ fn real_main() -> ExitCode {
         "oracle" => match cut::with_layout(
             match std::env::var("RELIFT_ORACLE_LAYOUT").as_deref() {
                 Ok("47d") => relift_cpu_arm64::cpu::Va::BITS47_TBID,
+                Ok("39d") => relift_cpu_arm64::cpu::Va::BITS39_TBID,
                 _ => relift_cpu_arm64::cpu::Va::BITS39,
             },
             || oracle::serve(&m),
