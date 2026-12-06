@@ -173,6 +173,14 @@ static void run_otc(rl_ps1 *m)
     took(m, 6, n);
 }
 
+/** @brief Reads a word from the port into RAM at a, moved by the port's offset when it has one. */
+static void put_read(rl_ps1 *m, const rl_ps1_dma_port *p, uint32_t a)
+{
+    uint32_t w = p->read(p->user);
+    int32_t off = p->offset ? p->offset(p->user) : 0;
+    ram_put(m, a + 4u * (uint32_t)off, w);
+}
+
 /**
  * @brief SyncMode 1 with a device that requests blocks (its port's ready):
  * each block moves when the device asks for it, the CPU waits only while
@@ -196,7 +204,7 @@ static void slice(rl_ps1 *m, uint32_t ch)
             if (d->chcr & CHCR_FROM_RAM)
                 p->write(p->user, ram_word(m, a));
             else
-                ram_put(m, a, p->read(p->user));
+                put_read(m, p, a);
         }
         d->madr = a & 0xFFFFFFu;
         uint32_t ba = ((d->bcr >> 16) - 1u) & 0xFFFFu;
@@ -237,7 +245,7 @@ static void run_block(rl_ps1 *m, uint32_t ch)
         if (d->chcr & CHCR_FROM_RAM)
             p->write(p->user, ram_word(m, a));
         else
-            ram_put(m, a, p->read(p->user));
+            put_read(m, p, a);
     }
     if (sync == 1) {
         d->madr = a & 0xFFFFFFu;

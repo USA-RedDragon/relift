@@ -436,7 +436,7 @@ TEST(dma_block_and_list_transfers_go_through_the_port_and_flag_dicr)
 {
     rl_ps1 *m = rl_ps1_create();
     CHECK(m);
-    rl_ps1_dma_port p = {port_write, port_read, NULL, NULL};
+    rl_ps1_dma_port p = {port_write, port_read, NULL, NULL, NULL};
     rl_ps1_set_dma_port(m, 4, &p);
     CHECK(rl_ps1_write(m, DPCR, 4, 0x076B4321u));
     CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 20)));

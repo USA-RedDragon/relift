@@ -24,6 +24,8 @@ resampler: `-soundrecord` at `sound.rate 44100` records the SPU stream
 unresampled but scaled, and needs an audio device. `patches/0002-sio-trace.patch`
 writes a line per SIO0 byte (sent, received, cycles from the byte's start to
 the /ACK) to the file named by `RELIFT_SIO_TRACE`, for `sio-compare.py`.
+`patches/0003-mdec-trace.patch` writes each MDEC command word, word read and
+DMA1 offset to the file named by `RELIFT_MDEC_TRACE`, for `mdec-compare.py`.
 
 ## BIOS
 

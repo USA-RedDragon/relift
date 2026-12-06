@@ -222,6 +222,34 @@ typedef struct ps1_sio_card {
     uint64_t dirty;
 } ps1_sio_card;
 
+/** @brief The MDEC: its FIFOs, the command being run, its tables and the decode state. */
+typedef struct ps1_mdec {
+    uint32_t ctrl;
+    uint32_t cmd;
+    bool busy;
+    uint32_t remaining;
+    uint32_t widx;
+    uint32_t in[32];
+    uint32_t in_r, in_n;
+    uint32_t out[64];
+    uint32_t out_r, out_n;
+    uint32_t pix[48];
+    uint32_t pix_r, pix_n;
+    uint8_t qt[2][64];
+    int16_t scale[64];
+    int32_t coeff[64];
+    uint32_t k;
+    uint32_t qscale;
+    uint32_t blk;
+    int8_t y[64];
+    int8_t cb[64];
+    int8_t cr[64];
+    uint32_t dma_n;
+    uint32_t dma_last;
+    void (*trace)(void *user, uint32_t kind, uint32_t word, int32_t offset);
+    void *trace_user;
+} ps1_mdec;
+
 /** @brief SIO0, the pad and memory card serial port. */
 typedef struct ps1_sio {
     uint16_t mode;
@@ -267,6 +295,7 @@ struct rl_ps1 {
     ps1_cdrom cd;
     ps1_spu spu;
     ps1_sio sio;
+    ps1_mdec mdec;
     uint32_t dpcr;
     uint32_t dicr;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
@@ -334,6 +363,15 @@ void ps1_cdaudio_xa(ps1_cdaudio *a, const uint8_t *sector);
 bool ps1_cdaudio_pop(rl_ps1 *m, int32_t *l, int32_t *r);
 /** @brief Prepares GetID's second response for the inserted disc. */
 void ps1_cd_getid(rl_ps1 *m);
+
+/** @brief The MDEC at reset: FIFOs empty, tables zero. */
+void ps1_mdec_reset(rl_ps1 *m);
+/** @brief Makes the MDEC DMA channels 0 and 1's device. */
+void ps1_mdec_attach(rl_ps1 *m);
+/** @brief A word read of 0x1F801820 (data) or 0x1F801824 (status). */
+uint32_t ps1_mdec_read(rl_ps1 *m, uint32_t paddr);
+/** @brief A word write of 0x1F801820 (command/parameters) or 0x1F801824 (control). */
+void ps1_mdec_write(rl_ps1 *m, uint32_t paddr, uint32_t value);
 
 /** @brief SIO0 at reset: registers zero, every device waiting for its address; pads and cards stay connected. */
 void ps1_sio_reset(rl_ps1 *m);

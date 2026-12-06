@@ -423,7 +423,7 @@ static bool port_ready(void *user)
 
 void ps1_spu_attach(rl_ps1 *m)
 {
-    rl_ps1_dma_port p = {port_write, port_read, m, port_ready};
+    rl_ps1_dma_port p = {port_write, port_read, m, port_ready, NULL};
     rl_ps1_set_dma_port(m, 4, &p);
 }
 
