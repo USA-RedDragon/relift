@@ -55,7 +55,7 @@ program's libraries.
 i386 (`zig cc -target x86-linux-musl -static`; Go with `GOARCH=386`), skipping
 those with an `aarch64_only` file (they use arm64 registers or assembly) and
 adding those with an `i386_only` file (`i386_tls`, `i386_signals`, `i386_atomics`,
-`i386_threads`, `i386_int80_sysenter`, `i386_lfs`). `TARGET=x86-linux-musl sh
+`i386_threads`, `i386_int80_sysenter`, `i386_lfs`; an `x86_only` file adds a program to i386 and x86-64 and skips it for arm64: `x87_top`). `TARGET=x86-linux-musl sh
 record.sh <out-dir>` runs each build natively, since this PC's kernel runs
 32-bit programs, and writes `expected.i386.stdout` and `expected.i386.exit`;
 `check.sh` with the same `TARGET` compares against those. The aarch64
