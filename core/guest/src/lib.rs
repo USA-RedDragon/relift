@@ -187,6 +187,25 @@ pub trait Frontend {
     /// guest's system call); a call boundary that may return `RL_PENDING`.
     fn trap(&self, code: u32) -> String;
 
+    /// Whether trap `code` is the compiler's unreachable marker: a
+    /// breakpoint or undefined instruction compilers place after a call
+    /// that never returns (x86 `int3` and `ud2`, Arm `brk`). Discovery's
+    /// dataflow then carries no facts from such a call to its return point;
+    /// the code there is still discovered, lifted and resumable. Never a
+    /// system call.
+    fn unreachable_trap(&self, code: u32) -> bool {
+        let _ = code;
+        false
+    }
+
+    /// Whether the instruction the frontend refused with `failure` is the
+    /// architecture's permanently undefined instruction (Arm `udf`), the
+    /// same marker as [`Frontend::unreachable_trap`].
+    fn unreachable_insn(&self, failure: &LiftFailure) -> bool {
+        let _ = failure;
+        false
+    }
+
     /// An `int` C expression that reports the unliftable instruction `insn`
     /// at `pc` and returns `RL_PENDING`.
     fn undefined(&self, pc: u64, insn: u64) -> String;

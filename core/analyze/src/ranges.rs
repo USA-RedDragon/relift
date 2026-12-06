@@ -12,7 +12,7 @@
 //! later read of those low bits (`movzx eax, al`) gets. A jump table whose
 //! code has no bound check takes its entry count from this.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use relift_ir::{BinOp, Block, ExtKind, Flow, Next, Op, Reg, Value};
 
@@ -173,13 +173,15 @@ fn join_max(into: &mut HashMap<Reg, u128>, from: &HashMap<Reg, u128>) -> (bool, 
 
 /// The registers with a proven upper bound when each instruction of the
 /// function at `entry` starts. Nothing is bounded at the entry; a call or
-/// trap keeps only the `preserved` registers; a computed jump continues at
+/// trap keeps only the `preserved` registers (a call whose return point is
+/// in `dead` carries nothing there); a computed jump continues at
 /// the targets `tables` holds for it.
 pub(crate) fn in_states(
     insts: &BTreeMap<u64, Insn>,
     tables: &BTreeMap<u64, Vec<u64>>,
     entry: u64,
     preserved: &[Reg],
+    dead: &BTreeSet<u64>,
 ) -> HashMap<u64, HashMap<Reg, u128>> {
     let mut ins: HashMap<u64, Bounds> = HashMap::new();
     let mut visits: HashMap<u64, u32> = HashMap::new();
@@ -233,6 +235,7 @@ pub(crate) fn in_states(
         let mut succ = Vec::new();
         match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => succ.extend(b.select_targets()),
+            (Flow::Call { ret }, _) if dead.contains(&ret) => {}
             (Flow::Call { ret }, _) => succ.push(ret),
             (_, Next::Const(t)) => succ.push(t),
             (
