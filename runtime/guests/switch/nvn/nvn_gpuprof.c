@@ -283,6 +283,19 @@ void nvn_gpuprof_span(int kind, int64_t lo, int64_t hi)
  * thread, and before it was handed on, which is split by the recording thread's spans (a fence wait first, then the
  * NVN lock, a guest core, pacing, replay, present) and the rest as game code.
  */
+/** @brief The GPU clock's offset onto the host's that the last gap_report placed (INT64_MIN before one), and its spread. */
+static int64_t gp_host_off = INT64_MIN, gp_host_spread = INT64_MAX;
+
+bool nvn_gpuprof_host_offset(int64_t *off_ns, int64_t *spread_ns)
+{
+    int64_t o = __atomic_load_n(&gp_host_off, __ATOMIC_RELAXED);
+    if (o == INT64_MIN)
+        return false;
+    *off_ns = o;
+    *spread_ns = __atomic_load_n(&gp_host_spread, __ATOMIC_RELAXED);
+    return true;
+}
+
 static void gap_report(double frames)
 {
     if (gp.nrecs < 2)
@@ -298,6 +311,10 @@ static void gap_report(double frames)
     }
     if (lo == INT64_MIN)
         return;
+    if (hi >= lo) {
+        __atomic_store_n(&gp_host_off, lo, __ATOMIC_RELAXED);
+        __atomic_store_n(&gp_host_spread, hi == INT64_MAX ? INT64_MAX : hi - lo, __ATOMIC_RELAXED);
+    }
     if (hi < lo) {
         struct batch_rec *a = &gp.recs[lo_i], *z = &gp.recs[hi_i];
         rl_log(RL_LOG_WARN, "nvn",

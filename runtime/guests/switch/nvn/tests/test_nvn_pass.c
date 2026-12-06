@@ -694,3 +694,15 @@ TEST(nvn_flash_thumbnails_name_a_texture_clear_and_each_layer_it_wrote)
     unsetenv("RELIFT_NVN_FLASH");
     rmdir(dir);
 }
+
+TEST(nvn_calibrated_timestamps_take_the_khr_extension_else_the_ext_one)
+{
+    VkExtensionProperties e[3];
+    memset(e, 0, sizeof e);
+    snprintf(e[0].extensionName, sizeof e[0].extensionName, "VK_KHR_swapchain");
+    CHECK_EQ(nvn_vk_calibrated_pick(e, 1), 0);
+    snprintf(e[1].extensionName, sizeof e[1].extensionName, "VK_EXT_calibrated_timestamps");
+    CHECK_EQ(nvn_vk_calibrated_pick(e, 2), 'E');
+    snprintf(e[2].extensionName, sizeof e[2].extensionName, "VK_KHR_calibrated_timestamps");
+    CHECK_EQ(nvn_vk_calibrated_pick(e, 3), 'K');
+}
