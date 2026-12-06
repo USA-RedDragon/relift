@@ -58,7 +58,9 @@ pub struct Bus {
     pub intsr: u32,
     /// PI INTMR: the enabled ones.
     pub intmr: u32,
-    /// Registers of devices relift does not model yet (VI 0xCC002000, MI
+    /// Registers of devices relift does not model yet (CP 0xCC000000, PE
+    /// 0xCC001000 but PE_CTRL's status bits, VI 0xCC002000 but its display
+    /// interrupts' status bits, MI
     /// 0xCC004000, DSP 0xCC005000, DI 0xCC006000, SI 0xCC006400, AI
     /// 0xCC006C00). DICFG (0xCC006024) reads 0: YAGCD 5.7 says its low byte
     /// latches the DIDD bus at reset and only bit 0 is used; bit 0's value
@@ -84,7 +86,27 @@ pub struct Bus {
     /// guest's last write to its high half: the line events after it
     /// raise the interrupt.
     vi_ack: [u64; 4],
+    /// The command processor's reader of the gather pipe's stream.
+    pub gx: relift_gpu_flipper::Decoder,
+    /// The commands decoded so far, in order, for whoever draws them.
+    pub commands: Vec<relift_gpu_flipper::Command>,
+    /// PE_CTRL's interrupt status bits: bit 2 a token, bit 3 a finish.
+    pe_status: u16,
 }
+
+/// The gather pipe: every CPU store here is a stream byte for the command
+/// processor (the CPU's write-gather buffer, flushed in 32-byte bursts;
+/// libogc's GX writes it directly).
+const GATHER_PIPE: u32 = 0xCC00_8000;
+/// PE_CTRL (YAGCD 5.4, PE register 5): bit 0 the token interrupt's enable,
+/// bit 1 the finish interrupt's, bits 2 and 3 their status (a 1 written
+/// clears it).
+const PE_CTRL: u32 = 0xCC00_100A;
+/// PI INTSR's PE sources: bit 9 a token, bit 10 a finish.
+const PI_PE_TOKEN: u32 = 1 << 9;
+const PI_PE_FINISH: u32 = 1 << 10;
+/// BP register 0x45, PE_DONE: the end of a frame's drawing (GX_DrawDone).
+const BP_PE_DONE: u8 = 0x45;
 
 /// VI register DI0's high half (DI1 to DI3 follow every 4 bytes): bit 15
 /// the interrupt status, bit 12 the enable, bits 9-0 the line (YAGCD 5.2).
@@ -121,7 +143,40 @@ impl Bus {
             neutral: false,
             touched: std::collections::BTreeMap::new(),
             vi_ack: [0; 4],
+            gx: relift_gpu_flipper::Decoder::default(),
+            commands: Vec::new(),
+            pe_status: 0,
         }
+    }
+
+    /// Takes stream bytes from the gather pipe; a BP PE_DONE raises the
+    /// pixel engine's finish (drawing here is done at once).
+    fn gather(&mut self, data: &[u8]) {
+        let cmds = self
+            .gx
+            .decode(data)
+            .unwrap_or_else(|e| panic!("the GPU command stream: {e}"));
+        for c in &cmds {
+            if let relift_gpu_flipper::Command::Bp {
+                reg: BP_PE_DONE, ..
+            } = c
+            {
+                self.pe_status |= 8;
+            }
+        }
+        self.commands.extend(cmds);
+    }
+
+    fn pe_sources(&self) -> u32 {
+        let ctrl = self.stored_u16(PE_CTRL);
+        let mut v = 0;
+        if self.pe_status & 4 != 0 && ctrl & 1 != 0 {
+            v |= PI_PE_TOKEN;
+        }
+        if self.pe_status & 8 != 0 && ctrl & 2 != 0 {
+            v |= PI_PE_FINISH;
+        }
+        v
     }
 
     /// Whether VI display interrupt `n` is raised: enabled, and its line
@@ -192,7 +247,7 @@ impl Bus {
 
     /// PI INTSR as read: the latched sources plus the VI's.
     fn intsr_now(&self) -> u32 {
-        self.intsr | if self.vi_raised() { PI_VI } else { 0 }
+        self.intsr | if self.vi_raised() { PI_VI } else { 0 } | self.pe_sources()
     }
 
     fn exi_read(&self, addr: u32) -> u32 {
@@ -276,7 +331,9 @@ pub const DSP_BOOT_DELAY: u64 = 4050;
 fn stored_regs(a: u32, n: usize) -> bool {
     let end = u64::from(a) + n as u64;
     [
-        (0xCC00_2000u32, 0x100u32),
+        (0xCC00_0000u32, 0x80u32),
+        (0xCC00_1000, 0x100),
+        (0xCC00_2000, 0x100),
         (0xCC00_4000, 0x80),
         (0xCC00_5000, 0x200),
         (0xCC00_6000, 0x40),
@@ -346,6 +403,9 @@ impl GuestMemory for Bus {
                 let k = a + i as u32;
                 *b = self.stored.get(&k).copied().unwrap_or(0);
                 // A display interrupt's status bit (bit 15 of its high half).
+                if k == PE_CTRL + 1 {
+                    *b = *b & !0x0C | self.pe_status as u8;
+                }
                 if (VI_DI0..VI_DI0 + 16).contains(&k) && (k - VI_DI0).is_multiple_of(4) {
                     let n = ((k - VI_DI0) / 4) as usize;
                     *b = *b & 0x7F | if self.vi_di(n) { 0x80 } else { 0 };
@@ -386,6 +446,14 @@ impl GuestMemory for Bus {
         if let Some(off) = lc_offset(a, data.len()) {
             self.lc[off..off + data.len()].copy_from_slice(data);
             return Ok(());
+        }
+        if !self.neutral && (GATHER_PIPE..GATHER_PIPE + 32).contains(&a) {
+            self.gather(data);
+            return Ok(());
+        }
+        if !self.neutral && a <= PE_CTRL + 1 && PE_CTRL + 1 < a + data.len() as u32 {
+            // A 1 written to a status bit clears it.
+            self.pe_status &= !(u16::from(data[(PE_CTRL + 1 - a) as usize]) & 0x0C);
         }
         if !self.neutral && stored_regs(a, data.len()) {
             // A write to a display interrupt's high half acknowledges it.
@@ -489,5 +557,28 @@ mod tests {
         let mut b = Bus::new(vec![0; 0x100]);
         assert_eq!(intsr(&mut b) & PI_RSWST, PI_RSWST);
         assert!(!b.external(), "the switch's state is not an interrupt");
+    }
+
+    #[test]
+    fn a_pe_done_in_the_stream_raises_the_finish_interrupt_until_cleared() {
+        let mut b = Bus::new(vec![0; 0x100]);
+        b.write(u64::from(PI_INTMR), &PI_PE_FINISH.to_be_bytes())
+            .expect("INTMR");
+        b.write(u64::from(PE_CTRL), &[0, 2])
+            .expect("finish enabled");
+        // A NOP, then BP 0x45 split over two gather pipe writes.
+        b.write(u64::from(GATHER_PIPE), &[0x00, 0x61, 0x45])
+            .expect("gather pipe");
+        assert!(!b.external(), "the command is not complete yet");
+        b.write(u64::from(GATHER_PIPE), &[0x00, 0x00, 0x02])
+            .expect("gather pipe");
+        assert!(b.external(), "finish raised");
+        assert_eq!(read16(&mut b, PE_CTRL) & 0x0C, 8, "PE_CTRL shows it");
+        assert_eq!(intsr(&mut b) & PI_PE_FINISH, PI_PE_FINISH);
+        assert_eq!(b.commands.len(), 2);
+        // libogc's handler writes the status bit back to clear it.
+        b.write(u64::from(PE_CTRL), &[0, 0x0A]).expect("clear");
+        assert!(!b.external(), "cleared");
+        assert_eq!(read16(&mut b, PE_CTRL), 2, "the enable is kept");
     }
 }

@@ -15,6 +15,7 @@ relift-analyze = { workspace = true }
 relift-cpu-ppc = { workspace = true }
 relift-emit = { workspace = true }
 relift-gc-formats = { workspace = true }
+relift-gpu-flipper = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
 
