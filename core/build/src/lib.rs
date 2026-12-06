@@ -449,6 +449,225 @@ pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
     t
 }
 
+/// One link of a [`Graph`]: `inputs` joined into `output`, with `flags`
+/// after them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// The linked file.
+    pub output: PathBuf,
+    /// The objects it joins.
+    pub inputs: Vec<PathBuf>,
+    /// Link flags after the objects.
+    pub flags: Vec<String>,
+}
+
+/// Many compiles and links in one Ninja graph, with every path absolute:
+/// one Ninja run keeps all its jobs busy across every link's objects until
+/// the last one is done, where a Ninja run per link leaves the jobs one link
+/// cannot use idle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Graph {
+    /// The C compiler driver, which also links.
+    pub cc: Vec<String>,
+    /// The objects.
+    pub compiles: Vec<Compile>,
+    /// The links, each of objects among `compiles` or already built.
+    pub links: Vec<Link>,
+    /// Ninja pools by name, with their depth.
+    pub pools: Vec<(String, u32)>,
+}
+
+/// The text of `build.ninja` for `graph`.
+pub fn graph_file(graph: &Graph) -> String {
+    let cc: Vec<String> = graph.cc.iter().map(|s| sh(s)).collect();
+    let mut t = format!(
+        "ninja_required_version = 1.3\ncc = {}\n\nrule cc\n  command = $cc $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = cc $in\n\nrule link\n  command = $cc @$out.rsp -o $out $libs\n  rspfile = $out.rsp\n  rspfile_content = $in\n  description = link $out\n\n",
+        cc.join(" ")
+    );
+    let last = graph.compiles.iter().map(|c| c.stage).max().unwrap_or(0);
+    for k in 0..last {
+        let mut objs: Vec<String> = graph
+            .compiles
+            .iter()
+            .filter(|c| c.stage == k)
+            .map(|c| nj(&c.obj))
+            .collect();
+        if k > 0 {
+            objs.push(format!("stage{}", k - 1));
+        }
+        let _ = writeln!(t, "build stage{k}: phony {}\n", objs.join(" "));
+    }
+    for (name, depth) in &graph.pools {
+        let _ = writeln!(t, "pool {name}\n  depth = {depth}\n");
+    }
+    for c in &graph.compiles {
+        let flags: Vec<String> = c.flags.iter().map(|s| nv(&sh(s))).collect();
+        let after = if c.stage > 0 {
+            format!(" || stage{}", c.stage - 1)
+        } else {
+            String::new()
+        };
+        let _ = writeln!(
+            t,
+            "build {}: cc {}{after}\n  flags = {}",
+            nj(&c.obj),
+            nj(&c.src),
+            flags.join(" ")
+        );
+        if let Some(p) = &c.pool {
+            let _ = writeln!(t, "  pool = {p}");
+        }
+    }
+    let mut outs = Vec::new();
+    for l in &graph.links {
+        let ins: Vec<String> = l.inputs.iter().map(|p| nj(p)).collect();
+        let libs: Vec<String> = l.flags.iter().map(|s| nv(&sh(s))).collect();
+        let _ = writeln!(
+            t,
+            "\nbuild {}: link {}\n  libs = {}",
+            nj(&l.output),
+            ins.join(" "),
+            libs.join(" ")
+        );
+        outs.push(nj(&l.output));
+    }
+    if outs.is_empty() {
+        outs = graph.compiles.iter().map(|c| nj(&c.obj)).collect();
+    }
+    if !outs.is_empty() {
+        let _ = writeln!(t, "\ndefault {}", outs.join(" "));
+    }
+    t
+}
+
+/// The steps a build of `graph` in `dir` would run now, by description
+/// (`cc <source>`, `link <output>`), in no set order: Ninja's dry run of
+/// the graph, or without Ninja the objects older than their source and the
+/// links older than one of their inputs.
+///
+/// # Errors
+///
+/// A write error or a dry run that fails.
+pub fn graph_steps(graph: &Graph, dir: &Path, ninja: Option<&Path>) -> Result<Vec<String>, Error> {
+    std::fs::create_dir_all(dir)?;
+    if let Some(n) = ninja {
+        relift_cache::write_if_changed(&dir.join("build.ninja"), graph_file(graph).as_bytes())?;
+        let mut cmd = relift_proc::command(n);
+        cmd.current_dir(dir)
+            .env("NINJA_STATUS", "@%f/%t/%r ")
+            .args(["-n", "-j", "1"]);
+        let mut steps = Vec::new();
+        run(&mut cmd, "ninja -n", &mut |_| {}, |l, _| match status(l) {
+            Some((_, _, what)) => {
+                steps.push(what.to_string());
+                true
+            }
+            None => false,
+        })?;
+        return Ok(steps);
+    }
+    let mut steps: Vec<String> = graph
+        .compiles
+        .iter()
+        .filter(|c| newer(&c.src, &c.obj))
+        .map(|c| format!("cc {}", c.src.display()))
+        .collect();
+    let built: std::collections::HashSet<&Path> = graph
+        .compiles
+        .iter()
+        .filter(|c| newer(&c.src, &c.obj))
+        .map(|c| c.obj.as_path())
+        .collect();
+    for l in &graph.links {
+        if l.inputs
+            .iter()
+            .any(|i| built.contains(i.as_path()) || newer(i, &l.output))
+        {
+            steps.push(format!("link {}", l.output.display()));
+        }
+    }
+    Ok(steps)
+}
+
+/// Builds `graph` in `dir` with `jobs` parallel jobs (0: one per CPU),
+/// through Ninja at `ninja` when given, else directly, telling `on` about
+/// every finished step as [`build_with`] does.
+///
+/// # Errors
+///
+/// As [`build`].
+pub fn build_graph(
+    graph: &Graph,
+    dir: &Path,
+    ninja: Option<&Path>,
+    jobs: u32,
+    on: &mut dyn FnMut(Event),
+) -> Result<(), Error> {
+    std::fs::create_dir_all(dir)?;
+    for p in graph
+        .compiles
+        .iter()
+        .map(|c| &c.obj)
+        .chain(graph.links.iter().map(|l| &l.output))
+    {
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+    }
+    if let Some(n) = ninja {
+        relift_cache::write_if_changed(&dir.join("build.ninja"), graph_file(graph).as_bytes())?;
+        let mut cmd = relift_proc::command(n);
+        cmd.current_dir(dir)
+            .env("NINJA_STATUS", "@%f/%t/%r ")
+            .arg("-j")
+            .arg(job_count(jobs).to_string());
+        return run(&mut cmd, "ninja", on, |l, on| match status(l) {
+            Some((done, total, what)) => {
+                on(Event::Step { done, total, what });
+                true
+            }
+            None => false,
+        });
+    }
+    let (prog, pre) = graph
+        .cc
+        .split_first()
+        .ok_or_else(|| Error::Failed("no C compiler".into()))?;
+    let stale: Vec<&Compile> = graph
+        .compiles
+        .iter()
+        .filter(|c| newer(&c.src, &c.obj))
+        .collect();
+    let built: std::collections::HashSet<&Path> = stale.iter().map(|c| c.obj.as_path()).collect();
+    let links: Vec<&Link> = graph
+        .links
+        .iter()
+        .filter(|l| {
+            !l.output.exists()
+                || l.inputs
+                    .iter()
+                    .any(|i| built.contains(i.as_path()) || newer(i, &l.output))
+        })
+        .collect();
+    let total = stale.len() + links.len();
+    compile_parallel(prog, pre, None, &stale, job_count(jobs) as usize, total, on)?;
+    for (k, l) in links.iter().enumerate() {
+        let mut cmd = relift_proc::command(prog);
+        cmd.args(pre)
+            .args(&l.inputs)
+            .arg("-o")
+            .arg(&l.output)
+            .args(&l.flags);
+        run(&mut cmd, "link", on, |_, _| false)?;
+        on(Event::Step {
+            done: stale.len() + k + 1,
+            total,
+            what: &format!("link {}", l.output.display()),
+        });
+    }
+    Ok(())
+}
+
 /// What a running build reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event<'a> {

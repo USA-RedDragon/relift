@@ -421,9 +421,14 @@ pub(crate) fn compile_layers(
                 .strip_prefix(cdir)
                 .is_ok_and(|r| r.components().any(|c| c.as_os_str() == "cold"));
             let flags = if cold { &cold_flags } else { &lifted_flags };
-            entries.push(shared_lifted(&cc, flags, &store, dir, files, jobs)?);
+            entries.push(shared_lifted(&cc, flags, &store, dir, files)?);
         }
-        n += build_shared(&entries, (ninja.as_deref(), jobs), (ui, row))?;
+        n += build_shared(
+            &entries,
+            &out.join("lifted"),
+            (ninja.as_deref(), jobs),
+            (ui, row),
+        )?;
         prune_store(&store, STORE_KEEP);
         for e in &entries {
             if time(&e.output) > time(&exe) && exe.exists() {
@@ -492,12 +497,12 @@ pub(crate) fn compile_layers(
     Ok(())
 }
 
-/// One entry of the shared lifted store, ready to build: its plan, its
-/// directory and the lock that keeps another build out of it until it is
-/// built.
+/// One entry of the shared lifted store, ready to build: its compiles, the
+/// object they link into and the lock that keeps another build out of it
+/// until it is built.
 struct SharedEntry {
-    plan: Plan,
-    dir: PathBuf,
+    cc: Vec<String>,
+    compiles: Vec<Compile>,
     output: PathBuf,
     _lock: std::fs::File,
 }
@@ -514,7 +519,6 @@ fn shared_lifted(
     store: &Path,
     dir: &Path,
     files: Vec<&PathBuf>,
-    jobs: u32,
 ) -> Result<SharedEntry, BoxError> {
     let mut texts: Vec<(String, Vec<u8>)> = Vec::new();
     for f in files {
@@ -555,18 +559,9 @@ fn shared_lifted(
     }
     relift_cache::write_if_changed(&entry.join(USED_FILE), now_secs().to_string().as_bytes())?;
     let output = entry.join("module.o");
-    let pools = crate::build::memory_pools(&mut compiles, jobs);
     Ok(SharedEntry {
-        plan: Plan {
-            cc: cc.to_vec(),
-            asm: None,
-            compiles,
-            output: output.clone(),
-            link_flags: ["-r", "-nostdlib"].map(String::from).into(),
-            pools,
-            root: None,
-        },
-        dir: entry,
+        cc: cc.to_vec(),
+        compiles,
         output,
         _lock: lock,
     })
@@ -621,178 +616,70 @@ fn prune_store(store: &Path, keep: usize) {
     }
 }
 
-/// What one shared entry takes from the build's budget while it builds:
-/// a job per file up to all `jobs`, and the memory of its largest
-/// compiles that many of them run at once, at most `memory` (an entry
-/// larger than the whole budget runs alone, its own pools bounding it).
-fn entry_need(plan: &Plan, jobs: u32, memory: u64) -> (u32, u64) {
-    let want = u32::try_from(plan.compiles.len())
-        .unwrap_or(u32::MAX)
-        .clamp(1, jobs.max(1));
-    let mut needs: Vec<u64> = plan
-        .compiles
-        .iter()
-        .map(|c| relift_build::compile_memory(std::fs::metadata(&c.src).map_or(0, |m| m.len())))
-        .collect();
-    needs.sort_unstable_by(|a, b| b.cmp(a));
-    let mem: u64 = needs.iter().take(want as usize).sum();
-    (want, mem.min(memory))
-}
-
-/// Runs `work` on every item of `items` side by side, never with more than
-/// `jobs` jobs or `memory` bytes taken in all, as `need` says per item;
-/// `on_done` hears each result on the calling thread (with `None` about
-/// every 250 ms while nothing finishes).
-fn side_by_side<T: Sync, R: Send>(
-    items: &[T],
-    (jobs, memory): (u32, u64),
-    need: &(dyn Fn(&T) -> (u32, u64) + Sync),
-    work: &(dyn Fn(&T, u32) -> R + Sync),
-    on_done: &mut dyn FnMut(Option<R>),
-) {
-    use std::sync::{Condvar, Mutex, PoisonError, mpsc};
-    let jobs = jobs.max(1);
-    let free = Mutex::new((jobs, memory));
-    let freed = Condvar::new();
-    let next = Mutex::new(0usize);
-    let (tx, rx) = mpsc::channel::<R>();
-    std::thread::scope(|scope| {
-        for _ in 0..(jobs as usize).min(items.len()) {
-            let tx = tx.clone();
-            let (free, freed, next) = (&free, &freed, &next);
-            scope.spawn(move || {
-                loop {
-                    let i = {
-                        let mut n = next.lock().unwrap_or_else(PoisonError::into_inner);
-                        let i = *n;
-                        *n += 1;
-                        i
-                    };
-                    let Some(item) = items.get(i) else {
-                        return;
-                    };
-                    let (want, mem) = need(item);
-                    let (want, mem) = (want.clamp(1, jobs), mem.min(memory));
-                    {
-                        let mut f = free.lock().unwrap_or_else(PoisonError::into_inner);
-                        while f.0 < want || f.1 < mem {
-                            f = freed.wait(f).unwrap_or_else(PoisonError::into_inner);
-                        }
-                        f.0 -= want;
-                        f.1 -= mem;
-                    }
-                    let r = work(item, want);
-                    {
-                        let mut f = free.lock().unwrap_or_else(PoisonError::into_inner);
-                        f.0 += want;
-                        f.1 += mem;
-                    }
-                    freed.notify_all();
-                    if tx.send(r).is_err() {
-                        return;
-                    }
-                }
-            });
-        }
-        drop(tx);
-        loop {
-            match rx.recv_timeout(std::time::Duration::from_millis(250)) {
-                Ok(r) => on_done(Some(r)),
-                Err(mpsc::RecvTimeoutError::Timeout) => on_done(None),
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            }
-        }
-    });
-}
-
-/// Builds the shared entries side by side (a program with hundreds of
-/// libraries has hundreds of entries of one or two files each, which one
-/// after another leave all but one core idle), within the build's jobs and
-/// the memory budget of [`crate::build::memory_pools`] (three fifths of
-/// the memory available now). Returns the number of steps run.
-fn build_shared(
+/// Builds the shared entries in one Ninja graph in `dir`: every entry's
+/// objects and its link side by side, so the build's jobs stay busy across
+/// entries until the last object is done (a program with hundreds of
+/// libraries has hundreds of entries; built one Ninja run per entry, the
+/// last large ones ran with only as many jobs as they had files). Large
+/// compiles go in the memory pools of [`crate::build::memory_pools`] across
+/// the whole graph. Returns the number of steps run.
+fn build_shared<W: std::io::Write>(
     entries: &[SharedEntry],
+    dir: &Path,
     (ninja, jobs): (Option<&Path>, u32),
-    (ui, row): (&mut Ui, usize),
+    (ui, row): (&mut relift_progress::Reporter<W>, usize),
 ) -> Result<usize, BoxError> {
     let jobs = relift_build::job_count(jobs).max(1);
-    let memory = relift_build::available_memory().map_or(u64::MAX, |m| m / 5 * 3);
+    // An entry is named by the hash of its sources, compiler and flags, so
+    // one whose module object exists is built: it stays out of the graph,
+    // whose Ninja log (in this project's folder) never saw its objects and
+    // would compile them again.
+    let entries: Vec<&SharedEntry> = entries.iter().filter(|e| !e.output.exists()).collect();
+    let Some(first) = entries.first() else {
+        return Ok(0);
+    };
+    let mut compiles: Vec<Compile> = entries.iter().flat_map(|e| e.compiles.clone()).collect();
+    let pools = crate::build::memory_pools(&mut compiles, jobs);
+    let graph = relift_build::Graph {
+        cc: first.cc.clone(),
+        compiles,
+        links: entries
+            .iter()
+            .map(|e| relift_build::Link {
+                output: e.output.clone(),
+                inputs: e.compiles.iter().map(|c| c.obj.clone()).collect(),
+                flags: ["-r", "-nostdlib"].map(String::from).into(),
+            })
+            .collect(),
+        pools,
+    };
     let compile = relift_progress::Metrics {
-        unit: "libraries",
+        unit: "steps",
         elapsed: true,
         ..relift_progress::Metrics::default()
     };
     ui.update(row, compile.clone());
-    let total = entries.len() as u64;
-    let (mut steps, mut finished, mut failed) = (0, 0u64, None);
-    side_by_side(
-        entries,
-        (jobs, memory),
-        &|e: &SharedEntry| entry_need(&e.plan, jobs, memory),
-        &|e: &SharedEntry, want| {
-            let mut done = 0;
-            relift_build::build_with(&e.plan, &e.dir, ninja, want, &mut |ev| {
-                if let relift_build::Event::Step { done: d, .. } = ev {
-                    done = d;
-                }
-            })
-            .map(|()| done)
-            .map_err(|e| e.to_string())
-        },
-        &mut |r| match r {
-            None => ui.tick(),
-            Some(r) => {
-                finished += 1;
-                match r {
-                    Ok(d) => steps += d,
-                    Err(e) => {
-                        failed.get_or_insert(e);
-                    }
-                }
-                ui.update(
-                    row,
-                    relift_progress::Metrics {
-                        done: finished,
-                        total: Some(total),
-                        ..compile.clone()
-                    },
-                );
-            }
-        },
-    );
-    match failed {
-        Some(e) => Err(e.into()),
-        None => Ok(steps),
-    }
+    let mut steps = 0;
+    relift_build::build_graph(&graph, dir, ninja, jobs, &mut |ev| match ev {
+        relift_build::Event::Tick => ui.tick(),
+        relift_build::Event::Step { done, total, .. } => {
+            steps = done;
+            ui.update(
+                row,
+                relift_progress::Metrics {
+                    done: done as u64,
+                    total: Some(total as u64),
+                    ..compile.clone()
+                },
+            );
+        }
+    })?;
+    Ok(steps)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Runs `side_by_side` over `needs` and returns the most items that
-    /// ran at once and the results in finishing order.
-    fn overlap(needs: &[(u32, u64)], budget: (u32, u64)) -> (usize, Vec<usize>) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let running = AtomicUsize::new(0);
-        let most = AtomicUsize::new(0);
-        let items: Vec<usize> = (0..needs.len()).collect();
-        let mut done = Vec::new();
-        side_by_side(
-            &items,
-            budget,
-            &|i: &usize| needs[*i],
-            &|i: &usize, _| {
-                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
-                most.fetch_max(now, Ordering::SeqCst);
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                running.fetch_sub(1, Ordering::SeqCst);
-                *i
-            },
-            &mut |r| done.extend(r),
-        );
-        (most.load(Ordering::SeqCst), done)
-    }
 
     /// A store entry `name` with its object and lock file, last used at
     /// `used` (no use time when `None`, as older builds left them).
@@ -831,19 +718,123 @@ mod tests {
         let _ = std::fs::remove_dir_all(&store);
     }
 
-    #[test]
-    fn two_small_entries_build_side_by_side() {
-        let (most, mut done) = overlap(&[(1, 10), (1, 10)], (16, 100));
-        assert_eq!(most, 2);
-        done.sort_unstable();
-        assert_eq!(done, [0, 1]);
+    /// A fake C compiler: logs `start <source> <time>` and `end <source>
+    /// <time>` to `log`, sleeps a second for a source named `slow*` and a
+    /// tenth of one for the rest, then writes the object (and its depfile);
+    /// a link (`@rsp`) writes its output at once.
+    #[cfg(unix)]
+    fn fake_cc(dir: &Path, log: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt as _;
+        let cc = dir.join("fakecc");
+        let script = format!(
+            r#"#!/bin/sh
+out=; src=; dep=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift;;
+    -MF) dep=$2; shift;;
+    -c) src=$2; shift;;
+  esac
+  shift
+done
+if [ -z "$src" ]; then : > "$out"; exit 0; fi
+echo "start $(basename "$src") $(date +%s.%N)" >> {log}
+case "$(basename "$src")" in slow*) sleep 1;; *) sleep 0.1;; esac
+echo "end $(basename "$src") $(date +%s.%N)" >> {log}
+[ -n "$dep" ] && echo "$out: $src" > "$dep"
+echo obj > "$out"
+"#,
+            log = log.display()
+        );
+        std::fs::write(&cc, script).unwrap();
+        std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cc.display().to_string()
     }
 
+    /// The start and end time of each source in a fake compiler's log.
+    #[cfg(unix)]
+    fn spans(log: &Path) -> std::collections::BTreeMap<String, (f64, f64)> {
+        let mut out = std::collections::BTreeMap::new();
+        for l in std::fs::read_to_string(log).unwrap().lines() {
+            let mut w = l.split(' ');
+            let (Some(what), Some(name), Some(t)) = (w.next(), w.next(), w.next()) else {
+                continue;
+            };
+            let t: f64 = t.parse().unwrap();
+            let e = out.entry(name.to_string()).or_insert((0.0, 0.0));
+            if what == "start" { e.0 = t } else { e.1 = t }
+        }
+        out
+    }
+
+    /// Two entries: `a` has one slow file and two quick ones, `b` two quick
+    /// ones, built with 2 jobs. Built one entry at a time, `a` would take
+    /// both jobs and `b` would wait for its slow file; in one graph `b`'s
+    /// objects compile while `a`'s slow one does.
+    #[cfg(unix)]
+    fn two_entries(ninja: Option<&Path>, name: &str) {
+        let base =
+            std::env::temp_dir().join(format!("relift-layers-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let log = base.join("log");
+        let cc = vec![fake_cc(&base, &log)];
+        let store = base.join("store");
+        let mut entries = Vec::new();
+        for (unit, files) in [
+            ("a", &["slow_a.c", "a1.c", "a2.c"][..]),
+            ("b", &["b1.c", "b2.c"][..]),
+        ] {
+            let dir = base.join("c").join(unit);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
+            let paths: Vec<PathBuf> = files.iter().map(|f| dir.join(f)).collect();
+            for p in &paths {
+                std::fs::write(p, format!("int {unit};")).unwrap();
+            }
+            entries.push(shared_lifted(&cc, &[], &store, &dir, paths.iter().collect()).unwrap());
+        }
+        let mut ui = relift_progress::Reporter::new(
+            Vec::new(),
+            Box::new(relift_progress::SystemClock::new()),
+            relift_progress::Mode::Plain,
+            false,
+            80,
+            relift_progress::Verbosity::Normal,
+        );
+        let row = ui.row("");
+        ui.begin(row, "compile");
+        build_shared(&entries, &base.join("graph"), (ninja, 2), (&mut ui, row)).unwrap();
+        let s = spans(&log);
+        assert_eq!(s.len(), 5, "{s:?}");
+        let slow = s["slow_a.c"];
+        for b in ["b1.c", "b2.c"] {
+            let (start, end) = s[b];
+            assert!(
+                start < slow.1 && end > slow.0,
+                "{b} ran while slow_a.c did: {s:?}"
+            );
+        }
+        for e in &entries {
+            assert!(e.output.exists(), "{}", e.output.display());
+        }
+        drop(entries);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn entries_wait_for_jobs_and_memory_and_one_larger_than_the_budget_runs_alone() {
-        assert_eq!(overlap(&[(1, 60), (1, 60), (1, 60)], (16, 100)).0, 1);
-        assert_eq!(overlap(&[(8, 10), (8, 10), (8, 10)], (16, 100)).0, 2);
-        let (most, done) = overlap(&[(1, 500), (1, 500)], (16, 100));
-        assert_eq!((most, done.len()), (1, 2));
+    fn two_entries_compile_side_by_side_in_one_ninja_graph() {
+        let Some(ninja) = relift_build::find_tool("ninja") else {
+            relift_build::skip_test("no ninja on PATH");
+            return;
+        };
+        two_entries(Some(&ninja), "ninja");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_entries_compile_side_by_side_without_ninja() {
+        two_entries(None, "direct");
     }
 }
