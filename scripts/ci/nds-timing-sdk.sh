@@ -40,6 +40,7 @@ roms=()
 [ "$part" = arb ] || roms+=(RELIFT_NDS_TIMING_ROM="$src/sdk/relift-hwtest-ntr.nds")
 [ "$part" = timing ] || roms+=(RELIFT_NDS_ARB_ROM="$arb/sdk/relift-hwtest-ntr.nds")
 # The workspace crates optimized as their dependencies are: relift lifts the ROM
-# about twice as fast as at opt-level 0, without the LTO of a release build.
-env "${roms[@]}" CARGO_PROFILE_NDSTIMING_INHERITS=dev CARGO_PROFILE_NDSTIMING_OPT_LEVEL=2 \
+# about twice as fast as at opt-level 0, without the LTO of a release build;
+# no debug info, which is a large share of a cold compile.
+env "${roms[@]}" CARGO_PROFILE_NDSTIMING_INHERITS=dev CARGO_PROFILE_NDSTIMING_OPT_LEVEL=2 CARGO_PROFILE_NDSTIMING_DEBUG=0 \
   cargo test -p relift --locked --profile ndstiming --test e2e_nds_timing -- --nocapture "${filter[@]}"

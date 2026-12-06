@@ -548,10 +548,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # Both parts build the same test binary: arb restores the timing
+          # part's cache (it never saves one of its own), so a cold arb job
+          # does not compile the whole workspace inside its 15 minutes.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'timing' }}
           cache-on-failure: true
           cache-workspace-crates: true
-          key: nds-timing-sdk-${{ matrix.part }}
+          key: nds-timing-sdk-timing
           workspaces: |
             .
 
