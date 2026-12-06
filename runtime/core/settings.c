@@ -2664,6 +2664,26 @@ static const value *effective(slot *s, value *dflt)
     return dflt;
 }
 
+bool rl_setting_env_error(const char *key, char *err, size_t errsz)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = find(key);
+    const char *e = s && s->def->env ? getenv(s->def->env) : NULL;
+    bool bad = false;
+    if (e && *e) {
+        value v = { 0 };
+        char msg[256] = "";
+        if (!parse_value(s->def, e, &v, msg, sizeof msg)) {
+            snprintf(err, errsz, "%s=%s: %s", s->def->env, e, msg);
+            bad = true;
+        } else {
+            value_free(&v);
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return bad;
+}
+
 /** @brief Stores s's effective value in its cell. Lock held. */
 static void cell_sync(slot *s)
 {

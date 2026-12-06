@@ -116,8 +116,9 @@ struct rl_window_backend {
 /**
  * @brief Environment variable that picks the backend: "headless" (or "none")
  * opens no window, "sdl3" forces the SDL3 backend even without a display
- * variable (it still falls back to headless when SDL cannot start), anything
- * else or unset chooses automatically: the SDL3 backend when built in and a
+ * variable (it still falls back to headless when SDL cannot start),
+ * "offscreen" opens a window on a virtual display (no desktop window); an unknown value ends rl_window_main with an
+ * error naming the allowed ones; unset or "auto" chooses automatically: the SDL3 backend when built in and a
  * display exists (WAYLAND_DISPLAY or DISPLAY on Linux, always elsewhere),
  * headless otherwise.
  */

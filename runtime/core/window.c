@@ -318,6 +318,12 @@ static bool body_done(void *p) { return __atomic_load_n(&((body_run *)p)->done, 
 int rl_window_main(int (*body)(void *arg), void *arg)
 {
     rl_window_quit_on_signals();
+    rl_settings_declare_runtime();
+    char verr[256];
+    if (rl_setting_env_error("video", verr, sizeof verr)) {
+        rl_log(RL_LOG_ERROR, "window", "%s", verr);
+        return 64;
+    }
     const rl_window_backend *b = wanted();
     if (b && b->init() != 0) {
         rl_log(RL_LOG_INFO, "window", "%s has no display; running headless", b->name);

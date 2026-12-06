@@ -226,9 +226,13 @@ TEST(window_env_headless_and_sdl3_override)
     setenv(RL_WINDOW_ENV, "sdl3", 1);
     CHECK_EQ(rl_window_main(body, &s), 42);
     CHECK(s.backend == &g_fake);
+    /* An unknown value is a startup error: the program does not run and no window comes up. */
+    s.backend = NULL;
+    g_inits = 0;
     setenv(RL_WINDOW_ENV, "bogus", 1);
-    CHECK_EQ(rl_window_main(body, &s), 42);
-    CHECK(s.backend == &g_fake);
+    CHECK(rl_window_main(body, &s) != 42);
+    CHECK(s.backend == NULL);
+    CHECK_EQ(g_inits, 0);
     reset();
     rl_window_set_backend(NULL);
 }
