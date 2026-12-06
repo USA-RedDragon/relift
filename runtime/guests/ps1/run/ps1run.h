@@ -72,6 +72,9 @@ RL_RUNTIME_API int rl_ps1_run_start(rl_ps1_run *r);
 /** @brief Frees what rl_ps1_run_init made (not the machine). */
 RL_RUNTIME_API void rl_ps1_run_free(rl_ps1_run *r);
 
+/** @brief Installs the kernel in C (kernel.c): the A0h, B0h and C0h call vectors, the syscall exception and the events. Called by rl_ps1_run_init. */
+RL_RUNTIME_API void rl_ps1_kernel_install(void);
+
 /** @brief The run the process is running (for the bus entries), or NULL. */
 RL_RUNTIME_API rl_ps1_run *rl_ps1_run_current(void);
 

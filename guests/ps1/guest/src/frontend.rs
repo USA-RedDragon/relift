@@ -94,6 +94,9 @@ fn le32(bytes: &[u8], at: usize) -> u32 {
         .map_or(0, |w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
 }
 
+/// The trap code of a `syscall` instruction (the kernel handles it in place).
+pub const SYSCALL_TRAP: u32 = 8;
+
 impl Ps1 {
     /// Lifts the instruction `word` at `pc` (an address of the code or of a
     /// twin), with `slot` the word after it.
@@ -105,6 +108,12 @@ impl Ps1 {
         let l =
             lift::lift_twin(&self.twins, pc as u32, word, slot).map_err(|e| failure(word, &e))?;
         let mut b = l.block;
+        if matches!(l.encs[0], Encoding::Syscall) {
+            // The kernel's syscall handler is the runtime's (kernel.c): the
+            // call runs it in place and the program goes on at the next word.
+            b.insts.retain(|i| !matches!(i.op, Op::Guard(..)));
+            b.exit.flow = Flow::Trap(SYSCALL_TRAP);
+        }
         let (real, _) = self.twins.resolve(pc as u32);
         let link = match l.encs[0] {
             Encoding::Jal => true,
