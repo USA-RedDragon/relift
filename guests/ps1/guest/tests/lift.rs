@@ -266,6 +266,19 @@ fn function_pointers_stored_in_data_are_entries() {
     assert!(text.contains("run: 792 0 0xC0FFEE"), "{text}");
 }
 
+/// The kernel's interrupt chains (`irq.exe`): SysEnqIntRP puts a handler in
+/// priority chain 1, timer 2 raises IRQ6 every 2000 cycles, and the
+/// handler (run in C by the kernel exception, the interrupted loop's
+/// registers restored afterwards) acknowledges it and returns nonzero, so
+/// the chain element's second function runs too. After three interrupts
+/// SysDeqIntRP removes the element. Reports 3 hits and 1 | 3 << 8 (removed,
+/// second function ran three times).
+#[test]
+fn the_kernel_runs_interrupt_chains() {
+    let text = run_on_runtime("irq", None);
+    assert!(text.contains("run: 3 769 0xC0FFEE"), "{text}");
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
 /// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
 /// writes the lifted C there) lifted and run on the runtime until it

@@ -29,7 +29,7 @@ static u32 status(void)
 }
 int main(void)
 {
-    __asm__ volatile("mfc0 $8,$12\n ori $8,$8,1\n mtc0 $8,$12" ::: "$8");
+    __asm__ volatile("mfc0 $8,$12\n ori $8,$8,0x401\n mtc0 $8,$12" ::: "$8");
     flush_cache(0, 0, 0, 0);
     clear_pad(1, 0, 0, 0);
     u32 h = open_event(0xF0000010, 0x20, 0x1000, 0);
