@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 
 use crate::ast::{Expr, Lit, Pat, Typ, TypArg};
 use crate::eval::{Cpu, E, Gen};
+use crate::ir::{Ex, Stmt};
 use crate::model::Model;
 
 /// One encoding to generate, as the CPU layer describes it.
@@ -286,10 +287,7 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
             let val = deposit(u64::from(i), split);
             let (known, value) = (enc.mask() | split, enc.value() | val);
             if split != 0 && !enc.reachable(known, value) {
-                arms.push((
-                    val,
-                    vec!["return Err(LiftError::Undefined(ENC));".to_string()],
-                ));
+                arms.push((val, vec![Stmt::Throw("Undefined")]));
                 continue;
             }
             // Sail's decoder retries a word once after an `Error_See`, with
@@ -325,13 +323,13 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
             };
             let fin = C::finish_run(&g);
             cut.extend(g.used_cut.iter().copied());
-            let mut lines: Vec<String> = g.take().iter().map(ToString::to_string).collect();
+            let mut lines = g.take();
             match r {
                 Ok(()) => {
                     good += 1;
                     fin?;
                 }
-                Err(E::Throw(kind)) => lines.push(format!("return Err(LiftError::{kind}(ENC));")),
+                Err(E::Throw(kind)) => lines.push(Stmt::Throw(kind)),
                 Err(E::Split(d)) => {
                     let d = d & !(enc.mask() | split);
                     if d == 0 {
@@ -343,7 +341,7 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
                 Err(E::Fail(e)) if split == 0 => return Err(e),
                 Err(E::Fail(e)) => {
                     failed.push(e);
-                    lines = vec!["return Err(LiftError::Unsupported(ENC));".to_string()];
+                    lines = vec![Stmt::Throw("Unsupported")];
                 }
                 Err(E::NoMatch) => return Err("unmatched call".into()),
                 Err(E::See) => unreachable!("the decode loop retries Error_See"),
@@ -351,6 +349,10 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
             let lines = hoist_align::<C>(lines)?;
             arms.push((val, dead_lines::<C>(lines)));
         }
+        let arms: Vec<(u64, Vec<String>)> = arms
+            .into_iter()
+            .map(|(v, ls)| (v, ls.iter().map(ToString::to_string).collect()))
+            .collect();
         if !failed.is_empty() && good == 0 {
             return Err(failed.swap_remove(0));
         }
@@ -418,9 +420,53 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
     }
 }
 
-/// The name a removable line defines: a static `let` or a dynamic one whose
-/// right side is a pure builder call or a select between values.
-fn pure_def<C: Stage>(line: &str) -> Option<&str> {
+/// The local a statement defines: a `let`'s name, or the name a CPU
+/// layer's `let` text binds.
+fn def_name(s: &Stmt) -> Option<&str> {
+    match s {
+        Stmt::Let { name, .. } => Some(name),
+        Stmt::Text(t) => t
+            .strip_prefix("let ")
+            .and_then(|r| r.split_once(" = "))
+            .and_then(|(lhs, _)| lhs.split(':').next())
+            .map(str::trim),
+        _ => None,
+    }
+}
+
+/// Whether `e` starts with the call `c` (`b.konst(`, `st.get(`).
+fn starts_with(e: &Ex, c: &str) -> bool {
+    match e {
+        Ex::Text(t) => t.starts_with(c),
+        Ex::Call(f, _) => c.strip_suffix('(') == Some(&**f),
+        Ex::Atom(_) | Ex::If(..) | Ex::Not(_) | Ex::Paren(_) => false,
+        _ => e.to_string().starts_with(c),
+    }
+}
+
+/// The name a removable statement defines: a static `let` or a dynamic one
+/// whose right side is a pure builder call or a select between values.
+fn pure_def<C: Stage>(s: &Stmt) -> Option<&str> {
+    let rhs = match s {
+        Stmt::Let {
+            ty: Some(_), name, ..
+        } => return Some(name),
+        Stmt::Let { rhs, .. } => rhs,
+        Stmt::Text(t) => return pure_def_text::<C>(t),
+        _ => return None,
+    };
+    let name = def_name(s)?;
+    let pure = PURE_CALLS
+        .iter()
+        .chain(C::PURE_READS)
+        .any(|c| starts_with(rhs, c))
+        || (matches!(rhs, Ex::If(..)) && !EFFECTS.iter().any(|e| rhs.mentions(e)))
+        || matches!(rhs, Ex::Text(t) if t.starts_with("if ") && !EFFECTS.iter().any(|e| t.contains(e)));
+    pure.then_some(name)
+}
+
+/// [`pure_def`] of a `let` a CPU layer wrote as text.
+fn pure_def_text<C: Stage>(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("let ")?;
     let (lhs, rhs) = rest.split_once(" = ")?;
     let name = lhs.split(':').next()?.trim();
@@ -452,21 +498,15 @@ const EFFECTS: &[&str] = &[
 /// effect, with the pure definitions it reads: the IR wants every guard
 /// before every effect, and a later access of a pair checks its own
 /// address. Fails when a check reads a value only an effect defines.
-fn hoist_align<C: Stage>(lines: Vec<String>) -> Result<Vec<String>, String> {
-    let is_effect = |l: &str| EFFECTS.iter().any(|e| l.contains(e)) && !l.contains("align::");
-    let Some(first) = lines.iter().position(|l| is_effect(l)) else {
+fn hoist_align<C: Stage>(lines: Vec<Stmt>) -> Result<Vec<Stmt>, String> {
+    let is_effect = |l: &Stmt| EFFECTS.iter().any(|e| l.mentions(e)) && !l.mentions("align::");
+    let Some(first) = lines.iter().position(is_effect) else {
         return Ok(lines);
     };
     let mut moved = vec![false; lines.len()];
-    let def_at = |n: &str| -> Option<usize> {
-        lines.iter().position(|l| {
-            l.strip_prefix("let ")
-                .and_then(|r| r.split_once(" = "))
-                .is_some_and(|(lhs, _)| lhs.split(':').next().map(str::trim) == Some(n))
-        })
-    };
+    let def_at = |n: &str| -> Option<usize> { lines.iter().position(|l| def_name(l) == Some(n)) };
     for i in first..lines.len() {
-        if !lines[i].contains("align::") {
+        if !lines[i].mentions("align::") {
             continue;
         }
         let mut todo = vec![i];
@@ -475,7 +515,9 @@ fn hoist_align<C: Stage>(lines: Vec<String>) -> Result<Vec<String>, String> {
                 continue;
             }
             moved[j] = true;
-            for t in idents(&lines[j]) {
+            let mut reads = Vec::new();
+            lines[j].uses(&mut |t| reads.push(t));
+            for t in reads {
                 if !(t.starts_with('v') || t.starts_with('s'))
                     || !t[1..].chars().all(|c| c.is_ascii_digit())
                 {
@@ -493,7 +535,7 @@ fn hoist_align<C: Stage>(lines: Vec<String>) -> Result<Vec<String>, String> {
             }
         }
     }
-    let mut out: Vec<String> = lines[..first].to_vec();
+    let mut out: Vec<Stmt> = lines[..first].to_vec();
     for (i, l) in lines.iter().enumerate().skip(first) {
         if moved[i] {
             out.push(l.clone());
@@ -507,28 +549,23 @@ fn hoist_align<C: Stage>(lines: Vec<String>) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn idents(line: &str) -> impl Iterator<Item = &str> {
-    line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .filter(|t| !t.is_empty())
-}
-
-/// Drops the lines that define a value nothing reads.
-fn dead_lines<C: Stage>(lines: Vec<String>) -> Vec<String> {
+/// Drops the statements that define a value nothing reads.
+fn dead_lines<C: Stage>(lines: Vec<Stmt>) -> Vec<Stmt> {
     let mut used = std::collections::HashSet::new();
     let mut keep = vec![true; lines.len()];
     for (i, l) in lines.iter().enumerate().rev() {
-        if let Some(n) = pure_def::<C>(l)
+        let def = pure_def::<C>(l);
+        if let Some(n) = def
             && !used.contains(n)
         {
             keep[i] = false;
             continue;
         }
-        let def = pure_def::<C>(l);
-        for t in idents(l) {
+        l.uses(&mut |t| {
             if Some(t) != def {
                 used.insert(t.to_string());
             }
-        }
+        });
     }
     lines
         .into_iter()
