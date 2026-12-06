@@ -8,14 +8,19 @@
 #include "relift/arm64/pac.h"
 #include "runner.h"
 
-#include <fcntl.h>
+#include "mhost.h"
+
 #include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#ifndef _WIN32
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <string.h>
-#include <time.h>
+#endif
 
 enum {
     KERN_SUCCESS = 0,
@@ -123,6 +128,7 @@ TEST(signal_all_wakes_every_waiter)
     mac_sem_destroy(a);
 }
 
+#ifndef _WIN32
 static int brk_status(uint32_t imm)
 {
     pid_t p = fork();
@@ -154,6 +160,8 @@ TEST(brk_outside_the_range_is_left_to_the_stop_report)
     CHECK_EQ(mac_brk(NULL, NULL, 0xAFFF), -1);
     CHECK_EQ(mac_brk(NULL, NULL, 0xC000), -1);
 }
+
+#endif
 
 TEST(boottime_is_the_hosts_and_usrstack_is_this_process)
 {
@@ -264,6 +272,7 @@ TEST(port_traps_answer_success_and_never_block)
         CHECK_EQ(mac_mach(NULL, NULL, port_traps[i], a), 0u);
 }
 
+#ifndef _WIN32
 TEST(the_short_bsd_info_answers_this_process)
 {
     uint8_t *mem = NULL;
@@ -297,6 +306,8 @@ TEST(the_short_bsd_info_answers_this_process)
     CHECK_EQ(mac_proc_info(d, r), 0);
     CHECK_EQ(mac_dyld_images(), 0x1f1b03ac0ull);
 }
+
+#endif
 
 TEST(csrctl_check_is_refused_and_crossarch_is_not_translated)
 {
@@ -403,6 +414,7 @@ static uint64_t fs_mem(void)
     return 0x230000000ull;
 }
 
+#ifndef _WIN32
 TEST(getfsstat_counts_then_fills_mac_records_for_the_root)
 {
     uint64_t m = fs_mem();
@@ -467,6 +479,8 @@ TEST(getattrlist_volume_info_packs_as_the_mac_does)
 
 /** The M2's reply to dyld's getattrlist("/", DEVID|FSID, VOL_INFO|CAPABILITIES|UUID) (runtime/tools/macos/sccap-hello.txt),
  * the format the layer's reply follows: length, devid, fsid, capabilities and valid masks, uuid. */
+#endif
+
 TEST(the_m2_volume_reply_has_the_layout_the_layer_writes)
 {
     static const uint8_t m2[64] = { 0x40, 0, 0, 0, 0x13, 0, 0, 1, 0x13, 0, 0, 1, 0x1a, 0, 0, 0, 0xdf, 0x6e, 0x9b, 0x03, 0xc7, 0x6f,
@@ -482,6 +496,7 @@ TEST(the_m2_volume_reply_has_the_layout_the_layer_writes)
 
 /** The M2's reply to rootless_check_trusted_internal's fgetattrlist on the program's directory (runtime/tools/macos/
  * fga.txt): VOL_INFO | MOUNTFLAGS | CAPABILITIES, 40 bytes, the mount flags first. */
+#ifndef _WIN32
 TEST(fgetattrlist_mount_flags_and_capabilities_as_the_m2_packs_them)
 {
     uint64_t m = fs_mem();
@@ -521,12 +536,14 @@ TEST(fgetattrlist_mount_flags_and_capabilities_as_the_m2_packs_them)
 /** A synthetic object in the feature-flags layout (the "FEATFLAG" magic, then words), never the Mac's own bytes: opened
  * read-only it reads back whole, fstat answers as the M2's (mode 0644, no type bits, the size, every other field 0),
  * and a write, a create or another name is refused. */
+#endif
+
 TEST(the_feature_flags_object_serves_the_imported_bytes)
 {
     uint64_t m = fs_mem();
     CHECK(m != 0);
     char path[64];
-    snprintf(path, sizeof path, "featureflags-test-%d.shm", (int)getpid());
+    snprintf(path, sizeof path, "featureflags-test-%u.shm", mh_pid());
     uint8_t obj[32768];
     for (size_t i = 0; i < sizeof obj; i++)
         obj[i] = (uint8_t)(i * 7 + 3);
@@ -592,6 +609,7 @@ TEST(fixed_mappings_above_the_window_are_refused_not_moved)
 
 /** chdir and fchdir move the process's working directory, which relative paths the guest opens resolve against; a
  * descriptor that is not a directory answers ENOTDIR and a bad one EBADF, as on the Mac. */
+#ifndef _WIN32
 TEST(chdir_and_fchdir_move_the_working_directory)
 {
     uint64_t m = fs_mem();
@@ -770,3 +788,18 @@ TEST(getattrlistbulk_answers_in_the_m2s_layout)
     remove(p);
     rmdir(dir);
 }
+#endif
+
+#ifdef _WIN32
+/** On Windows the layer cannot list volumes, read directories or give a Unix identity yet: each answers ENOSYS. */
+TEST(windows_answers_enosys_for_what_it_cannot_give)
+{
+    mh_volume v;
+    mh_dirent e;
+    mh_identity id;
+    CHECK_EQ(mh_volumes(&v, 1), -78);
+    CHECK_EQ(mh_dir_read(0, &e, 1), -78);
+    CHECK_EQ(mh_ids(&id), -78);
+    CHECK(mh_pid() != 0);
+}
+#endif

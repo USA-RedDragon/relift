@@ -11,10 +11,10 @@
  * and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
+#include "mhost.h"
 
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include <time.h>
 
 enum {
@@ -270,7 +270,7 @@ static uint32_t special_port(uint64_t buf, uint32_t local, int32_t id)
 /**
  * @brief task_info (task routine 3405; flavor at 32, count at 36) for TASK_AUDIT_TOKEN, in the Mac's reply layout
  * (migcap.c: 72 bytes, the return code, a count of 8, then the token). The token is this process's: audit user, the
- * effective and real user and group, the process id; the audit session is the host session (getsid) and the pid
+ * effective and real user and group, the process id; the audit session is the host session and the pid
  * version 1, a process the kernel has not reused. Any other flavor is not answered (MIG_BAD_ID) and named.
  */
 static uint32_t task_info_reply(uint64_t buf, uint32_t local, int32_t id)
@@ -283,15 +283,12 @@ static uint32_t task_info_reply(uint64_t buf, uint32_t local, int32_t id)
         reply_head(buf, 36, local, id, MIG_BAD_ID);
         return 36;
     }
-    uint32_t t[9] = { 8,
-                      (uint32_t)getuid(),
-                      (uint32_t)geteuid(),
-                      (uint32_t)getegid(),
-                      (uint32_t)getuid(),
-                      (uint32_t)getgid(),
-                      (uint32_t)getpid(),
-                      (uint32_t)getsid(0),
-                      1 };
+    mh_identity ids;
+    if (mh_ids(&ids) != 0) {
+        reply_head(buf, 36, local, id, KERN_FAILURE);
+        return 36;
+    }
+    uint32_t t[9] = { 8, ids.ruid, ids.euid, ids.egid, ids.ruid, ids.rgid, ids.pid, ids.sid, 1 };
     reply_head(buf, 72, local, id, 0);
     rl_vm_kernel_write(&mac.vm, buf + 36, t, sizeof t);
     return 72;

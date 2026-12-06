@@ -5,10 +5,9 @@
  */
 #include "mac_priv.h"
 
-#include <stdio.h>
-#include <stdlib.h>
+#include "mhost.h"
+
 #include <string.h>
-#include <unistd.h>
 
 enum {
     PROC_INFO_CALL_PIDINFO = 2,
@@ -16,11 +15,6 @@ enum {
     PROC_PIDT_SHORTBSDINFO = 13,
     SHORTBSDINFO_SIZE = 64,
     SRUN = 2,
-    PROC_FLAG_TRACED = 0x2,
-    PROC_FLAG_LP64 = 0x10,
-    PROC_FLAG_CONTROLT = 0x80,
-    PROC_FLAG_EXEC = 0x4000,
-    PROC_FLAG_IMPORTANCE_DONOR = 0x400000,
     CSR_SYSCALL_CHECK = 0,
     MAC_ESRCH = 3,
     MAC_EPERM = 1,
@@ -31,73 +25,30 @@ enum {
 
 static uint64_t dyld_images;
 
-/** @brief Field n (1-based) of /proc/self/stat, after the command name. */
-static long long self_stat_field(int n)
-{
-    FILE *f = fopen("/proc/self/stat", "r");
-    if (!f)
-        return 0;
-    char line[1024];
-    char *ok = fgets(line, sizeof line, f);
-    fclose(f);
-    if (!ok)
-        return 0;
-    char *p = strrchr(line, ')');
-    if (!p)
-        return 0;
-    p++;
-    for (int i = 3; i <= n; i++) {
-        while (*p == ' ')
-            p++;
-        if (i == n)
-            return strtoll(p, NULL, 10);
-        while (*p && *p != ' ')
-            p++;
-    }
-    return 0;
-}
-
-static bool traced(void)
-{
-    FILE *f = fopen("/proc/self/status", "r");
-    if (!f)
-        return false;
-    char line[256];
-    long pid = 0;
-    while (fgets(line, sizeof line, f))
-        if (sscanf(line, "TracerPid: %ld", &pid) == 1)
-            break;
-    fclose(f);
-    return pid != 0;
-}
-
 uint32_t mac_shortbsdinfo_flags(void)
 {
-    uint32_t f = PROC_FLAG_LP64 | PROC_FLAG_EXEC | PROC_FLAG_IMPORTANCE_DONOR;
-    if (self_stat_field(7) != 0)
-        f |= PROC_FLAG_CONTROLT;
-    if (traced())
-        f |= PROC_FLAG_TRACED;
-    return f;
+    mh_identity id;
+    return mh_ids(&id) == 0 ? id.flags : 0;
 }
 
-/** @brief struct proc_bsdshortinfo for this process: the host's ids, the executable's name as comm. */
-static void shortbsdinfo(uint8_t out[SHORTBSDINFO_SIZE])
+/** @brief struct proc_bsdshortinfo for this process (mhost.h's identity), the executable's name as comm. */
+static int64_t shortbsdinfo(uint8_t out[SHORTBSDINFO_SIZE])
 {
+    mh_identity id;
+    int64_t rc = mh_ids(&id);
+    if (rc != 0)
+        return rc;
     memset(out, 0, SHORTBSDINFO_SIZE);
-    uint32_t w[4] = { (uint32_t)getpid(), (uint32_t)getppid(), (uint32_t)getpgrp(), SRUN };
+    uint32_t w[4] = { id.pid, id.ppid, id.pgrp, SRUN };
     memcpy(out, w, sizeof w);
     const char *path = mac.prog && mac.prog->exec_path ? mac.prog->exec_path : "";
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
     size_t n = strlen(base);
     memcpy(out + 16, base, n < 15 ? n : 15);
-    uid_t ruid, euid, suid;
-    gid_t rgid, egid, sgid;
-    getresuid(&ruid, &euid, &suid);
-    getresgid(&rgid, &egid, &sgid);
-    uint32_t t[8] = { mac_shortbsdinfo_flags(), euid, egid, ruid, rgid, suid, sgid, 0 };
+    uint32_t t[8] = { id.flags, id.euid, id.egid, id.ruid, id.rgid, id.suid, id.sgid, 0 };
     memcpy(out + 32, t, sizeof t);
+    return 0;
 }
 
 int mac_proc_info(const uint64_t a[8], uint64_t r[2])
@@ -112,12 +63,14 @@ int mac_proc_info(const uint64_t a[8], uint64_t r[2])
         return 0;
     }
     if (call == PROC_INFO_CALL_PIDINFO && flavor == PROC_PIDT_SHORTBSDINFO) {
-        if (pid != getpid())
+        if ((uint32_t)pid != mh_pid())
             return MAC_ESRCH;
         if (size < SHORTBSDINFO_SIZE)
             return MAC_EINVAL;
         uint8_t out[SHORTBSDINFO_SIZE];
-        shortbsdinfo(out);
+        int64_t rc = shortbsdinfo(out);
+        if (rc != 0)
+            return (int)-rc;
         if (!rl_vm_contains(&mac.vm, buf, SHORTBSDINFO_SIZE))
             return 14;
         rl_vm_kernel_write(&mac.vm, buf, out, sizeof out);

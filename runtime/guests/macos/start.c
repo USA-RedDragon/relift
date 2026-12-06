@@ -14,15 +14,13 @@
  * would skip that hand-over.
  */
 #include "mac_priv.h"
+#include "mhost.h"
 
 #include <relift/arm64/pac.h>
 
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 mac_state mac;
 
@@ -136,7 +134,7 @@ uint64_t mac_pac_sign(uint64_t ptr, uint64_t modifier, unsigned key)
 static int apply_slide(int fd, uint64_t info, uint64_t info_size, uint64_t addr, uint64_t size)
 {
     uint8_t *hdr = malloc(info_size);
-    if (!hdr || pread(fd, hdr, info_size, (off_t)info) != (ssize_t)info_size)
+    if (!hdr || mh_pread(fd, hdr, info_size, info) != (int64_t)info_size)
         return free(hdr), fail("%s", "cannot read the cache's slide info");
     if (rd32(hdr, 0) != 5) {
         free(hdr);
@@ -185,19 +183,20 @@ static int apply_slide(int fd, uint64_t info, uint64_t info_size, uint64_t addr,
 /** @brief Maps every mapping of one cache file and applies its slide info. */
 static int map_cache_file(const char *path)
 {
-    int fd = open(path, O_RDONLY);
-    if (fd < 0)
+    int64_t h = mh_open(MH_CWD, path, 0, 0);
+    if (h < 0)
         return fail("cannot open %s", path);
-    uint8_t h[0x200];
-    if (pread(fd, h, sizeof h, 0) != (ssize_t)sizeof h) {
-        close(fd);
+    int fd = (int)h;
+    uint8_t hb[0x200];
+    if (mh_pread(fd, hb, sizeof hb, 0) != (int64_t)sizeof hb) {
+        mh_close(fd);
         return fail("cannot read %s", path);
     }
-    uint32_t off = rd32(h, 0x138), count = rd32(h, 0x13C);
+    uint32_t off = rd32(hb, 0x138), count = rd32(hb, 0x13C);
     uint8_t *m = malloc((size_t)count * 56);
-    if (!m || pread(fd, m, (size_t)count * 56, off) != (ssize_t)(count * 56)) {
+    if (!m || mh_pread(fd, m, (size_t)count * 56, off) != (int64_t)(count * 56)) {
         free(m);
-        close(fd);
+        mh_close(fd);
         return fail("cannot read the mappings of %s", path);
     }
     for (uint32_t i = 0; i < count; i++) {
@@ -208,21 +207,21 @@ static int map_cache_file(const char *path)
             prot = maxprot;
         if (rl_vm_map_file(&mac.vm, addr, size, fd, foff) != 0) {
             free(m);
-            close(fd);
+            mh_close(fd);
             return fail("cannot map a mapping of %s", path);
         }
         if (ssize) {
             rl_vm_set(&mac.vm, addr, size, RL_VM_RW, 1, RL_VM_KEEP);
             if (apply_slide(fd, sinfo, ssize, addr, size) != 0) {
                 free(m);
-                close(fd);
+                mh_close(fd);
                 return 1;
             }
         }
         rl_vm_set(&mac.vm, addr, size, mac_vm_perm(prot), 1, RL_VM_KEEP);
     }
     free(m);
-    close(fd);
+    mh_close(fd);
     return 0;
 }
 
@@ -246,29 +245,30 @@ static const uint8_t g_dyld_data[80] = {
  */
 static int map_cache(const rl_macos_program *p)
 {
-    int fd = open(p->cache_path, O_RDONLY);
-    if (fd < 0)
+    int64_t hd = mh_open(MH_CWD, p->cache_path, 0, 0);
+    if (hd < 0)
         return fail("cannot open the shared cache %s", p->cache_path);
+    int fd = (int)hd;
     uint8_t h[0x200];
-    ssize_t got = pread(fd, h, sizeof h, 0);
-    if (got != (ssize_t)sizeof h || memcmp(h, "dyld_v1", 7) != 0) {
-        close(fd);
+    int64_t got = mh_pread(fd, h, sizeof h, 0);
+    if (got != (int64_t)sizeof h || memcmp(h, "dyld_v1", 7) != 0) {
+        mh_close(fd);
         return fail("%s is not a dyld shared cache", p->cache_path);
     }
     if (memcmp(h + 0x58, p->cache_uuid, 16) != 0) {
-        close(fd);
+        mh_close(fd);
         return fail("%s is another shared cache than the one the program was built with; build it again", p->cache_path);
     }
     mac.cache_base = rd64(h, 0xE0);
     mac.cache_size = rd64(h, 0xE8);
     uint32_t soff = rd32(h, 0x188), scount = rd32(h, 0x18C);
     uint8_t *subs = malloc((size_t)scount * 56 + 1);
-    if (!subs || pread(fd, subs, (size_t)scount * 56, soff) != (ssize_t)(scount * 56)) {
+    if (!subs || mh_pread(fd, subs, (size_t)scount * 56, soff) != (int64_t)(scount * 56)) {
         free(subs);
-        close(fd);
+        mh_close(fd);
         return fail("cannot read the subcache list of %s", p->cache_path);
     }
-    close(fd);
+    mh_close(fd);
     if (map_cache_file(p->cache_path) != 0) {
         free(subs);
         return 1;
