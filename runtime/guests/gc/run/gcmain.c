@@ -12,6 +12,68 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "gxvk.h"
+
+/* The GPU: linked when librelift_gpu_flipperc.a is on the link line (the
+ * weak reference stays NULL otherwise, and the gather pipe's bytes drop).
+ * RELIFT_GC_FRAMES=<n> ends the run after the n-th frame copied to the XFB. */
+extern rlfl *rlfl_new(const uint8_t *mem1, size_t mem1_len, const rlfl_sink *sink) __attribute__((weak));
+extern void rlfl_free(rlfl *g) __attribute__((weak));
+extern int rlfl_write(rlfl *g, const uint8_t *bytes, size_t n) __attribute__((weak));
+extern const char *rlfl_error(const rlfl *g) __attribute__((weak));
+
+static rl_gc *g_mach;
+static rlfl *g_fl;
+static rl_gxvk *g_vk;
+static uint64_t g_stop_frame;
+static FILE *g_log;
+
+static void gx_bytes(void *user, const uint8_t *bytes, size_t n)
+{
+    (void)user;
+    if (rlfl_write(g_fl, bytes, n) != 0)
+        fprintf(stderr, "relift-gc: gpu: %s\n", rlfl_error(g_fl));
+}
+
+static void gx_finish(void *user)
+{
+    (void)user;
+    rl_gc_pe_finish(g_mach);
+}
+
+static void gx_copy(void *user, const rlfl_copy *c)
+{
+    rl_gxvk_copy(user, c);
+    if (!c->to_texture && g_stop_frame && c->frame >= g_stop_frame) {
+        if (g_log)
+            fflush(g_log);
+        exit(0);
+    }
+}
+
+static bool gx_attach(rl_gc *m)
+{
+    if (!rlfl_new || getenv("RELIFT_GC_NO_GPU"))
+        return true;
+    g_mach = m;
+    g_vk = rl_gxvk_create();
+    if (!g_vk) {
+        fprintf(stderr, "relift-gc: no Vulkan device; the GPU's stream is dropped\n");
+        return true;
+    }
+    rlfl_sink sink;
+    rl_gxvk_sink(g_vk, &sink);
+    sink.copy = gx_copy;
+    sink.finish = gx_finish;
+    g_fl = rlfl_new(rl_gc_mem1(m), RL_GC_MEM1_SIZE, &sink);
+    if (!g_fl)
+        return false;
+    const char *f = getenv("RELIFT_GC_FRAMES");
+    g_stop_frame = f ? strtoull(f, NULL, 10) : 0;
+    rl_gc_set_gx(m, gx_bytes, NULL);
+    return true;
+}
+
 static void to_file(void *user, uint8_t b) { fputc(b, (FILE *)user); }
 
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
@@ -25,6 +87,8 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
             return 2;
         }
     }
+    if (rlfl_new && !getenv("RELIFT_GC_NO_GPU"))
+        rl_gxvk_require();
     static const rl_guest_desc guest = {.name = "gc", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
     if (rl_core_init(&guest, rl_ppc_cpu()) != 0)
         return 1;
@@ -59,6 +123,11 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
         return 1;
     }
     rl_gc_set_uart(m, to_file, out);
+    g_log = out;
+    if (!gx_attach(m)) {
+        fprintf(stderr, "relift-gc: cannot set up the GPU\n");
+        return 1;
+    }
     rl_gc_run_attach(m);
     if (rl_gc_code_init(p->units, p->unit_count, p->traced, p->traced_count) != 0)
         return 1;

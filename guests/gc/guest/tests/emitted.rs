@@ -25,6 +25,7 @@ const MIDRUN: &[u8] = include_bytes!("../../formats/tests/prog/midrun.dol");
 const MIDRUN_EXPECTED: &str = include_str!("../../formats/tests/prog/midrun-expected.txt");
 const PINGPONG: &[u8] = include_bytes!("../../formats/tests/prog/pingpong.dol");
 const PINGPONG_DOLPHIN: &str = include_str!("../../formats/tests/prog/pingpong-dolphin.txt");
+const LESSON08: &[u8] = include_bytes!("../../formats/tests/prog/lesson08.dol");
 const HELLO: &[u8] = include_bytes!("../../formats/tests/prog/hello.dol");
 const HELLO_DOLPHIN: &str = include_str!("../../formats/tests/prog/hello-dolphin.txt");
 
@@ -95,6 +96,25 @@ int main(int argc, char **argv)
 /// Lifts `dol`, builds the program in `dir` and runs it; gives its UART
 /// lines.
 fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<String> {
+    let exe = build(cc, dol, dir, rt, &[]);
+    let t1 = std::time::Instant::now();
+    let uart = dir.join("uart.txt");
+    run_ok(
+        relift_proc::command(&exe).arg("--uart").arg(&uart),
+        "the program",
+    );
+    eprintln!("run {:.1}s", t1.elapsed().as_secs_f64());
+    let text = std::fs::read(&uart).expect("the UART output");
+    String::from_utf8_lossy(&text)
+        .split(['\r', '\n'])
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Lifts `dol` and builds the program in `dir`, linking `rt` and `extra`
+/// (more libraries and flags); gives the executable.
+fn build(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf], extra: &[String]) -> PathBuf {
     let t0 = std::time::Instant::now();
     let lifted = relift_gc::program::lift(dol).expect("a DOL");
     let t_lift = t0.elapsed();
@@ -151,22 +171,17 @@ fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<Strin
     .arg(format!("-I{}", dir.display()))
     .args(&sources)
     .args(rt)
+    .args(extra)
     .args(["-lpthread", "-lm", "-o"])
     .arg(&exe);
     let t1 = std::time::Instant::now();
     run_ok(&mut cmd, "clang (the program)");
     let t_cc = t1.elapsed();
-    let uart = dir.join("uart.txt");
-    run_ok(
-        relift_proc::command(&exe).arg("--uart").arg(&uart),
-        "the program",
-    );
     eprintln!(
-        "{}: lift {:.1}s, compile {:.1}s, run {:.1}s, {} C files, {} bytes of C",
+        "{}: lift {:.1}s, compile {:.1}s, {} C files, {} bytes of C",
         dir.display(),
         t_lift.as_secs_f64(),
         t_cc.as_secs_f64(),
-        t1.elapsed().as_secs_f64() - t_cc.as_secs_f64(),
         lifted.output.files.len(),
         lifted
             .output
@@ -175,12 +190,7 @@ fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<Strin
             .map(|f| f.text.len())
             .sum::<usize>()
     );
-    let text = std::fs::read(&uart).expect("the UART output");
-    String::from_utf8_lossy(&text)
-        .split(['\r', '\n'])
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect()
+    exe
 }
 
 fn differences(got: &[String], want: &str) -> Vec<String> {
@@ -242,4 +252,70 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
             d.join("\n")
         );
     }
+}
+
+/// The GPU front end's static library (`gpus/flipperc`), built in `dir`.
+fn flipperc(dir: &Path) -> PathBuf {
+    let target = dir.join("target");
+    run_ok(
+        relift_proc::command("cargo")
+            .current_dir(root().join("gpus/flipperc"))
+            .env("CARGO_TARGET_DIR", &target)
+            .args(["build", "--release", "--locked"]),
+        "cargo build (gpus/flipperc)",
+    );
+    target.join("release/librelift_gpu_flipperc.a")
+}
+
+/// The devkitPro GX example lesson08 (a textured, lit, blended cube) lifted,
+/// linked with the GPU front end and the Vulkan renderer, and run headless
+/// until its 60th frame is copied out: the frame is written as a PNG, which
+/// must show the cube (a textured, non-uniform picture on the clear colour).
+/// Skipped with a note when there is no clang, make, cargo or Vulkan device.
+/// `RELIFT_GC_LESSON08_OUT` names a folder to leave the PNGs in.
+#[test]
+fn lesson08_renders_its_cube_headless() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    };
+    // RELIFT_GC_LESSON08_BUILD_ONLY builds the program and leaves it (to run
+    // it on a host that has the Vulkan device).
+    let build_only = std::env::var_os("RELIFT_GC_LESSON08_BUILD_ONLY").is_some();
+    if relift_build::find_tool("make").is_none()
+        || (!build_only && relift_build::find_tool("vulkaninfo").is_none())
+    {
+        eprintln!("skipped: no make or no vulkaninfo (no Vulkan device to render on)");
+        return;
+    }
+    let base = scratch("lesson08");
+    let rt = runtime(&base.join("rt"));
+    let lib = flipperc(&base);
+    let dir = base.join("prog");
+    std::fs::create_dir_all(&dir).expect("the program folder is creatable");
+    let extra = vec![
+        lib.display().to_string(),
+        "-ldl".into(),
+        "-lpthread".into(),
+        "-lm".into(),
+    ];
+    let exe = build(&cc, LESSON08, &dir, &rt, &extra);
+    if build_only {
+        eprintln!("built: {}", exe.display());
+        return;
+    }
+    let out = std::env::var_os("RELIFT_GC_LESSON08_OUT")
+        .map_or_else(|| dir.join("frames"), PathBuf::from);
+    std::fs::create_dir_all(&out).expect("the frame folder is creatable");
+    let mut cmd = relift_proc::command(&exe);
+    cmd.env("RELIFT_GC_DUMP", format!("{}:1,60", out.display()))
+        .env("RELIFT_GC_FRAMES", "60");
+    run_ok(&mut cmd, "lesson08");
+    let png = out.join("gc-frame-60.png");
+    let bytes = std::fs::read(&png).expect("frame 60 was written");
+    assert!(bytes.starts_with(b"\x89PNG"), "frame 60 is a PNG");
+    assert!(
+        bytes.len() > 2000,
+        "frame 60 holds a picture, not one colour"
+    );
 }
