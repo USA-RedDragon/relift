@@ -69,6 +69,10 @@ pub fn feature(name: &str) -> Option<bool> {
 /// (`LiftError::Unmeasured`), so no undefined value is ever assumed.
 /// Every rule is checked by the native vectors of `tests/kat`.
 pub const UNDEFINED: &[(&str, &str)] = &[
+    // XSAVEC with RFBM[1] and MXCSR other than 1F80H may save the SSE
+    // component either way (save[1] or 1). With XINUSE = XCR0 (relift.sail)
+    // save[1] is RFBM[1] = 1 there already, so both arms are 1.
+    ("Op0fC7/exec_xsavec#0", "true"),
     // AF after AND, OR, XOR and TEST is 0.
     ("update_flags_logic:AF", "bitzero"),
     // Shifts by a count other than 0: AF is 1; OF follows the one-bit
@@ -270,6 +274,17 @@ pub const UNDEFINED: &[(&str, &str)] = &[
 pub const CR0: u64 = 0x8005_0033;
 /// CR4: PSE, PAE, PGE, OSFXSR, OSXMMEXCPT, UMIP and OSXSAVE.
 pub const CR4: u64 = 0x0004_0EB0;
+/// The XSAVE state components as `(size, standard offset, 64-byte aligned
+/// in the compacted form)` by component number, CPUID leaf 0DH subleaf `i`
+/// of the profile's CPU (Zen 4) for the components XCR0 enables: the AVX
+/// upper halves (2) are 256 bytes at 576. x87 (0) and SSE (1) live in the
+/// legacy region and report none; every other component is disabled.
+pub const XSAVE_COMPONENTS: [(u32, u32, bool); 19] = {
+    let mut c = [(0, 0, false); 19];
+    c[2] = (256, 576, false);
+    c
+};
+
 /// XCR0: x87, SSE and AVX state.
 pub const XCR0: u64 = 0x7;
 

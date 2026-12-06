@@ -300,17 +300,30 @@ function xrstor_x87(base, w, fx) = {
   }
 }
 
-// XSAVE, XSAVEOPT, XSAVEC, XSAVES, XRSTOR and XRSTORS are not lifted yet:
-// the XSTATE_BV they store follows the CPU's own tracking of which
-// components are in their initial state (XINUSE), which is not a function
-// of the register values; relift_unsupported refuses the form.
+// XSAVE, XSAVEOPT, XSAVEC, XSAVES, XRSTOR and XRSTORS: the model's, with
+// XINUSE as above. Every component they touch is in RFBM = EDX:EAX & XCR0,
+// so a component XCR0 lacks (the profile has no opmask, ZMM or AMX state,
+// whose registers the cut does not configure) is never saved, restored or
+// initialized; the guards below say so where the dynamic mask would hide it.
 val relift_unsupported : unit -> unit
-function exec_xsave(base, mask, w) = relift_unsupported()
-function exec_xsaveopt(base, mask, w) = relift_unsupported()
-function exec_xsavec(base, mask, w) = relift_unsupported()
-function exec_xsaves(base, mask, w) = relift_unsupported()
-function exec_xrstor(base, mask, w) = relift_unsupported()
-function exec_xrstors(base, mask, w) = relift_unsupported()
+$relift patch xsave_standard if save[5] == bitone ==> if XCR0[5] == bitone & save[5] == bitone
+$relift patch xrstor_standard if to_restore[5] == bitone ==> if XCR0[5] == bitone & to_restore[5] == bitone
+$relift patch xrstor_standard if to_init[5] == bitone ==> if XCR0[5] == bitone & to_init[5] == bitone
+$relift patch xsave_standard if save[6] == bitone ==> if XCR0[6] == bitone & save[6] == bitone
+$relift patch xrstor_standard if to_restore[6] == bitone ==> if XCR0[6] == bitone & to_restore[6] == bitone
+$relift patch xrstor_standard if to_init[6] == bitone ==> if XCR0[6] == bitone & to_init[6] == bitone
+$relift patch xsave_standard if save[7] == bitone ==> if XCR0[7] == bitone & save[7] == bitone
+$relift patch xrstor_standard if to_restore[7] == bitone ==> if XCR0[7] == bitone & to_restore[7] == bitone
+$relift patch xrstor_standard if to_init[7] == bitone ==> if XCR0[7] == bitone & to_init[7] == bitone
+$relift patch xsave_standard if save[17] == bitone ==> if XCR0[17] == bitone & save[17] == bitone
+$relift patch xrstor_standard if to_restore[17] == bitone ==> if XCR0[17] == bitone & to_restore[17] == bitone
+$relift patch xrstor_standard if to_init[17] == bitone ==> if XCR0[17] == bitone & to_init[17] == bitone
+$relift patch xsave_standard if save[18] == bitone ==> if XCR0[18] == bitone & save[18] == bitone
+$relift patch xrstor_standard if to_restore[18] == bitone ==> if XCR0[18] == bitone & to_restore[18] == bitone
+$relift patch xrstor_standard if to_init[18] == bitone ==> if XCR0[18] == bitone & to_init[18] == bitone
+$relift patch exec_xsavec if rfbm[i] == bitone then ==> if XCR0[i] == bitone & rfbm[i] == bitone then
+$relift patch xrstor_compacted if rfbm[i] == bitone then ==> if XCR0[i] == bitone & rfbm[i] == bitone then
+$relift patch xrstor_check_xfd if rfbm[18] == bitone ==> if XCR0[18] == bitone & rfbm[18] == bitone
 
 // CLFLUSH, CLFLUSHOPT and CLWB fault as a byte load does and change no
 // state; the lifted form is that byte load, its value unused.
