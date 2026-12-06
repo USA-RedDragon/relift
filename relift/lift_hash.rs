@@ -25,6 +25,7 @@ pub const CRATES: &[&str] = &[
     "core/guest",
     "core/host",
     "core/ir",
+    "core/liftcache",
     "core/names",
     "core/objfile",
     "core/proc",

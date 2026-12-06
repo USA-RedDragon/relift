@@ -537,7 +537,7 @@ fn emit_modules(
         std::fs::create_dir_all(&dir)?;
         let mut files: Vec<relift_emit::File> = Vec::new();
         let window = (kib(settings.emit.shard_kib) / WINDOW_RATIO).max(1) as u64;
-        let store = crate::emitstore::EmitStore::open(
+        let store = relift_liftcache::EmitStore::open(
             &cdir.with_file_name("emit").join(i.to_string()),
             stage.tool,
             p.base,
@@ -910,7 +910,7 @@ fn emit_cold(
     let unit = format!("rl_cold_{i}_{}", c_ident(&p.name));
     let dir = m.dir.join("cold");
     std::fs::create_dir_all(&dir)?;
-    let store = crate::emitstore::EmitStore::open(
+    let store = relift_liftcache::EmitStore::open(
         &m.dir
             .parent()
             .unwrap_or(m.dir)

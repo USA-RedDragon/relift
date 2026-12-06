@@ -45,6 +45,7 @@ relift-info = { workspace = true }
 relift-input = { workspace = true }
 relift-ir = { workspace = true }
 relift-manifest = { workspace = true }
+relift-liftcache = { workspace = true }
 relift-linux = { workspace = true }
 relift-windows = { workspace = true }
 relift-macos = { workspace = true }

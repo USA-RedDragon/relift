@@ -1134,6 +1134,7 @@ dependencies = [
  "relift-info",
  "relift-input",
  "relift-ir",
+ "relift-liftcache",
  "relift-linux",
  "relift-macos",
  "relift-macos-formats",
@@ -1848,6 +1849,20 @@ dependencies = [
 [[package]]
 name = "relift-ir"
 version = "0.1.0"
+
+[[package]]
+name = "relift-liftcache"
+version = "0.1.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cache",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+ "sha2 0.11.3",
+ "zstd",
+]
 
 [[package]]
 name = "relift-linux"

@@ -15,7 +15,6 @@ pub mod dev;
 pub mod devsock;
 pub mod display_version;
 pub mod elfdeps;
-pub mod emitstore;
 pub mod game_settings;
 pub mod gamedata;
 pub mod gb;
