@@ -231,7 +231,7 @@ typedef struct ps1_mdec {
     uint32_t widx;
     uint32_t in[32];
     uint32_t in_r, in_n;
-    uint32_t out[64];
+    uint32_t out[80];
     uint32_t out_r, out_n;
     uint32_t pix[48];
     uint32_t pix_r, pix_n;
@@ -246,6 +246,14 @@ typedef struct ps1_mdec {
     int8_t cr[64];
     uint32_t dma_n;
     uint32_t dma_last;
+    uint32_t rx_cmd;
+    uint32_t rx_left;
+    bool running;
+    bool stalled;
+    bool pend;
+    bool cr_wait;
+    uint32_t pend_blk;
+    uint32_t last_y;
     void (*trace)(void *user, uint32_t kind, uint32_t word, int32_t offset);
     void *trace_user;
 } ps1_mdec;
