@@ -279,20 +279,28 @@ fn same_value(
 
 /// Whether every store in `b` writes at an address made only of the stack
 /// pointer `sp` and constants: a stack slot, never the table.
-fn stores_to_stack(b: &Block, sp: Option<Reg>) -> bool {
-    fn from_sp(b: &Block, v: Value, sp: Reg) -> bool {
+fn stores_to_stack(b: &Block, stack: &BTreeSet<Reg>) -> bool {
+    fn from_stack(b: &Block, v: Value, stack: &BTreeSet<Reg>) -> bool {
         match &b.insts[v.index()].op {
-            Op::Get(r) => *r == sp,
+            Op::Get(r) => stack.contains(r),
             Op::Const(_) => true,
-            Op::Bin(_, x, y) => from_sp(b, *x, sp) && from_sp(b, *y, sp),
-            Op::Ext(_, x) | Op::Extract(x, _) => from_sp(b, *x, sp),
+            Op::Bin(_, x, y) => from_stack(b, *x, stack) && from_stack(b, *y, stack),
+            Op::Ext(_, x) | Op::Extract(x, _) => from_stack(b, *x, stack),
             _ => false,
         }
     }
     b.insts.iter().all(|i| match i.op {
-        Op::Store { addr, .. } => sp.is_some_and(|sp| from_sp(b, addr, sp)),
+        Op::Store { addr, .. } => from_stack(b, addr, stack),
         _ => true,
     })
+}
+
+/// The registers `stores_to_stack` takes as the stack at the block `b`: the stack pointer, and the
+/// frame pointers constant propagation found copied from it.
+fn stack_of(known: &Known<'_>, sp: Option<Reg>, b: &Block) -> BTreeSet<Reg> {
+    let mut s = (known.stack_regs)(b.pc);
+    s.extend(sp);
+    s
 }
 
 /// The blocks of `body` the jump at its end depends on, in order: a block
@@ -325,6 +333,9 @@ fn slice(body: &[Arc<Block>]) -> Vec<Arc<Block>> {
 
 /// What the constant propagation knows of a function, for [`resolve`].
 pub(crate) struct Known<'a> {
+    /// The registers that point into the stack at an address: the stack pointer and the frame
+    /// pointers copied from it.
+    pub(crate) stack_regs: &'a dyn Fn(u64) -> BTreeSet<Reg>,
     /// The registers known to be constant at an address.
     pub(crate) regs: &'a dyn Fn(u64) -> HashMap<Reg, u128>,
     /// The registers with a proven upper bound at an address
@@ -438,12 +449,12 @@ fn resolve_with(
                 at = a;
             }
             Some((a, b)) if falls_into(&b, at) && !matches!(b.exit.next, Next::Select { .. }) => {
+                if !stores_to_stack(&b, &stack_of(all, sp, &b)) {
+                    return None;
+                }
                 if crossed {
-                    before_call.push(b);
+                    before_call.insert(0, b);
                 } else {
-                    if !stores_to_stack(&b, sp) {
-                        return None;
-                    }
                     body.insert(0, b);
                 }
                 at = a;
@@ -455,6 +466,34 @@ fn resolve_with(
     // Where the bound check leaves for the body: the body's start, or past a call the walk
     // crossed, the first block after the check's branch.
     let enter = at;
+    if crossed {
+        // The blocks before the call run too (a table base reloaded from the frame, an index
+        // scaled): what they write that the call clobbers must not be read after it.
+        let preserved = fe.preserved();
+        let mut clobbered = BTreeSet::new();
+        for b in &before_call {
+            for i in &b.insts {
+                if let Op::Set(r, _) = i.op
+                    && !preserved.contains(&r)
+                {
+                    clobbered.insert(r);
+                }
+            }
+        }
+        let mut written = BTreeSet::new();
+        for b in &body {
+            if live_reads(b).any(|r| clobbered.contains(&r) && !written.contains(&r)) {
+                return None;
+            }
+            for i in &b.insts {
+                if let Op::Set(r, _) = i.op {
+                    written.insert(r);
+                }
+            }
+        }
+        before_call.append(&mut body);
+        body = std::mem::take(&mut before_call);
+    }
     let start = body[0].pc;
     // The body is entered from the bound check's branch, so what holds
     // after that branch holds at the body, whatever else flows into it (a
@@ -528,8 +567,7 @@ fn resolve_with(
         };
         let distinct = |t: &[u64]| t.iter().collect::<BTreeSet<_>>().len();
         'cand: for r in read {
-            if crossed && (!fe.preserved().contains(&r) || before_call.iter().any(|b| writes(b, r)))
-            {
+            if crossed && !fe.preserved().contains(&r) {
                 continue;
             }
             let checked = branch
@@ -773,6 +811,16 @@ mod tests {
     }
 
     const BASE_PC: u64 = 0x1000;
+
+    #[test]
+    fn a_store_through_a_frame_pointer_is_a_stack_store() {
+        // `st [r2], r0`: the address is register r2.
+        let b = block(word(0x0b, 0, 2));
+        let sp = BTreeSet::from([Reg(3)]);
+        assert!(!stores_to_stack(&b, &sp));
+        assert!(stores_to_stack(&b, &BTreeSet::from([Reg(2)])));
+        assert!(stores_to_stack(&block(word(0x04, 0, 5)), &sp));
+    }
 
     #[test]
     fn a_read_nothing_uses_is_not_a_live_read() {

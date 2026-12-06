@@ -444,7 +444,10 @@ pub fn module(p: &Placed) -> Module {
     let pads = o
         .unwind
         .and_then(|(hdr, _)| usize::try_from(hdr.checked_sub(p.image.base)?).ok())
-        .map(|hdr| unwind::landing_pads(&p.image.bytes, hdr, p.image.base))
+        .map(|hdr| {
+            let word = o.word_size.bytes() as usize;
+            unwind::landing_pads_of_word(&p.image.bytes, hdr, p.image.base, word)
+        })
         .unwrap_or_default()
         .into_iter()
         .map(|l| Pad {

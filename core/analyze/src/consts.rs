@@ -329,6 +329,21 @@ impl Frames {
             .collect()
     }
 
+    /// The registers that point into the stack when `at` starts: the stack pointer and the
+    /// frame pointers copied from it.
+    pub(crate) fn stack_regs(&self, at: u64) -> BTreeSet<Reg> {
+        self.at
+            .get(&at)
+            .map(|f| {
+                f.regs
+                    .iter()
+                    .filter(|(_, v)| self.near(**v))
+                    .map(|(r, _)| *r)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The registers known constant when `at` starts, leaving out those that
     /// point into the stack: what `pop` loads from a slot a call to the next
     /// instruction stored (x86's `call 1f; 1: pop reg`, the program counter).
