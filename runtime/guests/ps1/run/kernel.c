@@ -20,6 +20,8 @@
 #include <string.h>
 
 #define EVENTS 32u
+/** @brief Where the kernel's data struct that B0 table entry 91 points at is placed: the libapi card and pad code (InitCARD) reads two kernel function addresses at +2180 and +2196 and jumps through them. */
+#define KERNEL_STRUCT 0x2000u
 #define EVENT_HANDLE 0xF1000000u
 
 /** @brief Event states: free, open (disabled), enabled, and ready (delivered, not yet tested). */
@@ -192,7 +194,7 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
         undeliver(c->r[4], c->r[5]);
         return (c->r[2] = 0, back(c, mem));
     case 0x57: { /* GetB0Table: the table is kernel memory; its entry 91 points at kernel data a C library clears at start */
-        wr32(c, 0x874 + 364, 0x1000);
+        wr32(c, 0x874 + 364, KERNEL_STRUCT);
         return (c->r[2] = 0x874, back(c, mem));
     }
     case 0x12: /* InitPad(buf1, siz1, buf2, siz2): the pad driver is the runtime's */
@@ -330,9 +332,17 @@ int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     return 0;
 }
 
+/** @brief The kernel's card functions behind KERNEL_STRUCT+2180 and +2196: no memory card answers (the card driver is not the runtime's yet). */
+static uint64_t kernel_card(rl_ctx *c, uint8_t *mem)
+{
+    return (c->r[2] = 0, back(c, mem));
+}
+
 static rl_fn kernel_lookup(rl_ctx *c, uint64_t pc)
 {
     (void)c;
+    if ((pc & 0x1FFFFFFFu) == KERNEL_STRUCT + 2180u || (pc & 0x1FFFFFFFu) == KERNEL_STRUCT + 2196u)
+        return kernel_card;
     switch (pc & 0x1FFFFFFFu) {
     case 0xA0: return kernel_a;
     case 0xB0: return kernel_b;
