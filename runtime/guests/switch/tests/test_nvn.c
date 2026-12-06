@@ -219,6 +219,47 @@ TEST(nvn_warm_gate_counts_a_nested_compile_once)
     CHECK_EQ(nvn_gate_high_water(), 1u);
 }
 
+static _Atomic int gate_late_done;
+
+static void *gate_late_compile(void *arg)
+{
+    (void)arg;
+    nvn_gate_enter();
+    nvn_gate_leave();
+    atomic_store(&gate_late_done, 1);
+    return NULL;
+}
+
+/**
+ * @brief A compile already in the gate when the warm-up sets the gate up (the replay worker's compute pipeline of the
+ * first submit) is still counted: its leave once took the count below zero, and every later compile waited for good
+ * (Ocarina on a cold cache, one frame, the warm-up and the replay worker all at nvn_gate_enter).
+ */
+TEST(nvn_warm_gate_init_keeps_compiles_in_flight)
+{
+    uint64_t G = 1ull << 30;
+    nvn_gate_src src = { fake_avail, fake_peak, fake_rss, fake_reset };
+    gate_avail = 64 * G;
+    atomic_store(&gate_cur, 0);
+    atomic_store(&gate_peak, 0);
+    nvn_gate_init(&src, 4, 1 * G);
+    nvn_gate_enter();
+    nvn_gate_init(&src, 4, 1 * G);
+    nvn_gate_leave();
+    atomic_store(&gate_late_done, 0);
+    pthread_t t;
+    CHECK_EQ(pthread_create(&t, NULL, gate_late_compile, NULL), 0);
+    for (int ms = 0; ms < 3000 && !atomic_load(&gate_late_done); ms++) {
+        struct timespec ts = { 0, 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    CHECK_EQ(atomic_load(&gate_late_done), 1);
+    if (atomic_load(&gate_late_done))
+        pthread_join(t, NULL);
+    else
+        pthread_detach(t);
+}
+
 /** @brief The replay worker: items run in the order they were posted, a drain waits for all of them, and a drain made by the worker itself returns. */
 static _Atomic uint32_t async_seen[64];
 static _Atomic uint32_t async_n;

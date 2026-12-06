@@ -348,8 +348,9 @@ void nvn_gate_init(const nvn_gate_src *src, uint32_t wanted, uint64_t reserve)
     G.wanted = wanted ? wanted : 1u;
     G.reserve = reserve;
     G.est = 0;
-    G.running = G.high = 0;
-    G.busy_max = 0;
+    /* Compiles already inside (the replay worker's of the first submit, made before the warm-up launches) stay
+     * counted: zeroing the count let their leaves take it below zero, and every later compile waited for good. */
+    G.high = G.busy_max = G.running;
     G.lone_runs = 0;
     pthread_mutex_unlock(&G.lock);
 }
