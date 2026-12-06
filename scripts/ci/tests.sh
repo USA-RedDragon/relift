@@ -5,7 +5,8 @@
 #              workspace switch, workspace rest) because one job over all of
 #              them, cold, built the dependencies for 9 minutes and ran the
 #              tests for 5 on a hosted three-core runner
-#   relift     the relift crate without its end-to-end targets
+#   relift     the relift crate without its end-to-end targets, in two
+#              parts (relift 1, relift 2) as tests-relift.sh deals them
 #   e2e-slow   the end-to-end targets that take longest
 #   e2e-gb     the Game Boy end-to-end target (seven cartridge builds)
 #   e2e-tiny   the end-to-end targets of the hand-assembled Switch programs
@@ -19,7 +20,7 @@
 
 case ${1:-} in
   workspace) scripts/ci/tests-workspace-part.sh "${2:-}" ;;
-  relift) scripts/ci/tests-relift.sh ;;
+  relift) scripts/ci/tests-relift.sh "${2:-}" ;;
   e2e-slow) scripts/ci/tests-relift-e2e.sh slow ;;
   e2e-gb) scripts/ci/tests-relift-e2e.sh gb ;;
   e2e-tiny) scripts/ci/tests-relift-e2e.sh tiny ;;

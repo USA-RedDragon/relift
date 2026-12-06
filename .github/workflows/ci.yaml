@@ -1134,9 +1134,16 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift:
-    name: tests of relift, without the end-to-end targets (macOS)
+    name: tests of relift, without the end-to-end targets (macOS, part ${{ matrix.part }})
     runs-on: macos-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # tests-relift.sh deals the test targets to the two parts by name, as
+        # for the Linux job: one job, cold, built for 8.5 minutes and was
+        # cancelled at 15 with its tests unfinished.
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1162,8 +1169,8 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
-      - name: tests of relift, without the end-to-end targets (macOS)
-        run: scripts/ci/tests.sh relift
+      - name: tests of relift, without the end-to-end targets (macOS, part ${{ matrix.part }})
+        run: scripts/ci/tests.sh relift ${{ matrix.part }}
 
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()
