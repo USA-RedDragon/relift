@@ -28,6 +28,11 @@ static rl_fn g_cold_first;
 static const rl_code_map *const *g_maps;
 static uint32_t g_map_count;
 
+uint32_t *rl_code_win;
+
+/** @brief The table index (before the code shift) of guest address a: a itself, or its compact index under code windows (UINT64_MAX outside them). */
+static uint64_t cx(uint64_t a) { return rl_code_win ? rl_code_index(a) : a; }
+
 /** @brief One wrapped override entry: guest [lo, hi) runs fn. */
 typedef struct host_ent {
     uint64_t lo;
@@ -148,8 +153,9 @@ static void force_misses(void)
         unsigned long long a = strtoull(e, &end, 16);
         if (end == e)
             break;
-        if (a >= g_lo && !(a & ((1ull << cpu->code_shift) - 1)) && ((a - g_lo) >> cpu->code_shift) < g_count) {
-            __atomic_store_n(&g_table[(a - g_lo) >> cpu->code_shift], NULL, __ATOMIC_RELEASE);
+        uint64_t x = cx(a);
+        if (x != UINT64_MAX && x >= g_lo && !(a & ((1ull << cpu->code_shift) - 1)) && ((x - g_lo) >> cpu->code_shift) < g_count) {
+            __atomic_store_n(&g_table[(x - g_lo) >> cpu->code_shift], NULL, __ATOMIC_RELEASE);
             rl_log(RL_LOG_WARN, "dispatch", "RELIFT_FORCE_MISS: no function at 0x%llx", a);
         }
         e = *end == ',' ? end + 1 : end;
@@ -168,9 +174,10 @@ void rl_dispatch_view(rl_ctx *c)
 rl_fn rl_dispatch_find(uint64_t a)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
-    if (!g_table || !cpu || a < g_lo || (a & ((1ull << cpu->code_shift) - 1)))
+    uint64_t x = cx(a);
+    if (!g_table || !cpu || x == UINT64_MAX || x < g_lo || (a & ((1ull << cpu->code_shift) - 1)))
         return NULL;
-    uint64_t i = (a - g_lo) >> cpu->code_shift;
+    uint64_t i = (x - g_lo) >> cpu->code_shift;
     return i < g_count ? __atomic_load_n(&g_table[i], __ATOMIC_ACQUIRE) : NULL;
 }
 
@@ -190,9 +197,10 @@ rl_fn rl_dispatch_find_ctx(rl_ctx *c, uint64_t a)
     const rl_cpu_desc *cpu = rl_core_cpu();
     if (!k->thread || !k->thread->own_view || !cpu)
         return rl_dispatch_find(a);
-    if (!k->disp_table || a < k->disp_lo || (a & ((1ull << cpu->code_shift) - 1)))
+    uint64_t x = cx(a);
+    if (!k->disp_table || x == UINT64_MAX || x < k->disp_lo || (a & ((1ull << cpu->code_shift) - 1)))
         return NULL;
-    uint64_t i = (a - k->disp_lo) >> cpu->code_shift;
+    uint64_t i = (x - k->disp_lo) >> cpu->code_shift;
     return i < k->disp_count ? __atomic_load_n(&k->disp_table[i], __ATOMIC_ACQUIRE) : NULL;
 }
 
@@ -229,6 +237,8 @@ void rl_units_reset(void)
     g_map_count = 0;
     g_lo = 0;
     g_count = 0;
+    free(rl_code_win);
+    rl_code_win = NULL;
     g_have_image = false;
     memset(g_image, 0, sizeof g_image);
     __atomic_store_n(&g_hosts, NULL, __ATOMIC_RELEASE);
@@ -297,9 +307,10 @@ static int grow(uint64_t lo, uint64_t hi)
 int rl_dispatch_set(uint64_t a, rl_fn fn)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
-    if (!g_table || !cpu || a < g_lo || (a & ((1ull << cpu->code_shift) - 1)))
+    uint64_t x = cx(a);
+    if (!g_table || !cpu || x == UINT64_MAX || x < g_lo || (a & ((1ull << cpu->code_shift) - 1)))
         return -1;
-    uint64_t i = (a - g_lo) >> cpu->code_shift;
+    uint64_t i = (x - g_lo) >> cpu->code_shift;
     if (i >= g_count)
         return -1;
     __atomic_store_n(&g_table[i], fn, __ATOMIC_RELEASE);
@@ -389,6 +400,13 @@ static bool slots_of(uint64_t lo, uint64_t size, uint64_t *first, uint64_t *end)
     if (!g_table || !cpu || !size)
         return false;
     uint32_t sh = cpu->code_shift;
+    if (rl_code_win) {
+        /* Under code windows a range is taken only whole inside one run of windows. */
+        uint64_t x = cx(lo), y = cx(lo + size - 1);
+        if (x == UINT64_MAX || y == UINT64_MAX || y - x != size - 1)
+            return false;
+        lo = x;
+    }
     uint64_t top = g_lo + (g_count << sh), hi = lo + size;
     if (hi <= g_lo || lo >= top)
         return false;
@@ -427,7 +445,69 @@ int rl_dispatch_reserve(uint64_t lo, uint64_t hi)
     if (!cpu)
         return -1;
     uint64_t gran = 1ull << cpu->code_shift;
+    if (rl_code_win) {
+        if (hi <= lo)
+            return 0;
+        uint64_t x = cx(lo), y = cx(hi - 1);
+        if (x == UINT64_MAX || y == UINT64_MAX || y < x) {
+            rl_log(RL_LOG_ERROR, "dispatch", "code 0x%llx..0x%llx lies outside the code windows", (unsigned long long)lo,
+                   (unsigned long long)hi);
+            return -1;
+        }
+        lo = x;
+        hi = y + 1;
+    }
     return grow(lo & ~(gran - 1), (hi + gran - 1) & ~(gran - 1));
+}
+
+static int u64_cmp(const void *x, const void *y)
+{
+    uint64_t a = *(const uint64_t *)x, b = *(const uint64_t *)y;
+    return a < b ? -1 : a > b;
+}
+
+int rl_dispatch_windows(const uint64_t *ranges, uint32_t count)
+{
+    const rl_cpu_desc *cpu = rl_core_cpu();
+    if (!cpu || g_table || rl_code_win) {
+        rl_log(RL_LOG_ERROR, "dispatch", "code windows are declared once, after rl_core_init and before any code");
+        return -1;
+    }
+    const uint64_t top = 1ull << RL_CODE_WIN_BITS;
+    uint64_t n = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        uint64_t lo = ranges[2 * i], hi = ranges[2 * i + 1];
+        if (hi > top || lo >= hi) {
+            rl_log(RL_LOG_ERROR, "dispatch", "code window range 0x%llx..0x%llx is empty or above 2^%u", (unsigned long long)lo,
+                   (unsigned long long)hi, RL_CODE_WIN_BITS);
+            return -1;
+        }
+        n += ((hi - 1) >> RL_CODE_WIN_SHIFT) - (lo >> RL_CODE_WIN_SHIFT) + 1;
+    }
+    uint64_t *w = malloc((n ? n : 1) * sizeof *w);
+    uint32_t *map = calloc((size_t)1 << (RL_CODE_WIN_BITS - RL_CODE_WIN_SHIFT), sizeof *map);
+    if (!w || !map) {
+        free(w);
+        free(map);
+        return -1;
+    }
+    uint64_t m = 0;
+    for (uint32_t i = 0; i < count; i++)
+        for (uint64_t k = ranges[2 * i] >> RL_CODE_WIN_SHIFT; k <= (ranges[2 * i + 1] - 1) >> RL_CODE_WIN_SHIFT; k++)
+            w[m++] = k;
+    qsort(w, m, sizeof *w, u64_cmp);
+    uint32_t u = 0;
+    for (uint64_t i = 0; i < m; i++)
+        if (!u || w[u - 1] != w[i])
+            w[u++] = w[i];
+    for (uint32_t i = 0; i < u; i++)
+        map[w[i]] = i + 1;
+    free(w);
+    rl_code_win = map;
+    if (grow(0, (uint64_t)u << RL_CODE_WIN_SHIFT) != 0)
+        return -1;
+    rl_log(RL_LOG_DEBUG, "dispatch", "%u code windows of %u KiB", u, 1u << (RL_CODE_WIN_SHIFT - 10));
+    return 0;
 }
 
 int rl_units_register(const rl_unit *const *units, uint32_t count)
@@ -445,8 +525,14 @@ int rl_units_register(const rl_unit *const *units, uint32_t count)
             return -1;
         for (uint32_t i = 0; i < units[k]->fn_count; i++) {
             const rl_fn_entry *e = &units[k]->fns[i];
-            uint64_t a = e->guest_addr;
-            uint64_t end = a + ((e->flags & RL_FN_RANGE) && e->guest_size > gran ? e->guest_size : gran);
+            uint64_t span = (e->flags & RL_FN_RANGE) && e->guest_size > gran ? e->guest_size : gran;
+            uint64_t a = cx(e->guest_addr);
+            if (a == UINT64_MAX || cx(e->guest_addr + span - 1) != a + span - 1) {
+                rl_log(RL_LOG_ERROR, "dispatch", "unit %s: entry 0x%llx lies outside the code windows",
+                       units[k]->name ? units[k]->name : "?", (unsigned long long)e->guest_addr);
+                return -1;
+            }
+            uint64_t end = a + span;
             if (a < lo)
                 lo = a;
             if (end > hi)
@@ -487,7 +573,7 @@ int rl_units_register(const rl_unit *const *units, uint32_t count)
             const rl_fn_entry *e = &units[k]->fns[i];
             uint64_t n = (e->flags & RL_FN_RANGE) ? (e->guest_size + gran - 1) >> sh : 1;
             for (uint64_t j = 0; j < (n ? n : 1); j++) {
-                rl_fn *slot = &g_table[((e->guest_addr - g_lo) >> sh) + j];
+                rl_fn *slot = &g_table[((cx(e->guest_addr) - g_lo) >> sh) + j];
                 if (!*slot || (e->flags & RL_FN_OVERRIDE))
                     *slot = slot_fn(e);
             }
@@ -519,8 +605,8 @@ int rl_unit_add(const rl_unit *u, char *why, size_t n)
     }
     uint32_t sh = cpu->code_shift;
     for (uint32_t i = 0; i < u->fn_count; i++) {
-        uint64_t a = u->fns[i].guest_addr;
-        if (!u->fns[i].fn || a < g_lo || ((a - g_lo) >> sh) >= g_count || (a & ((1ull << sh) - 1))) {
+        uint64_t a = cx(u->fns[i].guest_addr);
+        if (!u->fns[i].fn || a == UINT64_MAX || a < g_lo || ((a - g_lo) >> sh) >= g_count || (a & ((1ull << sh) - 1))) {
             snprintf(why, n, "unit %s: entry 0x%llx is outside the code range or misaligned", name, (unsigned long long)a);
             return -1;
         }
@@ -539,7 +625,7 @@ int rl_unit_add(const rl_unit *u, char *why, size_t n)
     }
     for (uint32_t i = 0; i < u->fn_count; i++) {
         const rl_fn_entry *e = &u->fns[i];
-        rl_fn *slot = &g_table[(e->guest_addr - g_lo) >> sh];
+        rl_fn *slot = &g_table[(cx(e->guest_addr) - g_lo) >> sh];
         if (!__atomic_load_n(slot, __ATOMIC_ACQUIRE) || (e->flags & RL_FN_OVERRIDE))
             __atomic_store_n(slot, slot_fn(e), __ATOMIC_RELEASE);
     }
@@ -636,6 +722,10 @@ int rl_code_maps_register(const rl_code_map *const *maps, uint32_t count, rl_fn 
         rl_log(RL_LOG_ERROR, "dispatch", "code maps registered before the units");
         return -1;
     }
+    if (rl_code_win && count) {
+        rl_log(RL_LOG_ERROR, "dispatch", "code maps are not taken under code windows yet");
+        return -1;
+    }
     for (uint32_t k = 0; k < count; k++)
         if (code_map_walk(maps[k], cold_first, false) != 0)
             return -1;
@@ -679,9 +769,10 @@ int rl_code_class(uint64_t a, const char **module)
 rl_fn rl_core_cold(uint64_t target)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
-    if (!g_cold || !cpu || target < g_lo)
+    uint64_t x = cx(target);
+    if (!g_cold || !cpu || x == UINT64_MAX || x < g_lo)
         return NULL;
-    uint64_t i = (target - g_lo) >> cpu->code_shift;
+    uint64_t i = (x - g_lo) >> cpu->code_shift;
     if (i >= g_count || !g_cold[i])
         return NULL;
     rl_fn f = g_cold[i];

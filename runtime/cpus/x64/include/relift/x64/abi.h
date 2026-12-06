@@ -268,7 +268,12 @@ RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
 /** @brief Looks up the host function for guest address target; NULL on a miss. */
 static inline rl_fn rl_find(const rl_ctx *c, uint64_t target)
 {
+#if defined(RL_CODE_WINDOWS)
+    /* A guest with code windows (relift/abi_core.h) dispatches over the compact index; outside every window it misses. */
+    uint64_t i = rl_code_index(target) - c->disp_lo;
+#else
     uint64_t i = target - c->disp_lo;
+#endif
     if (RL_UNLIKELY(i >= c->disp_count))
         return 0;
 #if defined(RL_HOTLOAD)

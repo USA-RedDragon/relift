@@ -288,6 +288,30 @@ extern RL_RUNTIME_API uint8_t *rl_addr_tbl[RL_SLOT_COUNT];
 #define RL_TBL_HOST(a) (rl_addr_tbl[((uint64_t)(a) >> RL_SLOT_SHIFT) & (RL_SLOT_COUNT - 1)] + (uint64_t)(a))
 
 /**
+ * @brief Code windows: a guest whose code lies far apart in a wide space (the x86_64 Mac's shared cache, 6 subcaches
+ * 4 GiB apart near 2^47; high PIE or DLL mappings) dispatches over a compact index instead of the guest address, so
+ * the table holds only the windows that have code (rl_dispatch_windows). A window is 2^RL_CODE_WIN_SHIFT bytes of
+ * guest space, and rl_code_win has one entry per window of the low 2^RL_CODE_WIN_BITS bytes: 0 for a window with no
+ * code, else 1 + its compact number. Compact index = (number << RL_CODE_WIN_SHIFT) | offset in the window. NULL for a
+ * guest without windows, whose index is the address.
+ */
+#define RL_CODE_WIN_SHIFT 22u
+/** @brief The guest address bits code windows cover. */
+#define RL_CODE_WIN_BITS 47u
+/** @brief The window map of rl_dispatch_windows, NULL without windows. */
+extern RL_RUNTIME_API uint32_t *rl_code_win;
+/** @brief The compact dispatch index of guest address a under code windows; UINT64_MAX when a's window has no code. */
+static inline uint64_t rl_code_index(uint64_t a)
+{
+    if (RL_UNLIKELY(a >> RL_CODE_WIN_BITS))
+        return UINT64_MAX;
+    uint32_t e = rl_code_win[a >> RL_CODE_WIN_SHIFT];
+    if (RL_UNLIKELY(!e))
+        return UINT64_MAX;
+    return ((uint64_t)(e - 1) << RL_CODE_WIN_SHIFT) | (a & ((1ull << RL_CODE_WIN_SHIFT) - 1));
+}
+
+/**
  * @brief Write marks (docs/abi.md section 2.1): a guest that declares them (rl_guest_desc.write_marks) gets one byte per
  * RL_DIRTY_PAGE bytes of guest memory, at a constant distance below guest address 0, which every guest store of its
  * lifted code (outside the guest stack) sets to nonzero after the store, and the runtime's own writes into guest memory

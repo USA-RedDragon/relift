@@ -558,6 +558,64 @@ TEST(core_dispatch_uses_the_code_granule)
     rl_thread_free(t);
 }
 
+TEST(core_code_windows_dispatch_code_far_apart_over_a_compact_table)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    /* The x86_64 Mac's layout: the program low, two subcaches 4 GiB apart near 2^47. */
+    static const uint64_t ranges[] = {
+        0x100001000ull, 0x100002000ull, 0x7ff8123fff00ull, 0x7ff812400100ull, 0x7ffe08000000ull, 0x7ffe08000010ull,
+    };
+    CHECK_EQ(rl_dispatch_windows(ranges, 2), 0);
+    CHECK_EQ(rl_dispatch_windows(ranges, 3), -1);
+    CHECK(rl_code_win != NULL);
+    rl_units_reset();
+    CHECK(rl_code_win == NULL);
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    static const uint64_t high[] = { 0x7ffe08000000ull, 0x800000000001ull };
+    CHECK_EQ(rl_dispatch_windows(high, 1), -1);
+    CHECK_EQ(rl_dispatch_windows(ranges, 3), 0);
+    /* Windows: 0x100000000, 0x7ff812000000 and 0x7ff812400000 (the second range crosses), 0x7ffe08000000. */
+    CHECK_EQ(rl_code_index(0x100001234ull), 0x1234);
+    CHECK_EQ(rl_code_index(0x7ff8123fff00ull), (1ull << 22) | 0x3fff00);
+    CHECK_EQ(rl_code_index(0x7ff812400000ull), 2ull << 22);
+    CHECK_EQ(rl_code_index(0x7ffe08000002ull), (3ull << 22) | 2);
+    CHECK_EQ(rl_code_index(0x200000000ull), UINT64_MAX);
+    CHECK_EQ(rl_code_index(0xffff800000000000ull), UINT64_MAX);
+    static const rl_fn_entry e[] = {
+        { 0x100001000ull, 2, 0, fn_a },
+        { 0x7ff8123ffffeull, 4, RL_FN_RANGE, fn_b },
+        { 0x7ffe08000002ull, 2, 0, fn_b },
+    };
+    rl_unit u = unit_of(e, 3, sizeof(struct rl_ctx));
+    const rl_unit *list[] = { &u };
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    CHECK(rl_dispatch_find(0x100001000ull) == fn_a);
+    CHECK(rl_dispatch_find(0x7ff8123ffffeull) == fn_b);
+    CHECK(rl_dispatch_find(0x7ff812400000ull) == fn_b);
+    CHECK(rl_dispatch_find(0x7ffe08000002ull) == fn_b);
+    CHECK(rl_dispatch_find(0x7ffe08000000ull) == NULL);
+    CHECK(rl_dispatch_find(0x200001000ull) == NULL);
+    CHECK(rl_dispatch_find(0x7ffd08000002ull) == NULL);
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    /* Four windows of 4 MiB at a 2-byte granule: 8 Mi slots, not one per granule of the 128 TiB between them. */
+    CHECK_EQ(t->ctx->k.disp_lo, 0);
+    CHECK_EQ(t->ctx->k.disp_count, 4ull << 21);
+    CHECK(t->ctx->k.disp_table[rl_code_index(0x7ffe08000002ull) >> 1] == fn_b);
+    CHECK_EQ(rl_dispatch_set(0x7ffe08000000ull, fn_a), 0);
+    CHECK(rl_dispatch_find(0x7ffe08000000ull) == fn_a);
+    CHECK_EQ(rl_dispatch_set(0x7ffd08000000ull, fn_a), -1);
+    CHECK_EQ(rl_dispatch_reserve(0x7ffe08000000ull, 0x7ffe08000100ull), 0);
+    CHECK_EQ(rl_dispatch_reserve(0x7ffe08000000ull, 0x7ffe08800000ull), -1);
+    static const rl_fn_entry outside[] = { { 0x300000000ull, 2, 0, fn_a } };
+    rl_unit o = unit_of(outside, 1, sizeof(struct rl_ctx));
+    const rl_unit *olist[] = { &o };
+    CHECK_EQ(rl_units_register(olist, 1), -1);
+    rl_thread_free(t);
+    rl_units_reset();
+}
+
 TEST(core_hot_units_fill_a_fixed_table)
 {
     CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);

@@ -1149,6 +1149,14 @@ RL_RUNTIME_API int rl_code_class(uint64_t a, const char **module);
 RL_RUNTIME_API rl_fn rl_core_cold(uint64_t target);
 /** @brief Widens the dispatch table to cover guest code [lo, hi), so units loaded later fit without moving it. Call before any guest thread starts. Returns 0 or -1. */
 RL_RUNTIME_API int rl_dispatch_reserve(uint64_t lo, uint64_t hi);
+/**
+ * @brief Declares the guest's code as count ranges [ranges[2i], ranges[2i+1]) below 2^RL_CODE_WIN_BITS, for a guest
+ * whose code lies far apart (relift/abi_core.h, code windows): the dispatch table then covers only the 4 MiB windows
+ * those ranges touch, in address order, and every dispatch call takes guest addresses as before. Lifted code must be
+ * built with RL_CODE_WINDOWS. Call once, after rl_core_init and before any reserve or unit. Code maps (cold copies)
+ * are refused under windows. Returns 0 or -1.
+ */
+RL_RUNTIME_API int rl_dispatch_windows(const uint64_t *ranges, uint32_t count);
 /** @brief Sets the dispatch slot of guest address a to fn (NULL: a miss), for guest layers that bind code at run time. Returns 0, or -1 when a is outside the table or misaligned. */
 RL_RUNTIME_API int rl_dispatch_set(uint64_t a, rl_fn fn);
 /**

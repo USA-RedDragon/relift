@@ -456,6 +456,17 @@ no one function or file grows past what clang can compile in a few GB.
   of guest text. [verified: static count of function starts against table
   pages on real SDK-based guest code; 83% of 4 KiB pages and 96% of 16 KiB
   pages touched]
+- **Code windows:** a guest whose code lies far apart (the x86_64 Mac's
+  shared cache: subcaches 4 GiB apart near 2^47, against a program near
+  2^32) declares its code ranges with `rl_dispatch_windows` and builds its
+  lifted code with `RL_CODE_WINDOWS`. The table then covers only the 4 MiB
+  windows (`RL_CODE_WIN_SHIFT`) that hold code, in address order, and the
+  lookup indexes it with `rl_code_index(target)`: one load from the window
+  map `rl_code_win` (an entry per window below 2^47: 0 for none, else 1 +
+  the compact number) before the usual subtract and compare. A target in a
+  window with no code, or at or above 2^47, misses. Every host-side
+  dispatch call still takes guest addresses. Code maps (cold copies) are
+  refused under windows. [verified: test_core.c and test_x64_windows.c]
 - **Per host target:** desktop hosts use the flat table (one load per
   indirect call). Android and iOS use an open-addressing hash table keyed by
   guest address, about 16 bytes per known entry at 50% load, an order of
