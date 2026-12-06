@@ -47,7 +47,7 @@ Op0f34: no definition for __rdmsr
 Op0f35: no definition for __rdmsr
 Op0f52: extract from Unit
 Op0f53: extract from Unit
-Op0fA2: unconfigured register xsave_comp_size
+Op0fA2: vector index
 Op0fB2: no overload of read_mem for [Struct("MemRef")]
 Op0fB4: no overload of read_mem for [Struct("MemRef")]
 Op0fB5: no overload of read_mem for [Struct("MemRef")]

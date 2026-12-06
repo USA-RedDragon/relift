@@ -239,6 +239,19 @@ impl Cpu for X86 {
                 V::tuple(v)
             }
             "MXCSR_MASK" => V::Bits(32, u128::from(profile::MXCSR_MASK)),
+            // No extended feature disable and no supervisor state: user
+            // code at CPL 3 runs with IA32_XFD and IA32_XSS 0.
+            "IA32_XFD" | "IA32_XFD_ERR" | "IA32_XSS" => V::Bits(64, 0),
+            "xsave_comp_size" | "xsave_comp_offset" | "xsave_comp_align" => V::tuple(
+                profile::XSAVE_COMPONENTS
+                    .iter()
+                    .map(|&(size, offset, align)| match name {
+                        "xsave_comp_size" => V::Bits(32, u128::from(size)),
+                        "xsave_comp_offset" => V::Bits(32, u128::from(offset)),
+                        _ => V::Bool(align),
+                    })
+                    .collect(),
+            ),
             "x87_stack_faulted" => V::Bool(false),
             "system_mode" | "rip_rel_pending" | "in_vmx_non_root" | "in_vmx_root" | "in_smm" => {
                 V::Bool(false)
