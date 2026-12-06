@@ -253,6 +253,13 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64) -> Vec<LandingPa
     if absent {
         return Vec::new();
     }
+    // An absolute encoding (a static non-PIE link's `DW_EH_PE_udata4` or `absptr`) holds the guest
+    // address of the LSDA, not an image offset.
+    let lsda = if cie.lsda_enc & 0x70 == 0 {
+        lsda.wrapping_sub(base)
+    } else {
+        lsda
+    };
     call_sites(img, lsda as usize, start, data_base)
         .unwrap_or_default()
         .into_iter()
@@ -373,6 +380,27 @@ mod tests {
                     addr: 0x8000_1034
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn an_absolute_lsda_pointer_is_a_guest_address() {
+        // A static non-PIE link writes the LSDA as `DW_EH_PE_udata4` (L = 0x03), the guest address
+        // of the table, not an offset from the field.
+        let mut t = table(&[(0x10, 4, 0x30)]);
+        let base = 0x0100_0000u32;
+        let fde_at = 4 + u32::from_le_bytes(t[..4].try_into().unwrap()) as usize;
+        assert_eq!(t[23], 0x1b);
+        t[23] = 0x03;
+        let lsda_at = (fde_at + 4 + 20) as u32;
+        t[fde_at + 17..fde_at + 21].copy_from_slice(&(base + lsda_at).to_le_bytes());
+        assert_eq!(
+            landing_pads(&t, 0, u64::from(base)),
+            [LandingPad {
+                site: u64::from(base) + 0x1010,
+                len: 4,
+                addr: u64::from(base) + 0x1030
+            }]
         );
     }
 
