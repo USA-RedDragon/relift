@@ -1,0 +1,26 @@
+[package]
+name = "relift-gpu-flipperc"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/USA-RedDragon/relift"
+publish = false
+description = "The GameCube/Wii GPU front end (relift-gpu-flipper) behind a C ABI: a static library the runtime's gc guest links to turn the gather pipe's stream into draws, copies and finishes"
+
+[workspace]
+
+[lib]
+name = "relift_gpu_flipperc"
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+relift-gpu-flipper = { path = "../flipper" }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

@@ -1,0 +1,118 @@
+/**
+ * @file rlfl.h
+ * @brief The GameCube/Wii GPU front end (gpus/flipper) behind a C ABI: the runtime feeds it the bytes the CPU writes
+ * to the gather pipe; it decodes them, keeps the CP/XF/BP state, and for each draw hands the sink everything a
+ * host renderer needs: the vertex and fragment programs as SPIR-V (keyed, so a pipeline is built once per key), the
+ * vertices unpacked to floats, the register buffer and the decoded textures.
+ *
+ * Draws and copies reach the sink on the thread that called rlfl_write, in stream order. Every pointer in a call
+ * to the sink is valid only during that call.
+ */
+#ifndef RELIFT_RLFL_H
+#define RELIFT_RLFL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief The ABI version this header describes; rlfl_abi() must equal it. */
+#define RLFL_ABI 1
+
+/** @brief Floats a vertex takes (relift_gpu_flipper::shader::VERTEX_FLOATS). */
+#define RLFL_VERTEX_FLOATS 32
+/** @brief Texture maps a draw can sample. */
+#define RLFL_MAPS 8
+
+/** @brief The GPU front end; opaque. */
+typedef struct rlfl rlfl;
+
+/** @brief What the vertices make (after the front end expanded quads, strips and fans to triangle lists). */
+typedef enum rlfl_prim { RLFL_TRIANGLES = 0, RLFL_LINES = 1, RLFL_POINTS = 2 } rlfl_prim;
+
+/** @brief A texture map's decoded image and sampler. */
+typedef struct rlfl_map {
+    /** @brief 1 when the map is used by this draw's programs; the rest of the struct is then valid. */
+    uint32_t used;
+    /** @brief Identifies the decoded contents (hash of address, format, size, palette and bytes): equal ids, equal pixels. */
+    uint64_t id;
+    uint32_t width, height;
+    /** @brief width * height RGBA8 texels, row-major, top row first. */
+    const uint8_t *rgba;
+    /** @brief Wrap per axis: 0 clamp, 1 repeat, 2 mirror (BP 0x80 + map). */
+    uint8_t wrap_s, wrap_t;
+    /** @brief 1 for linear magnification; min filter 0 nearest, 1 linear (mips are not made). */
+    uint8_t mag_linear, min_linear;
+} rlfl_map;
+
+/** @brief One draw. */
+typedef struct rlfl_draw {
+    /** @brief The key of the programs: equal keys, byte-equal SPIR-V. A host caches pipelines by it. */
+    uint64_t key;
+    /** @brief The vertex program, SPIR-V words; the fragment program. Entry points are named "main". */
+    const uint32_t *vert;
+    size_t vert_words;
+    const uint32_t *frag;
+    size_t frag_words;
+    rlfl_prim prim;
+    /** @brief Vertices, RLFL_VERTEX_FLOATS floats each, laid out per relift_gpu_flipper::shader::LOC_OFFSETS. */
+    const float *vertices;
+    uint32_t vertex_count;
+    /** @brief The register buffer (set 0, binding 0, a read-only storage buffer): 0x1208 words. XF memory words at 0,
+     * XF registers at 0x1000, BP register n at 0x1100 + n, TEV konst registers at 0x1200. */
+    const uint32_t *regs;
+    uint32_t regs_words;
+    /** @brief Map n is binding 1 + n of set 0 (a combined image sampler). */
+    rlfl_map maps[RLFL_MAPS];
+    /** @brief Viewport in EFB pixels (from the XF viewport registers) and its depth range, 0..1. */
+    float vp_x, vp_y, vp_w, vp_h, vp_near, vp_far;
+    /** @brief Scissor box in EFB pixels, inclusive-exclusive: x0 y0 x1 y1. */
+    uint32_t scissor[4];
+} rlfl_draw;
+
+/** @brief An EFB copy (BP 0x52): to the XFB in main memory, or to a texture. */
+typedef struct rlfl_copy {
+    /** @brief Destination physical address (BP 0x4B..0x4D shifted back). */
+    uint32_t dest;
+    /** @brief 1 when the copy goes to a texture, 0 when to the XFB. */
+    uint32_t to_texture;
+    /** @brief Source rectangle in the EFB: x, y, w, h. */
+    uint32_t src[4];
+    /** @brief 1 when the copy clears the EFB afterwards (color, alpha, z each); the clear color is the BP 0x4F word. */
+    uint32_t clear_color, clear_alpha, clear_z;
+    uint32_t clear_rgba;
+    uint32_t clear_zvalue;
+    /** @brief The frame count: copies to the XFB so far, this one included. */
+    uint64_t frame;
+} rlfl_copy;
+
+/** @brief The sink: what the host does for each event. Any member may be NULL. */
+typedef struct rlfl_sink {
+    void *user;
+    void (*draw)(void *user, const rlfl_draw *d);
+    void (*copy)(void *user, const rlfl_copy *c);
+    /** @brief PE_DONE (BP 0x45) or a token: the stream reached a finish; the machine raises its PE interrupt. */
+    void (*finish)(void *user);
+} rlfl_sink;
+
+/** @brief The library's ABI version (RLFL_ABI). */
+uint32_t rlfl_abi(void);
+
+/** @brief A new front end over `mem1` (RL_GC_MEM1_SIZE bytes of guest-byte-order main memory, read for
+ * indexed arrays, display lists, vertex arrays and textures; the caller keeps it alive). NULL on failure. */
+rlfl *rlfl_new(const uint8_t *mem1, size_t mem1_len, const rlfl_sink *sink);
+void rlfl_free(rlfl *g);
+
+/** @brief Feeds bytes of the command stream (any length; a command may span calls). Returns 0, or -1 with the
+ * message in rlfl_error(g) after a stream error (the front end stays usable and resynchronizes at the next call). */
+int rlfl_write(rlfl *g, const uint8_t *bytes, size_t n);
+/** @brief The last error, or "". */
+const char *rlfl_error(const rlfl *g);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

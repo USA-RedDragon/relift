@@ -61,6 +61,7 @@ jobs:
             check
             check/oracle/rustyboi
             guests/gb/devices
+            gpus/flipperc
             gpus/xlate
 
       - name: Restore the settings screen's font source
@@ -298,6 +299,43 @@ jobs:
 
       - name: on-device shader translator, C ABI against the Rust tables
         run: scripts/ci/tests-gpu-xlate.sh
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  tests-gpu-flipperc:
+    name: GameCube GPU front end, C ABI on lesson 8's frame
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+          clang --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: tests-gpu-flipperc
+          workspaces: |
+            gpus/flipperc
+
+      - name: Cache the pinned spirv-val
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/spirv-tools-*
+          key: gpu-flipperc-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: GameCube GPU front end, C ABI on lesson 8's frame
+        run: scripts/ci/tests-gpu-flipperc.sh
 
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()

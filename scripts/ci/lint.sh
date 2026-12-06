@@ -7,6 +7,7 @@ cargo fmt --all --check
 cargo fmt --manifest-path check/Cargo.toml --all --check
 cargo fmt --manifest-path guests/gb/devices/Cargo.toml --all --check
 cargo fmt --manifest-path gpus/xlate/Cargo.toml --all --check
+cargo fmt --manifest-path gpus/flipperc/Cargo.toml --all --check
 cargo fmt --manifest-path check/oracle/rustyboi/Cargo.toml --all --check
 cargo fmt --manifest-path cpus/rtcode/Cargo.toml --all --check
 
@@ -14,6 +15,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo clippy --manifest-path check/Cargo.toml --all-targets --all-features --locked -- -D warnings
 cargo clippy --manifest-path guests/gb/devices/Cargo.toml --all-targets --all-features --locked -- -D warnings
 cargo clippy --manifest-path gpus/xlate/Cargo.toml --all-targets --all-features --locked -- -D warnings
+cargo clippy --manifest-path gpus/flipperc/Cargo.toml --all-targets --all-features --locked -- -D warnings
 cargo clippy --manifest-path check/oracle/rustyboi/Cargo.toml --all-targets --all-features --locked -- -D warnings
 # The run-time code engine library takes exactly one CPU feature.
 cargo clippy --manifest-path cpus/rtcode/Cargo.toml --all-targets --locked -- -D warnings
