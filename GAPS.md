@@ -462,14 +462,12 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Verify: `scripts/ci/tests-x86.sh`; known answers for each new form in both modes (`cpus/x86/tests/kat*`), run as emitted C in `relift/tests/emit_x86*.rs`.
 - Size note: AES and GFNI unroll to tens of thousands of lines in the model (`missing.txt` says so), so they want a runtime intrinsic (as the FP externs are) and not a template.
 
-### Sync points per straight-line run on hardware guests (medium to large)
+### Sync points per straight-line run on hardware guests (measured; not worth it now)
 
-- Missing: the frontends of the hardware guests end each lifted instruction in `Op::Sync`, so the emitter writes a budget check (`RL_E_SYNC`, `core/emit/src/time.rs`, defined in `core/emit/src/prelude.h`) after every instruction. By the code: `guests/gba/guest/src/frontend.rs` (`reshape` ends with `push(b, Op::Sync, None)`), `guests/n64/guest/src/frontend.rs`, `guests/nds/guest/src/frontend.rs`, and for the Game Boy and Master System the wrappers in `guests/gb/guest/src/frontend.rs` and `guests/sms/guest/src/frontend.rs`, which add one to any instruction the CPU lifter did not already end in one. The SM83 and Z80 lifters have a `SyncPolicy` (`cpus/sm83/src/lift/mod.rs`, `cpus/z80/src/lift/mod.rs`: control transfers only, plus device stores by default, or every instruction), but those frontends then add the sync anyway. There is no PS1 guest (`cpus/mips/src/r3000a` is a stub).
-- Why: the per-instruction check is a large share of the emitted code and of the run time of these guests.
-- Plan: per straight-line run (from a label to the next branch, device access or coprocessor write), check once whether the whole run's cycle cost fits the budget. The fast path has no inner checks; the slow path keeps the per-instruction syncs, so an interrupt still lands on the same instruction. Debug builds with the GDB stub keep per-instruction syncs.
-- Where: the frontends above, `core/emit/src/time.rs`, `core/ir` (a run-level sync op or a cost annotation), each guest's cycle accounting in `runtime/guests/*`.
-- Read first: `docs/abi.md` on sync and preemption; how the emitter decides what a sync stores and reloads.
-- Verify: each guest's timing tests and oracle comparisons unchanged (bit for bit); code size and a timed game run before and after, the GBA first.
+- Missing: the frontends of the hardware guests end each lifted instruction in `Op::Sync`, so every instruction keeps a budget check (`budget -= n; if (budget <= 0) goto rl_syncN;`). Since the sync slow paths are shared per function (`core/emit/src/state.rs`, `Plan::shared_sync`) the check is all that is left inline; the stores, `rl_sync` and the reloads are out of line once per function.
+- Measured (2026-12-06): a build with checks only where a straight-line run ends, the most a per-run check could save (inexact, a measurement only), against per-instruction checks with shared slow paths. GBA, Harry Potter and the Prisoner of Azkaban, 3600 frames: instructions -0.14%, cycles -0.75% and -1.2% (two runs). N64, Pokemon Snap, 900 frames: instructions -9%, cycles -0.5% and +1.1% (the clean runs; a third run of the baseline was an outlier with identical guest counters and 50% more cycles). Under the 3% bar on both, so the per-run fast path (a run-level budget check with a fast copy and a per-instruction slow copy) was not built: it would double the code of each run for at most about 1% of cycles. GBA runs are short (median 4 instructions, p90 10).
+- Where: `core/emit/src/func.rs` (`block`, the sync point), the frontends above.
+- Verify: rerun the ceiling measurement (`perf stat -e instructions:u,cycles:u` on a 3600-frame GBA run and a 900-frame N64 run, checks only at run ends) after any change that makes the inline check costlier.
 
 ### SM53: Maxwell lowering coverage (large; coordinate)
 
