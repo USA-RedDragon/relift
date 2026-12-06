@@ -287,6 +287,19 @@ RL_RUNTIME_API char rl_ps1_disc_region(rl_ps1_disc *d);
  */
 RL_RUNTIME_API void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc);
 
+/** @brief Bytes in a memory card image: 1024 sectors of 128. */
+#define RL_PS1_CARD_SIZE 0x20000u
+/** @brief Connects (or disconnects) a digital pad on port 0 or 1 with the buttons held, a set bit per pressed button in psx-spx's order (bit 0 Select ... bit 15 Square). */
+RL_RUNTIME_API void rl_ps1_set_pad(rl_ps1 *m, uint32_t port, bool connected, uint16_t buttons);
+/** @brief Inserts the RL_PS1_CARD_SIZE-byte memory card image data (kept and written by the machine; NULL removes the card) in slot 0 or 1; its FLAG byte starts at 08h. */
+RL_RUNTIME_API void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data);
+/** @brief How many sector writes changed slot's card since it was inserted. */
+RL_RUNTIME_API uint64_t rl_ps1_card_writes(const rl_ps1 *m, uint32_t slot);
+/** @brief Fills data (RL_PS1_CARD_SIZE bytes) with a freshly formatted card (psx-spx "Memory Card Data Format": header and write test frames "MC", 15 free directory frames, no broken sectors). */
+RL_RUNTIME_API void rl_ps1_card_format(uint8_t *data);
+/** @brief Calls trace for each SIO0 byte: the byte sent, the byte received and the cycles from the byte's start to the device's /ACK (0 without one). */
+RL_RUNTIME_API void rl_ps1_set_sio_trace(rl_ps1 *m, void (*trace)(void *user, uint8_t out, uint8_t in, uint32_t ack), void *user);
+
 /** @brief The most words of one GP0 command the GPU gathers (a polyline is cut there). */
 #define RL_PS1_GPU_CMD_MAX 256u
 
