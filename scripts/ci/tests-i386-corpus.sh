@@ -30,6 +30,7 @@ else
 fi
 # A program that takes most of a part on its own gets a part of its own: the
 # first parts, one each. The others are dealt round-robin over the parts left.
+# With one part (all.sh's i386-corpus-cold) every program runs in it.
 alone=(floats.static go_goroutines.static go_growstack.static go_hello.static go_maxprocs.static
   go_panics.static go_preempt.static go_timers.static)
 solo=()
@@ -40,9 +41,11 @@ for p in "${all[@]}"; do
     *) rest+=("$p") ;;
   esac
 done
-[ "$parts" -gt "${#solo[@]}" ] || { echo "tests-i386-corpus.sh: $parts parts, but ${#solo[@]} programs each need one and the rest need more" >&2; exit 2; }
+[ "$parts" -eq 1 ] || [ "$parts" -gt "${#solo[@]}" ] || { echo "tests-i386-corpus.sh: $parts parts, but ${#solo[@]} programs each need one and the rest need more" >&2; exit 2; }
 picked=()
-if [ "$part" -le "${#solo[@]}" ]; then
+if [ "$parts" -eq 1 ]; then
+  picked=("${all[@]}")
+elif [ "$part" -le "${#solo[@]}" ]; then
   picked=("${solo[$((part - 1))]}")
 else
   shared=$((parts - ${#solo[@]}))
