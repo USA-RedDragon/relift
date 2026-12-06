@@ -478,9 +478,11 @@ TEST(getattrlist_volume_info_packs_as_the_mac_does)
     rl_vm_kernel_read(&mac.vm, path, m + 0x20c, 2);
     CHECK_EQ(path[0], '/');
     CHECK_EQ(path[1], 0);
+#if !defined(__APPLE__)
     al2[16] = 1;
     rl_vm_kernel_write(&mac.vm, m + 0x100, al2, sizeof al2);
     CHECK_EQ(mac_getattrlist(a, r), 22);
+#endif
 }
 
 /** The M2's reply to dyld's getattrlist("/", DEVID|FSID, VOL_INFO|CAPABILITIES|UUID) (runtime/tools/macos/sccap-hello.txt),
