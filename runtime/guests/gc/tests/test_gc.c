@@ -224,3 +224,52 @@ TEST(gc_the_reset_switch_reads_released)
     CHECK(!rl_gc_external(m));
     rl_gc_destroy(m);
 }
+
+typedef struct gx_got {
+    uint8_t b[64];
+    size_t n;
+} gx_got;
+
+static void gx_take(void *user, const uint8_t *bytes, size_t n)
+{
+    gx_got *g = user;
+    for (size_t i = 0; i < n && g->n < sizeof g->b; i++)
+        g->b[g->n++] = bytes[i];
+}
+
+TEST(gc_the_gather_pipe_passes_stores_to_the_command_stream_in_order)
+{
+    rl_gc *m = rl_gc_create();
+    gx_got g = {{0}, 0};
+    CHECK(m != NULL);
+    rl_gc_write(m, RL_GC_GATHER_PIPE, 1, 0x61); /* dropped: no sink yet */
+    rl_gc_set_gx(m, gx_take, &g);
+    rl_gc_write(m, RL_GC_GATHER_PIPE, 1, 0x61);
+    rl_gc_write(m, RL_GC_GATHER_PIPE, 2, 0x4500);
+    rl_gc_write(m, RL_GC_GATHER_PIPE + 8u, 4, 0x00000102u);
+    CHECK_EQ(g.n, 7u);
+    CHECK_EQ(g.b[0], 0x61u);
+    CHECK_EQ(g.b[1], 0x45u);
+    CHECK_EQ(g.b[2], 0x00u);
+    CHECK_EQ(g.b[5], 0x01u);
+    CHECK_EQ(g.b[6], 0x02u);
+    CHECK_EQ(rl_gc_unmapped(m), 0u);
+    rl_gc_destroy(m);
+}
+
+TEST(gc_a_pe_finish_raises_pi_bit_10_when_enabled_until_written_clear)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_PE_FINISH);
+    rl_gc_pe_finish(m);
+    CHECK(!rl_gc_external(m)); /* the finish interrupt is not enabled in PE_CTRL */
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_CTRL, 2) & 8u, 8u);
+    rl_gc_write(m, RL_GC_PE_CTRL, 2, 2u);
+    CHECK(rl_gc_external(m));
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & RL_GC_PI_PE_FINISH, RL_GC_PI_PE_FINISH);
+    rl_gc_write(m, RL_GC_PE_CTRL, 2, 2u | 8u); /* a 1 in the status bit clears it */
+    CHECK(!rl_gc_external(m));
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_CTRL, 2), 2u);
+    rl_gc_destroy(m);
+}

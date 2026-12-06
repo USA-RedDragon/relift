@@ -175,6 +175,11 @@ static uint32_t intsr_now(const rl_gc *m)
     for (unsigned n = 0; n < 4; n++)
         if (vi_di(m, n))
             v |= RL_GC_PI_VI;
+    uint16_t ctrl = stored_u16(m, RL_GC_PE_CTRL);
+    if ((m->pe_status & 4u) && (ctrl & 1u))
+        v |= RL_GC_PI_PE_TOKEN;
+    if ((m->pe_status & 8u) && (ctrl & 2u))
+        v |= RL_GC_PI_PE_FINISH;
     return v;
 }
 
@@ -220,6 +225,8 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
         for (unsigned i = 0; i < n; i++) {
             uint32_t k = a + i;
             uint8_t b = m->stored[k & 0xFFFFu];
+            if (k == RL_GC_PE_CTRL + 1u)
+                b = (uint8_t)((b & ~0x0Cu) | m->pe_status);
             /* A display interrupt's status bit (bit 15 of its high half). */
             if (k >= RL_GC_VI_DI0 && k < RL_GC_VI_DI0 + 16u && (k - RL_GC_VI_DI0) % 4u == 0)
                 b = (uint8_t)((b & 0x7Fu) | (vi_di(m, (k - RL_GC_VI_DI0) / 4u) ? 0x80u : 0u));
@@ -257,6 +264,16 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
             m->intsr &= ~(v & 2u); /* the reset switch's edge: write 1 to clear */
         return;
     }
+    if (a >= RL_GC_GATHER_PIPE && (uint64_t)a + n <= (uint64_t)RL_GC_GATHER_PIPE + 32u) {
+        uint8_t b[4];
+        for (unsigned i = 0; i < n; i++)
+            b[i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+        if (m->gx_fn)
+            m->gx_fn(m->gx_user, b, n);
+        return;
+    }
+    if (a <= RL_GC_PE_CTRL + 1u && RL_GC_PE_CTRL + 1u < a + n)
+        m->pe_status &= (uint8_t)~((v >> (8 * (a + n - 1u - (RL_GC_PE_CTRL + 1u)))) & 0x0Cu);
     if (stored_regs(a, n)) {
         /* A write to a display interrupt's high half acknowledges it. */
         for (unsigned d = 0; d < 4; d++) {
@@ -279,6 +296,14 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
     }
     m->unmapped++;
 }
+
+void rl_gc_set_gx(rl_gc *m, rl_gc_gx_fn *fn, void *user)
+{
+    m->gx_fn = fn;
+    m->gx_user = user;
+}
+
+void rl_gc_pe_finish(rl_gc *m) { m->pe_status |= 8u; }
 
 uint64_t rl_gc_unmapped(const rl_gc *m) { return m->unmapped; }
 

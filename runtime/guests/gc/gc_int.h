@@ -44,6 +44,11 @@ struct rl_gc {
     uint8_t stored[0x10000];
     /** @brief Per VI display interrupt DI0 to DI3: the time base of the guest's last write to its high half. */
     uint64_t vi_ack[4];
+    /** @brief The GPU command stream's sink. */
+    rl_gc_gx_fn *gx_fn;
+    void *gx_user;
+    /** @brief PE_CTRL's status bits 2 (token) and 3 (finish), as in PE_CTRL's low byte. */
+    uint8_t pe_status;
 };
 
 /** @brief Whether a falls in EXI's registers. */
