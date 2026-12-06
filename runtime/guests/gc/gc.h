@@ -65,6 +65,14 @@
 /** @brief PI INTSR bit 16, RSWST (YAGCD 5.6): the reset switch's state, 1 while released (libogc reads 0 as pressed). */
 #define RL_GC_PI_RSWST (1u << 16)
 
+/** @brief The write-gather pipe (YAGCD 5.2): every CPU store to its first 32 bytes is a byte of the GPU's command stream. */
+#define RL_GC_GATHER_PIPE 0xCC008000u
+/** @brief PE_CTRL (YAGCD 5.4): bits 0, 1 the token and finish interrupt enables, bits 2, 3 their status (a 1 written clears it). */
+#define RL_GC_PE_CTRL 0xCC00100Au
+/** @brief PI INTSR's pixel engine sources: bit 9 a token, bit 10 a finish. */
+#define RL_GC_PI_PE_TOKEN (1u << 9)
+#define RL_GC_PI_PE_FINISH (1u << 10)
+
 /** @brief The machine; opaque. */
 typedef struct rl_gc rl_gc;
 
@@ -149,6 +157,13 @@ uint64_t rl_gc_unmapped(const rl_gc *m);
 typedef void rl_gc_uart_fn(void *user, uint8_t byte);
 /** @brief Sets the UART sink. */
 void rl_gc_set_uart(rl_gc *m, rl_gc_uart_fn *fn, void *user);
+/** @brief Where the GPU's command stream goes: called with each run of bytes the CPU stored to the gather pipe, in order. */
+typedef void rl_gc_gx_fn(void *user, const uint8_t *bytes, size_t n);
+/** @brief Sets the command stream's sink (NULL, the default, drops the bytes). */
+void rl_gc_set_gx(rl_gc *m, rl_gc_gx_fn *fn, void *user);
+/** @brief The pixel engine's finish (BP PE_DONE reached): sets PE_CTRL's finish status; PI INTSR bit 10 follows while its enable is set. */
+void rl_gc_pe_finish(rl_gc *m);
+
 /** @brief The bytes the UART received so far, and their count in *len. */
 const uint8_t *rl_gc_uart_bytes(const rl_gc *m, size_t *len);
 
