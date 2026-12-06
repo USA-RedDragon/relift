@@ -231,6 +231,11 @@ typedef struct rl_ps1_dma_port {
 /** @brief Installs the device side of DMA channel ch (0 MDEC in, 1 MDEC out, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO); NULL removes it. Channel 6 (OTC) needs none. */
 RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma_port *port);
 
+/** @brief Vertical blanks since the machine was attached to a scheduler (vblank.c: IRQ0, 59.826 Hz). */
+RL_RUNTIME_API uint64_t rl_ps1_vblanks(const rl_ps1 *m);
+/** @brief Calls hook(user, count) at each vertical blank, from the scheduler; NULL removes it. */
+RL_RUNTIME_API void rl_ps1_set_vblank_hook(rl_ps1 *m, void (*hook)(void *user, uint64_t count), void *user);
+
 /** @brief Bytes of the SPU's sound RAM. */
 #define RL_PS1_SPU_RAM 0x80000u
 /** @brief Takes up to max stereo frames (left, right) of the SPU's 44100 Hz output, oldest first, after bringing it up to the current cycle; returns how many. With max 0 (out may be NULL) it only brings the SPU up to date, which sends the frames due to a sink set by rl_ps1_set_spu_sink. */

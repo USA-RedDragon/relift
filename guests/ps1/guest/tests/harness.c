@@ -32,6 +32,7 @@ extern const rl_unit rl_unit_ps1;
 
 static rl_ps1 *g_m;
 static FILE *g_audio;
+static unsigned long g_samples;
 static FILE *g_sio;
 static FILE *g_mdec;
 
@@ -58,11 +59,14 @@ static void audio(void *user, int16_t l, int16_t r)
     (void)user;
     int16_t f[2] = {l, r};
     fwrite(f, sizeof f, 1, g_audio);
+    g_samples++;
 }
 static const char *g_shot;
+static const char *g_shot_frames;
+static const char *g_shot_prefix;
 
 /** @brief Writes the displayed picture as a PNG at g_shot and as raw RGB next to it. */
-static void screenshot(void)
+static void screenshot_to(const char *path)
 {
     static uint8_t rgb[640 * 480 * 3];
     uint32_t w = 0, h = 0;
@@ -74,10 +78,10 @@ static void screenshot(void)
         rgba[i * 4 + 2] = rgb[i * 3 + 2];
         rgba[i * 4 + 3] = 0xFF;
     }
-    if (!rl_png_write_rgb(g_shot, w, h, rgba, (size_t)w * 4u, false))
+    if (!rl_png_write_rgb(path, w, h, rgba, (size_t)w * 4u, false))
         return;
     char raw[1024];
-    snprintf(raw, sizeof raw, "%s.rgb", g_shot);
+    snprintf(raw, sizeof raw, "%s.rgb", path);
     FILE *o = fopen(raw, "wb");
     if (!o)
         return;
@@ -86,12 +90,33 @@ static void screenshot(void)
     printf("display: %ux%u\n", w, h);
 }
 
+static void screenshot(void) { screenshot_to(g_shot); }
+
+/** @brief RELIFT_PS1_SHOT_FRAMES (a comma list of vertical blank counts) and RELIFT_PS1_SHOT_PREFIX: a picture at each, and a line of the frame and the SPU frames made so far. */
+static void on_vblank(void *user, uint64_t n)
+{
+    (void)user;
+    char key[32];
+    snprintf(key, sizeof key, ",%llu,", (unsigned long long)n);
+    char *list = malloc(strlen(g_shot_frames) + 3);
+    sprintf(list, ",%s,", g_shot_frames);
+    if (strstr(list, key)) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s%llu.png", g_shot_prefix, (unsigned long long)n);
+        if (g_audio)
+            rl_ps1_spu_samples(g_m, NULL, 0);
+        screenshot_to(path);
+        fprintf(stderr, "shot frame %llu samples %lu\n", (unsigned long long)n, g_samples);
+    }
+    free(list);
+}
+
 static void report(void)
 {
     uint32_t v[3] = {0, 0, 0};
     for (int i = 0; i < 3; i++)
         rl_ps1_read(g_m, 0x1F801000u + 4u * (uint32_t)i, 4, &v[i]);
-    printf("run: %u %u 0x%X\n", v[0], v[1], v[2]);
+    printf("run: %u %u 0x%X\nframes: %llu\n", v[0], v[1], v[2], (unsigned long long)rl_ps1_vblanks(g_m));
     if (g_audio) {
         rl_ps1_spu_samples(g_m, NULL, 0);
         fflush(g_audio);
@@ -167,6 +192,10 @@ int main(int argc, char **argv)
         rl_ps1_set_mdec_trace(m, mdec_trace, NULL);
     }
     g_shot = argc > 3 ? argv[3] : NULL;
+    g_shot_frames = getenv("RELIFT_PS1_SHOT_FRAMES");
+    g_shot_prefix = getenv("RELIFT_PS1_SHOT_PREFIX");
+    if (g_shot_frames && g_shot_prefix)
+        rl_ps1_set_vblank_hook(m, on_vblank, NULL);
     rl_at_process_exit(report);
     const char *limit = getenv("RELIFT_PS1_TIME_LIMIT");
     if (limit && atoi(limit) > 0) {

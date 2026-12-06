@@ -71,7 +71,7 @@ rl_ps1 *rl_ps1_create(void)
 void rl_ps1_destroy(rl_ps1 *m)
 {
     if (m && m->s) {
-        rl_event *ev[] = {&m->timer_event[0], &m->timer_event[1], &m->timer_event[2], &m->cd.event, &m->spu.event};
+        rl_event *ev[] = {&m->timer_event[0], &m->timer_event[1], &m->timer_event[2], &m->cd.event, &m->spu.event, &m->vblank_event};
         for (size_t i = 0; i < sizeof ev / sizeof ev[0]; i++)
             if (rl_event_queued(ev[i]))
                 rl_sched_cancel(m->s, ev[i]);
@@ -137,6 +137,7 @@ void rl_ps1_attach(rl_ps1 *m, rl_sched *s, rl_sched_cpu *k)
 {
     m->s = s;
     m->k = k;
+    ps1_vblank_attach(m);
     irq_update(m);
 }
 
