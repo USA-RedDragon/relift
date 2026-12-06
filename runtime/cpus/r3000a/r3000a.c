@@ -210,6 +210,8 @@ static void describe(const rl_ctx *c, char *buf, size_t n)
 
 static void ctx_init(rl_ctx *c) { rl_r3000a_reset(c); }
 
+static rl_fn miss_lookup(rl_ctx *c, uint64_t pc) { return g_lookup_hook ? g_lookup_hook(c, pc) : NULL; }
+
 static const rl_cpu_desc g_r3000a = {
     .name = "r3000a",
     .ctx_size = sizeof(rl_ctx),
@@ -220,6 +222,7 @@ static const rl_cpu_desc g_r3000a = {
     .time_offset = RL_R3000A_TIME_OFFSET,
     .ctx_init = ctx_init,
     .describe = describe,
+    .miss_lookup = miss_lookup,
 };
 
 const rl_cpu_desc *rl_r3000a_cpu(void) { return &g_r3000a; }

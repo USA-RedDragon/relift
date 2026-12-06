@@ -824,6 +824,12 @@ int rl_core_miss_at(rl_ctx *c, uint8_t *mem, const rl_miss_info *m)
 
 int rl_core_miss(rl_ctx *c, uint8_t *mem, uint64_t target, uintptr_t host_ret)
 {
+    const rl_cpu_desc *cpu = rl_core_cpu();
+    if (cpu && cpu->miss_lookup && !host_ret) {
+        rl_fn f = cpu->miss_lookup(c, target);
+        if (f)
+            return (int)f(c, mem);
+    }
     rl_miss_info m = rl_core_miss_classify(c, target, host_ret);
     return rl_core_miss_at(c, mem, &m);
 }

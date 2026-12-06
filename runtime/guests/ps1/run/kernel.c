@@ -13,7 +13,9 @@
 #include "ps1run.h"
 
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 #define EVENTS 32u
 #define EVENT_HANDLE 0xF1000000u
@@ -30,6 +32,39 @@ typedef struct event {
 } event;
 
 static event g_events[EVENTS];
+
+/** @brief The four priority chains of interrupt and exception handlers (SysEnqIntRP): guest addresses of the first element, 0 for none. */
+static uint32_t g_chain[4];
+/** @brief Set by ReturnFromException while the chain runs: the handlers of lower priority are skipped. */
+static bool g_chain_done;
+
+static uint32_t rd32(rl_ctx *c, uint32_t a)
+{
+    uint32_t v = 0;
+    rl_ps1_read(c->machine, a & 0x1FFFFFFFu, 4, &v);
+    return v;
+}
+
+static void wr32(rl_ctx *c, uint32_t a, uint32_t v) { rl_ps1_write(c->machine, a & 0x1FFFFFFFu, 4, v); }
+
+/** @brief Calls the lifted guest function at addr from C (arguments already in $a0..$a3) and returns its $v0, or 0 when it is not lifted. */
+static uint32_t call_guest(rl_ctx *c, uint8_t *mem, uint32_t addr)
+{
+    rl_fn f = rl_jump_find(c, addr);
+    if (!f) {
+        rl_guest_fatal(c, "ps1", "the kernel calls guest 0x%08x, which is not lifted", addr);
+        return 0;
+    }
+    const uint32_t magic = 0x80000F00u;
+    uint32_t depth = c->depth;
+    c->r[31] = magic;
+    rl_r3000a_call(c, magic);
+    uint64_t rc = f(c, mem);
+    c->depth = depth;
+    if (rc != magic)
+        rl_guest_fatal(c, "ps1", "a kernel call of guest 0x%08x returned to 0x%llx", addr, (unsigned long long)rc);
+    return c->r[2];
+}
 
 /** @brief Leaves the vector the way a `jr $ra` does (the caller has set $v0): a lifted function returns the guest address it goes on at. */
 static uint64_t back(rl_ctx *c, uint8_t *mem)
@@ -112,6 +147,12 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
     case 0x12: /* InitPad(buf1, siz1, buf2, siz2): the pad driver is the runtime's */
     case 0x13: /* StartPad */
         return (c->r[2] = 1, back(c, mem));
+    case 0x17: /* ReturnFromException: from a chain element it skips the lower priorities */
+        g_chain_done = true;
+        return (c->r[2] = 0, back(c, mem));
+    case 0x18: /* SetDefaultExitFromException */
+    case 0x19: /* SetCustomExitFromException(addr): the exit is the kernel's own here */
+        return (c->r[2] = 0, back(c, mem));
     case 0x5B: /* ChangeClearPad(int): the pad driver is the runtime's. */
         return (c->r[2] = (0), back(c, mem));
     default:
@@ -121,15 +162,75 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
 
 static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
-    return (uint64_t)rl_guest_fatal(c, "ps1", "kernel call C(%02Xh) is not implemented", c->r[9]);
+    switch (c->r[9]) {
+    case 0x02: { /* SysEnqIntRP(priority, struc): at the head of the chain */
+        uint32_t p = c->r[4] & 3u;
+        wr32(c, c->r[5], g_chain[p]);
+        g_chain[p] = c->r[5];
+        return (c->r[2] = 0, back(c, mem));
+    }
+    case 0x03: { /* SysDeqIntRP(priority, struc): returns struc, or 0 when it was not in the chain */
+        uint32_t p = c->r[4] & 3u, found = 0, prev = 0;
+        for (uint32_t e = g_chain[p]; e && !found; prev = e, e = rd32(c, e)) {
+            if (e != c->r[5])
+                continue;
+            found = e;
+            if (prev)
+                wr32(c, prev, rd32(c, e));
+            else
+                g_chain[p] = rd32(c, e);
+        }
+        return (c->r[2] = found, back(c, mem));
+    }
+    case 0x0A: /* ChangeClearRCnt(t, flag): returns the old flag */
+    case 0x0D: /* SetIrqAutoAck(irq, flag) */
+        return (c->r[2] = 0, back(c, mem));
+    default:
+        return (uint64_t)rl_guest_fatal(c, "ps1", "kernel call C(%02Xh) is not implemented", c->r[9]);
+    }
+}
+
+/**
+ * @brief The general exception vector (0x80000080) for an interrupt: the
+ * handlers of the four priority chains run in order (each element's first
+ * function, then its second when the first returned nonzero), the way the
+ * console's exception handler does, until one calls ReturnFromException;
+ * then the interrupted code goes on with its registers as they were.
+ */
+static uint64_t kernel_exception(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t code = c->cp0_cause >> 2 & 31u;
+    if (code != RL_R3000A_EXC_INT)
+        return (uint64_t)rl_guest_fatal(c, "ps1", "exception %s at 0x%08x has no kernel handler", rl_r3000a_exc_name(code), c->cp0_epc);
+    uint32_t saved[32], hi = c->hi, lo = c->lo, epc = c->cp0_epc;
+    memcpy(saved, c->r, sizeof saved);
+    g_chain_done = false;
+    for (uint32_t p = 0; p < 4 && !g_chain_done; p++) {
+        for (uint32_t e = g_chain[p]; e && !g_chain_done; e = rd32(c, e)) {
+            uint32_t first = rd32(c, e + 8), second = rd32(c, e + 4);
+            if (first && call_guest(c, mem, first) && second && !g_chain_done)
+                call_guest(c, mem, second);
+        }
+    }
+    memcpy(c->r, saved, sizeof saved);
+    c->hi = hi;
+    c->lo = lo;
+    rl_r3000a_rfe(c);
+    rl_r3000a_cp0_sync(c);
+    c->time.budget -= 40;
+    rl_fn j = rl_jump_find(c, epc);
+    if (!j) {
+        c->pend.pc = 0;
+        return rl_dispatch_jump_miss(c, mem);
+    }
+    return j(c, mem);
 }
 
 /**
  * @brief A `syscall` instruction (trap code 8; the program goes on at the
- * next word): $a0 picks the call. EnterCriticalSection returns whether
- * interrupts were on in $v0 and turns them off; ExitCriticalSection turns
- * them on.
+ * next word): $a0 picks the call. EnterCriticalSection returns in $v0
+ * whether interrupts were on (Status.IEc and IM2) and turns them off;
+ * ExitCriticalSection turns them on.
  */
 int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
@@ -138,11 +239,11 @@ int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         return rl_guest_fatal(c, "ps1", "trap %u is not implemented", code);
     switch (c->r[4]) {
     case 1:
-        c->r[2] = (c->cp0_status & RL_R3000A_SR_IEC) != 0;
-        c->cp0_status &= ~(uint32_t)RL_R3000A_SR_IEC;
+        c->r[2] = (c->cp0_status & (RL_R3000A_SR_IEC | 1u << 10)) == (RL_R3000A_SR_IEC | 1u << 10);
+        c->cp0_status &= ~(uint32_t)(RL_R3000A_SR_IEC | 1u << 10);
         break;
     case 2:
-        c->cp0_status |= RL_R3000A_SR_IEC;
+        c->cp0_status |= RL_R3000A_SR_IEC | 1u << 10;
         break;
     default:
         return rl_guest_fatal(c, "ps1", "syscall %u is not implemented", c->r[4]);
@@ -159,6 +260,7 @@ static rl_fn kernel_lookup(rl_ctx *c, uint64_t pc)
     case 0xA0: return kernel_a;
     case 0xB0: return kernel_b;
     case 0xC0: return kernel_c;
+    case 0x80: return kernel_exception;
     default: return NULL;
     }
 }

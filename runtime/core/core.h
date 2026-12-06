@@ -141,6 +141,12 @@ typedef struct rl_cpu_desc {
      * call from lifted code. Returns RL_SITE_NONE when unknown.
      */
     uint64_t (*call_site)(const rl_ctx *c);
+    /**
+     * @brief Optional: the function the runtime itself provides at guest address target (a kernel entry the
+     * program has no code for), or NULL. rl_core_miss tries it for an entry that is not a call before it
+     * reports missed code.
+     */
+    rl_fn (*miss_lookup)(rl_ctx *c, uint64_t target);
 } rl_cpu_desc;
 
 /**
