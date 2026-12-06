@@ -486,7 +486,7 @@ pub fn build(
         &out,
         &cdir,
         (&files, &prog),
-        &MACOS_LAYERS,
+        (&MACOS_LAYERS, &[]),
         (release, None),
         ui,
     )?;
