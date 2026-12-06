@@ -1252,3 +1252,92 @@ TEST(codewatch_lifted_bytes_written_back_get_their_code_back)
     rl_cw_set_verify(NULL);
     rl_vm_destroy(&vm);
 }
+
+static const rl_guest_desc slot_guest = {
+    .name = "slots",
+    .page_size = 0x1000,
+    .address_bits = 47,
+    .tick_hz = 1000000,
+};
+
+/** @brief A host read through the address table, as lifted code makes it; whether it faulted and where. */
+static t_probe tbl_read(uint64_t a, bool *guard, uint8_t *v)
+{
+    t_probe p = { false, 0 };
+    rl_fault_catch fc;
+    rl_fault_catch *prev = rl_fault_arm(&fc);
+    if (RL_FAULT_SETJMP(fc.jb) == 0) {
+        *v = *(volatile uint8_t *)RL_TBL_HOST(a);
+    } else {
+        p.faulted = true;
+        p.addr = fc.fault.guest_addr;
+        *guard = fc.fault.guard_slot;
+    }
+    rl_fault_disarm(prev);
+    return p;
+}
+
+/**
+ * A space with an address table (the x86_64 Mac guest's layout: slot 0 and slot 0x7ff): guest addresses go through
+ * every rl_vm call and the table to the same bytes, a fault in a used slot names its exact guest address, a fault in
+ * a slot nothing is mapped in is flagged as known only modulo 2^36, and the high half reaches the guard too.
+ */
+TEST(an_address_table_space_maps_two_far_slots_and_faults_exactly_in_them)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&slot_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init_size(&vm, 3ull << RL_SLOT_SHIFT, 0), 0);
+    const uint16_t used[2] = { 0, 0x7ff };
+    CHECK_EQ(rl_vm_slots_init(&vm, used, 2), 0);
+    rl_fault_install(&vm);
+    const uint64_t cache = 0x7ff800000000ull, page = 0x7fffffe00000ull, low = 0x100000000ull;
+    CHECK(rl_vm_contains(&vm, cache, 0x1000));
+    CHECK(rl_vm_contains(&vm, low, 0x1000));
+    CHECK(!rl_vm_contains(&vm, 0x100000000000ull, 1));
+    CHECK(!rl_vm_contains(&vm, 0x7fffffffff00ull, 0x200));
+    CHECK(!rl_vm_contains(&vm, 0xffff800000000000ull, 1));
+    CHECK_EQ(rl_vm_set(&vm, cache, 0x4000, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_set(&vm, page, 0x1000, RL_VM_R, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_set(&vm, low, 0x1000, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_set(&vm, 0x100000000000ull, 0x1000, RL_VM_RW, 1, RL_VM_FRESH), -1);
+    rl_vm_kernel_write(&vm, cache + 0x10, "cache", 6);
+    rl_vm_kernel_write(&vm, page + 0x20, "page", 5);
+    rl_vm_kernel_write(&vm, low, "low", 4);
+    char b[8] = { 0 };
+    rl_vm_kernel_read(&vm, b, page + 0x20, 5);
+    CHECK(strcmp(b, "page") == 0);
+    CHECK(strcmp((const char *)RL_TBL_HOST(cache + 0x10), "cache") == 0);
+    CHECK(strcmp((const char *)rl_vm_host(&vm, low), "low") == 0);
+    CHECK(RL_TBL_HOST(low) == rl_vm_host(&vm, low));
+    rl_vm_block q = rl_vm_query(&vm, page + 0x20);
+    CHECK_EQ(q.addr, page);
+    CHECK_EQ(q.perm, RL_VM_R);
+    bool guard = false;
+    uint8_t v;
+    t_probe p = tbl_read(cache + 0x5000, &guard, &v);
+    CHECK(p.faulted);
+    CHECK_EQ(p.addr, cache + 0x5000);
+    CHECK(!guard);
+    p = tbl_read(0x5a0000001234ull, &guard, &v);
+    CHECK(p.faulted);
+    CHECK(guard);
+    CHECK_EQ(p.addr, 0x5a0000001234ull & ((1ull << RL_SLOT_SHIFT) - 1));
+    guard = false;
+    p = tbl_read(0xffff800000000040ull, &guard, &v);
+    CHECK(p.faulted);
+    CHECK(guard);
+    rl_vm_destroy(&vm);
+}
+
+TEST(an_address_table_refuses_a_space_with_write_marks_and_bad_sizes)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&slot_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init_size(&vm, 3ull << RL_SLOT_SHIFT, 0), 0);
+    const uint16_t used[2] = { 0, 0x7ff }, twice[2] = { 5, 5 };
+    CHECK_EQ(rl_vm_slots_init(&vm, used, 1), -1);
+    CHECK_EQ(rl_vm_slots_init(&vm, twice, 2), -1);
+    CHECK_EQ(rl_vm_slots_init(&vm, used, 2), 0);
+    CHECK_EQ(rl_cw_init(&vm), -1);
+    rl_vm_destroy(&vm);
+}

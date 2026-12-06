@@ -75,6 +75,10 @@ static unsigned log2u(uint64_t v)
 
 int rl_cw_init(rl_vm *vm)
 {
+    if (vm && vm->slot) {
+        rl_log(RL_LOG_ERROR, "codewatch", "the code watch works on a flat guest space; this one has an address table");
+        return -1;
+    }
     pthread_mutex_lock(&g_lock);
     int rc = 0;
     if (g_vm != vm || g_base != vm->base) {

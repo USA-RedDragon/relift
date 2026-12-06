@@ -274,6 +274,19 @@ RL_RUNTIME_API void rl_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t
 /** @brief Marks the unlikely branch of a pending check. */
 #define RL_UNLIKELY(x) __builtin_expect(!!(x), 0)
 
+/** @brief log2 of an address-table slot (64 GiB): the space of a guest built with RL_ADDR_TABLE comes in such slots. */
+#define RL_SLOT_SHIFT 36u
+/** @brief Guest slots the table covers: bits 47:36 of an address, the high half of a canonical x86 address too. */
+#define RL_SLOT_COUNT 4096u
+/**
+ * @brief The address table of a guest whose addresses do not fit one host reservation (rl_vm_slots_init): entry i is
+ * the bias of guest slot i, so guest address a is at host address rl_addr_tbl[(a >> RL_SLOT_SHIFT) & 4095] + a.
+ * Slots nothing is mapped in, and the high half, reach a guard slot that is never mapped, so an access there faults.
+ */
+extern RL_RUNTIME_API uint8_t *rl_addr_tbl[RL_SLOT_COUNT];
+/** @brief The host address of guest address a through the address table (a guest built with RL_ADDR_TABLE). */
+#define RL_TBL_HOST(a) (rl_addr_tbl[((uint64_t)(a) >> RL_SLOT_SHIFT) & (RL_SLOT_COUNT - 1)] + (uint64_t)(a))
+
 /**
  * @brief Write marks (docs/abi.md section 2.1): a guest that declares them (rl_guest_desc.write_marks) gets one byte per
  * RL_DIRTY_PAGE bytes of guest memory, at a constant distance below guest address 0, which every guest store of its

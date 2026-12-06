@@ -354,6 +354,18 @@ typedef struct rl_vm {
     void (*discard_hook)(uint64_t addr, uint64_t size);
     /** @brief Called around each change of the host mapping or protection (rl_vm_change_hook); NULL for none. */
     const rl_vm_change_hook *change_hook;
+    /**
+     * @brief The address table (rl_vm_slots_init), NULL for a flat space. A guest whose addresses do not fit one host
+     * reservation (the x86_64 Mac guest: its shared cache at 0x7ff8... and commpage at 0x7fffffe00000) sees its
+     * address space in slots of 2^RL_SLOT_SHIFT bytes; slot[i] is the compact slot the space holds guest slot i in,
+     * or 0, the guard slot that is never mapped. Every rl_vm_* call takes guest addresses and the space works on
+     * compact ones (rl_vm_in); lifted code reaches them through rl_addr_tbl.
+     */
+    const uint16_t *slot;
+    /** @brief The guest slot each compact slot holds (rl_vm_out), for slot_count compact slots. */
+    uint16_t *slot_of;
+    /** @brief Compact slots, the guard included. */
+    uint32_t slot_count;
 } rl_vm;
 
 /** @brief Low guard below guest address 0 (docs/abi.md section 2). */
@@ -449,11 +461,65 @@ RL_RUNTIME_API int rl_vm_host_reapply(rl_vm *vm, uint64_t addr, uint64_t size);
  * Fault-hook safe.
  */
 RL_RUNTIME_API void rl_vm_resolve(rl_vm *vm, uint64_t addr, uint64_t size);
+/**
+ * @brief The compact address of guest range [addr, addr+size) at *out: the address itself in a flat space; in a
+ * space with an address table, the range's place in the compact slot that holds its guest slot. False when the range
+ * is outside the space, lies in a slot nothing was ever mapped in, or crosses a slot's end (GAPS.md).
+ */
+static inline bool rl_vm_in(const rl_vm *vm, uint64_t addr, uint64_t size, uint64_t *out)
+{
+    if (!vm->slot) {
+        *out = addr;
+        return addr < vm->size && size <= vm->size - addr;
+    }
+    const uint64_t span = 1ull << RL_SLOT_SHIFT;
+    uint64_t hi = addr >> RL_SLOT_SHIFT, idx = hi & (RL_SLOT_COUNT - 1);
+    if (hi != (idx < RL_SLOT_COUNT / 2 ? idx : (0xffff000ull | idx)))
+        return false;
+    uint16_t c = vm->slot[idx];
+    uint64_t off = addr & (span - 1);
+    if (!c || size > span - off)
+        return false;
+    *out = ((uint64_t)c << RL_SLOT_SHIFT) | off;
+    return true;
+}
 /** @brief True when guest range [addr, addr+size) is inside the space. */
 static inline bool rl_vm_contains(const rl_vm *vm, uint64_t addr, uint64_t size)
 {
-    return addr < vm->size && size <= vm->size - addr;
+    uint64_t c;
+    return rl_vm_in(vm, addr, size, &c);
 }
+/** @brief The host address of guest address addr (one inside the space: rl_vm_contains). */
+static inline uint8_t *rl_vm_host(const rl_vm *vm, uint64_t addr)
+{
+    uint64_t c = addr;
+    if (vm->slot)
+        rl_vm_in(vm, addr, 1, &c);
+    return vm->base + c;
+}
+/**
+ * @brief The guest address of compact address c (a host address minus base), and whether its slot is the guard:
+ * then the guest address is known only modulo the slot size, because every slot nothing was mapped in shares it.
+ */
+static inline uint64_t rl_vm_out(const rl_vm *vm, uint64_t c, bool *guard)
+{
+    *guard = false;
+    if (!vm->slot)
+        return c;
+    uint64_t cs = c >> RL_SLOT_SHIFT, off = c & ((1ull << RL_SLOT_SHIFT) - 1);
+    if (cs == 0 || cs >= vm->slot_count) {
+        *guard = true;
+        return off;
+    }
+    uint64_t g = vm->slot_of[cs];
+    return (g < RL_SLOT_COUNT / 2 ? g : (0xffff000ull | g)) << RL_SLOT_SHIFT | off;
+}
+/**
+ * @brief Turns vm (no write marks, no code watch: both work on flat spaces), freshly made by rl_vm_init_size over (count + 1) slots of 2^RL_SLOT_SHIFT bytes, into a space with
+ * an address table: guest slot used[i] is held in compact slot i + 1, compact slot 0 is the guard, every other guest
+ * slot reaches the guard, and rl_addr_tbl gets each slot's bias. Returns 0, or -1 when the sizes disagree.
+ */
+RL_RUNTIME_API int rl_vm_slots_init(rl_vm *vm, const uint16_t *used, uint32_t count);
 /**
  * @brief Copies between guest ranges as the kernel would, ignoring guest
  * permissions: host pages are made writable for the copy and restored.
@@ -579,6 +645,11 @@ typedef struct rl_fault {
     uint64_t guest_addr;
     /** @brief True when the address is inside the reservation or its guards. */
     bool in_guest;
+    /**
+     * @brief In a space with an address table, the access hit a slot nothing is mapped in: guest_addr is right only
+     * modulo 2^RL_SLOT_SHIFT (every such slot shares one guard). Reports must say so.
+     */
+    bool guard_slot;
     /** @brief Host pc of the faulting instruction, 0 when unknown. */
     uintptr_t host_pc;
     /** @brief What the faulting access did, as the host reports it (enum rl_fault_access). */
