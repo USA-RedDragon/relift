@@ -108,7 +108,7 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (0, 0x7f) => relift_cpu_x86_t64_base_0::Op7F,
         (0, 0x80) => relift_cpu_x86_t64_base_0::Op80,
         (0, 0x81) => relift_cpu_x86_t64_base_0::Op81,
-        (0, 0x82) => relift_cpu_x86_t64_base_0::Op82,
+        (0, 0x82) => relift_cpu_x86_t64_base_1::Op82,
         (0, 0x83) => relift_cpu_x86_t64_base_1::Op83,
         (0, 0x84) => relift_cpu_x86_t64_base_1::Op84,
         (0, 0x85) => relift_cpu_x86_t64_base_1::Op85,
