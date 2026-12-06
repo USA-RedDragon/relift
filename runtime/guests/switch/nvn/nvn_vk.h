@@ -518,6 +518,14 @@ extern uint64_t nvn_vk_call_seq;
 /** @brief Counts a host Vulkan call made through a function pointer of its own (not VK()). */
 static inline void nvn_vk_call_note(void) { __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED); }
 
+/**
+ * @brief RELIFT_NVN_TIMELINE's K line for a guest thread's kernel block (hos_block_span's arguments), with the calling
+ * guest thread's id, what kind of wait it was and on what. Nothing without the timeline.
+ */
+void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi);
+/** @brief Opens the timeline at path instead of RELIFT_NVN_TIMELINE's (NULL closes it); for tests. */
+void nvn_vk_tline_open(const char *path);
+
 static inline void (*nvn_vk_fn(unsigned cmd))(void)
 {
     __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED);

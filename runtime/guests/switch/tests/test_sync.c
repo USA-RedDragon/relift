@@ -6,6 +6,7 @@
  * functions with the lifted signature, registered in the dispatch table.
  */
 #include "t.h"
+#include "nvn/nvn_vk.h"
 
 #include <stdlib.h>
 
@@ -460,6 +461,51 @@ TEST(wait_for_address)
     CHECK_EQ(t_svc(c, SVC_WAIT_FOR_ADDRESS, S.arb, 3, 1, 0, 0, 0), KR_INVALID_ENUM_VALUE);
     CHECK_EQ(t_svc(c, SVC_WAIT_FOR_ADDRESS, S.arb + 2, 0, 1, 0, 0, 0), KR_INVALID_ADDRESS);
     CHECK_EQ(t_svc(c, SVC_WAIT_FOR_ADDRESS, hos.lay.heap_start + 0x400000, 0, 1, 0, 0, 0), KR_INVALID_MEM_STATE);
+}
+
+/** @brief The K lines of the timeline at path with the given kind: how many, and the last one's what and span. */
+static int tline_blocks(const char *path, const char *kind, unsigned long long *what, long long *span)
+{
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return -1;
+    char line[256], k[16];
+    int n = 0;
+    long tid;
+    long long lo, mid, hi;
+    unsigned long long id, w;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, "K %ld %lld %lld %lld %llu %15s %llx", &tid, &lo, &mid, &hi, &id, k, &w) == 7 &&
+            !strcmp(k, kind)) {
+            n++;
+            *what = w;
+            *span = hi - lo;
+        }
+    fclose(f);
+    return n;
+}
+
+TEST(a_timeline_records_each_guest_kernel_block_with_its_kind_and_address)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    const char *path = "tline_block_test.txt";
+    nvn_vk_tline_open(path);
+    *word(S.arb) = 7;
+    CHECK_EQ(t_svc(c, SVC_WAIT_FOR_ADDRESS, S.arb, 2, 7, 10000000, 0, 0), KR_TIMED_OUT);
+    uint32_t me = self_handle();
+    mutex_lock(c, S.mutex, me);
+    CHECK_EQ(t_svc(c, SVC_WAIT_PROCESS_WIDE_KEY_ATOMIC, S.mutex, S.cv, me, 10000000, 0, 0), KR_TIMED_OUT);
+    nvn_vk_tline_open(NULL);
+    unsigned long long what = 0;
+    long long span = 0;
+    CHECK_EQ(tline_blocks(path, "arbiter", &what, &span), 1);
+    CHECK_EQ(what, (unsigned long long)S.arb);
+    CHECK(span >= 10000000);
+    CHECK_EQ(tline_blocks(path, "condvar", &what, &span), 1);
+    CHECK_EQ(what, (unsigned long long)S.mutex);
+    CHECK(span >= 10000000);
+    remove(path);
 }
 
 TEST(wait_for_address_64bit_on_the_switch2)

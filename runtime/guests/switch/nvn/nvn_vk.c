@@ -89,7 +89,9 @@ static int64_t now_ns(void);
  * @brief RELIFT_NVN_TIMELINE=path: one line per event on the host's monotonic clock (ns), for a per-present timeline:
  * S seq begin submit (a batch's recording start and its submit), W seq start end tid site (a wait for batch seq),
  * G seq start end (when the device ran it, from its timestamps through a calibrated clock pair), P n t tid (a present),
- * R start end tid (a replay call).
+ * R start end tid (a replay call), K tid lo woken hi guest-thread kind what (a guest thread blocked in the kernel from lo,
+ * woken at woken, holding its core again at hi; kind sync, mutex, condvar, arbiter or sleep; what the arbiter, mutex or
+ * condition variable address, or the first waited object's kernel type for sync).
  */
 static struct {
     int on;
@@ -99,14 +101,34 @@ static struct {
     bool cal;
 } tline = { .on = -1, .mu = PTHREAD_MUTEX_INITIALIZER };
 
+static void tline_block_hook(int64_t lo, int64_t mid, int64_t hi);
+
 static bool tline_on(void)
 {
     if (tline.on < 0) {
         const char *p = getenv("RELIFT_NVN_TIMELINE");
         tline.f = p && *p ? fopen(p, "w") : NULL;
         tline.on = tline.f != NULL;
+        /* Guest kernel blocks reach the timeline through the GPU profile's hook when it is on (block_span calls
+         * nvn_vk_tline_block), else through this one. */
+        if (tline.on && !hos_block_span)
+            hos_block_span = tline_block_hook;
     }
     return tline.on;
+}
+
+void nvn_vk_tline_open(const char *path)
+{
+    pthread_mutex_lock(&tline.mu);
+    if (tline.f)
+        fclose(tline.f);
+    tline.f = path ? fopen(path, "w") : NULL;
+    tline.on = tline.f != NULL;
+    pthread_mutex_unlock(&tline.mu);
+    if (tline.on && !hos_block_span)
+        hos_block_span = tline_block_hook;
+    else if (!tline.on && hos_block_span == tline_block_hook)
+        hos_block_span = NULL;
 }
 
 static void tline_put(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -129,6 +151,24 @@ static long tline_tid(void)
         id = atomic_fetch_add(&next, 1) + 1;
     return id;
 }
+
+void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi)
+{
+    if (!tline_on())
+        return;
+    static const char *const kinds[] = { "none", "sync", "mutex", "condvar", "arbiter", "sleep" };
+    hos_thread *t = hos_current();
+    int k = t && t->wait_kind >= 0 && t->wait_kind <= HW_SLEEP ? t->wait_kind : 0;
+    uint64_t what = 0;
+    if (t && (k == HW_MUTEX || k == HW_CONDVAR || k == HW_ARBITER))
+        what = t->mutex_addr;
+    else if (t && k == HW_SYNC && t->wait_count > 0 && t->wait_objs[0])
+        what = t->wait_objs[0]->type;
+    tline_put("K %ld %lld %lld %lld %llu %s %llx\n", tline_tid(), (long long)lo, (long long)mid, (long long)hi,
+              t ? (unsigned long long)t->id : 0ull, kinds[k], (unsigned long long)what);
+}
+
+static void tline_block_hook(int64_t lo, int64_t mid, int64_t hi) { nvn_vk_tline_block(lo, mid, hi); }
 
 /**
  * @brief RELIFT_NVN_AB=<setting>[+<setting>...]:<N>: an A/B of replay settings inside one run. The settings (names

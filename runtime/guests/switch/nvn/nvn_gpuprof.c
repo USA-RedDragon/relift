@@ -112,6 +112,7 @@ static void block_span(int64_t lo, int64_t mid, int64_t hi)
 {
     nvn_gpuprof_span(SPAN_BLOCK, lo, mid);
     nvn_gpuprof_span(SPAN_CORE, mid, hi);
+    nvn_vk_tline_block(lo, mid, hi);
 }
 
 /** @brief A small number per thread, to tell the threads' spans apart (no thread id call every host has). */
