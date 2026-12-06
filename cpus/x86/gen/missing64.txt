@@ -13,7 +13,7 @@ OpAC: not a concrete bool: D(Bool, "v16")
 OpAD: not a concrete bool: D(Bool, "v22")
 OpAE: not a concrete bool: D(Bool, "v15")
 OpAF: not a concrete bool: D(Bool, "v21")
-OpC8: not a concrete int: S(Int, "s27", 0)
+OpC8: not a concrete int: S(Int, "s36", 0)
 OpCA: signature mismatch zero_extend [Bits]
 OpCB: signature mismatch zero_extend [Bits]
 OpCF: unconfigured register LDTR_limit

@@ -469,7 +469,6 @@ fn resolve_with(
     };
     // Where the bound check leaves for the body: the body's start, or past a call the walk
     // crossed, the first block after the check's branch.
-    let enter = at;
     if crossed {
         // The blocks before the call run too (a table base reloaded from the frame, an index
         // scaled): what they write that the call clobbers must not be read after it.
