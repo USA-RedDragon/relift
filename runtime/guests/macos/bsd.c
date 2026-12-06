@@ -7,16 +7,13 @@
  * -1 (DYLD_VM_END_MWL) only closes map-with-linking and writes nothing; any other bad address gives EFAULT.
  */
 #include "mac_priv.h"
+#include "mhost.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
-#include <unistd.h>
 
 enum {
     D_O_WRONLY = 0x1,
@@ -112,32 +109,13 @@ int mac_shm_open(const char *name, uint64_t oflag, uint64_t r[2])
     return 0;
 }
 
-static int host_flags(uint64_t f)
-{
-    int o = (f & D_O_RDWR) ? O_RDWR : (f & D_O_WRONLY) ? O_WRONLY : O_RDONLY;
-    if (f & D_O_NONBLOCK)
-        o |= O_NONBLOCK;
-    if (f & D_O_APPEND)
-        o |= O_APPEND;
-    if (f & D_O_NOFOLLOW)
-        o |= O_NOFOLLOW;
-    if (f & D_O_CREAT)
-        o |= O_CREAT;
-    if (f & D_O_TRUNC)
-        o |= O_TRUNC;
-    if (f & D_O_EXCL)
-        o |= O_EXCL;
-    if (f & D_O_DIRECTORY)
-        o |= O_DIRECTORY;
-    return o | O_CLOEXEC;
-}
-
+/** @brief The host descriptor a guest directory descriptor names, MH_CWD for AT_FDCWD; -1 when it names none. */
 static int host_dir(int64_t dirfd)
 {
     if ((int32_t)dirfd == D_AT_FDCWD)
-        return AT_FDCWD;
+        return MH_CWD;
     mac_fd *f = fd_of((uint64_t)dirfd);
-    return f && f->host >= 0 ? f->host : -100000;
+    return f && f->host >= 0 ? f->host : -1;
 }
 
 static int do_open(int64_t dirfd, uint64_t path_at, uint64_t flags, uint64_t mode, uint64_t r[2])
@@ -155,43 +133,41 @@ static int do_open(int64_t dirfd, uint64_t path_at, uint64_t flags, uint64_t mod
         f->size = mac.prog->file_size;
     } else {
         int d = host_dir(dirfd);
-        if (d == -100000) {
+        if (d == -1) {
             f->used = false;
             return D_EBADF;
         }
         char hp[1024];
-        f->host = openat(d, mac_host_path(path, hp, sizeof hp), host_flags(flags), (mode_t)mode);
-        if (f->host < 0) {
+        int64_t h = mh_open(d, mac_host_path(path, hp, sizeof hp), (uint32_t)flags, (uint32_t)mode);
+        if (h < 0) {
             f->used = false;
-            return mac_errno(errno);
+            return (int)-h;
         }
+        f->host = (int)h;
     }
     r[0] = (uint64_t)g;
     return 0;
 }
 
 /** @brief Writes Darwin's struct stat (the 64-bit-inode one, 144 bytes) at guest address at. */
-static void put_stat(uint64_t at, const struct stat *st)
+static void put_stat(uint64_t at, const mh_file *st)
 {
     uint8_t s[144];
     memset(s, 0, sizeof s);
-    int32_t dev = (int32_t)st->st_dev, rdev = (int32_t)st->st_rdev, blksize = (int32_t)st->st_blksize;
-    uint16_t mode = (uint16_t)st->st_mode, nlink = (uint16_t)st->st_nlink;
-    uint64_t ino = st->st_ino;
-    uint32_t uid = st->st_uid, gid = st->st_gid;
-    int64_t t[8] = { st->st_atim.tv_sec, st->st_atim.tv_nsec, st->st_mtim.tv_sec, st->st_mtim.tv_nsec,
-                     st->st_ctim.tv_sec, st->st_ctim.tv_nsec, st->st_ctim.tv_sec, st->st_ctim.tv_nsec };
-    int64_t size = st->st_size, blocks = st->st_blocks;
+    int32_t dev = (int32_t)st->dev, rdev = (int32_t)st->rdev, blksize = (int32_t)st->blksize;
+    uint16_t mode = (uint16_t)st->mode, nlink = (uint16_t)st->nlink;
+    int64_t t[8] = { st->atime[0], st->atime[1], st->mtime[0], st->mtime[1],
+                     st->ctime[0], st->ctime[1], st->btime[0], st->btime[1] };
     memcpy(s + 0, &dev, 4);
     memcpy(s + 4, &mode, 2);
     memcpy(s + 6, &nlink, 2);
-    memcpy(s + 8, &ino, 8);
-    memcpy(s + 16, &uid, 4);
-    memcpy(s + 20, &gid, 4);
+    memcpy(s + 8, &st->ino, 8);
+    memcpy(s + 16, &st->uid, 4);
+    memcpy(s + 20, &st->gid, 4);
     memcpy(s + 24, &rdev, 4);
     memcpy(s + 32, t, sizeof t);
-    memcpy(s + 96, &size, 8);
-    memcpy(s + 104, &blocks, 8);
+    memcpy(s + 96, &st->size, 8);
+    memcpy(s + 104, &st->blocks, 8);
     memcpy(s + 112, &blksize, 4);
     rl_vm_kernel_write(&mac.vm, at, s, sizeof s);
 }
@@ -201,24 +177,26 @@ static int do_fstat(uint64_t fd, uint64_t at)
     mac_fd *f = fd_of(fd);
     if (!f)
         return D_EBADF;
-    struct stat st;
+    mh_file st;
+    memset(&st, 0, sizeof st);
     if (f->shm) {
-        memset(&st, 0, sizeof st);
-        st.st_mode = 0644;
-        st.st_size = (off_t)f->size;
+        st.mode = 0644;
+        st.size = f->size;
     } else if (f->mem) {
-        memset(&st, 0, sizeof st);
-        st.st_mode = S_IFREG | 0755;
-        st.st_nlink = 1;
-        st.st_size = (off_t)f->size;
-        st.st_ino = 0x5ec0de;
-        st.st_blksize = 4096;
-        st.st_blocks = (blkcnt_t)((f->size + 511) / 512);
-    } else if (fstat(f->host, &st) != 0) {
-        return mac_errno(errno);
-    } else if (strcmp(f->path, MAC_CACHE_GUEST_PATH) == 0) {
-        st.st_dev = (dev_t)MAC_CACHE_FSID;
-        st.st_ino = (ino_t)MAC_CACHE_INODE;
+        st.mode = 0100755;
+        st.nlink = 1;
+        st.size = f->size;
+        st.ino = 0x5ec0de;
+        st.blksize = 4096;
+        st.blocks = (f->size + 511) / 512;
+    } else {
+        int64_t rc = mh_fstat(f->host, &st);
+        if (rc != 0)
+            return (int)-rc;
+        if (strcmp(f->path, MAC_CACHE_GUEST_PATH) == 0) {
+            st.dev = MAC_CACHE_FSID;
+            st.ino = MAC_CACHE_INODE;
+        }
     }
     put_stat(at, &st);
     return 0;
@@ -229,14 +207,18 @@ static int do_stat(int64_t dirfd, uint64_t path_at, uint64_t at, bool nofollow)
     char path[512];
     if (!mac_get_str(path, path_at, sizeof path))
         return D_EFAULT;
-    struct stat st;
+    int d = host_dir(dirfd);
+    if (d == -1)
+        return D_EBADF;
+    mh_file st;
     char hp[1024];
     const char *host = mac_host_path(path, hp, sizeof hp);
-    if (fstatat(host_dir(dirfd), host, &st, nofollow ? AT_SYMLINK_NOFOLLOW : 0) != 0)
-        return mac_errno(errno);
+    int64_t rc = mh_stat(d, host, nofollow, &st);
+    if (rc != 0)
+        return (int)-rc;
     if (host != path && strcmp(path, MAC_CACHE_GUEST_PATH) == 0) {
-        st.st_dev = (dev_t)MAC_CACHE_FSID;
-        st.st_ino = (ino_t)MAC_CACHE_INODE;
+        st.dev = MAC_CACHE_FSID;
+        st.ino = MAC_CACHE_INODE;
     }
     put_stat(at, &st);
     return 0;
@@ -260,9 +242,9 @@ static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t 
         r[0] = k;
         return 0;
     }
-    ssize_t k = off >= 0 ? pread(f->host, mac.vm.base + buf, n, off) : read(f->host, mac.vm.base + buf, n);
+    int64_t k = off >= 0 ? mh_pread(f->host, mac.vm.base + buf, n, (uint64_t)off) : mh_read(f->host, mac.vm.base + buf, n);
     if (k < 0)
-        return mac_errno(errno);
+        return (int)-k;
     r[0] = (uint64_t)k;
     return 0;
 }
@@ -274,9 +256,9 @@ static int do_write(uint64_t fd, uint64_t buf, uint64_t n, uint64_t r[2])
         return D_EBADF;
     if (!rl_vm_contains(&mac.vm, buf, n))
         return D_EFAULT;
-    ssize_t k = write(f->host, mac.vm.base + buf, n);
+    int64_t k = mh_write(f->host, mac.vm.base + buf, n);
     if (k < 0)
-        return mac_errno(errno);
+        return (int)-k;
     r[0] = (uint64_t)k;
     return 0;
 }
@@ -308,8 +290,10 @@ static int do_mmap(const uint64_t a[8], uint64_t r[2])
         if (f->mem) {
             uint64_t k = off < f->size ? f->size - off : 0;
             rl_vm_kernel_write(&mac.vm, at, f->mem + off, k < len ? k : len);
-        } else if (pread(f->host, mac.vm.base + at, len, (off_t)off) < 0) {
-            return mac_errno(errno);
+        } else {
+            int64_t k = mh_pread(f->host, mac.vm.base + at, len, off);
+            if (k < 0)
+                return (int)-k;
         }
     }
     rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_KEEP);
@@ -322,7 +306,7 @@ static int do_ioctl(uint64_t fd, uint64_t req, uint64_t arg)
     mac_fd *f = fd_of(fd);
     if (!f)
         return D_EBADF;
-    if (f->host < 0 || !isatty(f->host))
+    if (f->host < 0 || !mh_isatty(f->host))
         return D_ENOTTY;
     if (req == 0x40487413u) {
         uint8_t z[72] = { 0 };
@@ -642,7 +626,7 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         if (!f)
             return D_EBADF;
         if (f->host > 2)
-            close(f->host);
+            mh_close(f->host);
         f->used = false;
         return 0;
     }
@@ -664,9 +648,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
             r[0] = f->off;
             return 0;
         }
-        off_t o = lseek(f->host, (off_t)a[1], (int)a[2]);
+        int64_t o = mh_lseek(f->host, (int64_t)a[1], (int)a[2]);
         if (o < 0)
-            return mac_errno(errno);
+            return (int)-o;
         r[0] = (uint64_t)o;
         return 0;
     }
@@ -676,9 +660,11 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         uint64_t p = nr == 33 ? a[0] : a[1];
         if (!mac_get_str(path, p, sizeof path))
             return D_EFAULT;
-        if (faccessat(nr == 33 ? AT_FDCWD : host_dir((int64_t)a[0]), path, (int)(nr == 33 ? a[1] : a[2]), 0) != 0)
-            return mac_errno(errno);
-        return 0;
+        int d = nr == 33 ? MH_CWD : host_dir((int64_t)a[0]);
+        if (d == -1)
+            return D_EBADF;
+        int64_t rc = mh_access(d, path, (int)(nr == 33 ? a[1] : a[2]));
+        return rc != 0 ? (int)-rc : 0;
     }
     case 54:
         return do_ioctl(a[0], a[1], a[2]);
@@ -696,24 +682,25 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return 0;
     }
     case 20:
-        r[0] = (uint64_t)getpid();
+        r[0] = mh_pid();
         return 0;
     case 39:
-        r[0] = (uint64_t)getppid();
-        return 0;
     case 24:
     case 25:
-        r[0] = getuid();
-        return 0;
     case 47:
-    case 43:
-        r[0] = getgid();
+    case 43: {
+        mh_identity id;
+        int64_t rc = mh_ids(&id);
+        if (rc != 0)
+            return (int)-rc;
+        r[0] = nr == 39 ? id.ppid : nr == 24 ? id.ruid : nr == 25 ? id.euid : nr == 47 ? id.rgid : id.egid;
         return 0;
+    }
     case 327:
         r[0] = 0;
         return 0;
     case 372:
-        r[0] = 0x1000 + (uint64_t)getpid();
+        r[0] = 0x1000 + (uint64_t)mh_pid();
         return 0;
     case 294:
         if (a[0] == UINT64_MAX)
@@ -829,7 +816,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         if (!mac_get_str(path, a[0], sizeof path))
             return D_EFAULT;
         r[0] = 0;
-        return chdir(mac_host_path(path, hp, sizeof hp)) == 0 ? 0 : mac_errno(errno);
+        int64_t rc = mh_chdir(mac_host_path(path, hp, sizeof hp));
+        return rc != 0 ? (int)-rc : 0;
     }
     case 13: {
         mac_fd *f = fd_of(a[0]);
@@ -838,7 +826,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         if (f->host < 0)
             return 20;
         r[0] = 0;
-        return fchdir(f->host) == 0 ? 0 : mac_errno(errno);
+        int64_t rc = mh_fchdir(f->host);
+        return rc != 0 ? (int)-rc : 0;
     }
     case 336:
         return mac_proc_info(a, r);

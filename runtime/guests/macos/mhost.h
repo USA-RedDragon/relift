@@ -1,0 +1,175 @@
+/**
+ * @file mhost.h
+ * @brief The host calls the macOS layer makes, one function per operation, so the layer's files never name a host API
+ * (as guests/linux/hostio.h does for the Linux layer). Each takes and gives Darwin values: open flags, mode bits,
+ * directory entry types and mount flags as a Mac's headers number them, and returns a value or the negative Darwin
+ * errno. mhost_posix.c serves the calls every POSIX host has (Linux, Android, macOS, iOS); mhost_linux.c (Linux and
+ * Android) and mhost_darwin.c (macOS and iOS) the ones that differ; mhost_win.c Windows. An operation a host cannot
+ * give yet answers -ENOSYS and is named once (mh_unsupported), never a guessed value.
+ *
+ * The mh_native_* calls are the Mac's own system calls on a Mac host, so the guest gets the host's answer byte for
+ * byte (getfsstat, getattrlist, getattrlistbulk, getdirentries64, fstatfs); elsewhere they answer MH_NOT_NATIVE and
+ * the layer builds the record from the other calls (fs.c).
+ */
+#ifndef RL_MACOS_MHOST_H
+#define RL_MACOS_MHOST_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief The descriptor that means the working directory in the calls that take a directory. */
+#define MH_CWD (-100)
+/** @brief What an mh_native_* call answers on a host that is not a Mac. */
+#define MH_NOT_NATIVE INT64_MIN
+/** @brief Darwin's ENOSYS. */
+#define MH_ENOSYS 78
+
+/** @brief Darwin's open flags the layer passes on. */
+enum {
+    MH_O_WRONLY = 0x1,
+    MH_O_RDWR = 0x2,
+    MH_O_NONBLOCK = 0x4,
+    MH_O_APPEND = 0x8,
+    MH_O_NOFOLLOW = 0x100,
+    MH_O_CREAT = 0x200,
+    MH_O_TRUNC = 0x400,
+    MH_O_EXCL = 0x800,
+    MH_O_DIRECTORY = 0x100000,
+};
+
+/** @brief Darwin's mount flags (struct statfs f_flags). */
+enum {
+    MH_MNT_RDONLY = 0x1,
+    MH_MNT_NOEXEC = 0x4,
+    MH_MNT_NOSUID = 0x8,
+    MH_MNT_NODEV = 0x10,
+    MH_MNT_LOCAL = 0x1000,
+    MH_MNT_ROOTFS = 0x4000,
+    MH_MNT_DONTBROWSE = 0x100000,
+    MH_MNT_NOATIME = 0x10000000,
+};
+
+/** @brief A file's status: Darwin's mode bits (the type in 0170000), times as seconds and nanoseconds. */
+typedef struct mh_file {
+    uint64_t dev;
+    uint64_t ino;
+    uint64_t rdev;
+    uint64_t size;
+    uint64_t blocks;
+    uint32_t mode;
+    uint32_t nlink;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t blksize;
+    int64_t atime[2];
+    int64_t mtime[2];
+    int64_t ctime[2];
+    int64_t btime[2];
+} mh_file;
+
+/** @brief A volume: where it is mounted, from what, its type and Darwin flags, its fsid and its sizes. */
+typedef struct mh_volume {
+    char on[1024];
+    char from[1024];
+    char type[16];
+    uint32_t flags;
+    uint32_t subtype;
+    uint32_t fsid0;
+    uint32_t fsid1;
+    uint32_t bsize;
+    uint64_t blocks;
+    uint64_t bfree;
+    uint64_t bavail;
+    uint64_t files;
+    uint64_t ffree;
+} mh_volume;
+
+/** @brief A directory entry: its inode, the position after it, its type (DT_* as Darwin numbers them) and name. */
+typedef struct mh_dirent {
+    uint64_t ino;
+    int64_t next;
+    uint8_t type;
+    char name[256];
+} mh_dirent;
+
+/** @brief This process's identity as struct proc_bsdshortinfo holds it; flags are the pbsi_flags (P_LP64...). */
+typedef struct mh_identity {
+    uint32_t pid;
+    uint32_t ppid;
+    uint32_t pgrp;
+    uint32_t sid;
+    uint32_t ruid;
+    uint32_t euid;
+    uint32_t suid;
+    uint32_t rgid;
+    uint32_t egid;
+    uint32_t sgid;
+    uint32_t flags;
+} mh_identity;
+
+/** @brief Names an operation this host cannot give yet, once; -ENOSYS. */
+int64_t mh_unsupported(const char *what);
+
+/** @brief Opens path (relative to dir, a host descriptor or MH_CWD) with Darwin flags and mode; the host descriptor. */
+int64_t mh_open(int dir, const char *path, uint32_t flags, uint32_t mode);
+/** @brief Closes a host descriptor. */
+int64_t mh_close(int fd);
+/** @brief read(2). */
+int64_t mh_read(int fd, void *buf, size_t n);
+/** @brief write(2). */
+int64_t mh_write(int fd, const void *buf, size_t n);
+/** @brief pread(2). */
+int64_t mh_pread(int fd, void *buf, size_t n, uint64_t off);
+/** @brief lseek(2); whence 0, 1, 2 as on every host. */
+int64_t mh_lseek(int fd, int64_t off, int whence);
+/** @brief fstat(2). */
+int64_t mh_fstat(int fd, mh_file *st);
+/** @brief fstatat(2) relative to dir; nofollow stats a symbolic link itself. */
+int64_t mh_stat(int dir, const char *path, bool nofollow, mh_file *st);
+/** @brief faccessat(2) relative to dir with mode R_OK 4, W_OK 2, X_OK 1. */
+int64_t mh_access(int dir, const char *path, int mode);
+/** @brief chdir(2). */
+int64_t mh_chdir(const char *path);
+/** @brief fchdir(2). */
+int64_t mh_fchdir(int fd);
+/** @brief Whether fd is a terminal. */
+bool mh_isatty(int fd);
+/** @brief The absolute path, symbolic links resolved, of the file open at fd. */
+int64_t mh_fd_path(int fd, char *buf, size_t n);
+/** @brief realpath(3). */
+int64_t mh_realpath(const char *path, char *buf, size_t n);
+
+/** @brief The host's mounted volumes, at most max; how many. */
+int64_t mh_volumes(mh_volume *v, size_t max);
+/** @brief The volume that holds host path path (the longest mount point above its real path). */
+int64_t mh_volume_at(const char *path, mh_volume *out);
+/** @brief The UUID of the volume whose device is dev, all zero when it has none. */
+int64_t mh_volume_uuid(uint64_t dev, uint8_t out[16]);
+
+/** @brief Up to max entries of the directory open at fd, from its position, which moves past them; 0 at the end. */
+int64_t mh_dir_read(int fd, mh_dirent *e, size_t max);
+/** @brief The directory's position. */
+int64_t mh_dir_tell(int fd);
+/** @brief Moves the directory to pos, a position mh_dir_tell or an entry's next gave. */
+int64_t mh_dir_seek(int fd, int64_t pos);
+
+/** @brief This process's id; every host has one. */
+uint32_t mh_pid(void);
+/** @brief This process's identity. */
+int64_t mh_ids(mh_identity *out);
+
+/** @brief getfsstat64 into size bytes at buf (NULL: the count). */
+int64_t mh_native_getfsstat(void *buf, size_t size);
+/** @brief fstatfs64 of fd into the 2168 bytes at buf. */
+int64_t mh_native_fstatfs(int fd, void *buf);
+/** @brief getattrlist of host path path with the 24-byte attrlist al. */
+int64_t mh_native_getattrlist(const char *path, const void *al, void *buf, size_t size, uint64_t opts);
+/** @brief fgetattrlist of fd. */
+int64_t mh_native_fgetattrlist(int fd, const void *al, void *buf, size_t size, uint64_t opts);
+/** @brief getattrlistbulk of the directory at fd; the entry count. */
+int64_t mh_native_getattrlistbulk(int fd, const void *al, void *buf, size_t size, uint64_t opts);
+/** @brief getdirentries64 of fd; bytes, the base at *base. */
+int64_t mh_native_getdirentries(int fd, void *buf, size_t size, int64_t *base);
+
+#endif
