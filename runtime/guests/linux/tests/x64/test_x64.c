@@ -518,10 +518,15 @@ TEST(the_socket_ids_and_inotify_calls_reach_the_layer_from_x86_64)
     CHECK_EQ(sys(c, X64_getresuid, 0x401300, 0x401304, 0x401308, 0, 0, 0), 0);
     CHECK(rd32(0x401300) != 0xeeeeeeeeu && rd32(0x401308) != 0xeeeeeeeeu);
     CHECK(sys(c, X64_sched_getscheduler, 0, 0, 0, 0, 0, 0) >= 0);
-    /* inotify: init1 rejects unknown flags, a watch gets a descriptor. */
+    /* inotify: init1 rejects unknown flags, a watch gets a descriptor. Only a
+     * Linux host has inotify; elsewhere the layer answers ENOSYS. */
     CHECK_EQ(sys(c, X64_inotify_init1, 0x1234, 0, 0, 0, 0, 0), -L_EINVAL);
     int64_t fd = sys(c, X64_inotify_init1, 04000, 0, 0, 0, 0, 0);
+#if defined(__linux__)
     CHECK(fd >= 0);
     put_str(0x401400, "/");
     CHECK(sys(c, X64_inotify_add_watch, (uint64_t)fd, 0x401400, 0x100, 0, 0, 0) >= 1);
+#else
+    CHECK_EQ(fd, -L_ENOSYS);
+#endif
 }
