@@ -167,7 +167,11 @@ TEST(boottime_is_the_hosts_and_usrstack_is_this_process)
     memcpy(&usec, v + 8, 4);
     struct timespec now, up;
     clock_gettime(CLOCK_REALTIME, &now);
+#if defined(CLOCK_BOOTTIME)
     clock_gettime(CLOCK_BOOTTIME, &up);
+#else
+    clock_gettime(CLOCK_MONOTONIC, &up);
+#endif
     int64_t want = now.tv_sec - up.tv_sec;
     CHECK(sec >= want - 1 && sec <= want + 1);
     CHECK(usec >= 0 && usec < 1000000);
