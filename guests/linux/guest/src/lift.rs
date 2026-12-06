@@ -48,7 +48,46 @@ pub struct Lifted {
     pub module: relift_guest::Module,
     /// The entries inside the unit's functions that its table lists.
     pub inner: std::collections::BTreeSet<u64>,
+    /// Whether discovery's outlines came from the cache.
+    pub cached: bool,
+    /// How many of the unit's functions took their C from the emit store.
+    pub reuse: relift_liftcache::Counts,
 }
+
+/// How a program is emitted, and where what the analyzer and the emitter
+/// made is kept between builds.
+#[derive(Clone, Debug, Default)]
+pub struct Emit {
+    /// Trampoline mode whatever the analysis says.
+    pub force_trampoline: bool,
+    /// Add the superset of each module for its cold copy.
+    pub cold: bool,
+    /// The C bytes of one shard (0: [`relift_emit::SHARD_BYTES`]).
+    pub shard_bytes: usize,
+    /// Where the outlines and the emitted C are kept; none keeps nothing.
+    pub cache: Option<relift_liftcache::Dir>,
+}
+
+impl Emit {
+    /// The C bytes of one shard.
+    pub fn shard_bytes(&self) -> usize {
+        if self.shard_bytes == 0 {
+            relift_emit::SHARD_BYTES
+        } else {
+            self.shard_bytes
+        }
+    }
+
+    /// The guest bytes of one shard window: a function that changes moves
+    /// only the shard of its window.
+    pub fn window(&self) -> u64 {
+        (self.shard_bytes() / WINDOW_RATIO).max(1) as u64
+    }
+}
+
+/// Shard bytes of C per guest byte of a shard window, as the Switch guest
+/// takes them.
+const WINDOW_RATIO: usize = 64;
 
 /// `__NR_clone` on aarch64.
 const NR_CLONE: u128 = 220;
@@ -408,6 +447,8 @@ pub fn frontend_i386() -> relift_cpu_x86::X86 {
 struct Found {
     module: relift_guest::Module,
     analysis: relift_analyze::Analysis,
+    /// Whether every discovery round's outlines came from the cache.
+    cached: bool,
 }
 
 /// Lifts every function discovery finds in the modules `placed` of the
@@ -418,36 +459,39 @@ struct Found {
 /// trampoline mode whatever the analysis says; one module that needs it puts
 /// them all in it. `cold` adds the superset of each module for its cold copy.
 /// Each emitted file goes to `sink` with the index of its module as soon as
-/// it is complete, so no module's C is held.
+/// it is complete, so no module's C is held. With a cache, an unchanged
+/// module is not outlined again and an unchanged function not emitted again.
+///
+/// # Errors
+///
+/// The cache cannot be written.
 pub fn lift_program(
     placed: &[Placed],
     (arch, cpu): (Arch, cpu::GuestCpu),
     image_id: [u8; 32],
-    (force_trampoline, cold): (bool, bool),
+    emit: &Emit,
     sink: &Sink<'_>,
 ) -> Result<Vec<Lifted>, String> {
     match arch {
-        Arch::Aarch64 => Ok(lift_with(
-            &frontend(cpu),
-            placed,
-            image_id,
-            (force_trampoline, cold),
-            sink,
-        )),
-        Arch::I386 => Ok(lift_with(
-            &relift_cpu_x86::X86,
-            placed,
-            image_id,
-            (force_trampoline, cold),
-            sink,
-        )),
-        Arch::X64 => Ok(lift_with(
-            &relift_cpu_x86::X64,
-            placed,
-            image_id,
-            (force_trampoline, cold),
-            sink,
-        )),
+        Arch::Aarch64 => lift_with(&frontend(cpu), placed, image_id, emit, sink),
+        Arch::I386 => lift_with(&relift_cpu_x86::X86, placed, image_id, emit, sink),
+        Arch::X64 => lift_with(&relift_cpu_x86::X64, placed, image_id, emit, sink),
+    }
+}
+
+/// [`relift_analyze::discover`] of module `i` at discovery round `round`,
+/// through the cache of `emit` when it has one. Gives whether it came from
+/// the cache.
+fn discover_cached(
+    fe: &(dyn Frontend + Sync),
+    module: &relift_guest::Module,
+    (i, round): (usize, usize),
+    emit: &Emit,
+) -> Result<(relift_analyze::Analysis, bool), String> {
+    match &emit.cache {
+        Some(c) => relift_liftcache::outlines::discover(fe, module, &c.tool, &c.outlines(i, round))
+            .map_err(|e| format!("{}: {e}", c.outlines(i, round).display())),
+        None => Ok((discover(fe, module), false)),
     }
 }
 
@@ -455,21 +499,33 @@ pub fn lift_program(
 pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 
 /// [`lift_program`] for the frontend `fe` of the program's CPU.
+///
+/// # Errors
+///
+/// The cache cannot be written.
 pub fn lift_with<T: Target>(
     fe: &T,
     placed: &[Placed],
     image_id: [u8; 32],
-    (force_trampoline, cold): (bool, bool),
+    emit: &Emit,
     sink: &Sink<'_>,
-) -> Vec<Lifted> {
+) -> Result<Vec<Lifted>, String> {
+    let (force_trampoline, cold) = (emit.force_trampoline, emit.cold);
     let slots = program::bound_slots(placed);
-    let mut found: Vec<Found> = relift_proc::workers::parallel(placed, |p| {
-        let module = program::module(p);
-        let analysis = discover(fe, &module);
-        Found { module, analysis }
-    });
+    let indexed: Vec<usize> = (0..placed.len()).collect();
+    let mut found: Vec<Found> = relift_proc::workers::parallel(&indexed, |&i| {
+        let module = program::module(&placed[i]);
+        let (analysis, cached) = discover_cached(fe, &module, (i, 0), emit)?;
+        Ok(Found {
+            module,
+            analysis,
+            cached,
+        })
+    })
+    .into_iter()
+    .collect::<Result<_, String>>()?;
     let mut escapes = escapes_of(fe, &found, &slots);
-    for _ in 0..2 {
+    for round in 1..=2 {
         let wanted: Vec<BTreeSet<u64>> = escapes
             .iter()
             .zip(&found)
@@ -480,7 +536,7 @@ pub fn lift_with<T: Target>(
             })
             .collect();
         let mut changed = false;
-        for (f, c) in found.iter_mut().zip(&wanted) {
+        for (i, (f, c)) in found.iter_mut().zip(&wanted).enumerate() {
             let have: BTreeSet<u64> = f.module.roots.iter().map(|r| r.addr).collect();
             let new: Vec<u64> = c.iter().copied().filter(|a| !have.contains(a)).collect();
             if new.is_empty() {
@@ -492,7 +548,9 @@ pub fn lift_with<T: Target>(
                 kind: RootKind::Pointer,
                 name: None,
             }));
-            f.analysis = discover(fe, &f.module);
+            let (analysis, cached) = discover_cached(fe, &f.module, (i, round), emit)?;
+            f.analysis = analysis;
+            f.cached &= cached;
         }
         if !changed {
             break;
@@ -502,17 +560,28 @@ pub fn lift_with<T: Target>(
     for (f, e) in found.iter_mut().zip(&escapes) {
         relift_analyze::escape::apply(&mut f.analysis, e);
     }
-    let indexed: Vec<usize> = (0..placed.len()).collect();
     let supersets: Vec<relift_analyze::total::Superset> =
         relift_proc::workers::parallel(&indexed, |&i| {
             let f = &found[i];
-            if cold {
-                let hot = relift_analyze::Layout::of(&f.analysis, fe.granule());
-                relift_analyze::total::superset(fe, &f.module, &hot)
-            } else {
-                relift_analyze::total::Superset::default()
+            if !cold {
+                return Ok(relift_analyze::total::Superset::default());
             }
-        });
+            let hot = relift_analyze::Layout::of(&f.analysis, fe.granule());
+            match &emit.cache {
+                Some(c) => relift_liftcache::outlines::superset(
+                    fe,
+                    &f.module,
+                    &hot,
+                    &c.tool,
+                    &c.superset(i),
+                )
+                .map(|(s, _)| s)
+                .map_err(|e| format!("{}: {e}", c.superset(i).display())),
+                None => Ok(relift_analyze::total::superset(fe, &f.module, &hot)),
+            }
+        })
+        .into_iter()
+        .collect::<Result<_, String>>()?;
     let reasons: Vec<Option<String>> = relift_proc::workers::parallel(&indexed, |&i| {
         let f = &found[i];
         let mut every = f.analysis.clone();
@@ -528,11 +597,13 @@ pub fn lift_with<T: Target>(
             &placed[i],
             i,
             (&found[i], &supersets[i]),
-            image_id,
+            (image_id, emit),
             (&reason, cold),
             sink,
         )
     })
+    .into_iter()
+    .collect()
 }
 
 fn escapes_of(
@@ -591,10 +662,10 @@ fn emit_module(
     p: &Placed,
     index: usize,
     (found, superset): (&Found, &relift_analyze::total::Superset),
-    image_id: [u8; 32],
+    (image_id, emit): ([u8; 32], &Emit),
     (reason, cold): (&Option<String>, bool),
     sink: &Sink<'_>,
-) -> Lifted {
+) -> Result<Lifted, String> {
     let module = &found.module;
     let analysis = &found.analysis;
     let trampoline = reason.is_some();
@@ -635,10 +706,27 @@ fn emit_module(
     unlifted.dedup_by_key(|u| u.at);
     let mut files = Vec::new();
     let mut inner = std::collections::BTreeSet::new();
-    relift_emit::emit_streamed(
+    let store = emit
+        .cache
+        .as_ref()
+        .map(|c| {
+            relift_liftcache::EmitStore::open(
+                &c.emit(index, ""),
+                c.tool,
+                p.image.base,
+                emit.window(),
+            )
+            .map_err(|e| format!("{}: {e}", c.emit(index, "").display()))
+        })
+        .transpose()?;
+    let from = relift_emit::Stream {
+        heads: &heads,
+        lend: &lend,
+        store: store.as_ref().map(|s| s as &dyn relift_emit::Store),
+    };
+    relift_emit::emit_reusing(
         fe,
-        &heads,
-        &lend,
+        &from,
         &[],
         &Options {
             unit_name: p.name.clone(),
@@ -648,6 +736,8 @@ fn emit_module(
             trampoline,
             preempt_resume: true,
             cold_unit: cold,
+            shard_bytes: emit.shard_bytes(),
+            window: emit.window(),
             ..Options::default()
         },
         &mut |_, _| {},
@@ -659,7 +749,11 @@ fn emit_module(
             sink(index, f);
         },
     );
-    Lifted {
+    let reuse = match store {
+        Some(s) => s.finish().map_err(|e| e.to_string())?,
+        None => relift_liftcache::Counts::default(),
+    };
+    Ok(Lifted {
         files,
         functions: funcs.len(),
         instructions,
@@ -670,7 +764,9 @@ fn emit_module(
         analysis: analysis.clone(),
         superset: superset.clone(),
         module: module.clone(),
-    }
+        cached: found.cached,
+        reuse,
+    })
 }
 
 #[cfg(test)]
@@ -781,7 +877,7 @@ mod tests {
                 &[],
                 (Arch::I386, cpu::GuestCpu::CortexA57),
                 [0; 32],
-                (false, false),
+                &Emit::default(),
                 &|_, _| {}
             )
             .expect("i386 lifts")
@@ -797,7 +893,7 @@ mod tests {
                 &[],
                 (Arch::Aarch64, cpu::GuestCpu::CortexA57),
                 [0; 32],
-                (false, false),
+                &Emit::default(),
                 &|_, _| {}
             )
             .expect("aarch64 lifts")

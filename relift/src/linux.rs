@@ -602,9 +602,8 @@ struct ColdMade {
 fn emit_cold<T: lift::Target>(
     fe: &T,
     placed: &program::Placed,
-    index: usize,
-    lifted: &lift::Lifted,
-    cdir: &Path,
+    (index, lifted): (usize, &lift::Lifted),
+    (cdir, emit): (&Path, &lift::Emit),
     ui: &mut Ui,
 ) -> Result<ColdMade, BoxError> {
     let row = ui.row(&format!("{} cold", placed.name));
@@ -666,12 +665,30 @@ fn emit_cold<T: lift::Target>(
     std::fs::create_dir_all(&dir)?;
     let mut files = Vec::new();
     let mut wrote: std::io::Result<bool> = Ok(true);
-    relift_emit::emit_streamed(
+    let store = emit
+        .cache
+        .as_ref()
+        .map(|c| {
+            relift_liftcache::EmitStore::open(
+                &c.emit(index, "c"),
+                c.tool,
+                placed.image.base,
+                emit.window(),
+            )
+        })
+        .transpose()?;
+    let from = relift_emit::Stream {
+        heads: &heads,
+        lend: &lend,
+        store: store.as_ref().map(|s| s as &dyn relift_emit::Store),
+    };
+    relift_emit::emit_reusing(
         fe,
-        &heads,
-        &lend,
+        &from,
         &[],
         &relift_emit::Options {
+            shard_bytes: emit.shard_bytes(),
+            window: emit.window(),
             unit_name: format!("{} (cold)", placed.name),
             unit_symbol: unit.clone(),
             module_base: placed.image.base,
@@ -696,6 +713,7 @@ fn emit_cold<T: lift::Target>(
         },
     );
     wrote?;
+    let reuse = store.map(relift_liftcache::EmitStore::finish).transpose()?;
     drop(lifted_fns);
     relift_cache::write_if_changed(
         &dir.join(relift_emit::PRELUDE_NAME),
@@ -720,11 +738,15 @@ fn emit_cold<T: lift::Target>(
     ui.done(
         row,
         Line::new().text(format!(
-            "{} cold functions, {} superset from {}; {}",
+            "{} cold functions, {} superset from {}; {}{}",
             noun(all.len() as u64, "function"),
             sup.layout.functions.len(),
             noun(sup.roots as u64, "root"),
-            map.census.line()
+            map.census.line(),
+            reuse.map_or_else(String::new, |r| format!(
+                "; {} of {} functions' C reused",
+                r.reused, r.total
+            ))
         )),
     );
     Ok(ColdMade {
@@ -819,14 +841,17 @@ pub fn build(
             first.get_or_insert_with(|| format!("{}: {e}", udir.join(&f.name).display()));
         }
     };
-    let results = lift::lift_program(
-        placed,
-        (program.arch, p.cpu),
-        id,
-        (settings.emit.trampoline, settings.emit.cold),
-        &write,
-    )
-    .map_err(|e| format!("{}: {e}", p.title))?;
+    let emit = lift::Emit {
+        force_trampoline: settings.emit.trampoline,
+        cold: settings.emit.cold,
+        shard_bytes: (settings.emit.shard_kib as usize).max(1) << 10,
+        cache: Some(relift_liftcache::Dir {
+            path: out.clone(),
+            tool: crate::mods::cache::lift_hash(),
+        }),
+    };
+    let results = lift::lift_program(placed, (program.arch, p.cpu), id, &emit, &write)
+        .map_err(|e| format!("{}: {e}", p.title))?;
     if let Some(e) = failed
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -859,15 +884,27 @@ pub fn build(
         units.push(lift::unit_symbol(i));
         if settings.emit.cold {
             let made = match program.arch {
-                relift_linux::cpu::Arch::Aarch64 => {
-                    emit_cold(&lift::frontend(p.cpu), &placed[i], i, lifted, &cdir, ui)?
-                }
-                relift_linux::cpu::Arch::I386 => {
-                    emit_cold(&lift::frontend_i386(), &placed[i], i, lifted, &cdir, ui)?
-                }
-                relift_linux::cpu::Arch::X64 => {
-                    emit_cold(&lift::frontend_x64(), &placed[i], i, lifted, &cdir, ui)?
-                }
+                relift_linux::cpu::Arch::Aarch64 => emit_cold(
+                    &lift::frontend(p.cpu),
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
+                relift_linux::cpu::Arch::I386 => emit_cold(
+                    &lift::frontend_i386(),
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
+                relift_linux::cpu::Arch::X64 => emit_cold(
+                    &lift::frontend_x64(),
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
             };
             files.extend(made.files);
             units.push(made.unit);
@@ -879,10 +916,13 @@ pub fn build(
         ui.done(
             rows[i],
             Line::new().text(format!(
-                "{}, {}, {} not lifted",
+                "{}, {}, {} not lifted; outlines {}, {} of {} functions' C reused",
                 noun(lifted.functions as u64, "function"),
                 noun(lifted.instructions as u64, "instruction"),
-                lifted.unlifted.len()
+                lifted.unlifted.len(),
+                if lifted.cached { "cached" } else { "found" },
+                lifted.reuse.reused,
+                lifted.reuse.total
             )),
         );
     }
