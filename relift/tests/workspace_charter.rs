@@ -339,9 +339,9 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gpu-flipper",
-        why: "the GameCube's and Wii's GPU command stream decoded into register loads and draws, a leaf shared by both guests",
-        normal: NONE,
-        dev: NONE,
+        why: "the GameCube's and Wii's GPU command stream decoded into register loads and draws, a leaf shared by both guests; writes its vertex and fragment programs as SPIR-V with relift-gpu-nv's module builder",
+        normal: &["relift-gpu-nv"],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {

@@ -13,5 +13,12 @@ band = "2"
 [lib]
 doctest = false
 
+[dependencies]
+relift-gpu-nv = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
 [lints]
 workspace = true

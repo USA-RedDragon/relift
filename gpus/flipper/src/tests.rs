@@ -305,3 +305,122 @@ fn configurations_not_drawn_yet_are_named() {
     st.bp[0x00] |= 1 << 16;
     assert!(Config::of(&st, 0).is_err(), "indirect stages");
 }
+
+/// Runs `spirv-val --target-env vulkan1.2` on a program; false when the
+/// validator is not installed.
+fn validates(name: &str, words: &[u32]) -> bool {
+    let dir = std::env::temp_dir().join(format!("relift-flipper-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join(format!("{name}.spv"));
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    relift_cache::write_if_changed(&path, &bytes).expect("writes");
+    let out = match relift_proc::command("spirv-val")
+        .args(["--target-env", "vulkan1.2"])
+        .arg(&path)
+        .output()
+    {
+        Ok(o) => o,
+        Err(_) => return false,
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "{name}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    true
+}
+
+/// A configuration well beyond lesson 8: two channels, two texture
+/// coordinate generators, three stages using texture, both colours, the
+/// registers and the constants, an alpha test, orthographic projection.
+fn harder_config() -> Config {
+    let mut c = Config::of(&lesson8_state(), 0).expect("drawable");
+    // Direct colours 0 and 1 (VCD bits 13 and 15).
+    c.vcd[0] |= 2 << 13 | 2 << 15;
+    let lit = c.channels[0].0;
+    let plain = config::Channel {
+        mat_vertex: true,
+        lit: false,
+        lights: 0,
+        amb_vertex: true,
+        diffuse: 0,
+    };
+    c.channels = vec![(lit, lit), (plain, plain)];
+    c.texgens = vec![
+        config::TexGen {
+            stq: true,
+            abc1: false,
+            source: 5,
+        },
+        config::TexGen {
+            stq: false,
+            abc1: true,
+            source: 1,
+        },
+    ];
+    let base = c.stages[0];
+    let comb = |abcd: [u8; 4], sub: bool, scale: u8, dest: u8, clamp: bool| config::Combiner {
+        abcd,
+        bias: 1,
+        sub,
+        clamp,
+        scale,
+        dest,
+    };
+    c.stages = vec![
+        config::Stage {
+            color: comb([8, 0, 10, 15], false, 1, 1, true),
+            alpha: comb([4, 7, 5, 6], true, 2, 0, false),
+            ..base
+        },
+        config::Stage {
+            texmap: Some(1),
+            texcoord: 1,
+            channel: 1,
+            color: comb([2, 4, 9, 0], true, 3, 0, true),
+            alpha: comb([1, 2, 3, 0], false, 0, 2, true),
+            ras_swap: 1,
+            tex_swap: 2,
+            kcsel: 12,
+            kasel: 20,
+        },
+        config::Stage {
+            texmap: None,
+            texcoord: 0,
+            channel: 7,
+            color: comb([6, 0xE, 0xD, 4], false, 0, 0, false),
+            alpha: comb([0, 7, 7, 3], false, 0, 0, true),
+            ..base
+        },
+    ];
+    c.swaps = [[0, 1, 2, 3], [2, 1, 0, 3], [0, 0, 0, 0], [3, 2, 1, 0]];
+    c.alpha_test = (4, 1, 3);
+    c.ortho = true;
+    c
+}
+
+#[test]
+fn lesson8s_programs_are_valid_spirv() {
+    let c = Config::of(&lesson8_state(), 0).expect("drawable");
+    let v = shader::vertex(&c).expect("vertex");
+    let f = shader::fragment(&c).expect("fragment");
+    assert_eq!((v[0], f[0]), (0x0723_0203, 0x0723_0203), "SPIR-V magic");
+    let ok = validates("lesson8-vert", &v) & validates("lesson8-frag", &f);
+    if !ok {
+        eprintln!("spirv-val not on PATH: programs generated, not validated");
+    }
+}
+
+#[test]
+fn a_harder_tev_setup_gives_valid_spirv() {
+    let c = harder_config();
+    let v = shader::vertex(&c).expect("vertex");
+    let f = shader::fragment(&c).expect("fragment");
+    let ok = validates("hard-vert", &v) & validates("hard-frag", &f);
+    if !ok {
+        eprintln!("spirv-val not on PATH: programs generated, not validated");
+    }
+    let plain = shader::fragment(&Config::of(&lesson8_state(), 0).unwrap()).unwrap();
+    assert_ne!(f, plain, "the setups give different programs");
+}

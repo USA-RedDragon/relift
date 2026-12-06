@@ -14,6 +14,7 @@
 //! decoder keeps those registers.
 
 pub mod config;
+pub mod shader;
 pub mod state;
 
 pub use config::{Config, Unsupported};
