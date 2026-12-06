@@ -1003,6 +1003,47 @@ fn a_second_way_in_through_its_own_check_is_bounded_by_it() {
 }
 
 #[test]
+fn a_loop_counter_known_on_its_first_pass_is_still_the_index() {
+    // Mono +0x3441ca's shape: the index starts as a constant, and the loop
+    // that counts it up is reached only through the table's first entry.
+    let table = BASE + 0x50;
+    let m = module(
+        &[
+            word(0x04, 1, 0),              // 0x00 li r1, 0
+            word(0x04, 2, 0),              // 0x04 li r2, 0
+            word(0x05, 2, 1),              // 0x08 add r2, r1
+            word(0x09, 2, (-3i16) as u16), // 0x0c addi r2, -3
+            word(0x0d, 2, 0),              // 0x10 cmpz r2
+            branch(0x0e, 0, 10),           // 0x14 bz +10 -> 0x3c
+            word(0x04, 0, table as u16),   // 0x18 li r0, table
+            word(0x04, 2, 0),              // 0x1c li r2, 0
+            word(0x05, 2, 1),              // 0x20 add r2, r1
+            word(0x05, 2, 2),              // 0x24 add r2, r2
+            word(0x05, 2, 2),              // 0x28 add r2, r2
+            word(0x05, 2, 2),              // 0x2c add r2, r2 (r2 = r1 * 8)
+            word(0x05, 0, 2),              // 0x30 add r0, r2
+            word(0x0a, 0, 0),              // 0x34 ld r0, [r0]
+            word(0x06, 0, 0),              // 0x38 br r0
+            word(0x03, 0, 0),              // 0x3c ret
+            word(0x09, 1, 1),              // 0x40 addi r1, 1
+            branch(0x01, 0, -16),          // 0x44 b -> 0x04
+            word(0x03, 0, 0),              // 0x48 ret
+            word(0x03, 0, 0),              // 0x4c ret
+        ],
+        &[0x40u64, 0x48, 0x4c]
+            .iter()
+            .flat_map(|v| (BASE + v).to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&BASE].tables[&(BASE + 0x38)],
+        [BASE + 0x40, BASE + 0x48, BASE + 0x4c]
+    );
+}
+
+#[test]
 fn a_jump_table_body_with_a_second_unbounded_way_in_is_refused() {
     // As above without the mask: nothing bounds r1 on the second way in.
     let m = module(
