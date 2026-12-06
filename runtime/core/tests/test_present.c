@@ -1058,6 +1058,76 @@ TEST(an_rgb_frame_on_the_offscreen_window_reaches_the_presenter)
     rl_settings_reset();
 }
 
+static int g_desk_inits, g_body_ran;
+static const rl_window_backend *g_body_backend;
+
+static int desk_init(void)
+{
+    g_desk_inits++;
+    return 0;
+}
+
+static int video_body(void *arg)
+{
+    (void)arg;
+    g_body_ran++;
+    g_body_backend = rl_window_backend_current();
+    return 0;
+}
+
+/** @brief Runs rl_window_main with a windowed backend registered and RELIFT_VIDEO=value; the program's result. */
+static int video_run(const char *value)
+{
+    static rl_window_backend desk;
+    desk = g_headless;
+    desk.name = "a desktop window";
+    desk.init = desk_init;
+    g_desk_inits = g_body_ran = 0;
+    g_body_backend = NULL;
+    setenv(RL_WINDOW_ENV, value, 1);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_window_set_backend(&desk);
+    int rc = rl_window_main(video_body, NULL);
+    rl_window_set_backend(NULL);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    return rc;
+}
+
+TEST(an_unknown_video_value_is_a_startup_error_naming_the_allowed_ones)
+{
+    char err[256] = "";
+    setenv(RL_WINDOW_ENV, "bogus", 1);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_setting_env_error("video", err, sizeof err));
+    CHECK(strstr(err, "bogus") != NULL);
+    CHECK(strstr(err, "auto") && strstr(err, "sdl3") && strstr(err, "headless") && strstr(err, "none") &&
+          strstr(err, "offscreen"));
+    CHECK(video_run("bogus") != 0);
+    CHECK_EQ(g_body_ran, 0);
+    CHECK_EQ(g_desk_inits, 0);
+}
+
+TEST(headless_and_offscreen_video_never_open_a_desktop_window)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    const char *const modes[] = { "headless", "none", "offscreen" };
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK_EQ(video_run(modes[i]), 0);
+        CHECK_EQ(g_body_ran, 1);
+        CHECK_EQ(g_desk_inits, 0);
+        if (i < 2)
+            CHECK(g_body_backend == NULL);
+        else
+            CHECK(g_body_backend == rl_offscreen_backend());
+    }
+    /* The control: auto takes the registered window backend. */
+    CHECK_EQ(video_run("auto"), 0);
+    CHECK_EQ(g_desk_inits, 1);
+}
+
 #ifdef RL_HOST_VIDEO
 static int sdl_body(void *arg)
 {

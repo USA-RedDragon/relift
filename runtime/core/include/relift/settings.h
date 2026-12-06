@@ -316,6 +316,11 @@ RL_RUNTIME_API int64_t rl_setting_int(const char *key);
 RL_RUNTIME_API double rl_setting_float(const char *key);
 /** @brief The index into choices of an enum; 0 when the key is not a declared enum. */
 RL_RUNTIME_API uint32_t rl_setting_enum(const char *key);
+/**
+ * @brief True when the environment variable of setting key is set to a value the setting does not accept; err then
+ * holds the reason (for an enum, the values allowed).
+ */
+RL_RUNTIME_API bool rl_setting_env_error(const char *key, char *err, size_t errsz);
 /** @brief The index of the choice named name of the enum key; -1 when key is not a declared enum or has no such choice. */
 RL_RUNTIME_API int64_t rl_setting_choice(const char *key, const char *name);
 /**
