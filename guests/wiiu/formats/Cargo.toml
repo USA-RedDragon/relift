@@ -1,0 +1,17 @@
+[package]
+name = "relift-wiiu-formats"
+description = "Wii U executable format: RPX and RPL files (ELF with deflated sections, import and export sections, CRC table, file info), their relocations and imports; decrypted inputs only, reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+flate2 = "=1.1.11"
+
+[lints]
+workspace = true
