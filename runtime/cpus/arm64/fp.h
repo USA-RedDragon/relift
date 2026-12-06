@@ -16,6 +16,10 @@ uint64_t rl_fpn_add(unsigned bits, uint64_t a, uint64_t b, uint32_t fpcr, uint32
 uint64_t rl_fpn_sub(unsigned bits, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr);
 /** @brief FPMul. */
 uint64_t rl_fpn_mul(unsigned bits, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr);
+/** @brief FPMulX (FMULX): FPMul, but infinity times zero is 2.0 of the product's sign. */
+uint64_t rl_fpn_mulx(unsigned bits, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr);
+/** @brief FPRecpX (FRECPX). */
+uint64_t rl_fpn_recpx(unsigned bits, uint64_t a, uint32_t fpcr, uint32_t *fpsr);
 /** @brief FPDiv. */
 uint64_t rl_fpn_div(unsigned bits, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr);
 /** @brief FPMulAdd: addend + a * b with one rounding. */

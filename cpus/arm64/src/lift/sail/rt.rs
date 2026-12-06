@@ -674,6 +674,35 @@ impl Fp {
         self.nans(b, &[x, y], r)
     }
 
+    /// `FPMulX` (FMULX): `FPMul`, except that infinity times zero (a denormal
+    /// is a zero under FZ) is 2.0 of the product's sign and raises nothing
+    /// but the operands' Input Denormal. The host multiplies zeros there.
+    pub fn mul_x(&self, b: &mut Builder, x: Value, y: Value) -> Value {
+        let (fx, fy, idc) = self.flush_pair(b, x, y);
+        let (ix, iy) = (self.is_inf(b, fx), self.is_inf(b, fy));
+        let (zx, zy) = (self.is_zero(b, fx), self.is_zero(b, fy));
+        let p = b.and(ix, zy);
+        let q = b.and(zx, iy);
+        let special = b.or(p, q);
+        let zero = self.k(b, 0);
+        let ox = b.select(special, zero, x);
+        let oy = b.select(special, zero, y);
+        let r = self.bin(b, FpOp::Mul, ox, oy);
+        if !idc.is_empty() {
+            let flags: Vec<(Value, u128)> = idc
+                .into_iter()
+                .map(|(c, f)| (b.and(c, special), f))
+                .collect();
+            self.raise(b, &flags);
+        }
+        let s = self.k(b, self.sign);
+        let sx = b.xor(x, y);
+        let sign = b.and(sx, s);
+        let two = self.k(b, self.pick(0x4000, 0x4000_0000, 0x4000_0000_0000_0000));
+        let two = b.or(two, sign);
+        b.select(special, two, r)
+    }
+
     /// The square root with Arm NaN handling.
     pub fn sqrt(&self, b: &mut Builder, x: Value) -> Value {
         let r = b.fp(FpOp::Sqrt, &[x], self.w);
@@ -1186,6 +1215,28 @@ impl Fp {
                 (big, FPSR_UFC),
             ],
         );
+        self.nans(b, &[x], r)
+    }
+
+    /// `FPRecpX` (FRECPX) for FPCR zero or FZ: the sign, the operand's own
+    /// exponent inverted (all ones but the lowest bit for a zero exponent) and
+    /// a zero fraction; a NaN as `FPProcessNaN` gives it. Under FZ a denormal
+    /// operand raises Input Denormal.
+    pub fn recp_x(&self, b: &mut Builder, x: Value) -> Value {
+        let (_, mut flags) = self.flush_quiet(b, x);
+        let sn = self.is_snan(b, x);
+        flags.push((sn, FPSR_IOC));
+        self.raise(b, &flags);
+        let inf = self.k(b, self.inf);
+        let e = b.and(x, inf);
+        let zero = self.k(b, 0);
+        let e0 = b.cmp(CmpOp::Eq, e, zero);
+        let inv = b.xor(e, inf);
+        let low = self.k(b, self.inf & !(self.inf - 1));
+        let max_m1 = b.xor(inf, low);
+        let exp = b.select(e0, max_m1, inv);
+        let sign = self.sign_of(b, x);
+        let r = b.or(exp, sign);
         self.nans(b, &[x], r)
     }
 

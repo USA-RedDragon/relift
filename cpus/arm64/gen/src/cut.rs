@@ -398,6 +398,7 @@ pub const CUT: &[&str] = &[
     "FPSub",
     "FPSub__1",
     "FPMul",
+    "FPMulX",
     "FPDiv",
     "FPSqrt",
     "FPMulAdd",
@@ -420,6 +421,7 @@ pub const CUT: &[&str] = &[
     "SpeculativeStoreBypassBarrierToPA",
     "FPRecipEstimate",
     "FPRSqrtEstimate",
+    "FPRecpX",
     "FPRecipStepFused",
     "FPRSqrtStepFused",
     "FPToFixed",
@@ -560,6 +562,7 @@ const FP_CUT: &[&str] = &[
     "FPSub",
     "FPSub__1",
     "FPMul",
+    "FPMulX",
     "FPDiv",
     "FPSqrt",
     "FPMulAdd",
@@ -586,6 +589,7 @@ const HALF_SOFT: &[&str] = &[
     "FPSub",
     "FPSub__1",
     "FPMul",
+    "FPMulX",
     "FPDiv",
     "FPSqrt",
     "FPMulAdd",
@@ -694,6 +698,7 @@ impl Arm64Cut for Gen<'_, Arm64> {
             "FPAdd" | "FPAdd__1" => (K::Bits(w), two("bin").replace("(b, ", "(b, FpOp::Add, ")),
             "FPSub" | "FPSub__1" => (K::Bits(w), two("bin").replace("(b, ", "(b, FpOp::Sub, ")),
             "FPMul" => (K::Bits(w), two("bin").replace("(b, ", "(b, FpOp::Mul, ")),
+            "FPMulX" => (K::Bits(w), two("mul_x")),
             "FPDiv" => (K::Bits(w), two("bin").replace("(b, ", "(b, FpOp::Div, ")),
             "FPSqrt" => (K::Bits(w), format!("{f}.sqrt(b, {})", xs[0])),
             "FPMulAdd" | "FPMulAdd__1" => (
@@ -729,7 +734,7 @@ impl Arm64Cut for Gen<'_, Arm64> {
     }
 
     fn fp_estimate(&mut self, name: &str, a: &[V]) -> R<V> {
-        if name.ends_with("Estimate") {
+        if name.ends_with("Estimate") || name == "FPRecpX" {
             self.fp_fpcr_ok(name, &a[1])?;
         }
         let x = self.bitify(&a[0])?;
@@ -743,6 +748,7 @@ impl Arm64Cut for Gen<'_, Arm64> {
         let call = match name {
             "FPRecipEstimate" => format!("rt::Fp::new({w}).recip_estimate(b, {xs})"),
             "FPRSqrtEstimate" => format!("rt::Fp::new({w}).rsqrt_estimate(b, {xs})"),
+            "FPRecpX" => format!("rt::Fp::new({w}).recp_x(b, {xs})"),
             _ => {
                 let y = self.bitify(&a[1])?;
                 let ys = self.dx(&y)?.to_string();
@@ -755,7 +761,7 @@ impl Arm64Cut for Gen<'_, Arm64> {
             }
         };
         self.line("st.assume_default_fpcr();".into());
-        if w == 16 && !name.ends_with("Estimate") {
+        if w == 16 && !name.ends_with("Estimate") && name != "FPRecpX" {
             // The steps' binary16 multiply-adds use the runtime's software
             // helpers, which raise no host flags.
             self.line("st.assume_flags_slow();".into());
@@ -1287,7 +1293,8 @@ impl Arm64Cut for Gen<'_, Arm64> {
                 ])
             }
             n if FP_CUT.contains(&n) => return self.fp_cut(name, a).map(Some),
-            "FPRecipEstimate" | "FPRSqrtEstimate" | "FPRecipStepFused" | "FPRSqrtStepFused" => {
+            "FPRecipEstimate" | "FPRSqrtEstimate" | "FPRecipStepFused" | "FPRSqrtStepFused"
+            | "FPRecpX" => {
                 return self.fp_estimate(name, a).map(Some);
             }
             "FPToFixed" | "FixedToFP" | "FPConvert" | "FPConvert__1" | "FPRoundInt"

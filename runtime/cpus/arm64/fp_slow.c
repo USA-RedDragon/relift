@@ -49,6 +49,7 @@ enum {
     E_ACGT,
     E_RECPS,
     E_RSQRTS,
+    E_MULX,
 };
 
 /**
@@ -78,6 +79,7 @@ static uint64_t elem2(rl_ctx *c, unsigned w, int op, uint64_t a, uint64_t b)
     case E_ACGE: return rl_fpn_compare_bool(w, a & ~sign_bit(w), b & ~sign_bit(w), 1, f, s) ? wmask(w) : 0;
     case E_ACGT: return rl_fpn_compare_bool(w, a & ~sign_bit(w), b & ~sign_bit(w), 2, f, s) ? wmask(w) : 0;
     case E_RECPS: return rl_fpn_recip_step(w, a, b, f, s);
+    case E_MULX: return rl_fpn_mulx(w, a, b, f, s);
     default: return rl_fpn_rsqrt_step(w, a, b, f, s);
     }
 }
@@ -330,6 +332,7 @@ static int same_op(unsigned u, unsigned a, unsigned opc, int *pair, int *fma)
     case 0x18: return E_MAXNM;
     case 0x19: *fma = 1; return E_ADD;
     case 0x1A: return E_ADD;
+    case 0x1B: return E_MULX;
     case 0x1C: return E_CMEQ;
     case 0x1E: return E_MAX;
     case 0x1F: return E_RECPS;
@@ -391,7 +394,7 @@ static int simd_same(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar, int half
     return RL_OK;
 }
 
-enum { M_CVT, M_SCVTF, M_ABS, M_NEG, M_SQRT, M_RINT, M_RINTN, M_CMP0, M_RECPE, M_RSQRTE, M_CVTN, M_CVTXN, M_CVTL };
+enum { M_CVT, M_SCVTF, M_ABS, M_NEG, M_SQRT, M_RINT, M_RINTN, M_CMP0, M_RECPE, M_RSQRTE, M_RECPX, M_CVTN, M_CVTXN, M_CVTL };
 
 /* Two-register miscellaneous, vector (asimdmisc) or scalar (asisdmisc). */
 static int simd_misc(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar, int half)
@@ -422,6 +425,7 @@ static int simd_misc(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar, int half
     case 0x3A: kind = M_CVT; rm = RL_RM_POSINF; break;
     case 0x3B: kind = M_CVT; rm = RL_RM_ZERO; break;
     case 0x3D: kind = M_RECPE; break;
+    case 0x3F: kind = M_RECPX; break;
     case 0x56: kind = M_CVTXN; break;
     case 0x58: kind = M_RINT; rm = RL_RM_AWAY; break;
     case 0x59: kind = M_RINT; rm = RL_RM_FPCR; exact = 1; break;
@@ -444,6 +448,9 @@ static int simd_misc(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar, int half
     if (half && (kind == M_CVTN || kind == M_CVTXN || kind == M_CVTL))
         return unsupported(c, pc, insn);
     if ((half || scalar) && kind == M_RINTN)
+        return unsupported(c, pc, insn);
+    /* FRECPX is scalar only. */
+    if (!scalar && kind == M_RECPX)
         return unsupported(c, pc, insn);
     if (kind == M_CVTXN) {
         /* FCVTXN rounds each double to a single with round to odd. The
@@ -497,6 +504,7 @@ static int simd_misc(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar, int half
         case M_SQRT: x = rl_fpn_sqrt(w, e, f, s); break;
         case M_RECPE: x = rl_fpn_recip_est(w, e, f, s); break;
         case M_RSQRTE: x = rl_fpn_rsqrt_est(w, e, f, s); break;
+        case M_RECPX: x = rl_fpn_recpx(w, e, f, s); break;
         case M_CMP0: x = cmp > 0 ? elem2(c, w, cmp, e, 0) : elem2(c, w, -cmp, 0, e); break;
         case M_RINTN: x = rl_fpn_round_int_n(w, e, rm, (unsigned)nbits, f, s); break;
         default: x = rl_fpn_round_int(w, e, rm, exact, f, s); break;
@@ -596,7 +604,7 @@ static int simd_shift(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar)
     return RL_OK;
 }
 
-/* By element: FMLA, FMLS, FMUL, vector (asimdelem) or scalar (asisdelem). */
+/* By element: FMLA, FMLS, FMUL, FMULX (U 1), vector (asimdelem) or scalar (asisdelem). */
 static int simd_elem(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar)
 {
     unsigned q = (insn >> 30) & 1u, u = (insn >> 29) & 1u, size = (insn >> 22) & 3u, l = (insn >> 21) & 1u;
@@ -608,7 +616,8 @@ static int simd_elem(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar)
         index = (h << 2) | (l << 1) | ((insn >> 20) & 1u);
         mm &= 15u;
     }
-    if (size == 1 || (size == 3 && l) || u || (opc != 1 && opc != 5 && opc != 9) || (!scalar && w == 64 && !q))
+    if (size == 1 || (size == 3 && l) || (u && opc != 9) || (opc != 1 && opc != 5 && opc != 9) ||
+        (!scalar && w == 64 && !q))
         return unsupported(c, pc, insn);
     unsigned lanes = scalar ? 1 : (q ? 128 : 64) / w;
     uint64_t e2 = lane_get(&c->v[mm], w, index);
@@ -617,7 +626,7 @@ static int simd_elem(rl_ctx *c, uint64_t pc, uint32_t insn, int scalar)
     for (unsigned i = 0; i < lanes; i++) {
         uint64_t e1 = lane_get(&n, w, i), x;
         if (opc == 9)
-            x = rl_fpn_mul(w, e1, e2, fpcr_for(c, w), &c->fpsr);
+            x = (u ? rl_fpn_mulx : rl_fpn_mul)(w, e1, e2, fpcr_for(c, w), &c->fpsr);
         else
             x = rl_fpn_muladd(w, lane_get(&d, w, i), opc == 5 ? e1 ^ sign_bit(w) : e1, e2, fpcr_for(c, w), &c->fpsr);
         lane_set(&r, w, i, x);

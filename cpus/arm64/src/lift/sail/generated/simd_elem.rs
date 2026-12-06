@@ -1658,6 +1658,772 @@ pub(super) fn FMLS_asisdelem_R_SD(
     }
 }
 
+/// `FMULX_asimdelem_RH_H`.
+///
+/// Split on the word bits `0x40000800`.
+///
+/// Cut: ENV, FEAT, FPMulX, V_read, V_set.
+pub(super) fn FMULX_asimdelem_RH_H(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 73];
+    const ENC: Encoding = Encoding::FMULX_asimdelem_RH_H;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x40000800 {
+        0x00000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: bool = st.has(Feature::FP16);
+            let s7: bool = !s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s8: bool = !s7;
+            let s9: i128 = s2 as i128;
+            let s10: i128 = s3 as i128;
+            let s11: i128 = s1 as i128;
+            let s12: u128 = (0x0u128 << 1) | s5;
+            let s13: u128 = (s12 << 1) | s4;
+            let s14: i128 = s13 as i128;
+            v[15] = st.v_read(b, s9 as u32, 64);
+            v[16] = st.v_read(b, s10 as u32, 64);
+            let s20: i128 = s14.wrapping_mul((16i128));
+            v[26] = b.konst(Width::new(128), (s20) as u128);
+            tab::run(b, &mut v, &T74);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[30] = rt::Fp::new(16).mul_x(b, v[29], v[28]);
+            tab::run(b, &mut v, &T75);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[34] = rt::Fp::new(16).mul_x(b, v[33], v[28]);
+            tab::run(b, &mut v, &T76);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[40] = rt::Fp::new(16).mul_x(b, v[39], v[28]);
+            tab::run(b, &mut v, &T77);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[46] = rt::Fp::new(16).mul_x(b, v[45], v[28]);
+            tab::run(b, &mut v, &T78);
+            if s8 {
+                st.v_set(b, s11 as u32, v[50], None);
+            }
+            Ok(())
+        }
+        0x00000800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: bool = st.has(Feature::FP16);
+            let s7: bool = !s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s8: bool = !s7;
+            let s9: i128 = s2 as i128;
+            let s10: i128 = s3 as i128;
+            let s11: i128 = s1 as i128;
+            let s12: u128 = (0x1u128 << 1) | s5;
+            let s13: u128 = (s12 << 1) | s4;
+            let s14: i128 = s13 as i128;
+            v[15] = st.v_read(b, s9 as u32, 64);
+            v[16] = st.v_read(b, s10 as u32, 128);
+            let s20: i128 = s14.wrapping_mul((16i128));
+            v[26] = b.konst(Width::new(128), (s20) as u128);
+            tab::run(b, &mut v, &T74);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[30] = rt::Fp::new(16).mul_x(b, v[29], v[28]);
+            tab::run(b, &mut v, &T75);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[34] = rt::Fp::new(16).mul_x(b, v[33], v[28]);
+            tab::run(b, &mut v, &T76);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[40] = rt::Fp::new(16).mul_x(b, v[39], v[28]);
+            tab::run(b, &mut v, &T77);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[46] = rt::Fp::new(16).mul_x(b, v[45], v[28]);
+            tab::run(b, &mut v, &T78);
+            if s8 {
+                st.v_set(b, s11 as u32, v[50], None);
+            }
+            Ok(())
+        }
+        0x40000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: bool = st.has(Feature::FP16);
+            let s7: bool = !s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s8: bool = !s7;
+            let s9: i128 = s2 as i128;
+            let s10: i128 = s3 as i128;
+            let s11: i128 = s1 as i128;
+            let s12: u128 = (0x0u128 << 1) | s5;
+            let s13: u128 = (s12 << 1) | s4;
+            let s14: i128 = s13 as i128;
+            v[15] = st.v_read(b, s9 as u32, 128);
+            v[16] = st.v_read(b, s10 as u32, 64);
+            let s20: i128 = s14.wrapping_mul((16i128));
+            v[26] = b.konst(Width::new(128), (s20) as u128);
+            tab::run(b, &mut v, &T74);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[30] = rt::Fp::new(16).mul_x(b, v[29], v[28]);
+            tab::run(b, &mut v, &T75);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[34] = rt::Fp::new(16).mul_x(b, v[33], v[28]);
+            tab::run(b, &mut v, &T76);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[40] = rt::Fp::new(16).mul_x(b, v[39], v[28]);
+            tab::run(b, &mut v, &T77);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[46] = rt::Fp::new(16).mul_x(b, v[45], v[28]);
+            tab::run(b, &mut v, &T79);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[52] = rt::Fp::new(16).mul_x(b, v[51], v[28]);
+            tab::run(b, &mut v, &T80);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[58] = rt::Fp::new(16).mul_x(b, v[57], v[28]);
+            tab::run(b, &mut v, &T81);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[64] = rt::Fp::new(16).mul_x(b, v[63], v[28]);
+            tab::run(b, &mut v, &T82);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[70] = rt::Fp::new(16).mul_x(b, v[69], v[28]);
+            tab::run(b, &mut v, &T83);
+            if s8 {
+                st.v_set(b, s11 as u32, v[72], None);
+            }
+            Ok(())
+        }
+        0x40000800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: bool = st.has(Feature::FP16);
+            let s7: bool = !s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s8: bool = !s7;
+            let s9: i128 = s2 as i128;
+            let s10: i128 = s3 as i128;
+            let s11: i128 = s1 as i128;
+            let s12: u128 = (0x1u128 << 1) | s5;
+            let s13: u128 = (s12 << 1) | s4;
+            let s14: i128 = s13 as i128;
+            v[15] = st.v_read(b, s9 as u32, 128);
+            v[16] = st.v_read(b, s10 as u32, 128);
+            let s20: i128 = s14.wrapping_mul((16i128));
+            v[26] = b.konst(Width::new(128), (s20) as u128);
+            tab::run(b, &mut v, &T74);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[30] = rt::Fp::new(16).mul_x(b, v[29], v[28]);
+            tab::run(b, &mut v, &T75);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[34] = rt::Fp::new(16).mul_x(b, v[33], v[28]);
+            tab::run(b, &mut v, &T76);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[40] = rt::Fp::new(16).mul_x(b, v[39], v[28]);
+            tab::run(b, &mut v, &T77);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[46] = rt::Fp::new(16).mul_x(b, v[45], v[28]);
+            tab::run(b, &mut v, &T79);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[52] = rt::Fp::new(16).mul_x(b, v[51], v[28]);
+            tab::run(b, &mut v, &T80);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[58] = rt::Fp::new(16).mul_x(b, v[57], v[28]);
+            tab::run(b, &mut v, &T81);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[64] = rt::Fp::new(16).mul_x(b, v[63], v[28]);
+            tab::run(b, &mut v, &T82);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[70] = rt::Fp::new(16).mul_x(b, v[69], v[28]);
+            tab::run(b, &mut v, &T83);
+            if s8 {
+                st.v_set(b, s11 as u32, v[72], None);
+            }
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `FMULX_asimdelem_R_SD`.
+///
+/// Split on the word bits `0x40600800`.
+///
+/// Cut: ENV, FPMulX, V_read, V_set.
+pub(super) fn FMULX_asimdelem_R_SD(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 32];
+    const ENC: Encoding = Encoding::FMULX_asimdelem_R_SD;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x40600800 {
+        0x00000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 64);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            tab::run(b, &mut v, &T84);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T86);
+            st.v_set(b, s5 as u32, v[21], None);
+            Ok(())
+        }
+        0x00000800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 64);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            tab::run(b, &mut v, &T87);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T86);
+            st.v_set(b, s5 as u32, v[21], None);
+            Ok(())
+        }
+        0x00200000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 64);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            tab::run(b, &mut v, &T88);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T86);
+            st.v_set(b, s5 as u32, v[21], None);
+            Ok(())
+        }
+        0x00200800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 64);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            tab::run(b, &mut v, &T89);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T86);
+            st.v_set(b, s5 as u32, v[21], None);
+            Ok(())
+        }
+        0x00400000 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00400800 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00600000 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00600800 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x40000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 128);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            tab::run(b, &mut v, &T84);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T90);
+            st.assume_default_fpcr();
+            v[23] = rt::Fp::new(32).mul_x(b, v[22], v[11]);
+            tab::run(b, &mut v, &T91);
+            st.assume_default_fpcr();
+            v[29] = rt::Fp::new(32).mul_x(b, v[28], v[11]);
+            tab::run(b, &mut v, &T92);
+            st.v_set(b, s5 as u32, v[31], None);
+            Ok(())
+        }
+        0x40000800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 128);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            tab::run(b, &mut v, &T87);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T90);
+            st.assume_default_fpcr();
+            v[23] = rt::Fp::new(32).mul_x(b, v[22], v[11]);
+            tab::run(b, &mut v, &T91);
+            st.assume_default_fpcr();
+            v[29] = rt::Fp::new(32).mul_x(b, v[28], v[11]);
+            tab::run(b, &mut v, &T92);
+            st.v_set(b, s5 as u32, v[31], None);
+            Ok(())
+        }
+        0x40200000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 128);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            tab::run(b, &mut v, &T88);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T90);
+            st.assume_default_fpcr();
+            v[23] = rt::Fp::new(32).mul_x(b, v[22], v[11]);
+            tab::run(b, &mut v, &T91);
+            st.assume_default_fpcr();
+            v[29] = rt::Fp::new(32).mul_x(b, v[28], v[11]);
+            tab::run(b, &mut v, &T92);
+            st.v_set(b, s5 as u32, v[31], None);
+            Ok(())
+        }
+        0x40200800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 128);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            tab::run(b, &mut v, &T89);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(32).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T85);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(32).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T90);
+            st.assume_default_fpcr();
+            v[23] = rt::Fp::new(32).mul_x(b, v[22], v[11]);
+            tab::run(b, &mut v, &T91);
+            st.assume_default_fpcr();
+            v[29] = rt::Fp::new(32).mul_x(b, v[28], v[11]);
+            tab::run(b, &mut v, &T92);
+            st.v_set(b, s5 as u32, v[31], None);
+            Ok(())
+        }
+        0x40400000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 128);
+            v[10] = st.v_read(b, s8 as u32, 64);
+            v[11] = b.extract(v[9], 0, Width::new(64));
+            st.assume_default_fpcr();
+            v[12] = rt::Fp::new(64).mul_x(b, v[11], v[10]);
+            tab::run(b, &mut v, &T93);
+            st.assume_default_fpcr();
+            v[16] = rt::Fp::new(64).mul_x(b, v[15], v[10]);
+            tab::run(b, &mut v, &T94);
+            st.v_set(b, s5 as u32, v[18], None);
+            Ok(())
+        }
+        0x40400800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: i128 = s1 as i128;
+            let s6: i128 = s2 as i128;
+            let s7: u128 = (s4 << 4) | s3;
+            let s8: i128 = s7 as i128;
+            v[9] = st.v_read(b, s6 as u32, 128);
+            v[10] = st.v_read(b, s8 as u32, 128);
+            tab::run(b, &mut v, &T95);
+            st.assume_default_fpcr();
+            v[13] = rt::Fp::new(64).mul_x(b, v[12], v[11]);
+            tab::run(b, &mut v, &T96);
+            st.assume_default_fpcr();
+            v[17] = rt::Fp::new(64).mul_x(b, v[16], v[11]);
+            tab::run(b, &mut v, &T97);
+            st.v_set(b, s5 as u32, v[19], None);
+            Ok(())
+        }
+        0x40600000 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x40600800 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `FMULX_asisdelem_RH_H`.
+///
+/// Split on the word bits `0x00000800`.
+///
+/// Cut: ENV, FEAT, FPMulX, IsFeatureImplemented, V_read, V_set.
+pub(super) fn FMULX_asisdelem_RH_H(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 32];
+    const ENC: Encoding = Encoding::FMULX_asisdelem_RH_H;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x00000800 {
+        0x00000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: bool = st.has(Feature::FP16);
+            let s7: bool = !s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s8: bool = !s7;
+            let s9: i128 = s2 as i128;
+            let s10: i128 = s3 as i128;
+            let s11: i128 = s1 as i128;
+            let s12: u128 = (0x0u128 << 1) | s5;
+            let s13: u128 = (s12 << 1) | s4;
+            let s14: i128 = s13 as i128;
+            v[15] = st.v_read(b, s9 as u32, 16);
+            v[16] = st.v_read(b, s10 as u32, 64);
+            let s20: i128 = s14.wrapping_mul((16i128));
+            v[26] = b.konst(Width::new(128), (s20) as u128);
+            tab::run(b, &mut v, &T98);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[29] = rt::Fp::new(16).mul_x(b, v[15], v[28]);
+            tab::run(b, &mut v, &T99);
+            if s8 {
+                st.v_set(b, s11 as u32, v[31], None);
+            }
+            Ok(())
+        }
+        0x00000800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: bool = st.has(Feature::FP16);
+            let s7: bool = !s6;
+            if s7 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s8: bool = !s7;
+            let s9: i128 = s2 as i128;
+            let s10: i128 = s3 as i128;
+            let s11: i128 = s1 as i128;
+            let s12: u128 = (0x1u128 << 1) | s5;
+            let s13: u128 = (s12 << 1) | s4;
+            let s14: i128 = s13 as i128;
+            v[15] = st.v_read(b, s9 as u32, 16);
+            v[16] = st.v_read(b, s10 as u32, 128);
+            let s20: i128 = s14.wrapping_mul((16i128));
+            v[26] = b.konst(Width::new(128), (s20) as u128);
+            tab::run(b, &mut v, &T98);
+            st.assume_default_fpcr();
+            st.assume_flags_slow();
+            v[29] = rt::Fp::new(16).mul_x(b, v[15], v[28]);
+            tab::run(b, &mut v, &T99);
+            if s8 {
+                st.v_set(b, s11 as u32, v[31], None);
+            }
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `FMULX_asisdelem_R_SD`.
+///
+/// Split on the word bits `0x00400800`.
+///
+/// Cut: ENV, FPMulX, IsFeatureImplemented, V_read, V_set.
+pub(super) fn FMULX_asisdelem_R_SD(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 43];
+    const ENC: Encoding = Encoding::FMULX_asisdelem_R_SD;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x00400800 {
+        0x00000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: u128 = (0x0u128 << 1) | s5;
+            let s7: u128 = (s6 >> 1) & 0x1;
+            let s8: bool = s7 == 0x0u128;
+            let s9: u128 = (0x0u128 << 1) | s5;
+            let s10: i128 = s9 as i128;
+            let s11: bool = !s8;
+            let s12: bool = s6 == 0x2u128;
+            let s13: bool = s11 && s12;
+            let s14: bool = !s12;
+            let s15: bool = s11 && s14;
+            let s16: bool = s6 == 0x3u128;
+            let s17: bool = s15 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s20: i128 = if s8 { s10 } else { (0i128) };
+            let s21: bool = s8 || s13;
+            let s22: i128 = s1 as i128;
+            let s23: i128 = s2 as i128;
+            let s24: u128 = (s4 << 4) | s3;
+            let s25: i128 = s24 as i128;
+            v[26] = st.v_read(b, s23 as u32, 32);
+            v[27] = st.v_read(b, s25 as u32, 64);
+            let s31: i128 = s20.wrapping_mul((32i128));
+            v[37] = b.konst(Width::new(128), (s31) as u128);
+            tab::run(b, &mut v, &T100);
+            st.assume_default_fpcr();
+            v[40] = rt::Fp::new(32).mul_x(b, v[26], v[39]);
+            tab::run(b, &mut v, &T101);
+            if s21 {
+                st.v_set(b, s22 as u32, v[42], None);
+            }
+            Ok(())
+        }
+        0x00000800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: u128 = (0x0u128 << 1) | s5;
+            let s7: u128 = (s6 >> 1) & 0x1;
+            let s8: bool = s7 == 0x0u128;
+            let s9: u128 = (0x1u128 << 1) | s5;
+            let s10: i128 = s9 as i128;
+            let s11: bool = !s8;
+            let s12: bool = s6 == 0x2u128;
+            let s13: bool = s11 && s12;
+            let s14: bool = !s12;
+            let s15: bool = s11 && s14;
+            let s16: bool = s6 == 0x3u128;
+            let s17: bool = s15 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s20: i128 = if s8 { s10 } else { (1i128) };
+            let s21: bool = s8 || s13;
+            let s22: i128 = s1 as i128;
+            let s23: i128 = s2 as i128;
+            let s24: u128 = (s4 << 4) | s3;
+            let s25: i128 = s24 as i128;
+            v[26] = st.v_read(b, s23 as u32, 32);
+            v[27] = st.v_read(b, s25 as u32, 128);
+            let s31: i128 = s20.wrapping_mul((32i128));
+            v[37] = b.konst(Width::new(128), (s31) as u128);
+            tab::run(b, &mut v, &T100);
+            st.assume_default_fpcr();
+            v[40] = rt::Fp::new(32).mul_x(b, v[26], v[39]);
+            tab::run(b, &mut v, &T101);
+            if s21 {
+                st.v_set(b, s22 as u32, v[42], None);
+            }
+            Ok(())
+        }
+        0x00400000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: u128 = (0x1u128 << 1) | s5;
+            let s7: u128 = (s6 >> 1) & 0x1;
+            let s8: bool = s7 == 0x0u128;
+            let s9: u128 = (0x0u128 << 1) | s5;
+            let s10: i128 = s9 as i128;
+            let s11: bool = !s8;
+            let s12: bool = s6 == 0x2u128;
+            let s13: bool = s11 && s12;
+            let s14: bool = !s12;
+            let s15: bool = s11 && s14;
+            let s16: bool = s6 == 0x3u128;
+            let s17: bool = s15 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s20: i128 = if s8 { s10 } else { (0i128) };
+            let s21: bool = s8 || s13;
+            let s22: i128 = s1 as i128;
+            let s23: i128 = s2 as i128;
+            let s24: u128 = (s4 << 4) | s3;
+            let s25: i128 = s24 as i128;
+            v[26] = st.v_read(b, s23 as u32, 64);
+            v[27] = st.v_read(b, s25 as u32, 64);
+            let s31: i128 = s20.wrapping_mul((64i128));
+            v[37] = b.konst(Width::new(128), (s31) as u128);
+            v[38] = b.bin(BinOp::LShr, v[27], v[37]);
+            st.assume_default_fpcr();
+            v[39] = rt::Fp::new(64).mul_x(b, v[26], v[38]);
+            tab::run(b, &mut v, &T102);
+            if s21 {
+                st.v_set(b, s22 as u32, v[41], None);
+            }
+            Ok(())
+        }
+        0x00400800 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0xf;
+            let s4: u128 = (w >> 20) & 0x1;
+            let s5: u128 = (w >> 21) & 0x1;
+            let s6: u128 = (0x1u128 << 1) | s5;
+            let s7: u128 = (s6 >> 1) & 0x1;
+            let s8: bool = s7 == 0x0u128;
+            let s9: u128 = (0x1u128 << 1) | s5;
+            let s10: i128 = s9 as i128;
+            let s11: bool = !s8;
+            let s12: bool = s6 == 0x2u128;
+            let s13: bool = s11 && s12;
+            let s14: bool = !s12;
+            let s15: bool = s11 && s14;
+            let s16: bool = s6 == 0x3u128;
+            let s17: bool = s15 && s16;
+            if s17 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s20: i128 = if s8 { s10 } else { (1i128) };
+            let s21: bool = s8 || s13;
+            let s22: i128 = s1 as i128;
+            let s23: i128 = s2 as i128;
+            let s24: u128 = (s4 << 4) | s3;
+            let s25: i128 = s24 as i128;
+            v[26] = st.v_read(b, s23 as u32, 64);
+            v[27] = st.v_read(b, s25 as u32, 128);
+            let s31: i128 = s20.wrapping_mul((64i128));
+            v[37] = b.konst(Width::new(128), (s31) as u128);
+            tab::run(b, &mut v, &T103);
+            st.assume_default_fpcr();
+            v[40] = rt::Fp::new(64).mul_x(b, v[26], v[39]);
+            tab::run(b, &mut v, &T38);
+            if s21 {
+                st.v_set(b, s22 as u32, v[42], None);
+            }
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
 /// `FMUL_asimdelem_RH_H`.
 ///
 /// Split on the word bits `0x40000800`.
@@ -7639,6 +8405,10 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::FMLS_asimdelem_R_SD => FMLS_asimdelem_R_SD,
         Encoding::FMLS_asisdelem_RH_H => FMLS_asisdelem_RH_H,
         Encoding::FMLS_asisdelem_R_SD => FMLS_asisdelem_R_SD,
+        Encoding::FMULX_asimdelem_RH_H => FMULX_asimdelem_RH_H,
+        Encoding::FMULX_asimdelem_R_SD => FMULX_asimdelem_R_SD,
+        Encoding::FMULX_asisdelem_RH_H => FMULX_asisdelem_RH_H,
+        Encoding::FMULX_asisdelem_R_SD => FMULX_asisdelem_R_SD,
         Encoding::FMUL_asimdelem_RH_H => FMUL_asimdelem_RH_H,
         Encoding::FMUL_asimdelem_R_SD => FMUL_asimdelem_R_SD,
         Encoding::FMUL_asisdelem_RH_H => FMUL_asisdelem_RH_H,

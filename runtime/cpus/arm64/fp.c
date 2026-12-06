@@ -328,7 +328,8 @@ static uint64_t fp_addsub(fpenv *v, const fmt *f, uint64_t a, uint64_t b, unsign
     return sum_pack(v, f, ua.sign, ua.sig, ua.e, sb, ub.sig, ub.e);
 }
 
-static uint64_t fp_mul(fpenv *v, const fmt *f, uint64_t a, uint64_t b)
+/** @brief FPMul, or FPMulX (mulx): infinity times zero is 2.0 of the product's sign there, not the default NaN. */
+static uint64_t fp_mul_x(fpenv *v, const fmt *f, uint64_t a, uint64_t b, int mulx)
 {
     unp ua = unpack(v, f, a), ub = unpack(v, f, b);
     const unp *ops[2] = { &ua, &ub };
@@ -337,12 +338,30 @@ static uint64_t fp_mul(fpenv *v, const fmt *f, uint64_t a, uint64_t b)
     if (process_nans(v, f, ops, 2, &res))
         return res;
     if ((ua.k == K_INF && ub.k == K_ZERO) || (ua.k == K_ZERO && ub.k == K_INF))
-        return invalid_nan(v, f);
+        return mulx ? make_zero(f, sign) | ((uint64_t)(f->bias + 1) << f->fbits) : invalid_nan(v, f);
     if (ua.k == K_INF || ub.k == K_INF)
         return make_inf(f, sign);
     if (ua.k == K_ZERO || ub.k == K_ZERO)
         return make_zero(f, sign);
     return round_pack(v, f, sign, (rl_u128)ua.sig * ub.sig, ua.e + ub.e, rm_fpcr(v));
+}
+
+static uint64_t fp_mul(fpenv *v, const fmt *f, uint64_t a, uint64_t b) { return fp_mul_x(v, f, a, b, 0); }
+
+/**
+ * @brief FPRecpX (FRECPX): a NaN as FPProcessNaN gives it; else the sign, the
+ * exponent inverted (all ones but the lowest bit for a zero or denormal
+ * exponent) and a zero fraction. The operand is unpacked only for its kind
+ * and Input Denormal; the exponent is the operand's own.
+ */
+static uint64_t fp_recpx(fpenv *v, const fmt *f, uint64_t a)
+{
+    unp u = unpack(v, f, a);
+    if (is_nan(&u))
+        return nan_result(v, f, &u);
+    uint64_t emask = (1ull << f->ebits) - 1, ex = (a >> f->fbits) & emask;
+    uint64_t e = ex == 0 ? emask - 1 : ~ex & emask;
+    return make_zero(f, u.sign) | (e << f->fbits);
 }
 
 static uint64_t fp_div(fpenv *v, const fmt *f, uint64_t a, uint64_t b)
@@ -1086,6 +1105,22 @@ uint64_t rl_fpn_mul(unsigned bits, uint64_t a, uint64_t b, uint32_t fpcr, uint32
 {
     FPN_BEGIN(bits)
     r = fp_mul(&v, f, a, b);
+    commit(&v, fpsr);
+    return r;
+}
+
+uint64_t rl_fpn_mulx(unsigned bits, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr)
+{
+    FPN_BEGIN(bits)
+    r = fp_mul_x(&v, f, a, b, 1);
+    commit(&v, fpsr);
+    return r;
+}
+
+uint64_t rl_fpn_recpx(unsigned bits, uint64_t a, uint32_t fpcr, uint32_t *fpsr)
+{
+    FPN_BEGIN(bits)
+    r = fp_recpx(&v, f, a);
     commit(&v, fpsr);
     return r;
 }
