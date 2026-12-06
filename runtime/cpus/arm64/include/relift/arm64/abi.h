@@ -273,18 +273,15 @@ static inline void rl_set_nzcv(rl_ctx *c, uint32_t v) { for (int i = 0; i < 4; i
 /**
  * @brief Top-byte ignore for data addresses, for a guest whose address layout has it (RL_ARM64_DATA_TBI: macOS):
  * bits 63:56 of a data address are not part of the address. RL_TBI(a) strips them wherever the address's value
- * matters (the exclusive monitor, its generation hash, cache maintenance); RL_TBI_HOST(a) where it only becomes the
- * host address of a plain access. An aarch64 host whose user space has top-byte ignore itself (Linux, Android, macOS,
- * iOS; Windows does not) needs no AND there: the tag rides in the top byte of the host address, below which the
- * guest base and offset never carry, and the host CPU ignores it.
+ * matters (the exclusive monitor, its generation hash, cache maintenance); RL_TBI_HOST(a) where it becomes the host
+ * address of a plain access. Both mask on every host: an aarch64 host's own top-byte ignore would place the access
+ * right, but the C compiler takes mem + tagged and mem + untagged for different objects and forwards a store through
+ * one to a load through the other (measured on an M2: tests/test_tbi.c read the old byte), so the tag must be gone
+ * before the address is formed.
  */
 #if defined(RL_ARM64_DATA_TBI)
 #define RL_TBI(a) ((uint64_t)(a) & UINT64_C(0x00ffffffffffffff))
-#if defined(__aarch64__) && !defined(_WIN32)
-#define RL_TBI_HOST(a) (a)
-#else
 #define RL_TBI_HOST(a) RL_TBI(a)
-#endif
 #else
 #define RL_TBI(a) (a)
 #define RL_TBI_HOST(a) (a)
