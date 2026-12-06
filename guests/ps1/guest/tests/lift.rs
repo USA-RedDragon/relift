@@ -282,6 +282,18 @@ fn the_kernel_runs_interrupt_chains() {
     assert!(text.contains("run: 3 769 0xC0FFEE"), "{text}");
 }
 
+/// The kernel's default vblank handling (`vb.exe`): events of class
+/// F2000003h spec 2 (root counter 3) and F0000001h spec 2 and 1000h (IRQ0)
+/// are opened in mode 2000h, interrupts and I_MASK bit 0 are enabled, and
+/// the program polls TestEvent until ten vblanks delivered the first. The
+/// console BIOS under the Mednafen oracle gives ten, and none of the other
+/// two (`ext` run: RAM words 10, 0, 0). Reports 10 and 0.
+#[test]
+fn the_default_vblank_handler_delivers_root_counter_3() {
+    let text = run_on_runtime("vb", None);
+    assert!(text.contains("run: 10 0 0xC0FFEE"), "{text}");
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
 /// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
 /// writes the lifted C there) lifted and run on the runtime until it
