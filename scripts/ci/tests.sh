@@ -8,7 +8,8 @@
 #   relift     the relift crate without its end-to-end targets, in two
 #              parts (relift 1, relift 2) as tests-relift.sh deals them
 #   e2e-slow   the end-to-end targets that take longest
-#   e2e-gb     the Game Boy end-to-end target (seven cartridge builds)
+#   e2e-gb     the Game Boy end-to-end target (seven cartridge builds), in
+#              two parts (e2e-gb 1, e2e-gb 2)
 #   e2e-tiny   the end-to-end targets of the hand-assembled Switch programs
 #   e2e-rest   the other end-to-end targets
 #   e2e-tools  the end-to-end targets that need LLVM's tools and gdb
@@ -22,10 +23,10 @@ case ${1:-} in
   workspace) scripts/ci/tests-workspace-part.sh "${2:-}" ;;
   relift) scripts/ci/tests-relift.sh "${2:-}" ;;
   e2e-slow) scripts/ci/tests-relift-e2e.sh slow ;;
-  e2e-gb) scripts/ci/tests-relift-e2e.sh gb ;;
+  e2e-gb) scripts/ci/tests-relift-e2e.sh "gb-${2:?usage: tests.sh e2e-gb 1|2}" ;;
   e2e-tiny) scripts/ci/tests-relift-e2e.sh tiny ;;
   e2e-rest) scripts/ci/tests-relift-e2e.sh rest ;;
   e2e-tools) scripts/ci/tests-relift-e2e.sh tools ;;
   e2e-linux) scripts/ci/tests-relift-e2e.sh linux && scripts/ci/tests-relift-e2e.sh mods ;;
-  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|workspace x86|relift|e2e-slow|e2e-gb|e2e-tiny|e2e-tools|e2e-rest|e2e-linux" >&2; exit 2 ;;
+  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|workspace x86|relift 1|relift 2|e2e-slow|e2e-gb 1|e2e-gb 2|e2e-tiny|e2e-tools|e2e-rest|e2e-linux" >&2; exit 2 ;;
 esac

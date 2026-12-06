@@ -385,7 +385,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb, n64, linux, mods, tools, tiny, rest]
+        part: [slow, gb-1, gb-2, n64, linux, mods, tools, tiny, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1218,9 +1218,15 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-gb:
-    name: the Game Boy end-to-end tests of relift (macOS)
+    name: the Game Boy end-to-end tests of relift (macOS, part ${{ matrix.part }})
     runs-on: macos-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # tests-relift-e2e.sh deals the Game Boy tests to the two parts by
+        # name: the one job took up to 655 s.
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1246,8 +1252,8 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
-      - name: the Game Boy end-to-end tests of relift (macOS)
-        run: scripts/ci/tests.sh e2e-gb
+      - name: the Game Boy end-to-end tests of relift (macOS, part ${{ matrix.part }})
+        run: scripts/ci/tests.sh e2e-gb ${{ matrix.part }}
         env:
           RELIFT_CI: "1"
 
