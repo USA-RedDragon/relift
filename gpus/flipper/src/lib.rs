@@ -16,6 +16,7 @@
 pub mod config;
 pub mod shader;
 pub mod state;
+pub mod texture;
 pub mod vertex;
 
 pub use config::{Config, Unsupported};
