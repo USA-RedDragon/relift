@@ -188,6 +188,39 @@ fn the_spu_exes_run_on_the_runtime() {
     }
 }
 
+/// The SIO0 test program (`cpus/mips/tests/ps1exe/sio.c`): pad reads,
+/// memory card writes and reads, bad checksum, bad sector, Get ID, an
+/// invalid command and the empty port and slot run to the marker; then a
+/// poll that acknowledges IRQ7 at once, while /ACK is still low, exchanges
+/// 6 bytes with the pad on port 1 (psx-spx's re-trigger fires on the last
+/// byte) and 1 with the empty port 2 (the words stored before the marker). The
+/// harness it leaves is what `check/oracle/mednafen/sio-compare.py` runs
+/// against the Mednafen oracle.
+#[test]
+fn the_sio_exe_runs_on_the_runtime() {
+    let text = run_on_runtime("sio", None);
+    assert!(text.contains("run: 6 1 0xC0FFEE"), "{text}");
+}
+
+/// PSn00bSDK's SPI pad driver (`examples/io/pads/spi.c`, MPL-2.0, run on
+/// real consoles), built unchanged with a small harness outside the
+/// repository (its licence is not one relift takes in), named by
+/// `RELIFT_PS1_PSN00B_EXE`: over 4 polls of each port it gets 4 bytes
+/// (41h 5Ah and the buttons) from the pad on port 1 and none from port 2.
+/// Without the variable it prints a note and checks nothing.
+#[test]
+fn psn00b_pad_driver_on_the_runtime() {
+    let Some(exe) = std::env::var_os("RELIFT_PS1_PSN00B_EXE") else {
+        eprintln!("skip: RELIFT_PS1_PSN00B_EXE not set; PSn00bSDK pad driver not run");
+        return;
+    };
+    let text = run_exe_on_runtime("psn00bpad", std::path::Path::new(&exe), &[]);
+    assert!(
+        text.contains(&format!("run: {} {} 0xC0FFEE", 0x5A4104u32, 0)),
+        "{text}"
+    );
+}
+
 /// Lifts `cpus/mips/tests/ps1exe/<name>.exe`, builds it with the runtime
 /// and the harness, runs it (with the disc whose cue sheet is given) and
 /// returns its stdout and stderr.
@@ -205,6 +238,11 @@ fn run_on_runtime_args(name: &str, args: &[&std::ffi::OsStr]) -> String {
         "/../../../cpus/mips/tests/ps1exe"
     ))
     .join(format!("{name}.exe"));
+    run_exe_on_runtime(name, &exe_path, args)
+}
+
+/// [`run_on_runtime_args`] for the PS-EXE at `exe_path`.
+fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi::OsStr]) -> String {
     let e = Exe::parse(&std::fs::read(&exe_path).expect("reads the exe")).expect("a PS-EXE");
     let l = lift(&e, true);
     let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ps1run-{name}"));

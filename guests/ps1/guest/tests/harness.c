@@ -8,7 +8,11 @@
  * what the program writes there). With a third argument, writes the
  * displayed picture there as a PNG and as raw RGB (the path plus ".rgb").
  * With RELIFT_PS1_SPU_OUT set, the SPU's 44100 Hz frames go to that file as
- * 16-bit little-endian stereo pairs.
+ * 16-bit little-endian stereo pairs. A digital pad with no button held is
+ * on port 1 and a freshly formatted memory card in slot 1; ports 2 are
+ * empty. With RELIFT_PS1_SIO_TRACE set, each SIO0 byte goes to that file as
+ * a line "out in ack" (hex, hex, decimal cycles from the byte's start to
+ * the /ACK, 0 for none).
  */
 #include "ps1run.h"
 
@@ -22,6 +26,16 @@ extern const rl_unit rl_unit_ps1;
 
 static rl_ps1 *g_m;
 static FILE *g_audio;
+static FILE *g_sio;
+static uint8_t g_card[RL_PS1_CARD_SIZE];
+
+/** @brief Writes an SIO0 byte to the RELIFT_PS1_SIO_TRACE file. */
+static void sio_trace(void *user, uint8_t out, uint8_t in, uint32_t ack)
+{
+    (void)user;
+    fprintf(g_sio, "%02x %02x %u\n", out, in, ack);
+    fflush(g_sio);
+}
 
 /** @brief Writes an SPU frame to the RELIFT_PS1_SPU_OUT file as two little-endian 16-bit samples. */
 static void audio(void *user, int16_t l, int16_t r)
@@ -111,6 +125,16 @@ int main(int argc, char **argv)
         if (!g_audio)
             return 10;
         rl_ps1_set_spu_sink(m, audio, NULL);
+    }
+    rl_ps1_set_pad(m, 0, true, 0);
+    rl_ps1_card_format(g_card);
+    rl_ps1_set_card(m, 0, g_card);
+    const char *sio_out = getenv("RELIFT_PS1_SIO_TRACE");
+    if (sio_out && *sio_out) {
+        g_sio = fopen(sio_out, "w");
+        if (!g_sio)
+            return 11;
+        rl_ps1_set_sio_trace(m, sio_trace, NULL);
     }
     g_shot = argc > 3 ? argv[3] : NULL;
     rl_at_process_exit(report);

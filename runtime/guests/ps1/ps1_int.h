@@ -192,6 +192,61 @@ typedef struct ps1_cdrom {
     ps1_cdaudio audio;
 } ps1_cdrom;
 
+/** @brief A device's side of one exchange: the reply bytes it drives on the next transfers and where it is in its command (0 waits for its address, negative ignores the rest). */
+typedef struct ps1_sio_dev {
+    int32_t phase;
+    uint8_t out[130];
+    uint32_t len;
+    uint32_t idx;
+    bool late;
+} ps1_sio_dev;
+
+/** @brief A digital pad on a port. */
+typedef struct ps1_sio_pad {
+    ps1_sio_dev dev;
+    bool connected;
+    uint16_t buttons;
+} ps1_sio_pad;
+
+/** @brief A memory card in a slot: data is the host's 128 KiB image, NULL with no card. */
+typedef struct ps1_sio_card {
+    ps1_sio_dev dev;
+    uint8_t *data;
+    uint8_t flag;
+    uint8_t cmd;
+    uint32_t addr;
+    uint8_t xor;
+    uint8_t wxor;
+    uint32_t n;
+    uint8_t pending[130];
+    uint64_t dirty;
+} ps1_sio_card;
+
+/** @brief SIO0, the pad and memory card serial port. */
+typedef struct ps1_sio {
+    uint16_t mode;
+    uint16_t ctrl;
+    uint16_t baud;
+    uint8_t tx_buf;
+    uint8_t shift;
+    bool tx_full;
+    bool tx_latch;
+    bool busy;
+    bool ack_low;
+    bool irq;
+    uint8_t rx[8];
+    uint32_t rx_r;
+    uint32_t rx_n;
+    uint64_t byte_start;
+    uint64_t baud_t0;
+    uint64_t due[3];
+    rl_event event;
+    ps1_sio_pad pad[2];
+    ps1_sio_card card[2];
+    void (*trace)(void *user, uint8_t out, uint8_t in, uint32_t ack);
+    void *trace_user;
+} ps1_sio;
+
 struct rl_ps1 {
     uint8_t ram[RL_PS1_RAM_SIZE];
     uint32_t i_stat;
@@ -211,6 +266,7 @@ struct rl_ps1 {
     rl_ps1_gpu_sink gpu_sink;
     ps1_cdrom cd;
     ps1_spu spu;
+    ps1_sio sio;
     uint32_t dpcr;
     uint32_t dicr;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
@@ -278,6 +334,13 @@ void ps1_cdaudio_xa(ps1_cdaudio *a, const uint8_t *sector);
 bool ps1_cdaudio_pop(rl_ps1 *m, int32_t *l, int32_t *r);
 /** @brief Prepares GetID's second response for the inserted disc. */
 void ps1_cd_getid(rl_ps1 *m);
+
+/** @brief SIO0 at reset: registers zero, every device waiting for its address; pads and cards stay connected. */
+void ps1_sio_reset(rl_ps1 *m);
+/** @brief A read of the SIO0 registers (0x1F801040 to 0x1F80104F). */
+uint32_t ps1_sio_read(rl_ps1 *m, uint32_t paddr, uint32_t size);
+/** @brief A write of the SIO0 registers. */
+void ps1_sio_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value);
 
 /** @brief The SPU at reset: registers and sound RAM zero. */
 void ps1_spu_reset(rl_ps1 *m);

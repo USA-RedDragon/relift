@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-for n in t cd gpu spu spu1 spu2 spu3 spu4 spurel spurel1 spurel2 spurel3 spurel4; do
+for n in t cd gpu spu spu1 spu2 spu3 spu4 spurel spurel1 spurel2 spurel3 spurel4 sio; do
 g=""
 [ "$n" != t ] && g="-G0"
 src=$n.c
