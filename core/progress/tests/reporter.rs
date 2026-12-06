@@ -182,3 +182,18 @@ fn byte_counts_and_errors_in_live_mode() {
         text(&r)
     );
 }
+
+#[test]
+fn a_row_set_to_report_every_five_seconds_writes_a_line_each_five_quiet_seconds() {
+    let (mut r, clock) = reporter(Mode::Plain, false, Verbosity::Normal);
+    let c = r.row("");
+    r.begin(c, "compile");
+    r.every(c, Duration::from_secs(5));
+    r.update(c, m(1, 1000));
+    for _ in 0..12 {
+        clock.advance(Duration::from_secs(1));
+        r.tick();
+    }
+    let lines = text(&r).lines().filter(|l| l.contains("1/1,000")).count();
+    assert_eq!(lines, 2, "{}", text(&r));
+}

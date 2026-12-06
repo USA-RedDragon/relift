@@ -151,6 +151,16 @@ impl<W: Write> Reporter<W> {
         self.redraw(true);
     }
 
+    /// Makes a plain reporter write a line for the running stage of `row` at
+    /// least every `every` (instead of every 10 seconds), for a long stage
+    /// whose log should show it moving.
+    pub fn every(&mut self, row: usize, every: Duration) {
+        let now = self.clock.elapsed();
+        if let Some(r) = self.rows.get_mut(row) {
+            r.throttle = Throttle::new(LINE_PERCENT, every, now);
+        }
+    }
+
     /// Records the counts of the running stage of `row`. A live reporter
     /// redraws at most about every 80 ms; a plain one writes a line every
     /// 10 percent or 10 seconds.
