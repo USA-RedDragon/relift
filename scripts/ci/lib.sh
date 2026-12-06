@@ -212,11 +212,45 @@ ci_tree_record() {
   fi
   rm -f "$CI_TREE_RECORD.built" "$CI_TREE_RECORD.now"
 }
-# cargo: marks a successful build, test, check or run for ci_tree_record.
+# ci_no_zero_tests FILE: fails when a test binary in the captured cargo test
+# output ran 0 tests (a filter that matched nothing, an empty target, a
+# renamed test). A crate with no doc tests sets doctest = false and a target
+# with no tests test = false, so cargo never starts an empty harness.
+ci_no_zero_tests() {
+  grep -qE '^running 0 tests$' "$1" || return 0
+  echo "ci: a test binary ran 0 tests (here with the line before it):" >&2
+  grep -B2 -E '^running 0 tests$' "$1" | grep -vE '^(--|running 0 tests)$' >&2
+  return 1
+}
+# cargo: marks a successful build, test, check or run for ci_tree_record. A
+# cargo test that runs any test binary with 0 tests fails (ci_no_zero_tests);
+# --no-run and --list run none, and CI_ALLOW_ZERO_TESTS=1 turns the check off.
 cargo() {
-  command cargo "$@" || return
+  local a sub= check=
+  for a in "$@"; do
+    case $a in
+      --) break ;;
+      +* | -*) ;;
+      *) [ -n "$sub" ] || sub=$a ;;
+    esac
+  done
+  case $sub in test | t) check=1 ;; esac
+  for a in "$@"; do
+    case $a in --no-run | --list) check= ;; esac
+  done
+  [ -z "${CI_ALLOW_ZERO_TESTS:-}" ] || check=
+  if [ -n "$check" ]; then
+    local out rc
+    out=$(mktemp "${TMPDIR:-/tmp}/ci-cargo-test.XXXXXX")
+    command cargo "$@" 2>&1 | tee "$out"
+    rc=${PIPESTATUS[0]}
+    [ "$rc" -ne 0 ] || ci_no_zero_tests "$out" || rc=1
+    rm -f "$out"
+    [ "$rc" -eq 0 ] || return "$rc"
+  else
+    command cargo "$@" || return
+  fi
   [ -n "${CI_TREE_RECORD:-}" ] || return 0
-  local a
   for a in "$@"; do
     case $a in
       +* | -*) ;;

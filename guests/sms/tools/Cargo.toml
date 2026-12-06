@@ -25,3 +25,12 @@ relift-cache = { workspace = true }
 relift-proc = { workspace = true }
 relift-sms-formats = { workspace = true }
 serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-smsrom"
+path = "src/bin/relift-smsrom.rs"
+test = false

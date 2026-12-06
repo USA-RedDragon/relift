@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Lint every workflow file, check that every script under scripts/ that
 # starts with #! is executable in git, and check that all.sh stops its jobs
-# when it is signaled (all-stops.sh).
+# when it is signaled (all-stops.sh), and that a test step that runs 0 tests
+# fails (zero-tests-self.sh).
 . "$(dirname "$0")/lib.sh"
 
 dir="$CI_WORK/actionlint-$ACTIONLINT_VERSION"
@@ -20,3 +21,4 @@ done < <(git ls-files -s -- scripts)
 [ "$missing" = 0 ]
 
 scripts/ci/all-stops.sh
+scripts/ci/zero-tests-self.sh

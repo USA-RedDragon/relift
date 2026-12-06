@@ -26,3 +26,37 @@ relift-cache = { workspace = true }
 relift-proc = { workspace = true }
 relift-switch-formats = { workspace = true }
 serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-ir"
+path = "src/bin/relift-ir.rs"
+test = false
+
+[[bin]]
+name = "relift-npdm"
+path = "src/bin/relift-npdm.rs"
+test = false
+
+[[bin]]
+name = "relift-nro"
+path = "src/bin/relift-nro.rs"
+test = false
+
+[[bin]]
+name = "relift-nso"
+path = "src/bin/relift-nso.rs"
+test = false
+
+[[bin]]
+name = "relift-nup"
+path = "src/bin/relift-nup.rs"
+test = false
+
+[[bin]]
+name = "relift-romfs"
+path = "src/bin/relift-romfs.rs"
+test = false

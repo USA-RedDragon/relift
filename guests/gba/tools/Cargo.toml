@@ -24,3 +24,12 @@ relift-cache = { workspace = true }
 relift-gba-formats = { workspace = true }
 relift-proc = { workspace = true }
 serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-gbarom"
+path = "src/bin/relift-gbarom.rs"
+test = false

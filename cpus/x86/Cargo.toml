@@ -47,3 +47,6 @@ relift-cpu-x86-t64-v0f3a-0 = { path = "templates/64-v0f3a-0" }
 
 [lints]
 workspace = true
+
+[lib]
+doctest = false

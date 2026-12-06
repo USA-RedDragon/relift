@@ -22,4 +22,8 @@ workspace = true
 
 [[bin]]
 name = "relift-vkgen"
+test = false
 path = "src/main.rs"
+
+[lib]
+doctest = false

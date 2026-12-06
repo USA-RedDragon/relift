@@ -19,3 +19,6 @@ relift-nds-formats = { workspace = true }
 
 [lints]
 workspace = true
+
+[lib]
+doctest = false

@@ -28,3 +28,12 @@ relift-cache = { workspace = true }
 relift-gb-formats = { workspace = true }
 relift-proc = { workspace = true }
 serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-gbrom"
+path = "src/bin/relift-gbrom.rs"
+test = false

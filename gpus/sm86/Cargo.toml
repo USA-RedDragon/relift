@@ -22,3 +22,7 @@ relift-cache = { workspace = true }
 relift-proc = { workspace = true }
 serde_json = { workspace = true }
 zstd = { workspace = true }
+
+[lib]
+doctest = false
+test = false

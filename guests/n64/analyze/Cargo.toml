@@ -21,3 +21,7 @@ workspace = true
 
 [dev-dependencies]
 relift-n64-formats = { workspace = true }
+
+[lib]
+doctest = false
+test = false

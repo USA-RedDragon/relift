@@ -28,3 +28,12 @@ relift-cache = { workspace = true }
 relift-n64-formats = { workspace = true }
 relift-proc = { workspace = true }
 serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-n64rom"
+path = "src/bin/relift-n64rom.rs"
+test = false

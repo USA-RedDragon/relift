@@ -28,4 +28,8 @@ workspace = true
 
 [[bin]]
 name = "relift-shaders"
+test = false
 path = "src/bin/relift-shaders.rs"
+
+[lib]
+doctest = false

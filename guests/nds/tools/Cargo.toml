@@ -23,3 +23,12 @@ workspace = true
 [dev-dependencies]
 relift-proc = { workspace = true }
 serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-ndsrom"
+path = "src/bin/relift-ndsrom.rs"
+test = false
