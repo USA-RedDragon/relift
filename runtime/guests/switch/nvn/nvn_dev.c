@@ -597,6 +597,13 @@ static pthread_mutex_t g_migrate = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_migrate_wanted;
 static uint64_t g_migrated, g_migrate_kept;
 
+/** @brief The nvn.memory setting, read through its cell: nvn_pool_stored and the pool paths ask per binding. */
+static int nvn_memory_mode(void)
+{
+    static rl_setting_cache c;
+    return (int)rl_setting_cached("nvn.memory", RL_SETTING_ENUM, &c);
+}
+
 static int migrate_cache = -1;
 static int8_t migrate_ab = -1;
 
@@ -615,7 +622,7 @@ static bool migrate_on_with(bool replay)
 {
     if (!replay || nvn_flag_on("RELIFT_NVN_MIGRATE", &migrate_cache, &migrate_ab) <= 0 || rl_gpumem_on())
         return false;
-    int mode = rl_setting_enum("nvn.memory");
+    int mode = nvn_memory_mode();
     return mode == MEMORY_AUTO || mode == MEMORY_IMPORT;
 }
 
@@ -660,11 +667,11 @@ static void span_rebind(uint64_t gpu, uint64_t size, void *from, void *to, uint8
     pthread_rwlock_unlock(&g_pools.lock);
 }
 
-void nvn_pool_stored(uint64_t gpu)
+/**
+ * @brief The owned span holding gpu, under g_pools.lock read: the one whose migrate decision nvn_pool_stored makes.
+ */
+static struct pool_span *stored_span(uint64_t gpu)
 {
-    if (!gpu || !migrate_on())
-        return;
-    pthread_rwlock_rdlock(&g_pools.lock);
     uint32_t a = 0, b = g_pools.n;
     while (a < b) {
         uint32_t m = a + (b - a) / 2;
@@ -677,14 +684,42 @@ void nvn_pool_stored(uint64_t gpu)
         struct pool_span *p = &g_pools.v[i];
         if (gpu - p->gpu >= p->size || !p->owner)
             continue;
-        /* a byte store under the read lock: another thread's store of the same decision races harmlessly */
-        if (!__atomic_load_n(&p->migrate, __ATOMIC_RELAXED)) {
-            bool want = nvn_pool_wants_mirror(p->flags, p->size);
-            __atomic_store_n(&p->migrate, want ? 1 : 2, __ATOMIC_RELAXED);
-            if (want)
-                __atomic_store_n(&g_migrate_wanted, 1, __ATOMIC_RELEASE);
-        }
-        break;
+        return p;
+    }
+    return NULL;
+}
+
+/** @brief How many times nvn_pool_stored read the move setting (nvn_pool_stored_setting_reads). */
+static uint64_t g_stored_reads;
+
+uint64_t nvn_pool_stored_setting_reads(void) { return __atomic_load_n(&g_stored_reads, __ATOMIC_RELAXED); }
+
+void nvn_pool_stored(uint64_t gpu)
+{
+    if (!gpu)
+        return;
+    /* A span decides once: after its decision (or with no owned span here) nothing is left to do, so the setting
+     * behind migrate_on, a lookup by name, is read only for an undecided span. Measured on the Thor's FE plaza: ~2,500
+     * calls per present (every storage buffer of every storing dispatch), 3.7 ms of the replay thread, 2.1 ms of it
+     * in the lookup. */
+    pthread_rwlock_rdlock(&g_pools.lock);
+    struct pool_span *sp = stored_span(gpu);
+    bool undecided = sp && !__atomic_load_n(&sp->migrate, __ATOMIC_RELAXED);
+    pthread_rwlock_unlock(&g_pools.lock);
+    if (!undecided)
+        return;
+    __atomic_add_fetch(&g_stored_reads, 1, __ATOMIC_RELAXED);
+    if (!migrate_on())
+        return;
+    /* Looked up again: the spans may have changed while the lock was let go. */
+    pthread_rwlock_rdlock(&g_pools.lock);
+    struct pool_span *p = stored_span(gpu);
+    /* a byte store under the read lock: another thread's store of the same decision races harmlessly */
+    if (p && !__atomic_load_n(&p->migrate, __ATOMIC_RELAXED)) {
+        bool want = nvn_pool_wants_mirror(p->flags, p->size);
+        __atomic_store_n(&p->migrate, want ? 1 : 2, __ATOMIC_RELAXED);
+        if (want)
+            __atomic_store_n(&g_migrate_wanted, 1, __ATOMIC_RELEASE);
     }
     pthread_rwlock_unlock(&g_pools.lock);
 }
@@ -1637,7 +1672,7 @@ bool nvn_mirror_pools_active(void)
 
 bool nvn_pools_may_mirror(bool host_import)
 {
-    int mode = rl_setting_enum("nvn.memory");
+    int mode = nvn_memory_mode();
     return !host_import || mode == MEMORY_MIRROR || mode == MEMORY_PLACED || nvn_mirror_pools_active() ||
            migrate_on_with(nvn_vk_address_replay_now());
 }
@@ -1976,7 +2011,7 @@ static bool placeable(uint64_t memory, uint64_t size)
 static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
 {
     nvn_wwatch_note(memory, size, "a memory pool's device buffer (GPU writes land in guest memory)");
-    int mode = rl_setting_enum("nvn.memory");
+    int mode = nvn_memory_mode();
     if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && nvn_mirror_pools_active()) {
         /* A kept buffer of the other kind over these bytes would answer guest lookups before this pool's own. */
         bool pick = nvn_mirror_pools_selects(memory, size);

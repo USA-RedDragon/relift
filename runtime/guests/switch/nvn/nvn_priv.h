@@ -1246,6 +1246,8 @@ void nvn_pool_use_write(uint64_t gpu);
  * nvn_pool_wants_mirror picks is moved to a mirror at its GPU address at the next batch boundary (nvn_dev.c).
  */
 void nvn_pool_stored(uint64_t gpu);
+/** @brief How many times nvn_pool_stored read its setting: only for a span not decided yet (for tests). */
+uint64_t nvn_pool_stored_setting_reads(void);
 /**
  * @brief The rule: whether an imported pool with NVN flags flags and size bytes that a program stores to is moved to
  * a mirror in device memory. Not for a CPU-uncached pool (the CPU streams into it).
