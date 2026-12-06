@@ -1,15 +1,18 @@
 /**
  * @file test_mdec.c
- * @brief The MDEC against the ps1-tests hardware logs, when
+ * @brief The MDEC against the ps1-tests console captures, when
  * RELIFT_PS1_TESTS names a ps1-tests checkout (else each test notes the
  * skip): mdec/4bit and mdec/8bit (one block, the bytes read by DMA1), and
  * mdec/step-by-step-log (a 15-bit colour decode fed and read by the CPU a
- * word at a time, every word read compared). The tables and streams come
- * from the checkout's sources (common/mdec.cpp, heart.h, symbols.h).
+ * word at a time, every word read compared), and mdec/frame (the 320x240
+ * picture in 15 and 24 bits against the console's VRAM captures). The
+ * tables and streams come from the checkout's sources (common/mdec.cpp,
+ * heart.h, symbols.h, sunset.h).
  */
 #include "runner.h"
 
 #include "ps1.h"
+#include "png.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -179,8 +182,7 @@ TEST(mdec_4bit_block_matches_hardware)
     CHECK_EQ(bad, 0);
 }
 
-/** The IDCT is the oracle's, which is off by 1 from hardware in 10 of these bytes (see mdec.c); the count is a ratchet and only falls. */
-TEST(mdec_8bit_block_within_known_idct_error)
+TEST(mdec_8bit_block_matches_hardware)
 {
     long bad = one_block("8bit", 1, 0x40);
     if (bad < 0) {
@@ -188,17 +190,14 @@ TEST(mdec_8bit_block_within_known_idct_error)
         return;
     }
     printf("  mdec/8bit: 64 bytes, %ld differ\n", bad);
-    CHECK(bad <= 10);
+    CHECK_EQ(bad, 0);
 }
 
 /**
  * @brief mdec/step-by-step-log: replays the log's MDEC_DATA writes and
  * reads in its order and compares every word read (512) and, as a count
  * only, the status words before each step (Current Block and the
- * output-request timing are not modelled exactly; see mdec.c). The words
- * read differ from hardware by 1 in a 5-bit component in 43 of 512 (the
- * oracle's IDCT and colour arithmetic, see mdec.c); a ratchet, it only
- * falls.
+ * output-request timing are not modelled exactly; see mdec.c).
  */
 TEST(mdec_step_by_step_log_matches_hardware)
 {
@@ -235,7 +234,125 @@ TEST(mdec_step_by_step_log_matches_hardware)
     }
     printf("  mdec/step-by-step-log: %ld words read, %ld differ; %ld status reads, %ld differ (%ld in bits 29-31)\n", reads, bad, stats, bad_stat, bad_stat_hi);
     CHECK_EQ(reads, 512);
-    CHECK(bad <= 43);
+    CHECK_EQ(bad, 0);
     rl_ps1_destroy(m);
     free(log);
+}
+
+/** @brief Reads the whole file rel under the checkout, or NULL; *n gets its size. */
+static uint8_t *slurp_bin(const char *rel, long *n)
+{
+    char *s = slurp(rel);
+    if (!s)
+        return NULL;
+    const char *root = getenv("RELIFT_PS1_TESTS");
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", root, rel);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        free(s);
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    *n = ftell(f);
+    fclose(f);
+    return (uint8_t *)s;
+}
+
+/**
+ * @brief mdec/frame: decodes sunset.mdec (320x240, 300 colour macroblocks)
+ * at depth (3 for 15 bits, 2 for 24) and lays each 16-pixel column of
+ * macroblocks into VRAM as the program does (24 bits: 24 halfwords a
+ * column), then compares the 15 bits of every halfword in the frame with
+ * the console's VRAM capture vram-<bits>bit.png; returns the differing
+ * halfwords, or -1 to skip.
+ */
+static long frame(uint32_t depth, const char *png, uint32_t *total)
+{
+    char *h = slurp("mdec/frame/sunset.h");
+    long pn = 0;
+    uint8_t *pd = slurp_bin(png, &pn);
+    rl_ps1 *m = machine();
+    long bad = -1;
+    static int32_t s[0x40000];
+    uint32_t ns = h ? array(h, "sunset_mdec", s, 0x40000) : 0;
+    uint32_t w = 0, hh = 0;
+    uint8_t *px = pd ? rl_png_read_rgba(pd, (size_t)pn, &w, &hh) : NULL;
+    if (m && ns && px && w == 1024 && hh == 512) {
+        static uint16_t vram[512][1024];
+        memset(vram, 0, sizeof vram);
+        uint32_t cw = depth == 2 ? 24u : 16u;
+        uint32_t mbw = depth == 2 ? 192u : 128u;
+        wr(m, MDEC0, 1u << 29 | depth << 27 | (ns / 4u));
+        uint32_t in = 0;
+        static uint32_t mb[192];
+        for (uint32_t k = 0; k < 300; k++) {
+            uint32_t got = 0;
+            while (got < mbw) {
+                if (!(rd(m, MDEC1) & 0x80000000u)) {
+                    mb[got++] = rd(m, MDEC0);
+                } else if (in < ns) {
+                    wr(m, MDEC0, (uint32_t)(s[in] & 0xFF) | (uint32_t)(s[in + 1] & 0xFF) << 8 | (uint32_t)(s[in + 2] & 0xFF) << 16 | (uint32_t)(s[in + 3] & 0xFF) << 24);
+                    in += 4;
+                } else {
+                    break;
+                }
+            }
+            uint32_t col = k / 15, row = k % 15;
+            const uint16_t *hw16 = (const uint16_t *)mb;
+            uint32_t bw = cw / 2;
+            for (uint32_t yb = 0; yb < 4; yb++)
+                for (uint32_t py = 0; py < 8; py++)
+                    for (uint32_t i = 0; i < bw; i++) {
+                        uint32_t y = row * 16 + (yb >> 1) * 8 + py;
+                        uint32_t x = col * cw + (yb & 1) * bw + i;
+                        vram[y][x] = hw16[(yb * 8 + py) * bw + i];
+                    }
+        }
+        bad = 0;
+        *total = 0;
+        for (uint32_t y = 0; y < 240; y++)
+            for (uint32_t x = 0; x < 20 * cw; x++) {
+                const uint8_t *p = px + (y * 1024u + x) * 4u;
+                uint32_t want = (uint32_t)(p[0] >> 3) | (uint32_t)(p[1] >> 3) << 5 | (uint32_t)(p[2] >> 3) << 10;
+                (*total)++;
+                if ((vram[y][x] & 0x7FFFu) != want) {
+                    if (bad < 6)
+                        printf("  (%u,%u) got %04x want %04x\n", x, y, vram[y][x] & 0x7FFFu, want);
+                    bad++;
+                }
+            }
+    }
+    if (m)
+        rl_ps1_destroy(m);
+    free(h);
+    free(pd);
+    free(px);
+    return bad;
+}
+
+TEST(mdec_frame_15bit_matches_hardware_vram)
+{
+    uint32_t total = 0;
+    long bad = frame(3, "mdec/frame/vram-15bit.png", &total);
+    if (bad < 0) {
+        printf("  skip: RELIFT_PS1_TESTS not set or incomplete\n");
+        return;
+    }
+    printf("  mdec/frame 15-bit: %u pixels, %ld differ\n", total, bad);
+    CHECK_EQ(total, 76800u);
+    CHECK_EQ(bad, 0);
+}
+
+TEST(mdec_frame_24bit_matches_hardware_vram)
+{
+    uint32_t total = 0;
+    long bad = frame(2, "mdec/frame/vram-24bit.png", &total);
+    if (bad < 0) {
+        printf("  skip: RELIFT_PS1_TESTS not set or incomplete\n");
+        return;
+    }
+    printf("  mdec/frame 24-bit: %u halfwords, %ld differ\n", total, bad);
+    CHECK_EQ(total, 115200u);
+    CHECK_EQ(bad, 0);
 }

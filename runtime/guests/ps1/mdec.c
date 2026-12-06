@@ -10,11 +10,15 @@
  * DMA1's re-ordering of colour macroblocks and the run-length format with
  * q_scale 0 storing without zigzag. psx-spx gives the arithmetic only
  * roughly ("the exact fixed point resolution for yuv_to_rgb is unknown",
- * "the results aren't perfect"); the fixed point here (coefficient
- * rounding, the IDCT's 13-bit scale table and its rounding per pass, the
- * YUV to RGB factors and their truncations, 15-bit rounding) is the check/
- * MDEC oracle's, inferred, and checked against the ps1-tests hardware logs
- * (mdec/4bit, mdec/8bit, mdec/step-by-step-log).
+ * "the results aren't perfect"). The fixed point here (coefficients with
+ * one fraction bit made odd, each IDCT product dropping 7 bits, 13 bits
+ * between passes, the colour factors with 3 fraction bits, 24-bit rounding
+ * and 15-bit rounding at 3 fraction bits) is inferred from the ps1-tests
+ * console captures, which it reproduces exactly: mdec/4bit (32 bytes),
+ * mdec/8bit (64 bytes), mdec/step-by-step-log (512 words) and the VRAM of
+ * mdec/frame in 15 bits (76,800 pixels) and 24 bits (115,200 halfwords,
+ * 15 bits of each). The check/ MDEC oracle (Mednafen) rounds otherwise and
+ * misses 10 of the 64 and 43 of the 512.
  */
 #include "ps1_int.h"
 
@@ -67,14 +71,15 @@ static bool dreq1(const ps1_mdec *d) { return (d->ctrl & (1u << 29)) && d->out_n
  * @brief The IDCT, pixel = S^T C S with S the scale table (row u, column
  * x) and C the coefficients (row v, column u): a first pass T[x][c] = sum
  * over u of C[u][c] * S[u][x], a second O[c][x] = sum over u of T[c][u] *
- * S[u][x], each sum rounded as (sum + 4000h) >> 15, the table taken with
- * its top 13 bits (psx-spx: "the hardware does actually use only the upper
- * 13bit"); the result is clipped to 9 bits and saturated to 8 (psx-spx
- * y_to_mono). inferred: the rounding per pass, from the oracle. Not exact
- * on hardware: the ps1-tests mdec/8bit log differs by 1 in 10 of its 64
- * bytes, and no plain two-pass matrix product with any table precision,
- * pass order or rounding reproduces it (best 6 of 64); psx-spx says the
- * same ("the results aren't perfect").
+ * S[u][x]. The first pass takes the table's top 13 bits (psx-spx: "the
+ * hardware does actually use only the upper 13bit"), the second its top
+ * 12; every product drops its low 7 bits before the sum; the first pass's
+ * sum drops 4 more bits, the second's 7, leaving one fraction bit that is
+ * rounded up ((v + 1) >> 1); then the 9-bit clip and the saturation to 8
+ * bits of psx-spx's y_to_mono.
+ *
+ * inferred: every shift and the rounding, from the ps1-tests console
+ * captures (mdec/8bit, mdec/step-by-step-log, mdec/frame), all matched.
  */
 static void idct(ps1_mdec *d, int8_t *dst)
 {
@@ -83,15 +88,15 @@ static void idct(ps1_mdec *d, int8_t *dst)
         for (uint32_t x = 0; x < 8; x++) {
             int32_t sum = 0;
             for (uint32_t u = 0; u < 8; u++)
-                sum += d->coeff[u * 8 + c] * (d->scale[u * 8 + x] >> 3);
-            t[x * 8 + c] = (sum + 0x4000) >> 15;
+                sum += (d->coeff[u * 8 + c] * (d->scale[u * 8 + x] >> 3)) >> 7;
+            t[x * 8 + c] = sum >> 4;
         }
     for (uint32_t c = 0; c < 8; c++)
         for (uint32_t x = 0; x < 8; x++) {
             int32_t sum = 0;
             for (uint32_t u = 0; u < 8; u++)
-                sum += t[c * 8 + u] * (d->scale[u * 8 + x] >> 3);
-            dst[c * 8 + x] = (int8_t)clip9((sum + 0x4000) >> 15);
+                sum += (t[c * 8 + u] * (d->scale[u * 8 + x] >> 4)) >> 7;
+            dst[c * 8 + x] = (int8_t)clip9(((sum >> 7) + 1) >> 1);
         }
 }
 
@@ -100,13 +105,28 @@ static void out_push(ps1_mdec *d, uint32_t w)
     d->pix[d->pix_n++] = w;
 }
 
-/** @brief YCbCr to RGB of psx-spx yuv_to_rgb with the oracle's fixed point (inferred): unsigned 8-bit components. */
-static void rgb(int32_t y, int32_t cb, int32_t cr, uint32_t *r, uint32_t *g, uint32_t *b)
+/**
+ * @brief psx-spx yuv_to_rgb with 3 fraction bits: Y << 3 plus each factor
+ * (1.402, -0.3437, -0.7143, 1.772 as 5744, -1408, -2928, 7264 over 4096)
+ * times Cr or Cb, each product dropping its low 9 bits. Gives R, G, B
+ * signed with 3 fraction bits.
+ *
+ * inferred: the factors' precision and the truncation, from the ps1-tests
+ * console captures (mdec/step-by-step-log and mdec/frame, all matched).
+ */
+static void rgb(int32_t y, int32_t cb, int32_t cr, int32_t *c)
 {
-    *r = (uint32_t)(clip9(y + ((359 * cr + 0x80) >> 8)) ^ 0x80) & 0xFFu;
-    *g = (uint32_t)(clip9(y + ((((-88 * cb) & ~0x1F) + ((-183 * cr) & ~0x07) + 0x80) >> 8)) ^ 0x80) & 0xFFu;
-    *b = (uint32_t)(clip9(y + ((454 * cb + 0x80) >> 8)) ^ 0x80) & 0xFFu;
+    int32_t ys = y * 8;
+    c[0] = ys + ((5744 * cr) >> 9);
+    c[1] = ys + ((-1408 * cb) >> 9) + ((-2928 * cr) >> 9);
+    c[2] = ys + ((7264 * cb) >> 9);
 }
+
+/** @brief A 24-bit output byte: the component rounded to whole, the 9-bit clip and saturation, unsigned (inferred, mdec/frame 24-bit). */
+static uint32_t byte24(int32_t v) { return (uint32_t)(clip9((v + 4) >> 3) ^ 0x80) & 0xFFu; }
+
+/** @brief A 15-bit output component: (v + 80h * 8 + 32) >> 6 saturated to 0..31, rounding at the 3 fraction bits, not from the 8-bit value (inferred, mdec/step-by-step-log and mdec/frame 15-bit). */
+static uint32_t comp15(int32_t v) { return (uint32_t)clamp((v + 1024 + 32) >> 6, 0, 31); }
 
 /** @brief Converts the finished Y block (yb 0..3, or 0 for mono) to the command's output format into the pixel buffer. */
 static void encode(ps1_mdec *d, uint32_t yb)
@@ -131,16 +151,15 @@ static void encode(ps1_mdec *d, uint32_t yb)
         for (uint32_t py = 0; py < 8; py++)
             for (uint32_t px = 0; px < 8; px++) {
                 uint32_t ci = ((py >> 1) + (yb & 2u) * 2u) * 8u + (px >> 1) + (yb & 1u) * 4u;
-                uint32_t r, g, b;
-                rgb(d->y[py * 8 + px], d->cb[ci], d->cr[ci], &r, &g, &b);
+                int32_t c[3];
+                rgb(d->y[py * 8 + px], d->cb[ci], d->cr[ci], c);
                 if (depth(d) == 2) {
                     uint32_t x = sgn ? 0x80u : 0;
-                    bytes[nb++] = (uint8_t)(r ^ x);
-                    bytes[nb++] = (uint8_t)(g ^ x);
-                    bytes[nb++] = (uint8_t)(b ^ x);
+                    bytes[nb++] = (uint8_t)(byte24(c[0]) ^ x);
+                    bytes[nb++] = (uint8_t)(byte24(c[1]) ^ x);
+                    bytes[nb++] = (uint8_t)(byte24(c[2]) ^ x);
                 } else {
-                    uint32_t r5 = (r + 4) >> 3, g5 = (g + 4) >> 3, b5 = (b + 4) >> 3;
-                    uint32_t p = (r5 > 31 ? 31 : r5) | (g5 > 31 ? 31 : g5) << 5 | (b5 > 31 ? 31 : b5) << 10;
+                    uint32_t p = comp15(c[0]) | comp15(c[1]) << 5 | comp15(c[2]) << 10;
                     p ^= ((d->cmd >> 25) & 1u ? 0x8000u : 0) | (sgn ? 0x4210u : 0);
                     bytes[nb++] = (uint8_t)p;
                     bytes[nb++] = (uint8_t)(p >> 8);
@@ -159,9 +178,11 @@ static void encode(ps1_mdec *d, uint32_t yb)
  * zero coefficients and gives the next value. q_scale 0 stores in
  * run-length order without zigzag and doubles each value (psx-spx).
  *
- * inferred: the fixed point, from the oracle: a value is kept with 4
- * fraction bits, (v * q) for the DC term and ((v * q * q_scale) >> 3) for
- * the others, moved half a step toward zero, saturated to -4000h..3FFFh.
+ * inferred: the fixed point, from the ps1-tests console captures: a value
+ * is kept with one fraction bit, v * q * 2 for the DC term (no q_scale,
+ * psx-spx's "(?)") and (v * q * q_scale) >> 2 for the others, an even
+ * nonzero result moved one step toward zero (odd, as MPEG-1's mismatch
+ * control), saturated to 12 bits.
  */
 static bool rl_halfword(ps1_mdec *d, uint32_t h)
 {
@@ -180,16 +201,13 @@ static bool rl_halfword(ps1_mdec *d, uint32_t h)
         int32_t v = s10(h);
         int32_t t;
         if (d->qscale == 0) {
-            t = v * 2 * 16;
+            t = v * 2;
         } else {
-            int32_t q = d->k == 0 ? d->qt[qt][0] : (int32_t)(d->qscale * d->qt[qt][d->k]);
-            t = d->k == 0 ? v * q * 16 : ((v * q) >> 3) * 16;
-            if (q == 0)
-                t = v * 2 * 16;
-            else if (v)
-                t += v < 0 ? 8 : -8;
+            t = d->k == 0 ? v * d->qt[qt][0] * 2 : (v * (int32_t)(d->qscale * d->qt[qt][d->k])) >> 2;
+            if (t && !(t & 1))
+                t += t < 0 ? 1 : -1;
         }
-        d->coeff[d->qscale == 0 ? d->k : ZAG[d->k]] = clamp(t, -0x4000, 0x3FFF);
+        d->coeff[d->qscale == 0 ? d->k : ZAG[d->k]] = clamp(t, -0x800, 0x7FF);
         d->k++;
         if (d->k < 64)
             return false;
