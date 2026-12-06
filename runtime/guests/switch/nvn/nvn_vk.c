@@ -7088,8 +7088,9 @@ static bool upload_body(replay *r, vimg *v)
     }
     VkImageSubresourceRange rr = range_of(v);
     /* ASTC on a host without it: the GPU decodes the blocks into the image (nvn_astc_gpu.c), bit for bit the CPU
-     * decoder's, unless the image has depth slices or the decoder is not up. */
-    bool gpu_astc = v->decoded && depth_of(d, 0) == 1 && astc_gpu_wanted() && nvn_astc_gpu_on();
+     * decoder's, unless the image has depth slices, the decoder is not up or the batch has no room for more
+     * decodes. */
+    bool gpu_astc = v->decoded && depth_of(d, 0) == 1 && astc_gpu_wanted() && nvn_astc_gpu_room(rr.levelCount);
     if (gpu_astc)
         return upload_astc_gpu(r, v, rr, bpb, bw, bh);
     uint64_t total = 0;

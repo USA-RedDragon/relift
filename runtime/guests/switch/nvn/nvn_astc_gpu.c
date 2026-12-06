@@ -11,7 +11,7 @@
 
 #include <string.h>
 
-#define SETS_PER_SLOT 1024u
+#define SETS_PER_SLOT 4096u
 
 typedef struct params {
     uint32_t base, bw, bh, srgb, w, h, nbx, nby;
@@ -82,6 +82,8 @@ static bool ready(void)
 }
 
 bool nvn_astc_gpu_on(void) { return ready(); }
+
+bool nvn_astc_gpu_room(uint32_t dispatches) { return ready() && A.nviews[A.cur] + dispatches <= SETS_PER_SLOT; }
 
 void nvn_astc_gpu_slot(uint32_t slot) { A.cur = slot % NVN_SLOTS; }
 

@@ -2205,6 +2205,8 @@ void nvn_memsites_totals(uint64_t *local, uint64_t *other);
 void nvn_memsites_report(void);
 /** @brief Whether ASTC blocks decode on the GPU (nvn_astc_gpu.c): its pipeline is up. */
 bool nvn_astc_gpu_on(void);
+/** @brief Whether the batch being recorded can take dispatches more decodes (else the caller decodes on the CPU). */
+bool nvn_astc_gpu_room(uint32_t dispatches);
 /** @brief The batch slot the next decodes are recorded into (as nvn_untile_slot). */
 void nvn_astc_gpu_slot(uint32_t slot);
 /** @brief Frees what slot's finished batch held (as nvn_untile_release). */
