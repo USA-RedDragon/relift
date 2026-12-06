@@ -52,6 +52,18 @@
 #define RL_GC_DSP_BOOT_MAIL 0x8071FEEDu
 /** @brief Time base ticks from a DSP reset to its boot mail (inferred: no public timing; 100 us). */
 #define RL_GC_DSP_BOOT_DELAY 4050u
+/** @brief VI register DI0's high half (DI1 to DI3 follow every 4 bytes): bit 15 the status, bit 12 the enable, bits 9-0 the line (YAGCD 5.2). */
+#define RL_GC_VI_DI0 0xCC002030u
+/** @brief Time base ticks per NTSC field: 40.5 MHz / 59.94 Hz. */
+#define RL_GC_VI_FIELD 675675u
+/** @brief Time base ticks per line: a field of 262.5 lines. */
+#define RL_GC_VI_LINE 2574u
+/** @brief Lines per field, the period of a display interrupt's line (one interrupt per field). */
+#define RL_GC_VI_LINES 263u
+/** @brief PI INTSR's VI source. */
+#define RL_GC_PI_VI (1u << 8)
+/** @brief PI INTSR bit 16, RSWST (YAGCD 5.6): the reset switch's state, 1 while released (libogc reads 0 as pressed). */
+#define RL_GC_PI_RSWST (1u << 16)
 
 /** @brief The machine; opaque. */
 typedef struct rl_gc rl_gc;

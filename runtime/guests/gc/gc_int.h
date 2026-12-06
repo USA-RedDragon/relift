@@ -42,6 +42,8 @@ struct rl_gc {
     uint64_t dsp_mail_at;
     /** @brief The stored registers of the devices not modelled yet (RL_GC_HW_BASE up, 64 KiB). */
     uint8_t stored[0x10000];
+    /** @brief Per VI display interrupt DI0 to DI3: the time base of the guest's last write to its high half. */
+    uint64_t vi_ack[4];
 };
 
 /** @brief Whether a falls in EXI's registers. */

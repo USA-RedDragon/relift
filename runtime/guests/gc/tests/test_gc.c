@@ -190,3 +190,37 @@ TEST(gc_the_pi_raises_the_external_line_for_a_masked_in_cause)
     CHECK(!rl_gc_external(m));
     rl_gc_destroy(m);
 }
+
+TEST(gc_a_display_interrupt_fires_once_per_field_at_its_line_until_written)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_VI);
+    rl_gc_write(m, RL_GC_VI_DI0, 2, 0x1000u | 10u); /* enabled, line 10 */
+    rl_gc_set_now(m, 10u * RL_GC_VI_LINE - 1u);
+    CHECK(!rl_gc_external(m));
+    CHECK_EQ(rl_gc_read(m, RL_GC_VI_DI0, 2) & 0x8000u, 0);
+    rl_gc_set_now(m, 10u * RL_GC_VI_LINE);
+    CHECK(rl_gc_external(m));
+    CHECK_EQ(rl_gc_read(m, RL_GC_VI_DI0, 2) & 0x8000u, 0x8000u);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & RL_GC_PI_VI, RL_GC_PI_VI);
+    rl_gc_write(m, RL_GC_VI_DI0, 2, 0x1000u | 10u); /* the handler's write */
+    CHECK(!rl_gc_external(m));
+    rl_gc_set_now(m, RL_GC_VI_FIELD + 10u * RL_GC_VI_LINE - 1u);
+    CHECK(!rl_gc_external(m));
+    rl_gc_set_now(m, RL_GC_VI_FIELD + 10u * RL_GC_VI_LINE);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, RL_GC_VI_DI0, 2, 10u); /* disabled */
+    rl_gc_set_now(m, 5u * RL_GC_VI_FIELD);
+    CHECK(!rl_gc_external(m));
+    rl_gc_destroy(m);
+}
+
+TEST(gc_the_reset_switch_reads_released)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & RL_GC_PI_RSWST, RL_GC_PI_RSWST);
+    CHECK(!rl_gc_external(m));
+    rl_gc_destroy(m);
+}
