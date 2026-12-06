@@ -211,6 +211,7 @@ source declares them.
 |---|---|---|
 | `RELIFT_AUDIO_STATS` | `runtime/core/audio.c` | RELIFT_AUDIO_STATS=1 (anything but empty or 0): logs each stream's rate, frames written, underruns, drops and queue depth periodically. |
 | `RELIFT_COMPILE_CHECK_FAULT` | `runtime/guests/switch/nvn/tools/compile_check.c` | A self-test aid: RELIFT_COMPILE_CHECK_FAULT=<index>:crash or <index>:hang makes the child die or stall on that |
+| `RELIFT_COMPILE_CHECK_RECORDED` | `runtime/guests/switch/nvn/tools/compile_check.c` | (none) |
 | `RELIFT_FP_SLOW_STATS` | `runtime/cpus/arm64/fp_slow.c` | RELIFT_FP_SLOW_STATS=1 counts the calls of rl_fp_slow by instruction (its register fields cleared) and FPCR, and prints |
 | `RELIFT_GUEST_WRITE_WATCH` | `runtime/guests/switch/nvn/nvn_watch.c` | The guest write watch, a debug tool: RELIFT_GUEST_WRITE_WATCH=<addr>:<len>[,<addr>:<len>...] (hex with 0x, |
 | `RELIFT_HUD_LOG` | `runtime/core/hud.c` | Logs a pane's change of plan, while RELIFT_HUD_LOG has some left. |
