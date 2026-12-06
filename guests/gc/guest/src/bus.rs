@@ -80,7 +80,29 @@ pub struct Bus {
     /// The hardware registers the guest touched under `neutral`, by
     /// address, with whether it wrote.
     pub touched: std::collections::BTreeMap<u32, bool>,
+    /// Per VI display interrupt (DI0 to DI3), the time base of the
+    /// guest's last write to its high half: the line events after it
+    /// raise the interrupt.
+    vi_ack: [u64; 4],
 }
+
+/// VI register DI0's high half (DI1 to DI3 follow every 4 bytes): bit 15
+/// the interrupt status, bit 12 the enable, bits 9-0 the line (YAGCD 5.2).
+const VI_DI0: u32 = 0xCC00_2030;
+/// Time base ticks per NTSC field: 40.5 MHz / 59.94 Hz (YAGCD: the time
+/// base runs at a quarter of the 162 MHz bus).
+pub const VI_FIELD: u64 = 675_675;
+/// Time base ticks per line: a field of 262.5 lines.
+const VI_LINE: u64 = 2_574;
+/// Lines per field, the period of a display interrupt's line count (one
+/// interrupt per field; which field of an interlaced frame is not modelled).
+const VI_LINES: u64 = 263;
+/// PI INTSR's VI source.
+const PI_VI: u32 = 1 << 8;
+/// PI INTSR bit 16, RSWST (YAGCD 5.6): the reset switch's state, 1 while it
+/// is released (libogc's SYS_ResetButtonDown and SYS_MainLoop read 0 as
+/// pressed). Nobody presses it.
+const PI_RSWST: u32 = 1 << 16;
 
 impl Bus {
     /// A bus over `mem1`.
@@ -98,7 +120,35 @@ impl Bus {
             dsp_mail: None,
             neutral: false,
             touched: std::collections::BTreeMap::new(),
+            vi_ack: [0; 4],
         }
+    }
+
+    /// Whether VI display interrupt `n` is raised: enabled, and its line
+    /// passed in some field since the guest last wrote it.
+    fn vi_di(&self, n: usize) -> bool {
+        let hi = self.stored_u16(VI_DI0 + 4 * n as u32);
+        if hi & 1 << 12 == 0 {
+            return false;
+        }
+        let at = (u64::from(hi & 0x3FF) % VI_LINES) * VI_LINE;
+        // The first event after the acknowledge.
+        let since = self.vi_ack[n];
+        let field = since / VI_FIELD;
+        let mut t = field * VI_FIELD + at;
+        if t <= since {
+            t += VI_FIELD;
+        }
+        t <= self.now
+    }
+
+    fn vi_raised(&self) -> bool {
+        (0..4).any(|n| self.vi_di(n))
+    }
+
+    fn stored_u16(&self, a: u32) -> u16 {
+        let b = |k: u32| u16::from(self.stored.get(&(a + k)).copied().unwrap_or(0));
+        b(0) << 8 | b(1)
     }
 
     /// The UART output as lines, split at carriage returns and line feeds
@@ -137,7 +187,12 @@ impl Bus {
 
     /// Whether the CPU's external interrupt line is raised.
     pub fn external(&self) -> bool {
-        self.intsr & self.intmr != 0
+        self.intsr_now() & self.intmr != 0
+    }
+
+    /// PI INTSR as read: the latched sources plus the VI's.
+    fn intsr_now(&self) -> u32 {
+        self.intsr | if self.vi_raised() { PI_VI } else { 0 }
     }
 
     fn exi_read(&self, addr: u32) -> u32 {
@@ -262,7 +317,7 @@ impl GuestMemory for Bus {
         }
         if buf.len() == 4 && (a == PI_INTSR || a == PI_INTMR) {
             let v = if a == PI_INTSR {
-                self.intsr
+                self.intsr_now() | PI_RSWST
             } else {
                 self.intmr
             };
@@ -288,7 +343,13 @@ impl GuestMemory for Bus {
         }
         if !self.neutral && stored_regs(a, buf.len()) {
             for (i, b) in buf.iter_mut().enumerate() {
-                *b = self.stored.get(&(a + i as u32)).copied().unwrap_or(0);
+                let k = a + i as u32;
+                *b = self.stored.get(&k).copied().unwrap_or(0);
+                // A display interrupt's status bit (bit 15 of its high half).
+                if (VI_DI0..VI_DI0 + 16).contains(&k) && (k - VI_DI0).is_multiple_of(4) {
+                    let n = ((k - VI_DI0) / 4) as usize;
+                    *b = *b & 0x7F | if self.vi_di(n) { 0x80 } else { 0 };
+                }
             }
             return Ok(());
         }
@@ -327,6 +388,13 @@ impl GuestMemory for Bus {
             return Ok(());
         }
         if !self.neutral && stored_regs(a, data.len()) {
+            // A write to a display interrupt's high half acknowledges it.
+            for n in 0..4u32 {
+                let k = VI_DI0 + 4 * n;
+                if a <= k && k < a + data.len() as u32 {
+                    self.vi_ack[n as usize] = self.now;
+                }
+            }
             for (i, b) in data.iter().enumerate() {
                 self.stored.insert(a + i as u32, *b);
             }
@@ -381,5 +449,45 @@ mod tests {
             0,
             "reading the low half took the mail"
         );
+    }
+
+    fn intsr(b: &mut Bus) -> u32 {
+        let mut v = [0u8; 4];
+        b.read(u64::from(PI_INTSR), &mut v).expect("PI INTSR");
+        u32::from_be_bytes(v)
+    }
+
+    #[test]
+    fn a_display_interrupt_fires_once_per_field_at_its_line_until_written() {
+        let mut b = Bus::new(vec![0; 0x100]);
+        b.write(u64::from(PI_INTMR), &PI_VI.to_be_bytes())
+            .expect("INTMR");
+        // DI0: enabled, line 10.
+        b.write(u64::from(VI_DI0), &[0x10, 10]).expect("DI0");
+        b.now = 10 * VI_LINE - 1;
+        assert!(!b.external(), "not before its line");
+        assert_eq!(read16(&mut b, VI_DI0) & 0x8000, 0);
+        b.now = 10 * VI_LINE;
+        assert!(b.external(), "raised at its line");
+        assert_eq!(read16(&mut b, VI_DI0) & 0x8000, 0x8000, "status bit set");
+        assert_eq!(intsr(&mut b) & PI_VI, PI_VI, "PI sees the VI");
+        // The handler clears the status bit by writing the high half.
+        b.write(u64::from(VI_DI0), &[0x10, 10]).expect("DI0");
+        assert!(!b.external(), "acknowledged");
+        b.now = VI_FIELD + 10 * VI_LINE - 1;
+        assert!(!b.external(), "not again in the same field");
+        b.now = VI_FIELD + 10 * VI_LINE;
+        assert!(b.external(), "again in the next field");
+        // Disabled: never.
+        b.write(u64::from(VI_DI0), &[0x00, 10]).expect("DI0");
+        b.now += 4 * VI_FIELD;
+        assert!(!b.external(), "disabled");
+    }
+
+    #[test]
+    fn the_reset_switch_reads_released() {
+        let mut b = Bus::new(vec![0; 0x100]);
+        assert_eq!(intsr(&mut b) & PI_RSWST, PI_RSWST);
+        assert!(!b.external(), "the switch's state is not an interrupt");
     }
 }
