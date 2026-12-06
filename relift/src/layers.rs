@@ -616,13 +616,18 @@ fn prune_store(store: &Path, keep: usize) {
     }
 }
 
+/// How often a plain log shows the lifted compile's counts at least.
+const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Builds the shared entries in one Ninja graph in `dir`: every entry's
 /// objects and its link side by side, so the build's jobs stay busy across
 /// entries until the last object is done (a program with hundreds of
 /// libraries has hundreds of entries; built one Ninja run per entry, the
 /// last large ones ran with only as many jobs as they had files). Large
 /// compiles go in the memory pools of [`crate::build::memory_pools`] across
-/// the whole graph. Returns the number of steps run.
+/// the whole graph. The row shows objects compiled of those to compile and
+/// modules linked of all, at least every [`PROGRESS_EVERY`] in a plain log.
+/// Returns the number of steps run.
 fn build_shared<W: std::io::Write>(
     entries: &[SharedEntry],
     dir: &Path,
@@ -653,27 +658,39 @@ fn build_shared<W: std::io::Write>(
             .collect(),
         pools,
     };
-    let compile = relift_progress::Metrics {
-        unit: "steps",
+    // What this run will do, from a dry run: the objects to compile and the
+    // modules to link, so the log can say how far along both are.
+    let todo = relift_build::graph_steps(&graph, dir, ninja)?;
+    let objects = todo.iter().filter(|w| w.starts_with("cc ")).count() as u64;
+    let to_link = todo.iter().filter(|w| w.starts_with("link ")).count() as u64;
+    let modules = entries.len() as u64;
+    let linked_before = modules.saturating_sub(to_link);
+    let progress = |objs: u64, linked: u64| relift_progress::Metrics {
+        done: objs,
+        total: Some(objects),
+        unit: "objects",
+        note: Some(format!("modules {}/{modules}", linked_before + linked)),
         elapsed: true,
         ..relift_progress::Metrics::default()
     };
-    ui.update(row, compile.clone());
-    let mut steps = 0;
+    ui.every(row, PROGRESS_EVERY);
+    ui.update(row, progress(0, 0));
+    let (mut steps, mut objs, mut linked) = (0, 0u64, 0u64);
     relift_build::build_graph(&graph, dir, ninja, jobs, &mut |ev| match ev {
         relift_build::Event::Tick => ui.tick(),
-        relift_build::Event::Step { done, total, .. } => {
+        relift_build::Event::Step { done, what, .. } => {
             steps = done;
-            ui.update(
-                row,
-                relift_progress::Metrics {
-                    done: done as u64,
-                    total: Some(total as u64),
-                    ..compile.clone()
-                },
-            );
+            if what.starts_with("link ") {
+                linked += 1;
+            } else {
+                objs += 1;
+            }
+            ui.update(row, progress(objs, linked));
         }
     })?;
+    ui.note(&Line::new().text(format!(
+        "lifted modules: {objs} objects compiled, {linked} of {modules} modules linked"
+    )));
     Ok(steps)
 }
 
@@ -805,6 +822,16 @@ echo obj > "$out"
         let row = ui.row("");
         ui.begin(row, "compile");
         build_shared(&entries, &base.join("graph"), (ninja, 2), (&mut ui, row)).unwrap();
+        let out = String::from_utf8_lossy(ui.sink()).into_owned();
+        assert!(
+            out.lines()
+                .any(|l| l.contains("/5 objects") && l.contains("modules ") && l.contains("/2")),
+            "{out}"
+        );
+        assert!(
+            out.contains("5 objects compiled, 2 of 2 modules linked"),
+            "{out}"
+        );
         let s = spans(&log);
         assert_eq!(s.len(), 5, "{s:?}");
         let slow = s["slow_a.c"];
