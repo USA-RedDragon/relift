@@ -63,6 +63,7 @@ typedef struct gbx {
     const rl_unit *bank_units[BANKS];
     rl_gbx_ram_fn *ram[0x10000 - WINDOW_END];
     uint16_t ram_n[0x10000 - WINDOW_END];
+    uint16_t ram_key;
     bool open;
     uint8_t op;
     uint8_t operands;
@@ -398,9 +399,16 @@ static rl_fn ram_enter(rl_ctx *c, uint16_t pc)
                     rlgbd_idu(G.h, (uint16_t)pre);
                 }
             }
+            G.ram_key = key;
             return G.ram[i][k].fn;
         }
     return NULL;
+}
+
+uint16_t rl_gb_ram_key(rl_ctx *c)
+{
+    (void)c;
+    return G.ram_key;
 }
 
 int rl_gbx_add_halt_bug(uint32_t bank, uint16_t pc, rl_fn fn)
@@ -484,8 +492,10 @@ static rl_fn halt_bug_at(uint16_t pc)
         uint32_t i = pc - 1u - WINDOW_END;
         uint16_t key = G.op == 0xCB ? 0x1CB : G.op;
         for (uint32_t k = 0; k < G.ram_n[i]; k++)
-            if (G.ram[i][k].op == key)
+            if (G.ram[i][k].op == key) {
+                G.ram_key = key;
                 return G.ram[i][k].fn;
+            }
         return NULL;
     }
     if (pc < WINDOW)
