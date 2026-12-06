@@ -6424,6 +6424,77 @@ pub(super) fn FRECPE_asisdmiscfp16_R(
     Ok(())
 }
 
+/// `FRECPX_asisdmisc_R`.
+///
+/// Split on the word bits `0x00400000`.
+///
+/// Cut: ENV, FPRecpX, IsFeatureImplemented, V_read, V_set.
+pub(super) fn FRECPX_asisdmisc_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 9];
+    const ENC: Encoding = Encoding::FRECPX_asisdmisc_R;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x00400000 {
+        0x00000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: i128 = s1 as i128;
+            let s4: i128 = s2 as i128;
+            v[5] = st.v_read(b, s4 as u32, 32);
+            st.assume_default_fpcr();
+            v[6] = rt::Fp::new(32).recp_x(b, v[5]);
+            tab::run(b, &mut v, &T118);
+            st.v_set(b, s3 as u32, v[8], None);
+            Ok(())
+        }
+        0x00400000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: i128 = s1 as i128;
+            let s4: i128 = s2 as i128;
+            v[5] = st.v_read(b, s4 as u32, 64);
+            st.assume_default_fpcr();
+            v[6] = rt::Fp::new(64).recp_x(b, v[5]);
+            tab::run(b, &mut v, &T119);
+            st.v_set(b, s3 as u32, v[8], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `FRECPX_asisdmiscfp16_R`.
+///
+/// Cut: ENV, FEAT, FPRecpX, IsFeatureImplemented, V_read, V_set.
+pub(super) fn FRECPX_asisdmiscfp16_R(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
+    const ENC: Encoding = Encoding::FRECPX_asisdmiscfp16_R;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 0) & 0x1f;
+    let s2: u128 = (w >> 5) & 0x1f;
+    let s3: bool = st.has(Feature::FP16);
+    let s4: bool = !s3;
+    if s4 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let s5: bool = !s4;
+    let s6: i128 = s1 as i128;
+    let s7: i128 = s2 as i128;
+    v[8] = st.v_read(b, s7 as u32, 16);
+    st.assume_default_fpcr();
+    v[9] = rt::Fp::new(16).recp_x(b, v[8]);
+    tab::run(b, &mut v, &T120);
+    if s5 {
+        st.v_set(b, s6 as u32, v[11], None);
+    }
+    Ok(())
+}
+
 /// `FRINT32X_asimdmisc_R`.
 ///
 /// Split on the word bits `0x40400000`.
@@ -12092,6 +12163,8 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::FRECPE_asimdmiscfp16_R => FRECPE_asimdmiscfp16_R,
         Encoding::FRECPE_asisdmisc_R => FRECPE_asisdmisc_R,
         Encoding::FRECPE_asisdmiscfp16_R => FRECPE_asisdmiscfp16_R,
+        Encoding::FRECPX_asisdmisc_R => FRECPX_asisdmisc_R,
+        Encoding::FRECPX_asisdmiscfp16_R => FRECPX_asisdmiscfp16_R,
         Encoding::FRINT32X_asimdmisc_R => FRINT32X_asimdmisc_R,
         Encoding::FRINT32Z_asimdmisc_R => FRINT32Z_asimdmisc_R,
         Encoding::FRINT64X_asimdmisc_R => FRINT64X_asimdmisc_R,

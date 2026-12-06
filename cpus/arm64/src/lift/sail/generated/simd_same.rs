@@ -3286,6 +3286,141 @@ pub(super) fn FMLS_asimdsame_only(
     }
 }
 
+/// `FMULX_asimdsame_only`.
+///
+/// Split on the word bits `0x40400000`.
+///
+/// Cut: ENV, FPMulX, V_read, V_set.
+pub(super) fn FMULX_asimdsame_only(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 33];
+    const ENC: Encoding = Encoding::FMULX_asimdsame_only;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x40400000 {
+        0x00000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0x1f;
+            let s4: i128 = s1 as i128;
+            let s5: i128 = s2 as i128;
+            let s6: i128 = s3 as i128;
+            v[7] = st.v_read(b, s5 as u32, 64);
+            v[8] = st.v_read(b, s6 as u32, 64);
+            tab::run(b, &mut v, &T67);
+            st.assume_default_fpcr();
+            v[11] = rt::Fp::new(32).mul_x(b, v[9], v[10]);
+            tab::run(b, &mut v, &T104);
+            st.assume_default_fpcr();
+            v[16] = rt::Fp::new(32).mul_x(b, v[14], v[15]);
+            tab::run(b, &mut v, &T139);
+            st.v_set(b, s4 as u32, v[20], None);
+            Ok(())
+        }
+        0x00400000 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x40000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0x1f;
+            let s4: i128 = s1 as i128;
+            let s5: i128 = s2 as i128;
+            let s6: i128 = s3 as i128;
+            v[7] = st.v_read(b, s5 as u32, 128);
+            v[8] = st.v_read(b, s6 as u32, 128);
+            tab::run(b, &mut v, &T67);
+            st.assume_default_fpcr();
+            v[11] = rt::Fp::new(32).mul_x(b, v[9], v[10]);
+            tab::run(b, &mut v, &T104);
+            st.assume_default_fpcr();
+            v[16] = rt::Fp::new(32).mul_x(b, v[14], v[15]);
+            tab::run(b, &mut v, &T105);
+            st.assume_default_fpcr();
+            v[23] = rt::Fp::new(32).mul_x(b, v[21], v[22]);
+            tab::run(b, &mut v, &T106);
+            st.assume_default_fpcr();
+            v[30] = rt::Fp::new(32).mul_x(b, v[28], v[29]);
+            tab::run(b, &mut v, &T98);
+            st.v_set(b, s4 as u32, v[32], None);
+            Ok(())
+        }
+        0x40400000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0x1f;
+            let s4: i128 = s1 as i128;
+            let s5: i128 = s2 as i128;
+            let s6: i128 = s3 as i128;
+            v[7] = st.v_read(b, s5 as u32, 128);
+            v[8] = st.v_read(b, s6 as u32, 128);
+            tab::run(b, &mut v, &T73);
+            st.assume_default_fpcr();
+            v[11] = rt::Fp::new(64).mul_x(b, v[9], v[10]);
+            tab::run(b, &mut v, &T107);
+            st.assume_default_fpcr();
+            v[16] = rt::Fp::new(64).mul_x(b, v[14], v[15]);
+            tab::run(b, &mut v, &T101);
+            st.v_set(b, s4 as u32, v[18], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `FMULX_asisdsame_only`.
+///
+/// Split on the word bits `0x00400000`.
+///
+/// Cut: ENV, FPMulX, IsFeatureImplemented, V_read, V_set.
+pub(super) fn FMULX_asisdsame_only(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 12];
+    const ENC: Encoding = Encoding::FMULX_asisdsame_only;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x00400000 {
+        0x00000000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0x1f;
+            let s4: i128 = s1 as i128;
+            let s5: i128 = s2 as i128;
+            let s6: i128 = s3 as i128;
+            v[7] = st.v_read(b, s5 as u32, 32);
+            v[8] = st.v_read(b, s6 as u32, 32);
+            st.assume_default_fpcr();
+            v[9] = rt::Fp::new(32).mul_x(b, v[7], v[8]);
+            tab::run(b, &mut v, &T140);
+            st.v_set(b, s4 as u32, v[11], None);
+            Ok(())
+        }
+        0x00400000 => {
+            let s1: u128 = (w >> 0) & 0x1f;
+            let s2: u128 = (w >> 5) & 0x1f;
+            let s3: u128 = (w >> 16) & 0x1f;
+            let s4: i128 = s1 as i128;
+            let s5: i128 = s2 as i128;
+            let s6: i128 = s3 as i128;
+            v[7] = st.v_read(b, s5 as u32, 64);
+            v[8] = st.v_read(b, s6 as u32, 64);
+            st.assume_default_fpcr();
+            v[9] = rt::Fp::new(64).mul_x(b, v[7], v[8]);
+            tab::run(b, &mut v, &T141);
+            st.v_set(b, s4 as u32, v[11], None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
 /// `FMUL_asimdsame_only`.
 ///
 /// Split on the word bits `0x40400000`.
@@ -10456,6 +10591,8 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::FMIN_asimdsame_only => FMIN_asimdsame_only,
         Encoding::FMLA_asimdsame_only => FMLA_asimdsame_only,
         Encoding::FMLS_asimdsame_only => FMLS_asimdsame_only,
+        Encoding::FMULX_asimdsame_only => FMULX_asimdsame_only,
+        Encoding::FMULX_asisdsame_only => FMULX_asisdsame_only,
         Encoding::FMUL_asimdsame_only => FMUL_asimdsame_only,
         Encoding::FRECPS_asimdsame_only => FRECPS_asimdsame_only,
         Encoding::FRECPS_asisdsame_only => FRECPS_asisdsame_only,

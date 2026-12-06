@@ -3,7 +3,7 @@
 // operands under eight FPCR modes (rounding modes, FZ, DN, AHP) and prints,
 // per mode and operation, a hash of every result and the FPSR flags it set.
 // The lifted program must print the same lines whatever host CPU it was
-// compiled for. FMULX and FRECPX are left out: relift does not lift them yet. Rebuild cpuexact.bin with `sh cpuexact.sh`.
+// compiled for. Rebuild cpuexact.bin with `sh cpuexact.sh`.
 
 __asm__(".section .text.start, \"ax\"\n"
         "        .globl _start\n"
@@ -144,7 +144,7 @@ VOP(fdiv_s, "fdiv %s0, %s1, %s2") VOP(fdiv_d, "fdiv %d0, %d1, %d2")
 VOP(fnmul_s, "fnmul %s0, %s1, %s2") VOP(fnmul_d, "fnmul %d0, %d1, %d2")
 VOP(fmax_s, "fmax %s0, %s1, %s2") VOP(fmin_d, "fmin %d0, %d1, %d2")
 VOP(fmaxnm_s, "fmaxnm %s0, %s1, %s2") VOP(fminnm_d, "fminnm %d0, %d1, %d2")
-VOP(fabd_s, "fabd %s0, %s1, %s2")
+VOP(fabd_s, "fabd %s0, %s1, %s2") VOP(fmulx_d, "fmulx %d0, %d1, %d2")
 VOP(frecps_s, "frecps %s0, %s1, %s2") VOP(frsqrts_d, "frsqrts %d0, %d1, %d2")
 VOP(fmadd_s, "fmadd %s0, %s1, %s2, %s0") VOP(fmadd_d, "fmadd %d0, %d1, %d2, %d0")
 VOP(fmsub_s, "fmsub %s0, %s1, %s2, %s0") VOP(fnmadd_d, "fnmadd %d0, %d1, %d2, %d0")
@@ -155,7 +155,8 @@ VOP(frintm_s, "frintm %s0, %s1") VOP(frintn_d, "frintn %d0, %d1")
 VOP(frintp_s, "frintp %s0, %s1") VOP(frintx_d, "frintx %d0, %d1")
 VOP(frintz_s, "frintz %s0, %s1") VOP(frintx_s, "frintx %s0, %s1")
 VOP(frecpe_s, "frecpe %s0, %s1") VOP(frsqrte_d, "frsqrte %d0, %d1")
-VOP(frsqrte_s, "frsqrte %s0, %s1")
+VOP(frsqrte_s, "frsqrte %s0, %s1") VOP(frecpx_d, "frecpx %d0, %d1")
+VOP(frecpx_s, "frecpx %s0, %s1") VOP(fmulx_el, "fmulx %s0, %s1, %2.s[3]")
 VOP(fcvt_sd, "fcvt %d0, %s1") VOP(fcvt_ds, "fcvt %s0, %d1")
 VOP(fcvt_sh, "fcvt %h0, %s1") VOP(fcvt_hs, "fcvt %s0, %h1")
 VOP(fcvt_dh, "fcvt %h0, %d1") VOP(fcvt_hd, "fcvt %d0, %h1")
@@ -183,7 +184,8 @@ VOP(vfmla_el, "fmla %0.4s, %1.4s, %2.s[1]") VOP(vfmul_el, "fmul %0.2d, %1.2d, %2
 VOP(vfaddp_s, "faddp %0.4s, %1.4s, %2.4s") VOP(vfmaxp_s, "fmaxp %0.4s, %1.4s, %2.4s")
 VOP(vfminnmp_d, "fminnmp %0.2d, %1.2d, %2.2d") VOP(vfmaxnmv_s, "fmaxnmv %s0, %1.4s")
 VOP(vfminv_s, "fminv %s0, %1.4s") VOP(vfabd_s, "fabd %0.4s, %1.4s, %2.4s")
-VOP(vfrecpe_s, "frecpe %0.4s, %1.4s")
+VOP(vfmulx_s, "fmulx %0.4s, %1.4s, %2.4s") VOP(vfrecpe_s, "frecpe %0.4s, %1.4s")
+VOP(vfmulx_d, "fmulx %0.2d, %1.2d, %2.2d") VOP(vfmulx_el, "fmulx %0.2d, %1.2d, %2.d[1]")
 VOP(vfrsqrte_s, "frsqrte %0.4s, %1.4s") VOP(vfrecps_s, "frecps %0.4s, %1.4s, %2.4s")
 VOP(vfrsqrts_s, "frsqrts %0.4s, %1.4s, %2.4s") VOP(vfcvtzs_s, "fcvtzs %0.4s, %1.4s")
 VOP(vfcvtnu_d, "fcvtnu %0.2d, %1.2d") VOP(vscvtf_s, "scvtf %0.4s, %1.4s")
@@ -297,31 +299,32 @@ static v2 k_int(v2 a, v2 b, v2 c) {
  * address it does not know, so it keeps no pointers in data. */
 #define OPS(X) X(fadd_s, S) X(fadd_d, D) X(fsub_s, S) X(fsub_d, D) X(fmul_s, S) X(fmul_d, D) X(fdiv_s, S)             \
     X(fdiv_d, D) X(fnmul_s, S) X(fnmul_d, D) X(fmax_s, S) X(fmin_d, D) X(fmaxnm_s, S) X(fminnm_d, D) X(fabd_s, S)     \
-    X(frecps_s, S) X(frsqrts_d, D) X(fmadd_s, S) X(fmadd_d, D) X(fmsub_s, S) X(fnmadd_d, D)             \
-    X(fnmsub_s, S) X(fmsub_d, D) X(fsqrt_s, S) X(fsqrt_d, D) X(frinta_s, S) X(frinti_d, D) X(frintm_s, S)             \
-    X(frintn_d, D) X(frintp_s, S) X(frintx_d, D) X(frintz_s, S) X(frintx_s, S) X(frecpe_s, S) X(frsqrte_d, D)         \
-    X(frsqrte_s, S) X(fcvt_sd, S) X(fcvt_ds, D) X(fcvt_sh, S) X(fcvt_hs, H) X(fcvt_dh, D)              \
-    X(fcvt_hd, H) X(fcvtxn_d, D) X(fcvtzs_sfix, S) X(scvtf_dfix, R) X(fcmge_s, S) X(facgt_d, D) X(fcvtzs_wx, S)       \
-    X(fcvtzu_xd, D) X(fcvtas_xs, S) X(fcvtau_wd, D) X(fcvtms_wd, D) X(fcvtmu_xs, S) X(fcvtns_xd, D) X(fcvtps_ws, S)   \
-    X(fcvtzu_wfix, S) X(fcmp_s, S) X(fcmpe_d, D) X(fccmp_s, S) X(fcsel_d, D) X(scvtf_sx, R) X(ucvtf_dx, R)            \
-    X(scvtf_dw, R) X(ucvtf_sw, R) X(ucvtf_xfix, R) X(vfadd_s, S) X(vfadd_d, D) X(vfmul_s, S) X(vfdiv_d, D)            \
-    X(vfdiv_s, S) X(vfsqrt_s, S) X(vfmla_s, S) X(vfmls_d, D) X(vfmla_el, S) X(vfmul_el, D) X(vfaddp_s, S)             \
-    X(vfmaxp_s, S) X(vfminnmp_d, D) X(vfmaxnmv_s, S) X(vfminv_s, S) X(vfabd_s, S) X(vfrecpe_s, S)      \
-    X(vfrsqrte_s, S) X(vfrecps_s, S) X(vfrsqrts_s, S) X(vfcvtzs_s, S) X(vfcvtnu_d, D) X(vscvtf_s, R) X(vucvtf_d, R)   \
-    X(vfcvtn_h, S) X(vfcvtn2_s, D) X(vfcvtl_h, H) X(vfcvtl2_s, S) X(vfcvtxn_d, D) X(vfrinta_s, S) X(vfrintx_d, D)     \
-    X(vfcmgt_s, S) X(vfcmeq_d, D) X(vfacge_s, S) X(vfneg_s, S) X(vfcvtzs_fix, S) X(vurecpe_s, R) X(vursqrte_s, R)     \
-    X(vmul_h, R) X(vmla_s, R) X(vsqdmulh_h, R) X(vsqrdmulh_s, R) X(vsqadd_b, R) X(vuqsub_h, R) X(vsshl_s, R)          \
-    X(vushl_b, R) X(vsrshl_h, R) X(vsqshl_d, R) X(vuqrshl_s, R) X(vurhadd_b, R) X(vshadd_h, R) X(vaddp_s, R)          \
-    X(vumull_h, R) X(vsmull2_s, R) X(vsqdmlal_h, R) X(vpmull_b, R) X(vpmull_q, R) X(vpmull2_q, R) X(vcnt_b, R)        \
-    X(vclz_s, R) X(vcls_h, R) X(vrbit_b, R) X(vtbl2, R) X(vtbx1, R) X(vuzp1_h, R) X(vzip2_b, R) X(vtrn1_s, R)         \
-    X(vext_b, R) X(vaddv_h, R) X(vuaddlv_b, R) X(vsaddlp_h, R) X(vumaxv_s, R) X(vsminp_b, R) X(vsqxtn_s, R)           \
-    X(vuqxtn2_d, R) X(vsqxtun_h, R) X(vxtn_d, R) X(vrev64_h, R) X(vabs_b, R) X(vsqabs_s, R) X(vsqneg_d, R)            \
-    X(vcmhi_h, R) X(vcmtst_s, R) X(vbsl, R) X(vbif, R) X(vsri_s, R) X(vsli_h, R) X(vsqrshrn_s, R) X(vuqrshrn2_d, R)   \
-    X(vrshrn_h, R) X(vursra_d, R) X(vsqshlu_b, R) X(vushll2_b, R) X(vmovi_ins, R) X(aese_mc, R) X(aesd_imc, R)        \
-    X(sha1c, R) X(sha1p, R) X(sha1m, R) X(sha1h, R) X(sha1su0, R) X(sha1su1, R) X(sha256h, R) X(sha256h2, R)          \
-    X(sha256su0, R) X(sha256su1, R) X(crc32b, R) X(crc32h, R) X(crc32x, R) X(crc32cw, R) X(crc32cx, R) X(umulh, R)    \
-    X(smulh, R) X(udiv, R) X(sdiv_w, R) X(madd, R) X(smaddl, R) X(adcs, R) X(extr, R) X(clz_rbit, R) X(cls_rev, R)    \
-    X(bfm, R) X(rorv_asrv, R) X(k_saxpy, S) X(k_poly, D) X(k_int, R)
+    X(frecps_s, S) X(frsqrts_d, D) X(fmadd_s, S) X(fmadd_d, D) X(fmsub_s, S) X(fnmadd_d, D) X(fnmsub_s, S)            \
+    X(fmsub_d, D) X(fsqrt_s, S) X(fsqrt_d, D) X(frinta_s, S) X(frinti_d, D) X(frintm_s, S) X(frintn_d, D)             \
+    X(frintp_s, S) X(frintx_d, D) X(frintz_s, S) X(frintx_s, S) X(frecpe_s, S) X(frsqrte_d, D) X(frsqrte_s, S)        \
+    X(fcvt_sd, S) X(fcvt_ds, D) X(fcvt_sh, S) X(fcvt_hs, H) X(fcvt_dh, D) X(fcvt_hd, H) X(fcvtxn_d, D)                \
+    X(fcvtzs_sfix, S) X(scvtf_dfix, R) X(fcmge_s, S) X(facgt_d, D) X(fcvtzs_wx, S) X(fcvtzu_xd, D) X(fcvtas_xs, S)    \
+    X(fcvtau_wd, D) X(fcvtms_wd, D) X(fcvtmu_xs, S) X(fcvtns_xd, D) X(fcvtps_ws, S) X(fcvtzu_wfix, S) X(fcmp_s, S)    \
+    X(fcmpe_d, D) X(fccmp_s, S) X(fcsel_d, D) X(scvtf_sx, R) X(ucvtf_dx, R) X(scvtf_dw, R) X(ucvtf_sw, R)             \
+    X(ucvtf_xfix, R) X(vfadd_s, S) X(vfadd_d, D) X(vfmul_s, S) X(vfdiv_d, D) X(vfdiv_s, S) X(vfsqrt_s, S)             \
+    X(vfmla_s, S) X(vfmls_d, D) X(vfmla_el, S) X(vfmul_el, D) X(vfaddp_s, S) X(vfmaxp_s, S) X(vfminnmp_d, D)          \
+    X(vfmaxnmv_s, S) X(vfminv_s, S) X(vfabd_s, S) X(vfrecpe_s, S) X(vfrsqrte_s, S) X(vfrecps_s, S) X(vfrsqrts_s, S)   \
+    X(vfcvtzs_s, S) X(vfcvtnu_d, D) X(vscvtf_s, R) X(vucvtf_d, R) X(vfcvtn_h, S) X(vfcvtn2_s, D) X(vfcvtl_h, H)       \
+    X(vfcvtl2_s, S) X(vfcvtxn_d, D) X(vfrinta_s, S) X(vfrintx_d, D) X(vfcmgt_s, S) X(vfcmeq_d, D) X(vfacge_s, S)      \
+    X(vfneg_s, S) X(vfcvtzs_fix, S) X(vurecpe_s, R) X(vursqrte_s, R) X(vmul_h, R) X(vmla_s, R) X(vsqdmulh_h, R)       \
+    X(vsqrdmulh_s, R) X(vsqadd_b, R) X(vuqsub_h, R) X(vsshl_s, R) X(vushl_b, R) X(vsrshl_h, R) X(vsqshl_d, R)         \
+    X(vuqrshl_s, R) X(vurhadd_b, R) X(vshadd_h, R) X(vaddp_s, R) X(vumull_h, R) X(vsmull2_s, R) X(vsqdmlal_h, R)      \
+    X(vpmull_b, R) X(vpmull_q, R) X(vpmull2_q, R) X(vcnt_b, R) X(vclz_s, R) X(vcls_h, R) X(vrbit_b, R) X(vtbl2, R)    \
+    X(vtbx1, R) X(vuzp1_h, R) X(vzip2_b, R) X(vtrn1_s, R) X(vext_b, R) X(vaddv_h, R) X(vuaddlv_b, R) X(vsaddlp_h, R)  \
+    X(vumaxv_s, R) X(vsminp_b, R) X(vsqxtn_s, R) X(vuqxtn2_d, R) X(vsqxtun_h, R) X(vxtn_d, R) X(vrev64_h, R)          \
+    X(vabs_b, R) X(vsqabs_s, R) X(vsqneg_d, R) X(vcmhi_h, R) X(vcmtst_s, R) X(vbsl, R) X(vbif, R) X(vsri_s, R)        \
+    X(vsli_h, R) X(vsqrshrn_s, R) X(vuqrshrn2_d, R) X(vrshrn_h, R) X(vursra_d, R) X(vsqshlu_b, R) X(vushll2_b, R)     \
+    X(vmovi_ins, R) X(aese_mc, R) X(aesd_imc, R) X(sha1c, R) X(sha1p, R) X(sha1m, R) X(sha1h, R) X(sha1su0, R)        \
+    X(sha1su1, R) X(sha256h, R) X(sha256h2, R) X(sha256su0, R) X(sha256su1, R) X(crc32b, R) X(crc32h, R)              \
+    X(crc32x, R) X(crc32cw, R) X(crc32cx, R) X(umulh, R) X(smulh, R) X(udiv, R) X(sdiv_w, R) X(madd, R) X(smaddl, R)  \
+    X(adcs, R) X(extr, R) X(clz_rbit, R) X(cls_rev, R) X(bfm, R) X(rorv_asrv, R) X(fmulx_d, D) X(frecpx_d, D)         \
+    X(frecpx_s, S) X(fmulx_el, S) X(vfmulx_s, S) X(vfmulx_d, D) X(vfmulx_el, D) X(k_saxpy, S) X(k_poly, D)            \
+    X(k_int, R)
 
 #define ENUM(f, in) E_##f,
 enum { OPS(ENUM) NOPS };

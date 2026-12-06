@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 const MODES: usize = 8;
 
 /// The program's operations (`OPS` in `cpuexact.c`).
-const OPS: usize = 191;
+const OPS: usize = 198;
 
 fn tools() -> bool {
     if !cfg!(target_arch = "x86_64") {
@@ -113,6 +113,8 @@ fn the_guest_computes_the_same_for_every_host_cpu() {
         ("fdiv_d", 2, 3),
         ("fmul_s", 0, 4),
         ("vfadd_s", 0, 5),
+        ("fmulx_d", 0, 4),
+        ("frecpx_d", 0, 4),
     ] {
         assert_ne!(hash_of(base, a, op), hash_of(base, b, op), "{op} m{a} m{b}");
     }

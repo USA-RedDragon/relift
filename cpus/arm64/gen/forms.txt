@@ -491,6 +491,14 @@ FMUL_asisdelem_R_SD
 FMUL_D_floatdp2
 FMUL_H_floatdp2
 FMUL_S_floatdp2
+FMULX_asimdelem_RH_H
+FMULX_asimdelem_R_SD
+FMULX_asimdsamefp16_only
+FMULX_asimdsame_only
+FMULX_asisdelem_RH_H
+FMULX_asisdelem_R_SD
+FMULX_asisdsamefp16_only
+FMULX_asisdsame_only
 FNEG_asimdmiscfp16_R
 FNEG_asimdmisc_R
 FNEG_D_floatdp1
@@ -513,6 +521,8 @@ FRECPS_asimdsamefp16_only
 FRECPS_asimdsame_only
 FRECPS_asisdsamefp16_only
 FRECPS_asisdsame_only
+FRECPX_asisdmiscfp16_R
+FRECPX_asisdmisc_R
 FRINT32X_asimdmisc_R
 FRINT32X_D_floatdp1
 FRINT32X_S_floatdp1
