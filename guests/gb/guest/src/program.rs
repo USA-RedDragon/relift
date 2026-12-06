@@ -15,9 +15,9 @@ use relift_cpu_sm83::{HALF, decode};
 use relift_emit::{File, Function, Insn, Options, Output};
 use relift_gb_analyze::{Loc, Report};
 use relift_guest::{Frontend, LiftFailure};
-use relift_ir::{Block, Flow, Next};
+use relift_ir::{BinOp, Block, Builder, Exit, Flow, Next, Width};
 
-use crate::frontend::{Gb, device_map};
+use crate::frontend::{Gb, RAM_KEY, device_map};
 
 /// The most instructions of a run of one filler byte (`nop`, `rst $38`)
 /// that are lifted one by one. The rest of a `nop` run is a sled
@@ -269,7 +269,6 @@ struct Lifts {
 }
 
 /// A RAM unit: the entry addresses it holds, and its functions as (entry, key, lifts).
-type RamUnit = (BTreeSet<u16>, Vec<(u16, u16, Lifts)>);
 
 fn lift_function(
     fe: &Gb,
@@ -992,6 +991,73 @@ fn ram_halt_bug_keys(by_pc: &BTreeMap<u16, BTreeSet<u16>>) -> Vec<(u16, u16)> {
 /// would run into the next, and they are in address order.
 const RAM_UNIT_FUNCTIONS: usize = 96;
 
+/// The bit of a RAM instruction's block addresses that holds its opcode
+/// key plus one, so the blocks of every key at one address are told apart
+/// inside the slot's function.
+const KEY_SHIFT: u32 = 20;
+
+/// The address of the block at `at` of the instruction with opcode key `k`
+/// inside the function of its slot.
+fn keyed(k: u16, at: u64) -> u64 {
+    ((u64::from(k) + 1) << KEY_SHIFT) | at
+}
+
+/// The block that starts a slot's function: it jumps to the instruction
+/// whose opcode key the runtime entered the function for.
+fn slot_dispatch(pc: u16) -> Block {
+    let mut b = Builder::new(relift_cpu_sm83::regs::regs(), Width::W32, u64::from(pc));
+    let key = b.intrinsic(RAM_KEY, &[], Some(Width::W16));
+    let key = b.zext(key, Width::W32);
+    let one = b.konst(Width::W32, 1);
+    let key = b.add(key, one);
+    let shift = b.konst(Width::W32, u128::from(KEY_SHIFT));
+    let key = b.bin(BinOp::Shl, key, shift);
+    let at = b.konst(Width::W32, u128::from(pc));
+    let to = b.or(key, at);
+    b.finish(
+        0,
+        Exit {
+            next: Next::Dynamic(to),
+            flow: Flow::Jump,
+        },
+    )
+}
+
+/// The blocks of the instruction with opcode key `k` at `pc`, at the
+/// addresses [`keyed`] gives, with every transfer between them following.
+fn keyed_blocks(k: u16, blocks: &Blocks) -> Vec<(u64, Block, u64)> {
+    let own: BTreeSet<u64> = blocks.iter().map(|(a, ..)| *a).collect();
+    let to = |t: u64| if own.contains(&t) { keyed(k, t) } else { t };
+    blocks
+        .iter()
+        .filter_map(|(at, r, raw)| {
+            let mut b = r.as_ref().ok()?.clone();
+            b.exit.next = match b.exit.next {
+                Next::Const(t) => Next::Const(to(t)),
+                Next::Select {
+                    cond,
+                    taken,
+                    not_taken,
+                } => Next::Select {
+                    cond,
+                    taken: to(taken),
+                    not_taken: to(not_taken),
+                },
+                n @ Next::Dynamic(_) => n,
+            };
+            Some((keyed(k, *at), b, *raw))
+        })
+        .collect()
+}
+
+/// One slot of RAM: the function lifted for the address `pc` and the
+/// instruction of each opcode key in it.
+struct Slot {
+    pc: u16,
+    dispatch: Block,
+    keys: Vec<(u16, Vec<(u64, Block, u64)>)>,
+}
+
 fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
     let fe = Gb::new();
     let mut by_pc: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
@@ -1003,16 +1069,21 @@ fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
     for (pc, k) in ram_halt_bug_keys(&by_pc) {
         by_pc.entry(pc).or_default().insert(k);
     }
-    let mut groups: Vec<Vec<(u16, u16, Lifts)>> = Vec::new();
+    let mut slots: Vec<Slot> = Vec::new();
     for (&pc, keys) in &by_pc {
-        for (i, &k) in keys.iter().enumerate() {
+        let mut slot = Slot {
+            pc,
+            dispatch: slot_dispatch(pc),
+            keys: Vec::new(),
+        };
+        for &k in keys {
             let bytes = if k >= 0x100 {
                 vec![0xCB, (k & 0xFF) as u8, 0]
             } else {
                 vec![k as u8, 0, 0]
             };
             let raw = bytes.iter().fold(0u64, |a, b| (a << 8) | u64::from(*b));
-            let mut blocks: Vec<(u64, Result<Block, LiftFailure>, u64)> = Vec::new();
+            let mut blocks: Blocks = Vec::new();
             let mut todo = vec![u64::from(pc)];
             while let Some(at) = todo.pop() {
                 let r = fe.lift(&bytes, at);
@@ -1033,17 +1104,16 @@ fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
                 continue;
             }
             blocks.sort_by_key(|(a, ..)| *a);
-            let g = i * 4 + usize::from(pc & 3);
-            if groups.len() <= g {
-                groups.resize_with(g + 1, Vec::new);
-            }
-            groups[g].push((pc, k, Lifts { blocks, span: 1 }));
+            slot.keys.push((k, keyed_blocks(k, &blocks)));
+        }
+        if !slot.keys.is_empty() {
+            slots.push(slot);
         }
     }
-    let mut units: Vec<RamUnit> = Vec::new();
-    for item in groups.into_iter().flatten() {
+    let mut units: Vec<(BTreeSet<u16>, Vec<Slot>)> = Vec::new();
+    for slot in slots {
         let at = units.iter().position(|(pcs, list)| {
-            list.len() < RAM_UNIT_FUNCTIONS && !pcs.iter().any(|p| p.abs_diff(item.0) < 4)
+            list.len() < RAM_UNIT_FUNCTIONS && !pcs.iter().any(|p| p.abs_diff(slot.pc) < 4)
         });
         let (pcs, list) = match at {
             Some(at) => &mut units[at],
@@ -1052,31 +1122,41 @@ fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
                 units.last_mut().expect("just pushed")
             }
         };
-        pcs.insert(item.0);
-        list.push(item);
+        pcs.insert(slot.pc);
+        list.push(slot);
     }
     for (i, (_, list)) in units.iter_mut().enumerate() {
-        list.sort_by_key(|(pc, k, _)| (*pc, *k));
+        list.sort_by_key(|s| s.pc);
         let fns: Vec<Function<'_>> = list
             .iter()
-            .map(|(pc, k, l)| Function {
-                entry: u64::from(*pc),
-                name: format!("gb_ram_{pc:04x}_{k:03x}"),
-                guest_name: None,
-                span: 1,
-                insts: l
-                    .blocks
-                    .iter()
-                    .filter_map(|(at, r, raw)| {
-                        r.as_ref()
-                            .ok()
-                            .map(|block| (*at, Insn::Lifted { block, raw: *raw }))
-                    })
-                    .collect(),
-                tables: BTreeMap::new(),
-                pads: BTreeSet::new(),
-                guesses: BTreeMap::new(),
-                entries: BTreeMap::new(),
+            .map(|s| {
+                let entry = u64::from(s.pc);
+                let mut insts: BTreeMap<u64, Insn<'_>> = BTreeMap::new();
+                insts.insert(
+                    entry,
+                    Insn::Lifted {
+                        block: &s.dispatch,
+                        raw: 0,
+                    },
+                );
+                let mut targets = Vec::new();
+                for (k, blocks) in &s.keys {
+                    targets.push(keyed(*k, entry));
+                    for (at, block, raw) in blocks {
+                        insts.insert(*at, Insn::Lifted { block, raw: *raw });
+                    }
+                }
+                Function {
+                    entry,
+                    name: format!("gb_ram_{:04x}", s.pc),
+                    guest_name: None,
+                    span: 1,
+                    insts,
+                    tables: BTreeMap::from([(entry, targets)]),
+                    pads: BTreeSet::new(),
+                    guesses: BTreeMap::new(),
+                    entries: BTreeMap::new(),
+                }
             })
             .collect();
         let symbol = format!("rl_unit_gb_ram{i}");
@@ -1089,13 +1169,9 @@ fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
             ..Options::default()
         };
         let output = relift_emit::emit(&fe, &fns, &[], &opts);
-        for f in &fns {
-            let k = list
-                .iter()
-                .find(|(pc, ..)| u64::from(*pc) == f.entry)
-                .map(|(_, k, _)| *k);
-            if let Some(k) = k {
-                lifted.ram.push((f.entry as u16, k, f.name.clone()));
+        for (f, s) in fns.iter().zip(list.iter()) {
+            for (k, _) in &s.keys {
+                lifted.ram.push((s.pc, *k, f.name.clone()));
             }
         }
         lifted.units.push(Unit {
@@ -1666,6 +1742,33 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_with_every_opcode_is_one_function() {
+        let ram: Vec<(u16, u16)> = (0..0x200).map(|k| (0xD820, k)).collect();
+        let mut l = Lifted::default();
+        lift_ram(&ram, [0; 32], &mut l);
+        assert_eq!(l.ram.len(), 0x200);
+        assert!(
+            l.ram
+                .iter()
+                .all(|(pc, _, n)| *pc == 0xD820 && n == "gb_ram_d820")
+        );
+        assert_eq!(l.units.iter().map(|u| u.functions).sum::<usize>(), 1);
+        let c: String = l
+            .units
+            .iter()
+            .flat_map(|u| &u.output.files)
+            .map(|f| f.text.as_str())
+            .collect();
+        assert_eq!(c.matches("RL_LIFTED(gb_ram_d820)\n{").count(), 1);
+        assert!(
+            c.contains("rl_gb_ram_key(c)"),
+            "{}",
+            &c[..c.len().min(3000)]
+        );
+        eprintln!("SLOT units={} bytes={}", l.units.len(), c.len());
+    }
+
+    #[test]
     fn an_opcode_slot_in_ram_gets_every_key() {
         let mut ram: Vec<(u16, u16)> = (0..40).map(|k| (0xD820, k)).collect();
         ram.push((0xC000, 0x3E));
@@ -1746,7 +1849,7 @@ mod tests {
         );
         assert_eq!(
             l.ram.iter().map(|(pc, k, _)| (*pc, *k)).collect::<Vec<_>>(),
-            [(0xC000, 0x3E), (0xFF80, 0x13E), (0xC000, 0xC3)]
+            [(0xC000, 0x3E), (0xC000, 0xC3), (0xFF80, 0x13E)]
         );
         let ram: String = l
             .units
@@ -1755,7 +1858,7 @@ mod tests {
             .flat_map(|u| u.output.files.iter().map(|f| f.text.as_str()))
             .collect();
         assert!(ram.contains("rl_gb_operand(c, "), "{ram}");
-        assert!(ram.contains("gb_ram_c000_0c3"), "{ram}");
+        assert!(ram.contains("gb_ram_c000"), "{ram}");
         let prog = program_c(
             &l.units,
             &l.sleds,
@@ -1770,10 +1873,7 @@ mod tests {
                 learn: "",
             },
         );
-        assert!(
-            prog.contains("{ 0xc000u, 0xc3u, gb_ram_c000_0c3 },"),
-            "{prog}"
-        );
+        assert!(prog.contains("{ 0xc000u, 0xc3u, gb_ram_c000 },"), "{prog}");
         assert!(!prog.contains("&rl_unit_gb_ram0"), "{prog}");
     }
 

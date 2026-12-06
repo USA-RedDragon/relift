@@ -20,6 +20,10 @@ use relift_ir::{
     Width,
 };
 
+/// The intrinsic that gives the opcode key of the RAM instruction the
+/// runtime entered a slot function for.
+pub const RAM_KEY: &str = "gb_ram_key";
+
 /// The sync kind of a block that falls through or jumps.
 pub const SYNC_JUMP: u32 = 0;
 /// The sync kind of a call; bits 16 to 31 hold the return address.
@@ -212,6 +216,7 @@ impl Frontend for Gb {
         match name {
             irq::RETI => Some("rl_gb_reti(c)".into()),
             OPERAND => Some(format!("rl_gb_operand(c, {})", args.first()?)),
+            RAM_KEY => Some("rl_gb_ram_key(c)".into()),
             _ => self.inner.intrinsic(name, args),
         }
     }
