@@ -2148,6 +2148,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-wiiu-formats"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
 name = "relift-windows"
 version = "0.1.0"
 dependencies = [
