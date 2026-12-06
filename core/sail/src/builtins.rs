@@ -1,6 +1,8 @@
 //! The Sail library primitives, over staged values.
 
 use crate::eval::{Cpu, Gen, R, fail};
+use crate::ir::{self, Ex};
+use crate::ops::leaf;
 use crate::ops::{BOp, Cmp, IOp};
 use crate::value::{K, Kind, V, mask};
 
@@ -172,9 +174,14 @@ impl<C: Cpu> Gen<'_, C> {
                 let w = self.wid(&x)?;
                 match &x {
                     V::Bits(_, v) => V::Int(i128::from(w - (128 - v.leading_zeros()))),
-                    V::S(_, e, d) => self.st(K::Int, format!("rt::clz({e}, {w})"), *d),
+                    V::S(_, e, d) => {
+                        self.st(K::Int, ir::call("rt::clz", vec![leaf(e), ir::num(w)]), *d)
+                    }
                     V::D(_, n) => {
-                        let c = self.dy(K::Bits(w), format!("b.un(UnOp::Clz, {n})"));
+                        let c = self.dy(
+                            K::Bits(w),
+                            ir::b("un", vec![ir::atom("UnOp::Clz"), Ex::Atom(n.clone())]),
+                        );
                         self.int_of(&c, false)?
                     }
                     _ => return fail("clz"),
@@ -191,33 +198,36 @@ impl<C: Cpu> Gen<'_, C> {
             }
             "pow2" | "_builtin_pow2" => match arg(0)? {
                 V::Int(n) if (0..127).contains(n) => V::Int(1i128 << n),
-                V::S(K::Int, e, d) => self.st(K::Int, format!("rt::pow2({e})"), *d),
+                V::S(K::Int, e, d) => self.st(K::Int, ir::call("rt::pow2", vec![leaf(e)]), *d),
                 _ => return fail("pow2"),
             },
             "shl_int" | "_shl8" | "_shl32" | "_shl1" | "_shl_int" | "_shl_int_general" => {
                 match (arg(0)?, arg(1)?) {
                     (V::Int(x), V::Int(n)) => V::Int(x << n),
                     (x, n) if !x.is_dyn() && !n.is_dyn() => {
-                        let (xs, ns) = (self.sx(x)?, self.sx(n)?);
+                        let (xs, ns) = (self.se(x)?, self.se(n)?);
                         let d = x.deps() | n.deps();
-                        self.st(K::Int, format!("rt::shl_int({xs}, {ns})"), d)
+                        self.st(K::Int, ir::call("rt::shl_int", vec![xs, ns]), d)
                     }
                     (x, n) => {
-                        let (x, n) = (self.dx(x)?, self.dx(n)?);
-                        self.dy(K::Int, format!("rt::shl_int_ir(b, {x}, {n})"))
+                        let (x, n) = (self.de(x)?, self.de(n)?);
+                        self.dy(
+                            K::Int,
+                            ir::call("rt::shl_int_ir", vec![ir::atom("b"), x, n]),
+                        )
                     }
                 }
             }
             "shr_int" | "_shr32" | "_shr_int" | "_shr_int_general" => match (arg(0)?, arg(1)?) {
                 (V::Int(x), V::Int(n)) => V::Int(x >> n),
                 (x, n) if !x.is_dyn() && !n.is_dyn() => {
-                    let (xs, ns) = (self.sx(x)?, self.sx(n)?);
+                    let (xs, ns) = (self.se(x)?, self.se(n)?);
                     let d = x.deps() | n.deps();
-                    self.st(K::Int, format!("rt::shr_int({xs}, {ns})"), d)
+                    self.st(K::Int, ir::call("rt::shr_int", vec![xs, ns]), d)
                 }
                 (x, n) => {
-                    let (x, n) = (self.dx(x)?, self.dx(n)?);
-                    self.dy(K::Int, format!("b.bin(BinOp::AShr, {x}, {n})"))
+                    let (x, n) = (self.de(x)?, self.de(n)?);
+                    self.dy(K::Int, crate::ops::bin_op("AShr", x, n))
                 }
             },
             "concat_str" | "append_str" => V::Str("".into()),

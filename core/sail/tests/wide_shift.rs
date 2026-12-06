@@ -17,11 +17,11 @@ impl Cpu for Toy {
     fn cut(g: &mut Gen<'_, Self>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
         Ok(match name {
             "rd" => {
-                let lo = g.dy(K::Bits(128), "st.get(LO)".into());
-                let hi = g.dy(K::Bits(128), "st.get(HI)".into());
+                let lo = g.dy(K::Bits(128), "st.get(LO)");
+                let hi = g.dy(K::Bits(128), "st.get(HI)");
                 Some(V::Wide(Rc::new(vec![lo, hi])))
             }
-            "amount" => Some(g.dy(K::Bits(8), "st.get(N)".into())),
+            "amount" => Some(g.dy(K::Bits(8), "st.get(N)")),
             "wr" => {
                 let v = g.extract(&a[0], &V::Int(0), 32)?;
                 let v = g.dx(&v)?;
@@ -48,7 +48,12 @@ fn generate(body: &str) -> Result<String, String> {
     };
     let mut g: Gen<'_, Toy> = Gen::new(&m, 0xF0, 0);
     match g.run_decode(&clauses[0], 8) {
-        Ok(()) | Err(E::Throw(_)) => Ok(g.take().join("\n")),
+        Ok(()) | Err(E::Throw(_)) => Ok(g
+            .take()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")),
         Err(E::Fail(e)) => Err(e),
         Err(e) => Err(format!("{e:?}")),
     }

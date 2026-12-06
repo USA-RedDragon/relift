@@ -12,7 +12,7 @@ struct Toy;
 impl Cpu for Toy {
     fn cut(g: &mut Gen<'_, Self>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
         Ok(match name {
-            "rd" => Some(g.dy(K::Bits(8), "st.get(X)".into())),
+            "rd" => Some(g.dy(K::Bits(8), "st.get(X)")),
             "wr" => {
                 let v = g.dx(&a[0])?;
                 g.effect(format!("st.set(X, {v});"));
@@ -49,7 +49,12 @@ fn generate(body: &str) -> Result<String, String> {
     };
     let mut g: Gen<'_, Toy> = Gen::new(&m, 0xC7, 0);
     match g.run_decode(&clauses[0], 8) {
-        Ok(()) | Err(E::Throw(_)) => Ok(g.take().join("\n")),
+        Ok(()) | Err(E::Throw(_)) => Ok(g
+            .take()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")),
         Err(E::Fail(e)) => Err(e),
         Err(e) => Err(format!("{e:?}")),
     }

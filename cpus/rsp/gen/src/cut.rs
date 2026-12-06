@@ -155,7 +155,7 @@ impl Cpu for Rsp {
     fn init_reg(g: &mut Gen<'_, Rsp>, name: &str) -> Option<R<V>> {
         match name {
             "PC" => Some(Ok(V::S(K::Bits(64), "st.pc()".into(), 0))),
-            "InBranchDelay" => Some(Ok(g.st(K::Bits(1), "u128::from(st.in_delay())".into(), 0))),
+            "InBranchDelay" => Some(Ok(g.st(K::Bits(1), "u128::from(st.in_delay())", 0))),
             _ => None,
         }
     }

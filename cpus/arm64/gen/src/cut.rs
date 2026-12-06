@@ -969,7 +969,7 @@ impl Arm64Cut for Gen<'_, Arm64> {
         }
         if name == "HaveFP16Ext" {
             self.used_cut.insert("FEAT");
-            return Ok(Some(self.st(K::Bool, "st.has(Feature::FP16)".into(), 0)));
+            return Ok(Some(self.st(K::Bool, "st.has(Feature::FP16)", 0)));
         }
         if let Some(v) = self.real(name, a)? {
             self.used_cut.insert("REAL");
@@ -997,7 +997,7 @@ impl Arm64Cut for Gen<'_, Arm64> {
                 self.effect(format!("st.x_set(b, {n}, {x}, {g});"));
                 V::Unit
             }
-            "SP_read" => self.dy(K::Bits(64), "st.sp_read(b)".into()),
+            "SP_read" => self.dy(K::Bits(64), "st.sp_read(b)"),
             "V_read" => {
                 let n = self.reg_no(&a[0])?;
                 let w = self.cint(&a[1])?;
@@ -1363,12 +1363,12 @@ impl Arm64Cut for Gen<'_, Arm64> {
             | "SpeculationBarrier"
             | "SpeculativeStoreBypassBarrierToVA"
             | "SpeculativeStoreBypassBarrierToPA" => {
-                self.effect("b.fence(Order::SeqCst);".into());
+                self.effect("b.fence(Order::SeqCst);");
                 V::Unit
             }
             "SetBTypeCompatible" | "SetBTypeNext" => V::Unit,
             "ClearExclusiveLocal" | "AArch64_ClearExclusiveLocal" => {
-                self.effect("b.clear_exclusive();".into());
+                self.effect("b.clear_exclusive();");
                 V::Unit
             }
             _ => return Ok(None),

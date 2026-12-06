@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crate::ast::{Arm, Dir, Expr, Lit, Pat, Stmt, Typ, TypArg};
+use crate::ir::{self, Ex};
 use crate::model::Model;
 use crate::ops::{BOp, Cmp, IOp};
 use crate::value::{K, Kind, V, mask};
@@ -192,7 +193,7 @@ pub trait Cpu: Default + Sized {
 pub struct Gen<'m, C: Cpu> {
     /// The model.
     pub m: &'m Model,
-    out: Vec<String>,
+    out: Vec<ir::Stmt>,
     n: usize,
     locals: HashMap<String, V>,
     scopes: Vec<Vec<(String, Option<V>)>>,
@@ -246,9 +247,19 @@ impl<'m, C: Cpu> Gen<'m, C> {
         }
     }
 
-    /// The emitted lines.
-    pub fn take(self) -> Vec<String> {
+    /// The emitted statements.
+    pub fn take(self) -> Vec<ir::Stmt> {
         self.out
+    }
+
+    /// The emitted statements so far.
+    pub fn stmts(&self) -> &[ir::Stmt] {
+        &self.out
+    }
+
+    /// Emits one statement.
+    pub fn emit(&mut self, s: ir::Stmt) {
+        self.out.push(s);
     }
 
     /// A fresh local number.
@@ -257,9 +268,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
         self.n
     }
 
-    /// Emits one line.
+    /// Emits one statement a CPU layer wrote as Rust text.
     pub fn line(&mut self, l: String) {
-        self.out.push(l);
+        self.out.push(ir::Stmt::Text(l.into()));
     }
 
     /// Whether `e` names the instruction word.
@@ -273,7 +284,11 @@ impl<'m, C: Cpu> Gen<'m, C> {
         if self.known & m == m {
             return V::Bits(w, u128::from((self.value & m) >> lo));
         }
-        let e = format!("(w >> {lo}) & {:#x}", mask(w));
+        let e = ir::bin(
+            ir::paren(ir::bin(ir::atom("w"), ">>", ir::num(lo))),
+            "&",
+            ir::hex(mask(w)),
+        );
         self.st(K::Bits(w), e, m & !self.known)
     }
 
@@ -286,16 +301,17 @@ impl<'m, C: Cpu> Gen<'m, C> {
     }
 
     /// Emits a side effect under the current guard.
-    pub fn effect(&mut self, stmt: String) {
+    pub fn effect(&mut self, stmt: impl Into<ir::Stmt>) {
         if self.guard.dead {
             return;
         }
+        let stmt = stmt.into();
         match &self.guard.s {
             Some((s, _)) => {
-                let l = format!("if {s} {{ {stmt} }}");
-                self.line(l);
+                let l = ir::Stmt::If(crate::ops::leaf(s), Box::new(stmt));
+                self.emit(l);
             }
-            None => self.line(stmt),
+            None => self.emit(stmt),
         }
     }
 
@@ -326,7 +342,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
         if self.guard.s.is_none() {
             return Err(E::Throw(kind));
         }
-        self.effect(format!("return Err(LiftError::{kind}(ENC));"));
+        self.effect(ir::Stmt::Throw(kind));
         self.guard = Guard::never();
         Ok(())
     }
@@ -344,7 +360,8 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 out.s = Some(match &g.s {
                     None => (e.clone(), *d),
                     Some((s, sd)) => {
-                        let v = self.st(K::Bool, format!("{s} && {e}"), sd | d);
+                        let x = ir::bin(crate::ops::leaf(s), "&&", crate::ops::leaf(e));
+                        let v = self.st(K::Bool, x, sd | d);
                         match v {
                             V::S(_, e, d) => (e, d),
                             _ => unreachable!(),
@@ -355,10 +372,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
             V::D(_, n) => {
                 out.d = Some(match &g.d {
                     None => n.clone(),
-                    Some(d) => match self.dy(K::Bool, format!("b.and({d}, {n})")) {
-                        V::D(_, n) => n,
-                        _ => unreachable!(),
-                    },
+                    Some(d) => {
+                        self.dy_name(ir::b("and", vec![Ex::Atom(d.clone()), Ex::Atom(n.clone())]))
+                    }
                 });
             }
             _ => return fail("guard"),
@@ -375,10 +391,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
         }
         if a.s == b.s {
             let d = match (&a.d, &b.d) {
-                (Some(x), Some(y)) => match self.dy(K::Bool, format!("b.or({x}, {y})")) {
-                    V::D(_, n) => Some(n),
-                    _ => unreachable!(),
-                },
+                (Some(x), Some(y)) => {
+                    Some(self.dy_name(ir::b("or", vec![Ex::Atom(x.clone()), Ex::Atom(y.clone())])))
+                }
                 _ => None,
             };
             return Ok(Guard {
@@ -390,7 +405,8 @@ impl<'m, C: Cpu> Gen<'m, C> {
         if a.d == b.d {
             let s = match (&a.s, &b.s) {
                 (Some((x, dx)), Some((y, dy))) => {
-                    match self.st(K::Bool, format!("{x} || {y}"), dx | dy) {
+                    let e = ir::bin(crate::ops::leaf(x), "||", crate::ops::leaf(y));
+                    match self.st(K::Bool, e, dx | dy) {
                         V::S(_, e, d) => Some((e, d)),
                         _ => unreachable!(),
                     }
@@ -405,10 +421,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
         }
         let da = self.guard_dyn(a);
         let db = self.guard_dyn(b);
-        let d = match self.dy(K::Bool, format!("b.or({da}, {db})")) {
-            V::D(_, n) => n,
-            _ => unreachable!(),
-        };
+        let d = self.dy_name(ir::b("or", vec![Ex::Atom(da), Ex::Atom(db)]));
         Ok(Guard {
             dead: false,
             s: None,
@@ -419,18 +432,16 @@ impl<'m, C: Cpu> Gen<'m, C> {
     /// A guard as one dynamic condition: its static part, chosen at lift
     /// time, gates its dynamic part.
     fn guard_dyn(&mut self, g: &Guard) -> Rc<str> {
+        let konst = |x: &str| ir::b("konst", vec![ir::width(1), ir::atom(x)]);
         let base = match &g.d {
-            Some(d) => d.to_string(),
-            None => "b.konst(Width::new(1), 1u128)".to_string(),
+            Some(d) => Ex::Atom(d.clone()),
+            None => konst("1u128"),
         };
         let expr = match &g.s {
-            Some((s, _)) => format!("if {s} {{ {base} }} else {{ b.konst(Width::new(1), 0u128) }}"),
+            Some((s, _)) => ir::ite(crate::ops::leaf(s), base, konst("0u128")),
             None => base,
         };
-        match self.dy(K::Bool, expr) {
-            V::D(_, n) => n,
-            _ => unreachable!(),
-        }
+        self.dy_name(expr)
     }
 
     /// `g ? a : b` for a guard.

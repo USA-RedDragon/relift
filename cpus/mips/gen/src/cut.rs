@@ -138,7 +138,7 @@ impl Cpu for Mips {
     fn init_reg(g: &mut Gen<'_, Mips>, name: &str) -> Option<R<V>> {
         match name {
             "PC" => Some(Ok(V::S(K::Bits(64), "st.pc()".into(), 0))),
-            "InBranchDelay" => Some(Ok(g.st(K::Bits(1), "u128::from(st.in_delay())".into(), 0))),
+            "InBranchDelay" => Some(Ok(g.st(K::Bits(1), "u128::from(st.in_delay())", 0))),
             _ => None,
         }
     }
@@ -414,7 +414,7 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             ));
             V::Unit
         }
-        "MIPS_Random" => g.dy(K::Bits(64), "st.random(b)".into()),
+        "MIPS_Random" => g.dy(K::Bits(64), "st.random(b)"),
         "MIPS_Tlb" => {
             let op = concrete(&a[0], "TLB operation")?;
             let gd = g.gd();

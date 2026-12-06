@@ -99,7 +99,7 @@ impl Cpu for Z80 {
         match name {
             "PC" if group == Group::Accept => {
                 g.used_cut.insert("STATE");
-                Some(Ok(g.dy(K::Bits(16), "st.ret(b)".into())))
+                Some(Ok(g.dy(K::Bits(16), "st.ret(b)")))
             }
             "PC" => Some(Ok(V::S(K::Bits(16), "st.pc()".into(), 0))),
             "Page" => Some(Ok(V::Bits(3, u128::from(crate::page(group))))),
