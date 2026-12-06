@@ -61,9 +61,62 @@ const INTRINSICS: &[IntrinsicSig] = &[
     },
 ];
 
-/// The x86-64 frontend.
+/// The calling convention of an x86-64 guest: which registers a call keeps.
+/// Discovery relies on it to carry known values (a table base) over calls;
+/// lifted code carries every register, so a callee that breaks the
+/// convention runs as it does natively.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Abi {
+    /// System V (Linux, macOS): RBX, RSP, RBP and R12-R15 are kept; every
+    /// vector register is clobbered.
+    #[default]
+    SysV,
+    /// Windows x64: RBX, RSP, RBP, RSI, RDI, R12-R15 and XMM6-XMM15 (their
+    /// low 128 bits) are kept; RAX, RCX, RDX, R8-R11, XMM0-XMM5 and the
+    /// upper halves of the YMM registers are clobbered.
+    Win64,
+}
+
+impl Abi {
+    /// The registers a call keeps.
+    #[must_use]
+    pub fn preserved(self) -> Vec<Reg> {
+        let mut r = vec![
+            regs::RBX,
+            regs::RSP,
+            regs::RBP,
+            regs::R12,
+            regs::R13,
+            regs::R14,
+            regs::R15,
+        ];
+        if self == Abi::Win64 {
+            r.extend([regs::RSI, regs::RDI]);
+            r.extend((6..16).map(|i| Reg(regs::XMM0.0 + i)));
+        }
+        r
+    }
+}
+
+/// The x86-64 frontend, for one calling convention.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct X64;
+pub struct X64 {
+    abi: Abi,
+}
+
+/// The x86-64 frontend for System V guests (Linux).
+pub const X64: X64 = X64 { abi: Abi::SysV };
+
+impl X64 {
+    /// The x86-64 frontend for Windows guests.
+    pub const WIN64: X64 = X64 { abi: Abi::Win64 };
+
+    /// Its calling convention.
+    #[must_use]
+    pub fn abi(self) -> Abi {
+        self.abi
+    }
+}
 
 /// The instruction bytes at the start of `bytes`, first byte in the top
 /// byte, for reports.
@@ -92,15 +145,7 @@ impl Frontend for X64 {
     }
 
     fn preserved(&self) -> Vec<Reg> {
-        vec![
-            regs::RBX,
-            regs::RSP,
-            regs::RBP,
-            regs::R12,
-            regs::R13,
-            regs::R14,
-            regs::R15,
-        ]
+        self.abi.preserved()
     }
 
     fn return_on_stack(&self) -> bool {

@@ -149,7 +149,7 @@ pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 /// image number `index`, and emits it as one unit; `image_id` identifies
 /// the program to the runtime.
 pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_>) -> Lifted {
-    let fe = X64;
+    let fe = X64::WIN64;
     let mut module = program::module(img);
     let mut analysis = discover(&fe, &module);
     // A chained fragment is reached through its parent's code. One that no

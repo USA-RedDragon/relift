@@ -64,7 +64,7 @@ fn a_table_indexed_by_a_frame_slot_resolves_every_entry() {
         &[0xff, 0xe0],
         "the fixture's jump is at {jmp:#x}"
     );
-    let a = discover(&X64, &m);
+    let a = discover(&X64::WIN64, &m);
     let f = &a.functions[&(BASE + 0x1000)];
     let want: Vec<u64> = (0..4).map(|k| BASE + 0x1040 + 8 * k).collect();
     assert_eq!(f.tables.get(&jmp), Some(&want), "tables: {:x?}", f.tables);
