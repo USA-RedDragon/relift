@@ -21,7 +21,9 @@ The patch makes the core write each 44100 Hz stereo frame of the SPU's
 output, as 16-bit little-endian pairs, to the file named by `RELIFT_SPU_DUMP`.
 It writes the frame before Mednafen scales its output to 75% for its
 resampler: `-soundrecord` at `sound.rate 44100` records the SPU stream
-unresampled but scaled, and needs an audio device.
+unresampled but scaled, and needs an audio device. `patches/0002-sio-trace.patch`
+writes a line per SIO0 byte (sent, received, cycles from the byte's start to
+the /ACK) to the file named by `RELIFT_SIO_TRACE`, for `sio-compare.py`.
 
 ## BIOS
 
