@@ -46,6 +46,7 @@ pub mod push;
 pub mod report;
 pub mod rtcode;
 pub mod runtime_link;
+pub(crate) mod runtime_pack;
 pub mod settings;
 pub mod sms;
 pub mod switch;
