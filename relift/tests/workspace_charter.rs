@@ -80,6 +80,7 @@ const STANDALONE: &[&str] = &[
     "relift-linux-thunkgen",
     "relift-n64-tools",
     "relift-nds-tools",
+    "relift-ps1",
     "relift-sms-tools",
     "relift-switch-shaders",
     "relift-switch-tools",
@@ -785,6 +786,19 @@ const CHARTERS: &[Charter] = &[
             "relift-nds-formats",
         ],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-ps1",
+        why: "the PlayStation guest: the R3000A frontend for the runtime's PS1 layer and a PS-EXE lifted by discovery and emitted as C; not yet reached from the relift binary",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-mips",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+        ],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
