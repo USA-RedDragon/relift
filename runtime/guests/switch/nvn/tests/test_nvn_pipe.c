@@ -12,6 +12,7 @@
 #include "runner.h"
 
 #include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -560,6 +561,73 @@ TEST(nvn_pipe_without_libraries_makes_whole_pipelines_and_warms_no_stage)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+/**
+ * The keys file at path rewritten in the format before nvn_pipe_key had coverage truncation and the modulation table
+ * (RLPLK001, those 24 bytes missing from each record) is converted, and the launch warms the same records; a format
+ * this runtime does not know is discarded with a reason naming it, and the launch warms none.
+ */
+static void keys_older_formats(const char *path)
+{
+    const size_t at = offsetof(nvn_pipe_rec, k) + offsetof(nvn_pipe_key, coverage_truncate);
+    const size_t grow = offsetof(nvn_pipe_key, alpha_to_coverage) - offsetof(nvn_pipe_key, coverage_truncate);
+    const size_t size = sizeof(nvn_pipe_rec), old_size = size - grow, head_n = 8 + 112 + 8;
+    CHECK_EQ(grow, 24u);
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    static uint8_t cur[8 + 112 + 8 + 3 * sizeof(nvn_pipe_rec)];
+    size_t got = fread(cur, 1, sizeof cur, f);
+    fclose(f);
+    CHECK_EQ(got, head_n + 3 * size);
+    CHECK(!memcmp(cur, "RLPLK002", 8));
+    static uint8_t old[sizeof cur];
+    memcpy(old, cur, head_n);
+    memcpy(old, "RLPLK001", 8);
+    uint32_t os = (uint32_t)old_size;
+    memcpy(old + 8 + 112, &os, 4);
+    for (size_t i = 0; i < 3; i++) {
+        const uint8_t *from = cur + head_n + i * size;
+        uint8_t *to = old + head_n + i * old_size;
+        for (size_t j = 0; j < grow; j++)
+            CHECK_EQ(from[at + j], 0u);
+        memcpy(to, from, at);
+        memcpy(to + at, from + at + grow, size - at - grow);
+    }
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(old, 1, head_n + 3 * old_size, f) == head_n + 3 * old_size);
+    if (f)
+        fclose(f);
+    char why[300];
+    uint32_t n = 0;
+    nvn_pipe_rec *r = nvn_pipe_keys_read(path, &n, NULL, why, sizeof why);
+    CHECK(r != NULL);
+    CHECK_EQ(n, 3u);
+    CHECK(strstr(why, "converted") != NULL);
+    if (r)
+        CHECK(!memcmp(r, cur + head_n, 3 * size));
+    free(r);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_recorded(), 3u);
+    for (uint32_t i = 0; i < 3; i++)
+        CHECK(nvn_pipe_recorded_at(i) && !memcmp(nvn_pipe_recorded_at(i), cur + head_n + i * size, size));
+    memcpy(old, "RLPLK009", 8);
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(old, 1, head_n + 3 * old_size, f) == head_n + 3 * old_size);
+    if (f)
+        fclose(f);
+    r = nvn_pipe_keys_read(path, &n, NULL, why, sizeof why);
+    CHECK(r == NULL);
+    CHECK(strstr(why, "RLPLK009") != NULL && strstr(why, "cannot read or convert") != NULL);
+    free(r);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_recorded(), 0u);
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(cur, 1, head_n + 3 * size, f) == head_n + 3 * size);
+    if (f)
+        fclose(f);
+}
+
 TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
 {
     nvn_probes probes;
@@ -604,6 +672,7 @@ TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
     }
     char path[300];
     snprintf(path, sizeof path, "%s/" ZU "/pipeline-keys.bin", dir);
+    keys_older_formats(path);
     flip_byte(path, 8 + 3);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_recorded(), 0u);
