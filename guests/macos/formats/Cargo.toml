@@ -15,3 +15,7 @@ relift-objfile = { workspace = true }
 
 [lints]
 workspace = true
+
+[lib]
+doctest = false
+test = false

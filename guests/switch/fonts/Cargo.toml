@@ -19,3 +19,6 @@ write-fonts = { workspace = true }
 
 [lints]
 workspace = true
+
+[lib]
+doctest = false

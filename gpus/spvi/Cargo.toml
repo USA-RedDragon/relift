@@ -12,3 +12,7 @@ band = "2"
 
 [lints]
 workspace = true
+
+[lib]
+doctest = false
+test = false

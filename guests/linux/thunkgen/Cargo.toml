@@ -25,4 +25,8 @@ workspace = true
 
 [[bin]]
 name = "relift-thunkgen"
+test = false
 path = "src/main.rs"
+
+[lib]
+doctest = false
