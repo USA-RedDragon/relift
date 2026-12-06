@@ -136,6 +136,8 @@ bool nvn_astc_gpu_decode(VkCommandBuffer cb, VkBuffer blocks, uint64_t offset, V
     VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, A.pl, 0, 1, &set, 0, NULL);
     VK(vkCmdPushConstants)(cb, A.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
     VK(vkCmdDispatch)(cb, (nbx + 7) / 8, (nby + 7) / 8, layers);
+    /* the layer's bound-state cache does not know of this pipeline and set: the next draw or dispatch binds its own */
+    nvn_dyn_reset();
     A.dispatches++;
     A.blocks += (uint64_t)nbx * nby * layers;
     return true;
