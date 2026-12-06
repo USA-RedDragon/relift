@@ -453,7 +453,9 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         };
         let module = lifter.module;
         let fe = lifter.fe;
+        let stack_regs = |a: u64| frames().stack_regs(a);
         let facts = tables::Known {
+            stack_regs: &stack_regs,
             regs: &known,
             bounds: &bounded,
             frame: &frame,

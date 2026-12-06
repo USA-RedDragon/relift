@@ -17,6 +17,8 @@ pub struct LandingPad {
 struct Reader<'a> {
     img: &'a [u8],
     at: usize,
+    /// The size of a pointer in bytes: what `DW_EH_PE_absptr` reads.
+    word: usize,
 }
 
 impl Reader<'_> {
@@ -69,7 +71,8 @@ impl Reader<'_> {
         }
         let field = self.at as u64;
         let raw = match enc & 0x0f {
-            0x00 | 0x04 | 0x0c => self.fixed(8)?,
+            0x00 => self.fixed(self.word)?,
+            0x04 | 0x0c => self.fixed(8)?,
             0x01 => self.uleb()?,
             0x02 => self.fixed(2)?,
             0x03 => self.fixed(4)?,
@@ -94,8 +97,8 @@ struct Cie {
     augmented: bool,
 }
 
-fn parse_cie(img: &[u8], at: usize, data_base: usize) -> Option<Cie> {
-    let mut r = Reader { img, at };
+fn parse_cie(img: &[u8], at: usize, data_base: usize, word: usize) -> Option<Cie> {
+    let mut r = Reader { img, at, word };
     let len = r.fixed(4)? as usize;
     if len == 0 || len == 0xffff_ffff {
         return None;
@@ -155,9 +158,15 @@ fn parse_cie(img: &[u8], at: usize, data_base: usize) -> Option<Cie> {
 /// DW_EH_PE_sdata4`); the records are walked to their zero terminator. A
 /// malformed entry gives no pads.
 pub fn landing_pads(img: &[u8], start: usize, base: u64) -> Vec<LandingPad> {
+    landing_pads_of_word(img, start, base, 8)
+}
+
+/// [`landing_pads`] for a guest whose pointers are `word` bytes (4 for IA-32, where a static link
+/// writes the personality and the LSDA as `DW_EH_PE_absptr`).
+pub fn landing_pads_of_word(img: &[u8], start: usize, base: u64, word: usize) -> Vec<LandingPad> {
     let mut out: Vec<LandingPad> = fdes(img, start)
         .into_iter()
-        .flat_map(|at| fde_pads(img, at, start, base))
+        .flat_map(|at| fde_pads(img, at, start, base, word))
         .collect();
     out.sort();
     out.dedup();
@@ -167,9 +176,14 @@ pub fn landing_pads(img: &[u8], start: usize, base: u64) -> Vec<LandingPad> {
 /// The function starts of the FDEs of the unwind table at image offset
 /// `start` (laid out as for [`landing_pads`]), as image offsets.
 pub fn fde_starts(img: &[u8], start: usize) -> Vec<u64> {
+    fde_starts_of_word(img, start, 8)
+}
+
+/// [`fde_starts`] for a guest whose pointers are `word` bytes.
+pub fn fde_starts_of_word(img: &[u8], start: usize, word: usize) -> Vec<u64> {
     fdes(img, start)
         .into_iter()
-        .filter_map(|at| fde_start(img, at, start))
+        .filter_map(|at| fde_start(img, at, start, word))
         .collect()
 }
 
@@ -205,20 +219,20 @@ fn fdes(img: &[u8], start: usize) -> Vec<usize> {
     out
 }
 
-fn fde_start(img: &[u8], at: usize, data_base: usize) -> Option<u64> {
-    let mut r = Reader { img, at };
+fn fde_start(img: &[u8], at: usize, data_base: usize, word: usize) -> Option<u64> {
+    let mut r = Reader { img, at, word };
     r.fixed(4)?;
     let id_at = r.at;
     let id = r.fixed(4)?;
-    let cie = parse_cie(img, id_at.checked_sub(id as usize)?, data_base)?;
+    let cie = parse_cie(img, id_at.checked_sub(id as usize)?, data_base, word)?;
     if !cie.augmented {
         return None;
     }
     r.encoded(cie.fde_enc, data_base)
 }
 
-fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64) -> Vec<LandingPad> {
-    let mut r = Reader { img, at };
+fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, word: usize) -> Vec<LandingPad> {
+    let mut r = Reader { img, at, word };
     let Some(len) = r.fixed(4) else {
         return Vec::new();
     };
@@ -232,7 +246,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64) -> Vec<LandingPa
     let Some(cie_at) = id_at.checked_sub(id as usize) else {
         return Vec::new();
     };
-    let Some(cie) = parse_cie(img, cie_at, data_base) else {
+    let Some(cie) = parse_cie(img, cie_at, data_base, word) else {
         return Vec::new();
     };
     if !cie.augmented || !cie.has_lsda {
@@ -260,7 +274,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64) -> Vec<LandingPa
     } else {
         lsda
     };
-    call_sites(img, lsda as usize, start, data_base)
+    call_sites(img, lsda as usize, start, data_base, word)
         .unwrap_or_default()
         .into_iter()
         .map(|(site, len, pad)| LandingPad {
@@ -277,7 +291,7 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64) -> Vec<LandingPa
 /// malformed. PE images built by GCC-compatible toolchains point at the
 /// same LSDA format from their exception table's handler data.
 pub fn lsda_call_sites(img: &[u8], lsda: usize, start: u64) -> Option<Vec<(u64, u64, u64)>> {
-    call_sites(img, lsda, start, 0)
+    call_sites(img, lsda, start, 0, 8)
 }
 
 fn call_sites(
@@ -285,8 +299,13 @@ fn call_sites(
     lsda: usize,
     start: u64,
     data_base: usize,
+    word: usize,
 ) -> Option<Vec<(u64, u64, u64)>> {
-    let mut r = Reader { img, at: lsda };
+    let mut r = Reader {
+        img,
+        at: lsda,
+        word,
+    };
     let lp_enc = r.u8()?;
     let lp_start = if lp_enc == 0xff {
         start
@@ -402,6 +421,46 @@ mod tests {
                 addr: u64::from(base) + 0x1030
             }]
         );
+    }
+
+    #[test]
+    fn a_32_bit_cie_reads_its_personality_and_lsda_as_4_byte_absolute_pointers() {
+        // A static IA-32 link: personality `00` + 4 bytes, LSDA `00`, FDE `1b`; the LSDA field holds
+        // the guest address.
+        let mut t = Vec::new();
+        let mut cie = Vec::new();
+        put32(&mut cie, 0);
+        cie.extend_from_slice(&[
+            1, b'z', b'P', b'L', b'R', 0, 1, 0x7c, 8, 7, 0x00, 0x40, 0x6d, 0x03, 0x00, 0x00, 0x1b,
+        ]);
+        while cie.len() % 4 != 0 {
+            cie.push(0);
+        }
+        put32(&mut t, cie.len() as u32);
+        t.extend(cie);
+        let fde_at = t.len();
+        let lsda_at = fde_at + 4 + 20;
+        let mut fde = Vec::new();
+        put32(&mut fde, (fde_at + 4) as u32);
+        put32(&mut fde, 0x1000u32.wrapping_sub((fde_at + 8) as u32));
+        put32(&mut fde, 0x40);
+        fde.push(4);
+        put32(&mut fde, 0x0001_0000 + lsda_at as u32);
+        fde.resize(20, 0);
+        put32(&mut t, fde.len() as u32);
+        t.extend(fde);
+        t.extend(lsda(&[(0x10, 4, 0x30)]));
+        put32(&mut t, 0);
+        assert!(landing_pads(&t, 0, 0x0001_0000).is_empty());
+        assert_eq!(
+            landing_pads_of_word(&t, 0, 0x0001_0000, 4),
+            [LandingPad {
+                site: 0x0001_1010,
+                len: 4,
+                addr: 0x0001_1030
+            }]
+        );
+        assert_eq!(fde_starts_of_word(&t, 0, 4), [0x1000]);
     }
 
     #[test]

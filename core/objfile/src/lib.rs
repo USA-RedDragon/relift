@@ -597,7 +597,11 @@ impl Object {
             && let Ok(img) = self.image(u64::MAX)
             && let Some(start) = addr.checked_sub(img.base)
         {
-            for off in unwind::fde_starts(&img.bytes, start as usize) {
+            for off in unwind::fde_starts_of_word(
+                &img.bytes,
+                start as usize,
+                self.word_size.bytes() as usize,
+            ) {
                 let a = img.base.wrapping_add(off);
                 if self.is_code(a) {
                     add(a, SeedKind::Unwind, None);
