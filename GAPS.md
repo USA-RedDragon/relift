@@ -443,6 +443,14 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Where: whatever adds signal delivery or preemption to `runtime/guests/macos`; read the ranges with `mac_rr_get`.
 - Verify: `macos_tests` `restartable_ranges_are_kept_and_read_back` stays green; add a test that a signal delivered inside a range resumes at `location + recovery_offs`.
 
+#### Faults in an address table's guard slot are known only modulo 2^36 (small, owed by precise faults)
+
+- Missing: in a space with an address table (`rl_vm_slots_init`, the x86_64 Mac guest), every 64 GiB slot nothing is mapped in shares one guard slot. A wild access there faults, as it should. But the host address gives the guest address only modulo 2^36, so `rl_fault.guard_slot` is set and reports must say the address is partial.
+- Why not decode it: the faulting host instruction holds the host address, and every unmapped slot shares one bias, so no host-side decoding can recover the slot.
+- Where: the shared precise-fault replay (re-run from the last sync point in the interpreter, which computes the guest address exactly; designed by the windows-m4 lane). The guard-slot fault becomes one more user of it.
+- Not affected: null and nearby pages, which sit in slot 0, and every slot that has a mapping. Their faults are exact.
+- Verify: `core_tests` `an_address_table_space_maps_two_far_slots_and_faults_exactly_in_them` checks the guard fault reports modulo 2^36. With replay it should report the full address.
+
 #### Fixed mappings above the arm64 Mac guest's 2^39 window (small until a program needs one)
 
 - Missing: the arm64 Mac guest reserves 2^39 bytes (`MAC_RESERVE_BITS`, `runtime/guests/macos/mac_priv.h`); a fixed mapping above that (`mmap` with `MAP_FIXED`, `mach_vm_allocate` or `mach_vm_map` with a fixed address, as JITs and some engines do) succeeds on a Mac up to its user limit but cannot be placed by relift.
