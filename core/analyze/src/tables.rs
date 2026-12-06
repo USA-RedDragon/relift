@@ -348,6 +348,10 @@ pub(crate) struct Known<'a> {
     /// The frontend that lifted the function: it answers the intrinsics a
     /// table run evaluates ([`Frontend::analysis_intrinsic`]).
     pub(crate) fe: &'a dyn Frontend,
+    /// The live instructions that can pass control to an address: the
+    /// ones the entry and pads reach, without the unreachable marker at a
+    /// dead return ([`crate::dead_returns`]) falling through.
+    pub(crate) preds: &'a dyn Fn(u64) -> Vec<(u64, Arc<Block>)>,
 }
 
 /// The register the kept body loads a constant frame slot through (a table
@@ -495,10 +499,29 @@ fn resolve_with(
         body = std::mem::take(&mut before_call);
     }
     let start = body[0].pc;
-    // The body is entered from the bound check's branch, so what holds
-    // after that branch holds at the body, whatever else flows into it (a
-    // call that never returns is followed by the body in the flow graph).
+    // What holds after the bound check's branch holds at the body only on
+    // the way in through the branch. Each other live way in (an edge into
+    // body instruction k from elsewhere: a second branch, a jump that sets
+    // the index) must bring the same facts: an index proven inside the
+    // check's bound, and only the seeds its own state agrees on. Otherwise
+    // the bound comes from the proven range at the body, or the table is
+    // refused.
+    let foreign: Vec<(usize, u64, Arc<Block>)> = match &branch {
+        Some(branch) => body
+            .iter()
+            .enumerate()
+            .flat_map(|(k, b)| {
+                let from = if k == 0 { branch.pc } else { body[k - 1].pc };
+                (all.preds)(b.pc)
+                    .into_iter()
+                    .filter(move |(p, _)| *p != from)
+                    .map(move |(p, blk)| (k, p, blk))
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     let sliced = slice(&body);
+    let body_pcs: Vec<u64> = body.iter().map(|b| b.pc).collect();
     let mut best: Option<Vec<u64>> = None;
     for skip in 0..sliced.len() {
         let body: Vec<Arc<Block>> = sliced[skip..].to_vec();
@@ -507,7 +530,17 @@ fn resolve_with(
             Some(branch)
                 if skip == 0 && !branch.insts.iter().any(|i| matches!(i.op, Op::Set(..))) =>
             {
-                known(branch.pc)
+                let mut s = known(branch.pc);
+                for (_, p, blk) in &foreign {
+                    let there = known(*p);
+                    s.retain(|reg, v| !writes(blk, *reg) && there.get(reg) == Some(v));
+                }
+                if !foreign.is_empty() {
+                    for (reg, v) in known(start) {
+                        s.entry(reg).or_insert(v);
+                    }
+                }
+                s
             }
             _ if skip == 0 => known(start),
             _ => known(at),
@@ -570,85 +603,117 @@ fn resolve_with(
             if crossed && !fe.preserved().contains(&r) {
                 continue;
             }
-            let checked = branch
-                .as_ref()
-                .filter(|_| skip == 0)
-                .and_then(|branch| 'chk: {
-                    let mut check = vec![branch.clone()];
-                    let mut back = branch.pc;
-                    let mut skipped = 0;
-                    while check.len() <= CMP_BACK && skipped <= SKIP_BACK {
-                        let Some((prev, b)) = block_at(back) else {
-                            break;
-                        };
-                        if !falls_into(&b, back) || writes(&b, r) {
-                            break;
-                        }
-                        let needed = reads(&check);
-                        let feeds = b
-                            .insts
-                            .iter()
-                            .any(|i| matches!(i.op, Op::Set(x, _) if needed.contains(&x)));
-                        if feeds {
-                            if has_memory(&b)
-                                || b.insts.iter().any(|i| matches!(i.op, Op::Load { .. }))
-                            {
-                                break;
-                            }
-                            check.insert(0, b);
-                        } else {
-                            skipped += 1;
-                        }
-                        back = prev;
-                    }
-                    // A check that never reads the candidate decides the same way for
-                    // every index: it leaves at index 0 (no targets) or never (more
-                    // entries than the largest table). Either way the candidate fails,
-                    // so skip the 4097 runs.
-                    let mut tested = r;
-                    if !check
-                        .iter()
-                        .any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Get(x) if x == r)))
-                    {
-                        let mut window = Vec::new();
-                        let mut back = check[0].pc;
-                        while window.len() < COPY_BACK {
+            // The bound of the check that ends in `branch`: the first index at
+            // which it no longer goes to the body.
+            let mut run_check =
+                |branch: &Arc<Block>, st: &mut State, mem: &mut Image<'_>| -> Option<u64> {
+                    'chk: {
+                        let mut check = vec![branch.clone()];
+                        let mut back = branch.pc;
+                        let mut skipped = 0;
+                        while check.len() <= CMP_BACK && skipped <= SKIP_BACK {
                             let Some((prev, b)) = block_at(back) else {
                                 break;
                             };
-                            if !falls_into(&b, back) {
+                            if !falls_into(&b, back) || writes(&b, r) {
                                 break;
                             }
-                            window.insert(0, b);
+                            let needed = reads(&check);
+                            let feeds = b
+                                .insts
+                                .iter()
+                                .any(|i| matches!(i.op, Op::Set(x, _) if needed.contains(&x)));
+                            if feeds {
+                                if has_memory(&b)
+                                    || b.insts.iter().any(|i| matches!(i.op, Op::Load { .. }))
+                                {
+                                    break;
+                                }
+                                check.insert(0, b);
+                            } else {
+                                skipped += 1;
+                            }
                             back = prev;
                         }
-                        let Some(q) = reads(&check)
-                            .into_iter()
-                            .filter(|&q| {
-                                q != r
-                                    && !seeds.contains_key(&q)
-                                    && check[0].regs.width(q).bits() > 1
-                            })
-                            .find(|&q| same_value(&window, q, r, &mut mem, fe))
-                        else {
-                            break 'chk None;
-                        };
-                        tested = q;
-                    }
-                    let check_base = seeded(&known(check[0].pc));
-                    let mut bound = None;
-                    for idx in 0..=MAX_ENTRIES {
-                        reset(&mut st, &check_base, tested, idx);
-                        let Some(after) = run_seq(&check, &mut st, &mut mem, fe) else {
-                            break 'chk None;
-                        };
-                        if after != enter {
-                            bound = Some(idx);
-                            break;
+                        // A check that never reads the candidate decides the same way for
+                        // every index: it leaves at index 0 (no targets) or never (more
+                        // entries than the largest table). Either way the candidate fails,
+                        // so skip the 4097 runs.
+                        let mut tested = r;
+                        if !check
+                            .iter()
+                            .any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Get(x) if x == r)))
+                        {
+                            let mut window = Vec::new();
+                            let mut back = check[0].pc;
+                            while window.len() < COPY_BACK {
+                                let Some((prev, b)) = block_at(back) else {
+                                    break;
+                                };
+                                if !falls_into(&b, back) {
+                                    break;
+                                }
+                                window.insert(0, b);
+                                back = prev;
+                            }
+                            let Some(q) = reads(&check)
+                                .into_iter()
+                                .filter(|&q| {
+                                    q != r
+                                        && !seeds.contains_key(&q)
+                                        && check[0].regs.width(q).bits() > 1
+                                })
+                                .find(|&q| same_value(&window, q, r, mem, fe))
+                            else {
+                                break 'chk None;
+                            };
+                            tested = q;
                         }
+                        let check_base = seeded(&known(check[0].pc));
+                        let mut bound = None;
+                        for idx in 0..=MAX_ENTRIES {
+                            reset(st, &check_base, tested, idx);
+                            let Some(after) = run_seq(&check, st, mem, fe) else {
+                                break 'chk None;
+                            };
+                            if after != start {
+                                bound = Some(idx);
+                                break;
+                            }
+                        }
+                        bound.filter(|&n| n > 0)
                     }
-                    bound.filter(|&n| n > 0)
-                });
+                };
+            // Each way into the body bounds the index: the check's branch by
+            // its run, another branch into the body's first instruction by
+            // its own check, any other way by the index its block brings
+            // (one it does not write, known or bounded where it starts). The
+            // table covers the widest; one unbounded way in leaves only the
+            // proven range at the body.
+            let checked = branch.as_ref().filter(|_| skip == 0).and_then(|branch| {
+                let mut n = run_check(branch, &mut st, &mut mem)?;
+                for (k, p, blk) in &foreign {
+                    if !sliced.iter().all(|s| s.pc >= body_pcs[*k]) {
+                        return None;
+                    }
+                    let own = (*k == 0 && matches!(blk.exit.next, Next::Select { .. }))
+                        .then(|| run_check(blk, &mut st, &mut mem))
+                        .flatten();
+                    let brought = || {
+                        (!writes(blk, r))
+                            .then(|| {
+                                known(*p)
+                                    .get(&r)
+                                    .copied()
+                                    .or_else(|| bounds(*p).get(&r).copied())
+                            })
+                            .flatten()
+                            .and_then(|v| u64::try_from(v).ok()?.checked_add(1))
+                    };
+                    n = n.max(own.or_else(brought)?);
+                }
+                (n <= MAX_ENTRIES).then_some(n)
+            });
             let ranged = bounds(at)
                 .get(&r)
                 .and_then(|&m| u64::try_from(m).ok()?.checked_add(1))

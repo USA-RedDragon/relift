@@ -861,27 +861,177 @@ fn a_jump_table_check_on_an_unrelated_register_is_left_alone() {
 
 #[test]
 fn a_jump_table_base_survives_a_call_that_flows_into_the_body() {
-    // The bound check's other way out is a call whose return point is the
-    // body (a call to a function that never returns, as the flow graph
-    // sees it); the call forgets r0, but the body is entered from the
-    // branch with r0 set.
+    // The bound check's other way out is a call that never returns: its
+    // unreachable marker falls through into the body in the flow graph, but
+    // that is no way in, so the body is entered from the branch only, with
+    // r0 set.
     let m = module(
         &[
-            word(0x04, 0, 0x1024), // 0x00 li r0, table
+            word(0x04, 0, 0x1028), // 0x00 li r0, table
             word(0x0d, 1, 0),      // 0x04 cmpz r1
-            branch(0x0e, 0, 2),    // 0x08 bz +2 -> 0x10
-            branch(0x02, 0, 5),    // 0x0c bl 0x20, returns to 0x10
-            word(0x05, 0, 1),      // 0x10 add r0, r1
-            word(0x0a, 0, 0),      // 0x14 ld r0, [r0]
-            word(0x06, 0, 0),      // 0x18 br r0
-            word(0x03, 0, 0),      // 0x1c ret
+            branch(0x0e, 0, 3),    // 0x08 bz +3 -> 0x14
+            branch(0x02, 0, 6),    // 0x0c bl 0x24, returns to 0x10
+            word(0x08, 0, 0xffff), // 0x10 trap (unreachable)
+            word(0x05, 0, 1),      // 0x14 add r0, r1
+            word(0x0a, 0, 0),      // 0x18 ld r0, [r0]
+            word(0x06, 0, 0),      // 0x1c br r0
             word(0x03, 0, 0),      // 0x20 ret
+            word(0x03, 0, 0),      // 0x24 ret
         ],
-        &(0x1000u64 + 0x1c).to_le_bytes(),
+        &(0x1000u64 + 0x20).to_le_bytes(),
         &[BASE],
     );
     let a = discover(&Toy, &m);
-    assert_eq!(a.functions[&BASE].tables[&(BASE + 0x18)], [BASE + 0x1c]);
+    assert_eq!(a.functions[&BASE].tables[&(BASE + 0x1c)], [BASE + 0x20]);
+}
+
+#[test]
+fn a_jump_table_body_with_a_second_way_in_takes_the_proven_range() {
+    // Mono +0xc2760's shape: the bound check (cbz r1: index 0 only) jumps
+    // to the body, but a second branch enters it with r1 in 1..3, so the
+    // check's bound says nothing there; the masked index (0..3) gives the
+    // table's 4 entries.
+    let m = module(
+        &[
+            word(0x0f, 1, 3),      // 0x00 andi r1, 3
+            branch(0x07, 1, 4),    // 0x04 cbz r1, +4 -> 0x14
+            branch(0x07, 0, 3),    // 0x08 cbz r0, +3 -> 0x14 (r1 in 1..3)
+            word(0x04, 0, 0),      // 0x0c li r0, 0
+            word(0x03, 0, 0),      // 0x10 ret
+            word(0x04, 0, 0x1040), // 0x14 li r0, table
+            word(0x05, 1, 1),      // 0x18 add r1, r1
+            word(0x05, 1, 1),      // 0x1c add r1, r1
+            word(0x05, 1, 1),      // 0x20 add r1, r1 (r1 *= 8)
+            word(0x05, 0, 1),      // 0x24 add r0, r1
+            word(0x0a, 0, 0),      // 0x28 ld r0, [r0]
+            word(0x06, 0, 0),      // 0x2c br r0
+            word(0x03, 0, 0),      // 0x30 ret
+            word(0x03, 0, 0),      // 0x34 ret
+            word(0x03, 0, 0),      // 0x38 ret
+            word(0x03, 0, 0),      // 0x3c ret
+        ],
+        &[0x30u64, 0x34, 0x38, 0x3c]
+            .iter()
+            .flat_map(|v| (BASE + v).to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&BASE].tables[&(BASE + 0x2c)],
+        [BASE + 0x30, BASE + 0x34, BASE + 0x38, BASE + 0x3c]
+    );
+}
+
+#[test]
+fn a_second_way_in_with_an_index_inside_the_bound_keeps_the_check() {
+    // Mono +0x377cd9's shape: a jump into the body sets the index to a
+    // constant the bound check allows, so the check's 3 entries hold for
+    // both ways in.
+    let table = BASE + 0x4c;
+    let m = module(
+        &[
+            branch(0x07, 0, 17),           // 0x00 cbz r0, +17 -> 0x44
+            word(0x04, 2, 0),              // 0x04 li r2, 0
+            word(0x05, 2, 1),              // 0x08 add r2, r1
+            word(0x09, 2, (-3i16) as u16), // 0x0c addi r2, -3
+            word(0x0d, 2, 0),              // 0x10 cmpz r2
+            branch(0x0e, 0, 8),            // 0x14 bz +8 -> 0x34
+            word(0x04, 0, table as u16),   // 0x18 li r0, table
+            word(0x05, 1, 1),              // 0x1c add r1, r1
+            word(0x05, 1, 1),              // 0x20 add r1, r1
+            word(0x05, 1, 1),              // 0x24 add r1, r1 (r1 *= 8)
+            word(0x05, 0, 1),              // 0x28 add r0, r1
+            word(0x0a, 0, 0),              // 0x2c ld r0, [r0]
+            word(0x06, 0, 0),              // 0x30 br r0
+            word(0x03, 0, 0),              // 0x34 ret
+            word(0x03, 0, 0),              // 0x38 ret
+            word(0x03, 0, 0),              // 0x3c ret
+            word(0x03, 0, 0),              // 0x40 ret
+            word(0x04, 1, 1),              // 0x44 li r1, 1
+            branch(0x01, 0, -12),          // 0x48 b -> 0x18
+        ],
+        &[0x38u64, 0x3c, 0x40]
+            .iter()
+            .flat_map(|v| (BASE + v).to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&BASE].tables[&(BASE + 0x30)],
+        [BASE + 0x38, BASE + 0x3c, BASE + 0x40]
+    );
+}
+
+#[test]
+fn a_second_way_in_through_its_own_check_is_bounded_by_it() {
+    // Mono's memcpy shape: a second branch into the body checks the same
+    // index itself (cbz r1: index 0), inside the bound check's 3 entries.
+    let table = BASE + 0x44;
+    let m = module(
+        &[
+            branch(0x07, 1, 6),            // 0x00 cbz r1, +6 -> 0x18
+            word(0x04, 2, 0),              // 0x04 li r2, 0
+            word(0x05, 2, 1),              // 0x08 add r2, r1
+            word(0x09, 2, (-3i16) as u16), // 0x0c addi r2, -3
+            word(0x0d, 2, 0),              // 0x10 cmpz r2
+            branch(0x0e, 0, 8),            // 0x14 bz +8 -> 0x34
+            word(0x04, 0, table as u16),   // 0x18 li r0, table
+            word(0x05, 1, 1),              // 0x1c add r1, r1
+            word(0x05, 1, 1),              // 0x20 add r1, r1
+            word(0x05, 1, 1),              // 0x24 add r1, r1 (r1 *= 8)
+            word(0x05, 0, 1),              // 0x28 add r0, r1
+            word(0x0a, 0, 0),              // 0x2c ld r0, [r0]
+            word(0x06, 0, 0),              // 0x30 br r0
+            word(0x03, 0, 0),              // 0x34 ret
+            word(0x03, 0, 0),              // 0x38 ret
+            word(0x03, 0, 0),              // 0x3c ret
+            word(0x03, 0, 0),              // 0x40 ret
+        ],
+        &[0x38u64, 0x3c, 0x40]
+            .iter()
+            .flat_map(|v| (BASE + v).to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&BASE].tables[&(BASE + 0x30)],
+        [BASE + 0x38, BASE + 0x3c, BASE + 0x40]
+    );
+}
+
+#[test]
+fn a_jump_table_body_with_a_second_unbounded_way_in_is_refused() {
+    // As above without the mask: nothing bounds r1 on the second way in.
+    let m = module(
+        &[
+            word(0x00, 0, 0),      // 0x00 nop
+            branch(0x07, 1, 4),    // 0x04 cbz r1, +4 -> 0x14
+            branch(0x07, 0, 3),    // 0x08 cbz r0, +3 -> 0x14 (r1 anything)
+            word(0x04, 0, 0),      // 0x0c li r0, 0
+            word(0x03, 0, 0),      // 0x10 ret
+            word(0x04, 0, 0x1040), // 0x14 li r0, table
+            word(0x05, 1, 1),      // 0x18 add r1, r1
+            word(0x05, 1, 1),      // 0x1c add r1, r1
+            word(0x05, 1, 1),      // 0x20 add r1, r1 (r1 *= 8)
+            word(0x05, 0, 1),      // 0x24 add r0, r1
+            word(0x0a, 0, 0),      // 0x28 ld r0, [r0]
+            word(0x06, 0, 0),      // 0x2c br r0
+            word(0x03, 0, 0),      // 0x30 ret
+            word(0x03, 0, 0),      // 0x34 ret
+            word(0x03, 0, 0),      // 0x38 ret
+            word(0x03, 0, 0),      // 0x3c ret
+        ],
+        &[0x30u64, 0x34, 0x38, 0x3c]
+            .iter()
+            .flat_map(|v| (BASE + v).to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert!(!a.functions[&BASE].tables.contains_key(&(BASE + 0x2c)));
 }
 
 #[test]

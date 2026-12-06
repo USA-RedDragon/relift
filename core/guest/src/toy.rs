@@ -18,7 +18,7 @@
 //! | 0x05 | `add ra, rb` |
 //! | 0x06 | `br ra` |
 //! | 0x07 | `cbz ra, off` |
-//! | 0x08 | `trap imm` |
+//! | 0x08 | `trap imm` (`trap 0xffff` is the unreachable marker) |
 //! | 0x09 | `addi ra, imm` (sign-extended) |
 //! | 0x0a | `ld ra, [rb]` (64 bits) |
 //! | 0x0b | `st ra, [rb]` (64 bits) |
@@ -258,6 +258,10 @@ impl Frontend for Toy {
 
     fn guard_state(&self, _code: u32) -> Option<Reg> {
         None
+    }
+
+    fn unreachable_trap(&self, code: u32) -> bool {
+        code == 0xffff
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {

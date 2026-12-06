@@ -454,13 +454,39 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         let module = lifter.module;
         let fe = lifter.fe;
         let stack_regs = |a: u64| frames().stack_regs(a);
-        let facts = tables::Known {
-            stack_regs: &stack_regs,
-            regs: &known,
-            bounds: &bounded,
-            frame: &frame,
-            fe,
-        };
+        // Every instruction's predecessors, for a table walk's check of what
+        // else enters its body; the marker at a dead return is not one.
+        let mut pred_map: BTreeMap<u64, Vec<(u64, Arc<Block>)>> = BTreeMap::new();
+        for (&a, i) in &insts {
+            let Insn::Lifted(b) = i else {
+                continue;
+            };
+            if dead.contains(&a) {
+                continue;
+            }
+            let mut to: Vec<u64> = match (b.exit.flow, b.exit.next) {
+                (Flow::Return, _) => b.select_targets(),
+                (Flow::Call { ret }, _) => vec![ret],
+                (_, Next::Const(t)) => vec![t],
+                (
+                    _,
+                    Next::Select {
+                        taken, not_taken, ..
+                    },
+                ) => vec![taken, not_taken],
+                (_, Next::Dynamic(_)) => tables
+                    .get(&a)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .chain(b.select_targets())
+                    .collect(),
+            };
+            to.dedup();
+            for t in to {
+                pred_map.entry(t).or_default().push((a, b.clone()));
+            }
+        }
         let mut found = false;
         let mut resolved = Vec::new();
         for (pc, b) in jumps {
@@ -469,6 +495,23 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
             // a call that never returns: what follows such a call's trap (data the compiler put
             // there, a table) is lifted but tells nothing about the jump.
             let usable = |a: u64| !live.contains(&pc) || live.contains(&a);
+            let preds = |a: u64| {
+                pred_map
+                    .get(&a)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(p, _)| usable(*p))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            let facts = tables::Known {
+                stack_regs: &stack_regs,
+                regs: &known,
+                bounds: &bounded,
+                frame: &frame,
+                fe,
+                preds: &preds,
+            };
             let mut at = |next: u64| {
                 let known = insts
                     .range(..next)
