@@ -5,14 +5,42 @@
 # (make ARB=1, with short give-ups) the same way. With the argument timing,
 # only the timing ROM's tests; with arb, only the arbitration ROM's; with
 # none, both.
-# Usage: nds-timing-sdk.sh [timing|arb]
+# The cold optimized build of relift takes most of a job's 15 minutes, so the
+# build is its own job: with the argument build, it compiles the test binary
+# and relift into the directory NDS_BUILD_DIR (default $CI_WORK/nds-build), and
+# timing and arb with NDS_BUILD_DIR set run that binary instead of building.
+# Usage: nds-timing-sdk.sh [build|timing|arb]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
 case $part in
-  all | timing | arb) ;;
-  *) echo "usage: nds-timing-sdk.sh [timing|arb]" >&2; exit 2 ;;
+  all | timing | arb | build) ;;
+  *) echo "usage: nds-timing-sdk.sh [build|timing|arb]" >&2; exit 2 ;;
 esac
+
+# The workspace crates optimized as their dependencies are: relift lifts the ROM
+# about twice as fast as at opt-level 0, without the LTO of a release build;
+# no debug info, which is a large share of a cold compile.
+profile=(CARGO_PROFILE_NDSTIMING_INHERITS=dev CARGO_PROFILE_NDSTIMING_OPT_LEVEL=2 CARGO_PROFILE_NDSTIMING_DEBUG=0)
+
+if [ "$part" = build ]; then
+  out=${NDS_BUILD_DIR:-$CI_WORK/nds-build}
+  rm -rf "$out"
+  mkdir -p "$out"
+  exe=$(env "${profile[@]}" cargo test -p relift --locked --profile ndstiming --test e2e_nds_timing \
+    --no-run --message-format json |
+    python3 -I -c 'import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "e2e_nds_timing":
+        print(m["executable"])')
+  [ -n "$exe" ] || { echo "no e2e_nds_timing executable built" >&2; exit 1; }
+  env "${profile[@]}" cargo build -p relift --locked --profile ndstiming --bin relift
+  cp "$exe" "$out/e2e_nds_timing"
+  cp "$ROOT/target/ndstiming/relift" "$out/relift"
+  ls -l "$out"
+  exit 0
+fi
 
 DEVKITARM_IMAGE=devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
 OWNER="$(id -u):$(id -g)"
@@ -39,8 +67,17 @@ esac
 roms=()
 [ "$part" = arb ] || roms+=(RELIFT_NDS_TIMING_ROM="$src/sdk/relift-hwtest-ntr.nds")
 [ "$part" = timing ] || roms+=(RELIFT_NDS_ARB_ROM="$arb/sdk/relift-hwtest-ntr.nds")
-# The workspace crates optimized as their dependencies are: relift lifts the ROM
-# about twice as fast as at opt-level 0, without the LTO of a release build;
-# no debug info, which is a large share of a cold compile.
-env "${roms[@]}" CARGO_PROFILE_NDSTIMING_INHERITS=dev CARGO_PROFILE_NDSTIMING_OPT_LEVEL=2 CARGO_PROFILE_NDSTIMING_DEBUG=0 \
-  cargo test -p relift --locked --profile ndstiming --test e2e_nds_timing -- --nocapture "${filter[@]}"
+if [ -n "${NDS_BUILD_DIR:-}" ]; then
+  # The binaries the build job made, run in the package directory as cargo does.
+  chmod +x "$NDS_BUILD_DIR/e2e_nds_timing" "$NDS_BUILD_DIR/relift"
+  tmp="$CI_WORK/nds-test-tmp"
+  mkdir -p "$tmp"
+  cd "$ROOT/relift"
+  env "${roms[@]}" RELIFT_TEST_BIN="$NDS_BUILD_DIR/relift" RELIFT_TEST_TMP="$tmp" \
+    "$NDS_BUILD_DIR/e2e_nds_timing" --nocapture "${filter[@]}" | tee "$CI_WORK/nds-test.out"
+  # A test step that runs no tests is a failure.
+  grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$CI_WORK/nds-test.out"
+else
+  env "${roms[@]}" "${profile[@]}" \
+    cargo test -p relift --locked --profile ndstiming --test e2e_nds_timing -- --nocapture "${filter[@]}"
+fi
