@@ -823,12 +823,14 @@ mod tests {
             "the return address a call pushes is not an address-taken entry"
         );
         let e = relift_analyze::escape::return_escapes(&fe, &m, &a);
+        // x86-64 resumes at landing pads, so the code after the call is a resume
+        // point, not a function of its own.
+        assert!(e.continuations.is_empty());
         assert_eq!(
-            e.continuations,
-            BTreeSet::from([0x1005]),
-            "the code after a call to a function that saves its return address runs as a function"
+            e.resume_points.iter().map(|&(_, r)| r).collect::<Vec<_>>(),
+            [0x1005],
+            "the code after a call to a function that saves its return address is a resume point"
         );
-        assert!(e.resume_points.is_empty());
     }
 
     #[test]

@@ -469,6 +469,7 @@ fn resolve_with(
     };
     // Where the bound check leaves for the body: the body's start, or past a call the walk
     // crossed, the first block after the check's branch.
+    let enter = at;
     if crossed {
         // The blocks before the call run too (a table base reloaded from the frame, an index
         // scaled): what they write that the call clobbers must not be read after it.
@@ -505,8 +506,9 @@ fn resolve_with(
     // check's bound, and only the seeds its own state agrees on. Otherwise
     // the bound comes from the proven range at the body, or the table is
     // refused.
+    // A walk that crossed a call has the call between its blocks: no edge check there.
     let foreign: Vec<(usize, u64, Arc<Block>)> = match &branch {
-        Some(branch) => body
+        Some(branch) if !crossed => body
             .iter()
             .enumerate()
             .flat_map(|(k, b)| {
@@ -517,7 +519,7 @@ fn resolve_with(
                     .map(move |(p, blk)| (k, p, blk))
             })
             .collect(),
-        None => Vec::new(),
+        _ => Vec::new(),
     };
     let sliced = slice(&body);
     let body_pcs: Vec<u64> = body.iter().map(|b| b.pc).collect();
@@ -691,7 +693,7 @@ fn resolve_with(
                             let Some(after) = run_seq(&check, st, mem, fe) else {
                                 break 'chk None;
                             };
-                            if after != start {
+                            if after != enter {
                                 bound = Some(idx);
                                 break;
                             }
