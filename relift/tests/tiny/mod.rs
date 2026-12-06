@@ -507,6 +507,46 @@ pub fn pac_matches_source() -> Option<bool> {
     )
 }
 
+const CPUEXACT: &[u8] = include_bytes!("cpuexact.bin");
+
+/// As [`dump`], with the program of `cpuexact.c`: FP, SIMD, crypto and
+/// integer instructions over special and random operands under eight FPCR
+/// modes, printing a hash of the results and FPSR flags per mode and
+/// operation.
+pub fn dump_cpuexact(root: &Path) -> PathBuf {
+    let mut rodata = CPUEXACT[0x8000..].to_vec();
+    rodata.resize(0x2000, 0);
+    dump_nso(
+        root,
+        &NsoSpec {
+            text: CPUEXACT[..0x8000].to_vec(),
+            rodata,
+            data: vec![0u8; 0x1000],
+            bss: 0x8000,
+            compress: true,
+            ..NsoSpec::default()
+        },
+    )
+}
+
+/// Whether `cpuexact.bin` is what `cpuexact.sh` builds from `cpuexact.c`;
+/// `None` without clang, ld.lld or llvm-objcopy.
+pub fn cpuexact_matches_source() -> Option<bool> {
+    for tool in ["clang", "ld.lld", "llvm-objcopy"] {
+        relift_build::find_tool(tool)?;
+    }
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tiny");
+    let out = scratch("cpuexact-source");
+    let ok = relift_proc::command("sh")
+        .arg(here.join("cpuexact.sh"))
+        .arg(&out)
+        .env("TMPDIR", &out)
+        .status()
+        .ok()?
+        .success();
+    Some(ok && std::fs::read(out.join("cpuexact.bin")).ok()? == CPUEXACT)
+}
+
 fn dump_nso(root: &Path, spec: &NsoSpec) -> PathBuf {
     dump_nso_with(root, spec, &[])
 }
