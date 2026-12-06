@@ -206,6 +206,15 @@ impl St {
         b.guard(c, super::FP_UNKNOWN);
     }
 
+    /// Leaves through [`super::INVALID`] when `g` holds (or always).
+    pub fn invalid(&mut self, b: &mut Builder, g: Option<Value>) {
+        let c = match g {
+            Some(g) => g,
+            None => b.konst(Width::W1, 1),
+        };
+        b.guard(c, super::INVALID);
+    }
+
     /// `sync` and `dsync`.
     pub fn sync(&mut self, b: &mut Builder, g: Option<Value>) {
         if g.is_some() {

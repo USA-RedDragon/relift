@@ -21,7 +21,15 @@
 //! integer exactly, divide it by `2^scale` and round it like an arithmetic
 //! result; `cflts` and `cfltu` (pages 221 and 223) multiply by `2^scale`,
 //! truncate toward zero (the only single-precision rounding mode) and
-//! saturate, and set no flags (table 9-2).
+//! saturate, and set no flags (table 9-2). The scale is `155 - I8` and
+//! `173 - I8`. At the I8 values the ISA calls undefined (a scale outside 0
+//! to 127) the console (probe 2) computes the same formula with the
+//! scale as a signed number, with one difference for `cflts` and `cfltu`:
+//! they saturate whenever the exponent field plus the scale reaches 158
+//! (159 for `cfltu`), before a zero exponent is read as zero, so a zero
+//! saturates at scales of 158 and above. The model guards the corner
+//! where that sum passes 413 (414 for `cfltu`), whose results the probe
+//! does not determine (see `sail/fp.sail`).
 //!
 //! The estimates (pages 215 to 219): the ISA gives their format and
 //! accuracy, not their values. `frest` and `frsqest` are table lookups on
@@ -37,9 +45,10 @@
 //! zero of its sign and sets DENORM; every NaN result is the default QNaN
 //! and an input NaN sets NAN; results may be denormal.
 
-/// The intrinsic: `spu.pure_fext(op: u8, a: u32, b: u32, c: u32, scale:
-/// u8) -> u36`. The low 32 bits are the result; bits 32, 33 and 34 are
-/// DIFF, UNF and OVF (their order in an FPSCR word), bit 35 DBZ.
+/// The intrinsic: `spu.pure_fext(op: u8, a: u32, b: u32, c: u32, i8: u8)
+/// -> u36`, `i8` being a conversion's I8 field (0 for the others). The
+/// low 32 bits are the result; bits 32, 33 and 34 are DIFF, UNF and OVF
+/// (their order in an FPSCR word), bit 35 DBZ.
 pub const FEXT: &str = "spu.pure_fext";
 
 /// `a + b`.
@@ -54,13 +63,13 @@ pub const FMA: u8 = 3;
 pub const FMS: u8 = 4;
 /// `c - a * b`.
 pub const FNMS: u8 = 5;
-/// The signed integer `a` divided by `2^scale`.
+/// The signed integer `a` divided by `2^scale`, `scale = 155 - I8`.
 pub const CSFLT: u8 = 6;
-/// The unsigned integer `a` divided by `2^scale`.
+/// The unsigned integer `a` divided by `2^scale`, `scale = 155 - I8`.
 pub const CUFLT: u8 = 7;
-/// `a * 2^scale` as a signed integer, saturated.
+/// `a * 2^scale` as a signed integer, saturated, `scale = 173 - I8`.
 pub const CFLTS: u8 = 8;
-/// `a * 2^scale` as an unsigned integer, saturated.
+/// `a * 2^scale` as an unsigned integer, saturated, `scale = 173 - I8`.
 pub const CFLTU: u8 = 9;
 /// `frest a`.
 pub const FREST: u8 = 10;
@@ -121,10 +130,16 @@ fn frsqest(x: u32) -> u128 {
 }
 
 /// `fi a, b` (page 219): `(-1)^S * (1.Base - 0.000Step * Y) * 2^(E - 127)`
-/// with `Y = 0.a[13:31]`, truncated. The model guards exponents of `b`
-/// below 2, where the result's exponent would leave the range.
+/// with `Y = 0.a[13:31]`, truncated. Measured at the low exponents (probe
+/// 2): an estimate with a zero exponent is zero, so the result is +0 with
+/// no flag but DIFF for an odd input; a result whose exponent drops to 0
+/// (a borrow at E = 1) underflows to +0 with UNF and DIFF.
 fn fi(a: u32, b: u32) -> u128 {
     let e = (b >> 23) & 0xFF;
+    let odd_in = if odd(a) || odd(b) { DIFF } else { 0 };
+    if e == 0 {
+        return odd_in;
+    }
     let base = u64::from((b >> 10) & 0x1FFF);
     let step = u64::from(b & 0x3FF);
     let y = u64::from(a & 0x7_FFFF);
@@ -133,13 +148,12 @@ fn fi(a: u32, b: u32) -> u128 {
     let m = ((8192 + base) << 19) - step * y;
     let p = 63 - m.leading_zeros(); // 32, or 31 after a borrow
     let f = (m >> (p - 23)) as u32;
-    let ee = e.wrapping_sub(32 - p);
-    let r = (b & 0x8000_0000) | (ee & 0xFF) << 23 | (f & 0x7F_FFFF);
-    let d = if odd(a) || odd(b) || ee == 255 {
-        DIFF
-    } else {
-        0
-    };
+    let ee = e - (32 - p);
+    if ee == 0 {
+        return UNF | DIFF;
+    }
+    let r = (b & 0x8000_0000) | ee << 23 | (f & 0x7F_FFFF);
+    let d = if ee == 255 { DIFF } else { odd_in };
     u128::from(r) | d
 }
 
@@ -288,11 +302,15 @@ fn to_int(v: Exact) -> u128 {
 }
 
 /// The result and flags of `op` (see [`FEXT`]).
-pub fn eval(op: u8, a: u32, b: u32, c: u32, scale: u8) -> u128 {
+pub fn eval(op: u8, a: u32, b: u32, c: u32, i8: u8) -> u128 {
     let (x, y, z) = (Exact::of(a), Exact::of(b), Exact::of(c));
     let in2 = if odd(a) || odd(b) { DIFF } else { 0 };
     let in3 = if odd(a) || odd(b) || odd(c) { DIFF } else { 0 };
-    let scale = i32::from(scale);
+    let bias = if op == CSFLT || op == CUFLT { 155 } else { 173 };
+    let scale = bias - i32::from(i8);
+    // The exponent field plus the scale: at or past 158 (cflts) or 159
+    // (cfltu) the result saturates, a zero exponent included.
+    let sum = ((a >> 23) & 0xFF) as i32 + scale;
     match op {
         FA => round(add(x, y)) | in2,
         FS => round(add(x, y.neg())) | in2,
@@ -313,6 +331,13 @@ pub fn eval(op: u8, a: u32, b: u32, c: u32, scale: u8) -> u128 {
                 exp: -scale,
             })
         }
+        CFLTS if sum >= 158 => {
+            if a >> 31 == 1 {
+                0x8000_0000
+            } else {
+                0x7FFF_FFFF
+            }
+        }
         CFLTS => {
             let v = to_int(Exact {
                 exp: x.exp + scale,
@@ -332,8 +357,10 @@ pub fn eval(op: u8, a: u32, b: u32, c: u32, scale: u8) -> u128 {
         FRSQEST => frsqest(a),
         FI => fi(a, b),
         CFLTU => {
-            if x.neg {
+            if a >> 31 == 1 {
                 0
+            } else if sum >= 159 {
+                0xFFFF_FFFF
             } else {
                 to_int(Exact {
                     exp: x.exp + scale,

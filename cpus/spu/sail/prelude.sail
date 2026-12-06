@@ -28,6 +28,8 @@ The cut (`cpus/spu/gen/src/cut.rs`):
 - `FPSCR`: the floating-point status and control register, a guest state
   slot; `FpExt`, `FpDbl` and `FpUnknown`, the floating-point cores and
   their exit (see `fp.sail`).
+- `Invalid`: an instruction the PS3's Cell does not have; the SPU stops
+  at it.
 */
 
 default Order dec
@@ -64,6 +66,7 @@ register FPSCR : bits(128)
 val FpExt : (bits(4), bits(32), bits(32), bits(32), bits(8)) -> bits(36)
 val FpDbl : (bits(4), bits(64), bits(64), bits(64), bits(2)) -> bits(70)
 val FpUnknown : unit -> unit
+val Invalid : unit -> unit
 
 val EXTS : forall 'n 'm, 'm >= 'n. (implicit('m), bits('n)) -> bits('m)
 function EXTS(m, x) = sail_sign_extend(x, m)

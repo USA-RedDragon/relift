@@ -10,7 +10,8 @@ The generated files are committed and never edited by hand.
 
 State: every instruction of SPU ISA 1.2 chapters 3 to 11 that the PS3's
 Cell has (194 encodings), floating point included, with what the ISA
-leaves to the implementation measured on a PS3. No guest uses the crate
+leaves to the implementation measured on a PS3, plus the five optional
+double-precision compares it lacks (199 encodings in all). No guest uses the crate
 yet.
 
 | Class | Instructions |
@@ -47,13 +48,22 @@ probe in `tests/probe` on a console (Rebug 4.81.2 REX):
   NAN (the choices page 198 allows). `dfnms` and `dfnma` negate any result
   that is not a NaN.
 
-`fi` with an estimate whose exponent is 0 or 1 was not measured (its
-result's exponent leaves the range) and leaves through `FP_UNKNOWN`, as do
-the conversions at the scales the ISA calls undefined. The five
-double-precision compares and `dftsv` (pages 226 to 230) are optional
-instructions of ISA 1.2, which the PS3's Cell predates; they are left out.
-`tests/probe/` holds an SPU program
-that measures every one of these on a console.
+A second probe (`tests/probe2`, replayed by `tests/console.rs`) measured
+what the first left open:
+
+- `fi` with an estimate exponent of 0 or 1: a zero exponent makes the
+  estimate zero (result +0); a result exponent that drops to 0
+  underflows to +0 with UNF and DIFF.
+- The conversions at the I8 values the ISA calls undefined compute the
+  same formula with the scale `bias - I8` as a signed number; `cflts` and
+  `cfltu` saturate once the exponent field plus the scale reaches 158
+  (159), a zero operand included. One corner stays unmeasured and leaves
+  through `FP_UNKNOWN`: an exponent field plus scale past 413 for
+  `cflts`, 414 for a positive `cfltu` operand, where the console gives
+  values the probe's three operands there do not determine.
+- `dfceq`, `dfcmeq`, `dfcgt`, `dfcmgt` and `dftsv` (pages 226 to 230,
+  optional in ISA 1.2) stop the PS3's SPU at the instruction: they decode
+  and lift to the guard `INVALID`, the SPU stopping there.
 
 Local store addresses are IR addresses from 0 to 256 KiB (`LS_SIZE`): the
 model masks every address by LSLR and aligns it to 16 bytes, so a lifted
@@ -67,7 +77,9 @@ What the runtime gives the lifted code (`lift/mod.rs`):
   register) is a return;
 - `stop` and `stopd` end the block with the trap `STOP | signal` after
   the instruction (`stopd`'s signal is `STOPD`); a halt whose condition
-  holds is the guard `HALT` at the instruction;
+  holds is the guard `HALT` at the instruction; an instruction the Cell
+  lacks is the guard `INVALID`, one whose result is unmeasured
+  `FP_UNKNOWN`;
 - channels through the intrinsics `spu.rdch`, `spu.wrch` and
   `spu.rchcnt`, which may wait; `bisled`'s external condition through
   `spu.ext_cond`; an indirect branch's E or D bit through

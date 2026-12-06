@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use relift_cpu_spu::fpcore::{self, FDBL, FEXT};
-use relift_cpu_spu::lift::FP_UNKNOWN;
+use relift_cpu_spu::lift::{FP_UNKNOWN, INVALID};
 use relift_cpu_spu::{lift_word, regs};
 use relift_ir::Flow;
 use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
@@ -69,14 +69,20 @@ impl Spu {
     }
 
     fn run(&mut self, word: u32) {
-        let l = lift_word(word, 0x100).unwrap_or_else(|e| panic!("{word:#010x}: {e}"));
-        l.block.verify().expect("verifies");
-        let o = interp::run(&l.block, &mut self.st, &mut self.mem, &mut Rt).expect("runs");
+        let o = self.step(word);
         assert_ne!(
-            o.flow,
+            o,
             Flow::Trap(FP_UNKNOWN),
             "{word:#010x} left through FP_UNKNOWN"
         );
+    }
+
+    fn step(&mut self, word: u32) -> Flow {
+        let l = lift_word(word, 0x100).unwrap_or_else(|e| panic!("{word:#010x}: {e}"));
+        l.block.verify().expect("verifies");
+        interp::run(&l.block, &mut self.st, &mut self.mem, &mut Rt)
+            .expect("runs")
+            .flow
     }
 }
 
@@ -99,10 +105,11 @@ struct Record {
 }
 
 fn records() -> Vec<Record> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/console/fp_probe.bin.zst"
-    );
+    fixture("fp_probe.bin.zst")
+}
+
+fn fixture(name: &str) -> Vec<Record> {
+    let path = format!("{}/tests/console/{name}", env!("CARGO_MANIFEST_DIR"));
     let packed = std::fs::read(path).expect("the console fixture");
     let raw = zstd::decode_all(&packed[..]).expect("decompresses");
     let mut out = Vec::new();
@@ -300,4 +307,150 @@ fn the_model_reproduces_every_console_record() {
     }
     assert!(report.is_empty(), "{report}");
     assert_eq!(checked, want, "records checked per kind");
+}
+
+// Probe 2 (`tests/probe2`): the record tags of `fp_probe2.c`.
+const P2_FI_LOW: u8 = 6;
+const P2_CFLTS: u8 = 7;
+const P2_CUFLT: u8 = 10;
+const P2_DONE: u8 = 254;
+const P2_MARK: u8 = 255;
+
+/// Whether slot input `a` of a `cflts` (`op` 0) or `cfltu` (1) at `i8` is
+/// in the corner the model leaves through FP_UNKNOWN (`sail/fp.sail`).
+fn corner(op: u32, i8: u32, a: u32) -> bool {
+    let e = (a >> 23) & 0xFF;
+    match op {
+        0 => e >= 241 + i8,
+        1 => e >= 242 + i8 && a >> 31 == 0,
+        _ => false,
+    }
+}
+
+/// Every record of the second probe as the same PS3 ran it (Rebug 4.81.2
+/// REX), replayed through the lifted instructions.
+///
+/// `tests/console/fp_probe2.bin.zst` holds the console's records exactly
+/// (1,561 records), packed by `tests/console/pack.py --probe2` from the
+/// probe's text output, sha256
+/// d9c7fd4409b04a35882ac7ed2bafb6c421b67d0a6ee2c23906ee54052d2aa9d2.
+/// Sets 0 to 4 (`dfceq`, `dfcmeq`, `dfcgt`, `dfcmgt`, `dftsv`) wrote only
+/// their marker: the SPU stopped at the instruction and the loader
+/// terminated it (its step log, join cause 4). The model stops each with
+/// INVALID. Set 5 is `fi` at estimate exponents 0 and 1 (result and
+/// FPSCR), set 6 the four conversions at every undefined I8.
+#[test]
+fn the_model_reproduces_every_probe2_record() {
+    let recs = fixture("fp_probe2.bin.zst");
+    assert_eq!(recs.len(), 1_561, "the fixture's records");
+    let mut checked: BTreeMap<u8, usize> = BTreeMap::new();
+    let mut bad: Vec<String> = Vec::new();
+    let (mut slots, mut guarded) = (0usize, 0usize);
+    let mut marks = Vec::new();
+    let mut done = Vec::new();
+    for r in &recs {
+        let w = &r.words;
+        let mut s = Spu::new();
+        match r.tag {
+            P2_MARK => marks.push(r.extra),
+            P2_DONE => done.push(r.extra),
+            P2_FI_LOW => {
+                // operand, estimate, result, FPSCR.
+                s.set(3, q(&w[0..4]));
+                s.set(4, q(&w[4..8]));
+                s.run(rr(0b01111010100, 4, 3, 6));
+                slots += 4;
+                if (s.r(6), s.fpscr()) != (q(&w[8..12]), q(&w[12..16])) {
+                    bad.push(format!(
+                        "fi a {:08x?} b {:08x?} got {:#034x} {:#034x}",
+                        &w[0..4],
+                        &w[4..8],
+                        s.r(6),
+                        s.fpscr()
+                    ));
+                }
+            }
+            P2_CFLTS..=P2_CUFLT => {
+                // input, result; `extra` is I8.
+                let op = u32::from(r.tag - P2_CFLTS);
+                let i8 = u32::from(r.extra);
+                let word = ri8(0b0111011000 | op, i8, 3, 6);
+                let hit: Vec<bool> = w[0..4].iter().map(|&a| corner(op, i8, a)).collect();
+                s.set(3, q(&w[0..4]));
+                let flow = s.step(word);
+                if hit.contains(&true) {
+                    // The whole instruction stops; the other slots are
+                    // checked one at a time.
+                    if flow != Flow::Trap(FP_UNKNOWN) {
+                        bad.push(format!("{word:#010x} in {:08x?} ran", &w[0..4]));
+                    }
+                    for k in (0..4).filter(|&k| !hit[k]) {
+                        let mut one = Spu::new();
+                        one.set(3, q(&[w[k]; 4]));
+                        one.run(word);
+                        slots += 1;
+                        if one.r(6) >> 96 != u128::from(w[4 + k]) {
+                            bad.push(format!(
+                                "{word:#010x} in {:#010x} got {:#034x}",
+                                w[k],
+                                one.r(6)
+                            ));
+                        }
+                    }
+                    guarded += hit.iter().filter(|&&h| h).count();
+                } else {
+                    slots += 4;
+                    if flow != Flow::Jump || s.r(6) != q(&w[4..8]) {
+                        bad.push(format!(
+                            "{word:#010x} in {:08x?} got {flow:?} {:#034x}",
+                            &w[0..4],
+                            s.r(6)
+                        ));
+                    }
+                }
+            }
+            t => panic!("unknown record tag {t}"),
+        }
+        *checked.entry(r.tag).or_default() += 1;
+    }
+    // Every set began; only sets 5 and 6 finished.
+    assert_eq!(marks, [1, 2, 3, 4, 5, 6, 7], "markers");
+    assert_eq!(done, [5, 6], "done records");
+    // The five sets that stopped: their instruction stops here too, before
+    // any register changes, with the probe's own words (fp_probe2.elf).
+    for word in [
+        0x7875_6D56,
+        0x7977_ACDF,
+        0x5877_AC5F,
+        0x5975_6BD6,
+        0x77E8_2ADD,
+    ] {
+        let mut s = Spu::new();
+        let before = s.st.regs.clone();
+        assert_eq!(s.step(word), Flow::Trap(INVALID), "{word:#010x}");
+        assert_eq!(s.st.regs, before, "{word:#010x}");
+    }
+    let want: BTreeMap<u8, usize> = [
+        (P2_FI_LOW, 16),
+        (P2_CFLTS, 384),
+        (P2_CFLTS + 1, 384),
+        (P2_CFLTS + 2, 384),
+        (P2_CUFLT, 384),
+        (P2_DONE, 2),
+        (P2_MARK, 7),
+    ]
+    .into_iter()
+    .collect();
+    assert!(
+        bad.is_empty(),
+        "{} mismatches, first: {}",
+        bad.len(),
+        bad[0]
+    );
+    assert_eq!(checked, want, "records checked per kind");
+    assert_eq!(
+        (slots, guarded),
+        (6_137, 71),
+        "slots compared, slots guarded"
+    );
 }

@@ -16,6 +16,7 @@
 //! - FP: `FpExt` and `FpDbl`, one slot of single or double precision
 //!   (`cpus/spu/src/fpcore.rs`), and `FpUnknown`, an exit where no source
 //!   gives the Cell's result.
+//! - INVALID: `Invalid`, an instruction the PS3's Cell does not have.
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -66,6 +67,7 @@ const CUT: &[&str] = &[
     "FpExt",
     "FpDbl",
     "FpUnknown",
+    "Invalid",
 ];
 
 impl Cpu for Spu {
@@ -230,6 +232,11 @@ fn cut(g: &mut Gen<'_, Spu>, name: &str, a: &[V]) -> R<Option<V>> {
         "FpUnknown" => {
             let gd = g.gd();
             g.effect(format!("st.fp_unknown(b, {gd});"));
+            V::Unit
+        }
+        "Invalid" => {
+            let gd = g.gd();
+            g.effect(format!("st.invalid(b, {gd});"));
             V::Unit
         }
         _ => return fail(format!("{name} is in the cut list but has no cut")),
