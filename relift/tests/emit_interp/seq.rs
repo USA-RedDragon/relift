@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use relift_cpu_arm64::decode::{Encoding, Features, decode};
+use relift_cpu_arm64::decode::{Features, decode};
 use relift_cpu_arm64::frontend::Arm64;
 use relift_emit::{Function, Insn, Options, emit};
 use relift_guest::{Frontend, Home};
@@ -155,7 +155,7 @@ fn reserved(fe: &Arm64) -> Vec<Reg> {
 
 struct Gen<'a> {
     fe: &'a Arm64,
-    encs: Vec<Encoding>,
+    encs: Vec<relift_cpu_arm64::lift::sail::FormLine>,
     reserved: Vec<Reg>,
     r: Rng,
 }
@@ -164,8 +164,9 @@ impl Gen<'_> {
     /// A random word at `pc` that falls through to the next instruction.
     fn plain(&mut self, pc: u64) -> (u32, Block) {
         loop {
-            let enc = self.encs[self.r.below(self.encs.len() as u64) as usize];
-            let w = enc.value() | (self.r.next() as u32 & !enc.mask());
+            let f = self.encs[self.r.below(self.encs.len() as u64) as usize];
+            let enc = f.encoding;
+            let w = f.value() | (self.r.next() as u32 & !f.mask());
             if decode(w).map(|i| i.encoding) != Some(enc) {
                 continue;
             }
@@ -505,13 +506,7 @@ fn emitted_functions_match_the_interpreter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let forms = std::fs::read_to_string(root.join("cpus/arm64/gen/forms.txt"))
         .expect("forms.txt is readable");
-    let by_name: BTreeMap<&str, Encoding> = Encoding::all().map(|e| (e.name(), e)).collect();
-    let encs: Vec<Encoding> = forms
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(|n| *by_name.get(n).unwrap_or_else(|| panic!("form {n} decodes")))
-        .collect();
+    let encs = relift_cpu_arm64::lift::sail::FormLine::all(&forms);
     let fe = Arm64 {
         cpu: relift_cpu_arm64::cpu::Cpu::new(Features::ALL, relift_cpu_arm64::cpu::Va::BITS39),
     };

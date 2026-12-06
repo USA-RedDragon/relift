@@ -13,7 +13,7 @@ mod seq;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use relift_cpu_arm64::decode::{Encoding, Features, decode};
+use relift_cpu_arm64::decode::{Features, decode};
 use relift_cpu_arm64::frontend::Arm64;
 use relift_emit::{Function, Insn, Options, emit};
 use relift_guest::Frontend;
@@ -46,24 +46,21 @@ fn emitted_c_matches_the_interpreter_on_every_form() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let forms = std::fs::read_to_string(root.join("cpus/arm64/gen/forms.txt"))
         .expect("forms.txt is readable");
-    let by_name: BTreeMap<&str, Encoding> = Encoding::all().map(|e| (e.name(), e)).collect();
     let fe = Arm64 {
         cpu: relift_cpu_arm64::cpu::Cpu::new(Features::ALL, relift_cpu_arm64::cpu::Va::BITS39),
     };
     let mut r = Rng(0x5eed_0e0e);
     // Cases spaced 1 GiB apart so no branch reaches another case.
     let mut cases: Vec<(u64, u32, Block)> = Vec::new();
-    for name in forms.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let enc = *by_name
-            .get(name)
-            .unwrap_or_else(|| panic!("form {name} decodes"));
+    for f in relift_cpu_arm64::lift::sail::FormLine::all(&forms) {
+        let enc = f.encoding;
         let mut got = 0;
         for _ in 0..200 {
             if got == WORDS {
                 break;
             }
             let pc = 0x40_0000_0000 + (cases.len() as u64) * 0x4000_0000;
-            let w = enc.value() | (r.next() as u32 & !enc.mask());
+            let w = f.value() | (r.next() as u32 & !f.mask());
             if decode(w).map(|i| i.encoding) != Some(enc) {
                 continue;
             }

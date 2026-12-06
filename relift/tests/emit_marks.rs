@@ -107,16 +107,15 @@ fn every_guest_write_marks_its_pages_outside_the_stack() {
     let mut bad = Vec::new();
     let (mut forms_with_writes, mut marked, mut exempt) = (0, 0, 0);
     let mut exempt_forms: BTreeMap<&str, usize> = BTreeMap::new();
-    for name in forms.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let enc = *by_name
-            .get(name)
-            .unwrap_or_else(|| panic!("form {name} decodes"));
+    for f in relift_cpu_arm64::lift::sail::FormLine::all(&forms) {
+        let enc = f.encoding;
+        let name = enc.name();
         let mut got = 0;
         for k in 0..400 {
             if got == WORDS {
                 break;
             }
-            let mut w = enc.value() | (r.next() as u32 & !enc.mask());
+            let mut w = f.value() | (r.next() as u32 & !f.mask());
             if k % 2 == 0 {
                 w |= 0x1f << 5;
             }

@@ -14,7 +14,7 @@ pub const WORDS: usize = 2;
 /// Random states per word.
 pub const STATES: usize = 12;
 /// `u64`s of the context block in the harness records.
-pub const CTX: usize = 115;
+pub const CTX: usize = 116;
 /// Bytes of C per emitted shard.
 pub const SHARD: usize = 256 << 10;
 
@@ -61,11 +61,15 @@ pub enum Slot {
     Flag(u32),
     /// A constant zero (the FPSR-flags switch, off in this build).
     Zero,
+    /// A one-bit field of the context, in its own word.
+    Bit(usize),
 }
 
 pub const NZCV: usize = 96;
 pub const EXCL: usize = 101;
 pub const PAC_KEYS: usize = 105;
+/// PSTATE.DIT (`c->dit`), after the ten key words.
+pub const DIT: usize = 115;
 
 pub fn slots() -> Vec<Slot> {
     let fe = Arm64 {
@@ -90,6 +94,7 @@ pub fn slots() -> Vec<Slot> {
                         "c->fpsr" => Slot::Word32(98),
                         "c->tpidr_el0" => Slot::Word(99),
                         "c->tpidrro_el0" => Slot::Word(100),
+                        "c->dit" => Slot::Bit(DIT),
                         "RL_FP_FLAGS_ON" => Slot::Zero,
                         s if s.starts_with("c->nzcv[") => Slot::Flag(31 - idx(s) as u32),
                         s if s.starts_with("c->x[") => Slot::Word(idx(s)),
@@ -159,7 +164,7 @@ pub fn state(word: u32, slots: &[Slot], r: &mut Rng) -> State {
             Slot::Word(31) => u128::from(BASE + 0x2000 + (r.below(0x800) & !15)),
             Slot::Word(_) => u128::from(value(r)),
             Slot::Wide(_) => vector(r),
-            Slot::Flag(_) => u128::from(r.below(2) as u8),
+            Slot::Flag(_) | Slot::Bit(_) => u128::from(r.below(2) as u8),
             Slot::Word32(_) | Slot::Zero => 0,
         };
     }
@@ -180,6 +185,7 @@ pub fn pack(s: &State, slots: &[Slot], mem: &[u8], out: &mut Vec<u64>) {
     for (slot, &v) in slots.iter().zip(&s.regs) {
         match *slot {
             Slot::Word(i) | Slot::Word32(i) => ctx[i] = v as u64,
+            Slot::Bit(i) => ctx[i] = (v as u64) & 1,
             Slot::Wide(i) => {
                 ctx[i] = v as u64;
                 ctx[i + 1] = (v >> 64) as u64;
@@ -301,6 +307,7 @@ static void load(rl_ctx *c, const uint64_t *r)
     c->excl.hi = r[104];
     c->excl.gen = rl_excl_gen_of(c->excl.addr);
     memcpy(rl_pac_keys, &r[105], sizeof rl_pac_keys);
+    c->dit = (uint8_t)(r[115] & 1);
 }
 
 static void save(const rl_ctx *c, uint64_t *r)
@@ -321,6 +328,7 @@ static void save(const rl_ctx *c, uint64_t *r)
     r[103] = c->excl.lo;
     r[104] = c->excl.hi;
     memcpy(&r[105], rl_pac_keys, sizeof rl_pac_keys);
+    r[115] = c->dit;
 }
 
 int main(int argc, char **argv)
@@ -550,7 +558,7 @@ pub fn diffs(fe: &Arm64, slots: &[Slot], e: &Expect, rec: &[u64]) -> Vec<String>
     }
     for (i, (slot, &want)) in slots.iter().zip(&e.state.regs).enumerate() {
         let have = match *slot {
-            Slot::Word(k) | Slot::Word32(k) => u128::from(ctx[k]),
+            Slot::Word(k) | Slot::Word32(k) | Slot::Bit(k) => u128::from(ctx[k]),
             Slot::Wide(k) => (u128::from(ctx[k + 1]) << 64) | u128::from(ctx[k]),
             Slot::Flag(bit) => u128::from((ctx[NZCV] >> bit) & 1),
             Slot::Zero => want,
