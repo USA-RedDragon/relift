@@ -11,10 +11,17 @@
 //! old high bits and the new low byte) also keeps that part's bound, which a
 //! later read of those low bits (`movzx eax, al`) gets. A jump table whose
 //! code has no bound check takes its entry count from this.
+//!
+//! Branches narrow it: a one-bit register set to whether the low bits of a
+//! register equal a constant (x86's `cmp eax, 9` setting ZF), followed by a
+//! branch on that bit alone, gives the register (and every register that
+//! holds a copy of those low bits, `mov edi, eax` before the compare) that
+//! constant on the edge where the bit is 1.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use relift_ir::{BinOp, Block, ExtKind, Flow, Next, Op, Reg, Value};
+use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, NoIntrinsics, State};
+use relift_ir::{BinOp, Block, CmpOp, ExtKind, Flow, Next, Op, Reg, Value};
 
 use crate::Insn;
 
@@ -44,6 +51,156 @@ fn spread(max: u128) -> u128 {
 struct Bounds {
     max: HashMap<Reg, u128>,
     low: HashMap<Reg, (u32, u128)>,
+    /// One-bit registers that hold whether the low `bits` of a register
+    /// equal a constant: flag -> (register, bits, constant).
+    eqs: HashMap<Reg, (Reg, u32, u128)>,
+    /// Registers that hold the low `bits` of another, zero-extended:
+    /// copy -> (register, bits).
+    copies: HashMap<Reg, (Reg, u32)>,
+}
+
+/// The register and bit count whose low bits `v` is, zero-extended or not:
+/// a read of the whole register, or an extract of its low bits.
+fn low_of(b: &Block, v: Value) -> Option<(Reg, u32)> {
+    let w = b.width_of(v)?.bits();
+    match &b.insts.get(v.index())?.op {
+        Op::Get(r) => Some((*r, w)),
+        Op::Extract(x, 0) => match &b.insts.get(x.index())?.op {
+            Op::Get(r) => Some((*r, w)),
+            _ => None,
+        },
+        Op::Ext(ExtKind::Zero, x) => low_of(b, *x),
+        _ => None,
+    }
+}
+
+/// `x` as (low bits of a register) minus a constant: the register's low
+/// bits themselves (minus 0), or a subtraction of a constant from them.
+fn minus_const(b: &Block, x: Value) -> Option<(Reg, u32, u128)> {
+    if let Some((r, bits)) = low_of(b, x) {
+        return Some((r, bits, 0));
+    }
+    let Op::Bin(BinOp::Sub, p, q) = &b.insts.get(x.index())?.op else {
+        return None;
+    };
+    let k = const_of(b, *q)?;
+    let (r, bits) = low_of(b, *p)?;
+    (b.width_of(x).map(|w| w.bits()) == Some(bits)).then_some((r, bits, k))
+}
+
+/// Whether `v` is `(low bits of a register) == constant`: a compare of the
+/// low bits with the constant, a compare of their difference with 0, or
+/// the borrow out of `difference - 1` (1 exactly when the difference is 0:
+/// how x86's ZF comes out of the Sail model, `zext(x - k) - 1` at bit 32).
+fn eq_of(b: &Block, v: Value) -> Option<(Reg, u32, u128)> {
+    match &b.insts.get(v.index())?.op {
+        Op::Cmp(CmpOp::Eq, x, y) => {
+            for (a, c) in [(*x, *y), (*y, *x)] {
+                let Some(k) = const_of(b, c) else {
+                    continue;
+                };
+                if let Some((r, bits)) = low_of(b, a) {
+                    return Some((r, bits, k));
+                }
+                if k == 0
+                    && let Some(e) = minus_const(b, a)
+                {
+                    return Some(e);
+                }
+            }
+            None
+        }
+        Op::Extract(s, top) => {
+            let Op::Bin(BinOp::Sub, c, one) = &b.insts.get(s.index())?.op else {
+                return None;
+            };
+            if const_of(b, *one) != Some(1) {
+                return None;
+            }
+            let Op::Concat(hi, x) = &b.insts.get(c.index())?.op else {
+                return None;
+            };
+            let w = b.width_of(*x)?.bits();
+            if const_of(b, *hi) != Some(0) || u32::from(*top) != w {
+                return None;
+            }
+            minus_const(b, *x)
+        }
+        _ => None,
+    }
+}
+
+/// Memory that faults on every access: a branch decided by a register alone
+/// reads none.
+struct NoMemory;
+
+impl GuestMemory for NoMemory {
+    fn read(&mut self, addr: u64, buf: &mut [u8]) -> Result<(), Fault> {
+        Err(Fault {
+            addr,
+            size: u32::try_from(buf.len()).unwrap_or(u32::MAX),
+            write: false,
+        })
+    }
+
+    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), Fault> {
+        Err(Fault {
+            addr,
+            size: u32::try_from(data.len()).unwrap_or(u32::MAX),
+            write: true,
+        })
+    }
+}
+
+/// The most other one-bit registers [`where_set`] tries every value of.
+const OTHER_BITS: usize = 8;
+
+/// For a block that ends in a conditional branch, where it goes when the
+/// one-bit register `flag` is 1, when the branch is decided by `flag` alone:
+/// run for every value of the other registers it reads (one-bit registers
+/// only, at most [`OTHER_BITS`]; x86's `jne` reads every flag and picks
+/// ZF's bit), the target follows `flag` and nothing else.
+fn where_set(b: &Block, flag: Reg) -> Option<u64> {
+    if !matches!(b.exit.next, Next::Select { .. }) {
+        return None;
+    }
+    let mut others = Vec::new();
+    for i in &b.insts {
+        match &i.op {
+            Op::Get(r) if *r == flag => {}
+            Op::Get(r) if b.regs.width(*r).bits() == 1 => {
+                if !others.contains(r) {
+                    others.push(*r);
+                }
+            }
+            Op::Get(_) | Op::Load { .. } | Op::Intrinsic { .. } => return None,
+            _ => {}
+        }
+    }
+    if others.len() > OTHER_BITS {
+        return None;
+    }
+    let mut to = [None::<u64>; 2];
+    for z in 0..2u128 {
+        for combo in 0..1u32 << others.len() {
+            let mut st = State::new(b.regs.len());
+            st.regs[flag.index()] = z;
+            for (n, r) in others.iter().enumerate() {
+                st.regs[r.index()] = u128::from((combo >> n) & 1);
+            }
+            let next =
+                interp::run_verified(b, &mut st, &mut NoMemory, &mut NoIntrinsics, &mut NoDevices)
+                    .ok()?
+                    .next;
+            match to[z as usize] {
+                None => to[z as usize] = Some(next),
+                Some(t) if t == next => {}
+                Some(_) => return None,
+            }
+        }
+    }
+    let (t0, t1) = (to[0]?, to[1]?);
+    (t0 != t1).then_some(t1)
 }
 
 /// The low part of a value with a bound of its own: for a concatenation,
@@ -133,6 +290,10 @@ fn bound(
 /// whose bound grew.
 fn join(into: &mut Bounds, from: &Bounds) -> (bool, Vec<Reg>) {
     let (mut changed, mut grew) = join_max(&mut into.max, &from.max);
+    let (e, c) = (into.eqs.len(), into.copies.len());
+    into.eqs.retain(|f, v| from.eqs.get(f) == Some(v));
+    into.copies.retain(|r, v| from.copies.get(r) == Some(v));
+    changed |= into.eqs.len() != e || into.copies.len() != c;
     into.low.retain(|r, (bits, m)| match from.low.get(r) {
         Some(&(b, o)) if b == *bits => {
             if o > *m {
@@ -212,6 +373,16 @@ pub(crate) fn in_states(
         let mut out = known;
         for inst in &b.insts {
             if let Op::Set(r, x) = &inst.op {
+                out.eqs.retain(|f, (s, _, _)| f != r && s != r);
+                out.copies.retain(|c, (s, _)| c != r && s != r);
+                if let Some(e) = eq_of(b, *x).filter(|e| e.0 != *r) {
+                    out.eqs.insert(*r, e);
+                }
+                if let Some((s, bits)) = low_of(b, *x).filter(|(s, _)| s != r)
+                    && bits <= b.regs.width(*r).bits()
+                {
+                    out.copies.insert(*r, (s, bits));
+                }
                 let full = b.regs.width(*r).mask();
                 match vals[x.index()] {
                     m if m < full => {
@@ -234,12 +405,48 @@ pub(crate) fn in_states(
         if matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_)) {
             out.max.retain(|r, _| preserved.contains(r));
             out.low.retain(|r, _| preserved.contains(r));
+            out.eqs
+                .retain(|f, (s, _, _)| preserved.contains(f) && preserved.contains(s));
+            out.copies
+                .retain(|c, (s, _)| preserved.contains(c) && preserved.contains(s));
         }
         if let (Flow::Call { .. }, Next::Const(t)) = (b.exit.flow, b.exit.next)
             && let Some(kept) = kept_by(t)
         {
             out.max.retain(|r, _| kept.contains(r));
             out.low.retain(|r, _| kept.contains(r));
+            out.eqs
+                .retain(|f, (s, _, _)| kept.contains(f) && kept.contains(s));
+            out.copies
+                .retain(|c, (s, _)| kept.contains(c) && kept.contains(s));
+        }
+        // The edge on which a flag of `eqs` is 1 knows the constant.
+        let mut narrowed: Option<(u64, Bounds)> = None;
+        if matches!(b.exit.next, Next::Select { .. }) {
+            for (&f, &(s, bits, k)) in &out.eqs {
+                let Some(to) = where_set(b, f) else {
+                    continue;
+                };
+                let mut n = narrowed
+                    .take()
+                    .filter(|(t, _)| *t == to)
+                    .map_or_else(|| out.clone(), |(_, n)| n);
+                let set = |r: Reg, n: &mut Bounds| {
+                    if bits >= b.regs.width(r).bits() {
+                        n.max.insert(r, k);
+                    } else {
+                        n.low.insert(r, (bits, k));
+                    }
+                };
+                set(s, &mut n);
+                for (&c, &(src, cb)) in &out.copies {
+                    if src == s && cb == bits {
+                        n.max.insert(c, k);
+                    }
+                }
+                narrowed = Some((to, n));
+                break;
+            }
         }
         let mut succ = Vec::new();
         match (b.exit.flow, b.exit.next) {
@@ -265,13 +472,17 @@ pub(crate) fn in_states(
             if !insts.contains_key(&s) {
                 continue;
             }
+            let edge = match &narrowed {
+                Some((to, n)) if *to == s => n,
+                _ => &out,
+            };
             match ins.get_mut(&s) {
                 None => {
-                    ins.insert(s, out.clone());
+                    ins.insert(s, edge.clone());
                     work.push(s);
                 }
                 Some(e) => {
-                    let (changed, grew) = join(e, &out);
+                    let (changed, grew) = join(e, edge);
                     if !grew.is_empty() {
                         let n = visits.entry(s).or_default();
                         *n += 1;
