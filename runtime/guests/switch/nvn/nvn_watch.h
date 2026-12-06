@@ -43,6 +43,24 @@ bool nvn_watch_start_exact(nvn_watch *w, uint64_t addr, uint64_t size);
  * pages for writing and refuses a range with a read-only page.
  */
 void nvn_watch_release(uint64_t addr, uint64_t size);
+/**
+ * @brief Notes that guest [addr, addr + size) is imported into the host device as host memory (on) or no longer is
+ * (off). A watched page an import covers is never write protected: the host driver may check an imported range for
+ * write access at every submission (amdgpu refuses one with a read-only page of a userptr buffer object, EPERM), so
+ * its watches learn writes from the write marks that lifted stores and the runtime's writers set, taken before a watch
+ * answers. Calls nest per page; a page whose last import goes is armed by fault again.
+ */
+void nvn_watch_import(uint64_t addr, uint64_t size, bool on);
+/**
+ * @brief For the layer's writes into guest memory (nvn_wrote): before (the marks of the guest's earlier stores taken as
+ * the guest CPU's) and after the layer marks [addr, addr + size) (taken as the layer's, when nvn_watch_internal), so a
+ * watch over an imported page tells the layer's write from the guest's as a fault would. Nothing without imports.
+ */
+void nvn_watch_wrote(uint64_t addr, uint64_t size, bool before);
+/** @brief Imported host pages (nvn_watch_import), and watched ones found written from marks by the guest and by the layer. */
+void nvn_watch_import_counts(uint64_t out[3]);
+/** @brief Imported pages found in shared memory or within reach of a guest stack, where marks may miss writes (each logged as an error). */
+uint64_t nvn_watch_import_unsafe(void);
 /** @brief A number that changes whenever a watched page is written or the guest map changes. */
 uint64_t nvn_watch_stamp(void);
 /** @brief True when a watched page was written since the watch began, or the guest map changed. */

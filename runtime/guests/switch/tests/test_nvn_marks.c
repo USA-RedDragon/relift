@@ -558,3 +558,135 @@ TEST(nvn_marks_a_stack_pointer_moved_into_tracked_pages_moves_them_to_faults)
     c->stack_hi = hi0;
     nvn_track_remove(at, 32 * hp);
 }
+
+/**
+ * A range imported into the host device as host memory (nvn_watch_import) is never write protected for its watches:
+ * amdgpu refuses a submission when a page of a userptr buffer object is read-only. Its watches learn CPU writes from
+ * write marks, taken before they answer.
+ */
+static uint64_t import_setup(void)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    if (!rl_dirty_on(&hos.vm))
+        return 0;
+    nvn_watch_import(at, 32 * hp, true);
+    return at;
+}
+
+static uint64_t import_hits(int layer)
+{
+    uint64_t n[3];
+    nvn_watch_import_counts(n);
+    return n[1 + layer];
+}
+
+TEST(nvn_import_watches_over_imported_pages_leave_them_writable)
+{
+    uint64_t at = import_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch a, e;
+    CHECK(nvn_watch_start(&a, at + 2 * hp, 3 * hp));
+    CHECK(nvn_watch_start_exact(&e, at + 8 * hp, hp));
+    uint64_t f0 = marks_faults();
+    CHECK(unmarked_write(at + 2 * hp + 1, 1));
+    CHECK(unmarked_write(at + 8 * hp + 1, 1));
+    CHECK_EQ(marks_faults(), f0);
+    nvn_watch_import(at, 32 * hp, false);
+}
+
+TEST(nvn_import_a_runtime_write_into_a_watched_imported_page_is_seen)
+{
+    uint64_t at = import_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch a, b;
+    CHECK(nvn_watch_start(&a, at + 2 * hp, 2 * hp));
+    CHECK(nvn_watch_start(&b, at + 6 * hp, 2 * hp));
+    CHECK(!nvn_watch_changed(&a));
+    CHECK(!nvn_watch_changed(&b));
+    /* a service writing for the guest (an fs read into a game buffer, svc copies): rl_vm_kernel_write marks */
+    uint8_t buf[40];
+    memset(buf, 0x5a, sizeof buf);
+    uint64_t h0 = import_hits(0);
+    rl_vm_kernel_write(&hos.vm, at + 3 * hp + 100, buf, sizeof buf);
+    CHECK(nvn_watch_changed(&a));
+    CHECK(nvn_watch_cpu_changed(&a));
+    CHECK(!nvn_watch_changed(&b));
+    CHECK_EQ(import_hits(0), h0 + 1);
+    nvn_watch_import(at, 32 * hp, false);
+}
+
+TEST(nvn_import_a_guest_store_is_seen_by_an_exact_watch_and_a_layer_write_is_no_cpu_write)
+{
+    uint64_t at = import_setup(), hp = hos.vm.host_page, p = at + 10 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, p, hp));
+    uint64_t since = nvn_watch_now();
+    /* the layer writes the page (a GPU result put back): changed, but no guest CPU write */
+    bool was = nvn_watch_internal(true);
+    nvn_st32(hos.vm.base, p + 16, 7);
+    nvn_watch_internal(was);
+    CHECK(!nvn_watch_cpu_after(p, hp, since));
+    CHECK(nvn_watch_changed(&w));
+    /* armed again, then a lifted store: a CPU write after it, whatever bytes of the page are asked about */
+    CHECK(nvn_watch_start_exact(&w, p, hp));
+    since = nvn_watch_now();
+    uint32_t v = 9;
+    guest_store(p + 2048, &v, 4);
+    CHECK(nvn_watch_cpu_after(p + 8, 8, since));
+    CHECK(nvn_watch_cpu_changed(&w));
+    nvn_watch_import(at, 32 * hp, false);
+}
+
+TEST(nvn_import_marks_set_before_a_watch_starts_are_not_a_change_after_it)
+{
+    uint64_t at = import_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint32_t v = 3;
+    guest_store(at + 12 * hp + 4, &v, 4);
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at + 12 * hp, hp));
+    CHECK(!nvn_watch_changed(&w));
+    CHECK(!nvn_watch_cpu_changed(&w));
+    nvn_watch_import(at, 32 * hp, false);
+}
+
+TEST(nvn_import_an_armed_page_whose_import_goes_is_write_protected_again)
+{
+    uint64_t at = import_setup(), hp = hos.vm.host_page, p = at + 14 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, p, hp));
+    nvn_watch_import(at, 32 * hp, false);
+    uint64_t f0 = marks_faults();
+    CHECK(!nvn_watch_changed(&w));
+    CHECK(unmarked_write(p + 3, 1));
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK(nvn_watch_changed(&w));
+}
+
+TEST(nvn_import_a_heap_pool_is_safe_and_one_over_a_thread_stack_is_reported)
+{
+    uint64_t u0 = nvn_watch_import_unsafe();
+    uint64_t at = import_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    CHECK_EQ(nvn_watch_import_unsafe(), u0);
+    /* a thread whose stack lies inside the imported pages: lifted stack stores there set no mark */
+    CHECK(make_thread(at + 20 * hp));
+    CHECK(nvn_watch_import_unsafe() > u0);
+    nvn_watch_import(at, 32 * hp, false);
+}

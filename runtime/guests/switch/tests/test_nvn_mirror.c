@@ -1312,7 +1312,9 @@ TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
     CHECK_EQ(v1 - v0, 0u);
     CHECK_EQ(s1 - s0, 0u);
     /* The CPU writes the first texture's storage: it alone is visited, the other still skipped. */
+    /* a guest store, with the write mark lifted code sets */
     m[at + 100] ^= 0x5a;
+    rl_dirty_lifted(m, at + 100, 1);
     g.presents++;
     nvn_texset_sweep_counts(&v0, &s0, &d0);
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
@@ -1375,8 +1377,11 @@ TEST(nvn_the_named_sync_refreshes_the_named_texture_not_another)
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_flush(&r));
     /* both written; a draw naming 61 uploads 61 only: 62 still has its change, which a draw naming it takes */
+    /* guest stores, with the write marks lifted code sets */
     m[at + 100] ^= 0x5a;
+    rl_dirty_lifted(m, at + 100, 1);
     m[at + 16 * hp + 100] ^= 0x33;
+    rl_dirty_lifted(m, at + 16 * hp + 100, 1);
     g.presents++;
     const uint32_t a61 = 61, a62 = 62;
     uint64_t u0 = nvn_vk_uploads(), n0 = nvn_texset_named_refreshes();
@@ -1395,6 +1400,7 @@ TEST(nvn_the_named_sync_refreshes_the_named_texture_not_another)
     /* the CPU writes 61 again mid-present: the next draw naming it visits it again (nvn_vk_refresh decides, as for a
      * bound texture), and the next present's draw naming it uploads the new bytes */
     m[at + 200] ^= 0x11;
+    rl_dirty_lifted(m, at + 200, 1);
     CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
     CHECK_EQ(nvn_texset_named_refreshes() - n0, 1u);
     g.presents++;
@@ -1463,7 +1469,9 @@ TEST(nvn_the_narrowed_sweep_finds_nothing_a_full_sweep_would_change)
     CHECK_EQ(lv1 - lv0, 0u);
     CHECK_EQ(nvn_vk_uploads(), u0);
     /* The CPU writes the first texture: the log names it alone and its bytes are uploaded. */
+    /* a guest store, with the write mark lifted code sets */
     m[at + 100] ^= 0x5a;
+    rl_dirty_lifted(m, at + 100, 1);
     g.presents++;
     nvn_texset_log_counts(&l0, &lv0);
     u0 = nvn_vk_uploads();
@@ -1484,6 +1492,7 @@ TEST(nvn_the_narrowed_sweep_finds_nothing_a_full_sweep_would_change)
     CHECK_EQ(nvn_vk_uploads(), u0);
     /* Positive control: a write the narrowed sweep did not see is found by the full one, so the check can fail. */
     m[at + 16 * hp + 100] ^= 0x33;
+    rl_dirty_lifted(m, at + 16 * hp + 100, 1);
     g.presents++;
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_uploads() > u0);
@@ -4185,7 +4194,9 @@ TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registere
     CHECK(nvn_texset_slot_image(slot) == a);
     /* Its contents still follow the memory: a CPU write of the first storage reaches the id's image. */
     uint64_t up0 = nvn_vk_uploads();
+    /* a guest store, with the write mark lifted code sets */
     m[at + 100] ^= 0x5a;
+    rl_dirty_lifted(m, at + 100, 1);
     g.presents++;
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK_EQ(nvn_texset_bind(&r, 71, &kind, &dim, &slot), RL_OK);
