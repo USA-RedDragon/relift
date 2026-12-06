@@ -334,6 +334,9 @@ pub(crate) struct Known<'a> {
     /// ([`consts::frame_slots`], and [`consts::stack_frames`] for the stack
     /// pointer).
     pub(crate) frame: &'a dyn Fn(Reg, u64) -> BTreeMap<u64, Vec<u8>>,
+    /// The frontend that lifted the function: it answers the intrinsics a
+    /// table run evaluates ([`Frontend::analysis_intrinsic`]).
+    pub(crate) fe: &'a dyn Frontend,
 }
 
 /// The register the kept body loads a constant frame slot through (a table
@@ -380,12 +383,12 @@ pub(crate) fn resolve(
     module: &Module,
     pc: u64,
     jump: &Block,
-    fe: &dyn Frontend,
     block_at: &mut dyn FnMut(u64) -> Option<(u64, Arc<Block>)>,
     entering: &dyn Fn(u64) -> Option<Arc<Block>>,
     known: &Known<'_>,
 ) -> Option<Vec<u64>> {
     let all = known;
+    let fe = known.fe;
     let frame = known.frame;
     let bounds = known.bounds;
     let known = known.regs;
@@ -626,6 +629,7 @@ fn slot_index(
 ) -> Option<Vec<u64>> {
     let known = all.regs;
     let frame = all.frame;
+    let fe = all.fe;
     let mut written = BTreeSet::new();
     let mut slot = None;
     'find: for b in body {
@@ -692,7 +696,7 @@ fn slot_index(
             st.regs[s.index()] = v;
         }
         st.regs[r.index()] = u128::from(at);
-        run_seq(blocks, &mut st, mem)
+        run_seq(blocks, &mut st, mem, fe)
     };
     let check_seeds = known(check[0].pc);
     let mut bound = None;
