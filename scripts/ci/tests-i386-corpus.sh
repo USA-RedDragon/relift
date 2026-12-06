@@ -20,14 +20,9 @@ work="$CI_WORK/i386-work-$part"
 rm -rf "$out" "$work"
 TARGET=x86-linux-musl sh guests/linux/guest/corpus/build.sh "$out"
 
-# Auto mode takes the programs that pass in it: the static non-C++ ones. PIE
-# and C++ programs still need the cold copy (missed code in auto mode, an open
-# item), so they run only in the cold mode (all.sh's local i386-corpus-cold).
-if [ "${I386_MODES:-auto}" = cold ]; then
-  mapfile -t all < <(ls "$out" | grep -E '\.(static|pie)$' | LC_ALL=C sort)
-else
-  mapfile -t all < <(ls "$out" | grep -E '\.static$' | grep -v '^cxx_' | LC_ALL=C sort)
-fi
+# Auto mode takes every static and static-PIE program, C++ included; the cold mode (all.sh's local
+# i386-corpus-cold) runs the same programs with the cold copy.
+mapfile -t all < <(ls "$out" | grep -E '\.(static|pie)$' | LC_ALL=C sort)
 # A program that takes most of a part on its own gets a part of its own: the
 # first parts, one each. The others are dealt round-robin over the parts left.
 # With one part (all.sh's i386-corpus-cold) every program runs in it.
