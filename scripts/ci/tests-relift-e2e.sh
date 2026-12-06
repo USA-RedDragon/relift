@@ -6,12 +6,14 @@
 # program lifts and compiles glibc: about four minutes cold, too much to add
 # to rest; mods builds a Switch program with bundled mods several times, about
 # four minutes on a hosted runner; gb builds seven Game Boy cartridges, about
-# eight minutes of a hosted runner's CPU; tools are the targets that need
+# eight minutes of a hosted runner's CPU, so gb-1 and gb-2 each run half of
+# its tests, dealt by name (one job took 852 s warm and passed 15 minutes on
+# a cold cache); tools are the targets that need
 # clang, ld.lld, LLVM's tools and gdb (the CI job installs them for it alone);
 # tiny are the hand-assembled Switch programs (the tiny program, eh, ret,
 # spin), three of which run a second time in trampoline mode: with the rest
 # they passed 15 minutes on a hosted macOS runner.
-# Usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|tiny|rest]
+# Usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|mods|tools|tiny|rest]
 # The targets that build Switch programs run a second time with emit.trampoline.
 . "$(dirname "$0")/lib.sh"
 
@@ -63,10 +65,29 @@ for name in "${all[@]}"; do
   case ${1:-all} in
     all) args+=(--test "$name") ;;
     slow | gb | n64 | linux | mods | tools | tiny | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|gb|n64|linux|mods|tools|tiny|rest]" >&2; exit 2 ;;
+    gb-1 | gb-2) [ "$part" != gb ] || args+=(--test "$name") ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|mods|tools|tiny|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
+
+# gb-1 and gb-2: the gb targets' tests in name order, every other one to each
+# part, so every test runs in exactly one of them.
+case ${1:-all} in
+  gb-1 | gb-2)
+    want=${1#gb-}
+    names=()
+    i=0
+    while read -r t; do
+      i=$((i + 1))
+      [ $(((i - 1) % 2 + 1)) != "$want" ] || names+=("$t")
+    done < <(cargo test -p relift --locked "${args[@]}" -- --list --format terse | sed -n 's/: test$//p' | LC_ALL=C sort)
+    [ ${#names[@]} -gt 0 ] || { echo "tests-relift-e2e.sh: part $1 has no tests" >&2; exit 1; }
+    echo "part $1: ${#names[@]} of $i tests: ${names[*]}"
+    cargo test -p relift --locked "${args[@]}" -- --exact "${names[@]}"
+    exit
+    ;;
+esac
 
 # The devkitPro build of the NDS arbitration cartridge runs in its own job
 # (nds-timing-sdk.sh arb, which builds the ROM in the devkitPro image); here
