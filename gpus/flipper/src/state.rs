@@ -36,8 +36,21 @@ pub struct State {
     pub xf_mem: Vec<u32>,
     /// XF registers 0x1000 to 0x1057.
     pub xf_regs: [u32; XF_REG_COUNT],
+    /// The TEV constant colours: BP 0xE0 to 0xE7 loads with bit 23 set
+    /// (the same addresses with it clear are the colour registers, kept
+    /// in `bp`).
+    pub konst: [u32; 8],
     bp_mask: u32,
 }
+
+/// Where the register buffer the generated programs read keeps each file
+/// (in 32-bit words): XF memory and registers from 0, BP from
+/// [`REGS_BP`], the TEV constant colours from [`REGS_KONST`].
+pub const REGS_BP: u32 = 0x1100;
+/// The TEV constant colours' first word.
+pub const REGS_KONST: u32 = 0x1200;
+/// The buffer's length in words.
+pub const REGS_WORDS: usize = 0x1208;
 
 impl Default for State {
     fn default() -> Self {
@@ -46,12 +59,23 @@ impl Default for State {
             cp: [0; 256],
             xf_mem: vec![0; 0x1000],
             xf_regs: [0; XF_REG_COUNT],
+            konst: [0; 8],
             bp_mask: 0xFF_FFFF,
         }
     }
 }
 
 impl State {
+    /// The register buffer the generated programs read (see [`REGS_BP`]).
+    pub fn regs_words(&self) -> Vec<u32> {
+        let mut w = vec![0u32; REGS_WORDS];
+        w[..0x1000].copy_from_slice(&self.xf_mem);
+        w[0x1000..0x1000 + XF_REG_COUNT].copy_from_slice(&self.xf_regs);
+        w[REGS_BP as usize..REGS_BP as usize + 256].copy_from_slice(&self.bp);
+        w[REGS_KONST as usize..REGS_KONST as usize + 8].copy_from_slice(&self.konst);
+        w
+    }
+
     /// An XF word: memory below 0x1000, registers from there.
     pub fn xf(&self, addr: u16) -> u32 {
         match addr {
@@ -87,6 +111,10 @@ impl State {
             Command::Bp { reg, value } => {
                 if *reg == BP_MASK {
                     self.bp_mask = *value;
+                } else if (0xE0..0xE8).contains(reg) && value >> 23 & 1 != 0 {
+                    let k = &mut self.konst[usize::from(reg - 0xE0)];
+                    *k = (*k & !self.bp_mask) | (value & self.bp_mask);
+                    self.bp_mask = 0xFF_FFFF;
                 } else {
                     let r = &mut self.bp[*reg as usize];
                     *r = (*r & !self.bp_mask) | (value & self.bp_mask);
