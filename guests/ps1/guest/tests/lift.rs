@@ -234,8 +234,21 @@ fn the_kernel_calls_run_on_the_runtime() {
     assert!(text.contains("run: 753 11 0xC0FFEE"), "{text}");
 }
 
+/// A dense switch (`jt.exe`): clang's bounds check, `sll; lui; addu; lw`,
+/// the load delay's `nop`, and `jr` through a table. The load's delay twin
+/// sits at another address than the word before the `jr`, and discovery
+/// finds the table's targets through it (one used to stop the guest at the
+/// first case). It reports the fold `sum * 3 + pick(i)` over inputs 0 to 9
+/// (486786) and the default case (1).
+#[test]
+fn a_jump_table_behind_a_load_delay_is_resolved() {
+    let text = run_on_runtime("jt", None);
+    assert!(text.contains("run: 486786 1 0xC0FFEE"), "{text}");
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
-/// by `RELIFT_PS1_HOMEBREW_CUE`) lifted and run on the runtime until it
+/// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
+/// writes the lifted C there) lifted and run on the runtime until it
 /// stops; prints what the harness reports. Without the variable it prints
 /// a note and checks nothing. The game's licence decides where it lives:
 /// outside the repository.
@@ -245,6 +258,18 @@ fn homebrew_game_on_the_runtime() {
         eprintln!("skip: RELIFT_PS1_HOMEBREW_EXE not set; no homebrew game run");
         return;
     };
+    if let Some(out) = std::env::var_os("RELIFT_PS1_HOMEBREW_C_OUT") {
+        // Lift only: the emitted C goes to that folder, for a build elsewhere.
+        let e = Exe::parse(&std::fs::read(&exe).expect("reads the exe")).expect("a PS-EXE");
+        let l = lift(&e, true);
+        eprintln!("{} words did not lift (data the walk reached)", l.failed);
+        std::fs::create_dir_all(&out).expect("makes the dir");
+        for f in &l.output.files {
+            relift_cache::write_if_changed(&PathBuf::from(&out).join(&f.name), f.text.as_bytes())
+                .expect("writes");
+        }
+        return;
+    }
     let cue = std::env::var_os("RELIFT_PS1_HOMEBREW_CUE").unwrap_or_else(|| "-".into());
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1run-homebrew");
     std::fs::create_dir_all(&dir).expect("makes the dir");
