@@ -261,7 +261,7 @@ fn write_class(
     for e in encs.iter().filter(|e| e.class == class) {
         match stage::template::<Mips>(m, e) {
             Ok(t) => {
-                s.push_str(&flat::flatten(&t.code));
+                s.push_str(&flat::flatten(&t));
                 s.push('\n');
                 ok.push(e.name.clone());
             }

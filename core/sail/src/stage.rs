@@ -253,10 +253,52 @@ fn clause_for(
     Ok(None)
 }
 
+/// A line of a generated template: the function's frame (doc comment,
+/// signature, split `match`, arm heads) as text, or a statement of an arm.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Line {
+    /// Frame text, one line.
+    Raw(String),
+    /// A statement.
+    Stmt(Stmt),
+}
+
+impl std::fmt::Display for Line {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Line::Raw(r) => f.write_str(r),
+            Line::Stmt(s) => write!(f, "{s}"),
+        }
+    }
+}
+
 /// A generated template.
 pub struct Template {
     /// The function's Rust source.
     pub code: String,
+    /// The same, line by line, with its statements as IR.
+    pub lines: Vec<Line>,
+}
+
+impl Template {
+    /// The template from its lines.
+    #[must_use]
+    pub fn new(lines: Vec<Line>) -> Template {
+        Template {
+            code: render(&lines),
+            lines,
+        }
+    }
+}
+
+/// The text of `lines`, one per line.
+#[must_use]
+pub fn render(lines: &[Line]) -> String {
+    let mut code = String::new();
+    for l in lines {
+        let _ = writeln!(code, "{l}");
+    }
+    code
 }
 
 /// Generates the template of `enc`.
@@ -349,74 +391,80 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
             let lines = hoist_align::<C>(lines)?;
             arms.push((val, dead_lines::<C>(lines)));
         }
-        let arms: Vec<(u64, Vec<String>)> = arms
-            .into_iter()
-            .map(|(v, ls)| (v, ls.iter().map(ToString::to_string).collect()))
-            .collect();
         if !failed.is_empty() && good == 0 {
             return Err(failed.swap_remove(0));
         }
-        let mut code = String::new();
+        let mut code: Vec<Line> = Vec::new();
+        let raw = |code: &mut Vec<Line>, l: String| code.push(Line::Raw(l));
         let name = enc.name();
         let fname = enc.fn_name();
-        let _ = writeln!(code, "/// `{fname}`.");
+        raw(&mut code, format!("/// `{fname}`."));
         if split != 0 {
-            let _ = writeln!(code, "///");
-            let _ = writeln!(code, "/// Split on the word bits `{split:#010x}`.");
+            raw(&mut code, "///".into());
+            raw(
+                &mut code,
+                format!("/// Split on the word bits `{split:#010x}`."),
+            );
             if let Some(e) = failed.first() {
-                let _ = writeln!(
-                    code,
-                    "/// {} of {combos} arms are unsupported: {}.",
-                    failed.len(),
-                    e.replace('`', "'")
+                raw(
+                    &mut code,
+                    format!(
+                        "/// {} of {combos} arms are unsupported: {}.",
+                        failed.len(),
+                        e.replace('`', "'")
+                    ),
                 );
             }
         }
-        let _ = writeln!(code, "///");
-        let _ = writeln!(
-            code,
-            "/// Cut: {}.",
-            cut.iter().copied().collect::<Vec<_>>().join(", ")
+        raw(&mut code, "///".into());
+        raw(
+            &mut code,
+            format!(
+                "/// Cut: {}.",
+                cut.iter().copied().collect::<Vec<_>>().join(", ")
+            ),
         );
-        let _ = writeln!(
-            code,
-            "pub(super) fn {fname}(word: {}, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {{",
-            C::WORD_TYPE
+        raw(
+            &mut code,
+            format!(
+                "pub(super) fn {fname}(word: {}, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {{",
+                C::WORD_TYPE
+            ),
         );
-        let _ = writeln!(code, "const ENC: Encoding = Encoding::{name};");
-        let _ = writeln!(code, "let w = u128::from(word);");
-        let _ = writeln!(code, "let pc = u128::from(b.pc());");
+        raw(
+            &mut code,
+            format!("const ENC: Encoding = Encoding::{name};"),
+        );
+        raw(&mut code, "let w = u128::from(word);".into());
+        raw(&mut code, "let pc = u128::from(b.pc());".into());
         if split == 0 {
-            for l in &arms[0].1 {
-                let _ = writeln!(code, "{l}");
-            }
-            let _ = writeln!(code, "Ok(())");
+            code.extend(arms[0].1.iter().cloned().map(Line::Stmt));
+            raw(&mut code, "Ok(())".into());
         } else {
-            let _ = writeln!(code, "match word & {split:#010x} {{");
-            let mut groups: Vec<(Vec<u64>, &Vec<String>)> = Vec::new();
+            raw(&mut code, format!("match word & {split:#010x} {{"));
+            let mut groups: Vec<(Vec<u64>, &Vec<Stmt>, Vec<String>)> = Vec::new();
             for (val, lines) in &arms {
+                let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
                 match groups
                     .iter_mut()
-                    .find(|(_, l)| C::MERGE_ARMS && *l == lines)
+                    .find(|(_, _, t)| C::MERGE_ARMS && *t == text)
                 {
-                    Some((vals, _)) => vals.push(*val),
-                    None => groups.push((vec![*val], lines)),
+                    Some((vals, _, _)) => vals.push(*val),
+                    None => groups.push((vec![*val], lines, text)),
                 }
             }
-            for (vals, lines) in groups {
+            for (vals, lines, _) in groups {
                 let pats: Vec<String> = vals.iter().map(|v| format!("{v:#010x}")).collect();
-                let _ = writeln!(code, "{} => {{", pats.join(" | "));
-                for l in lines {
-                    let _ = writeln!(code, "{l}");
-                }
-                let _ = writeln!(code, "Ok(())");
-                let _ = writeln!(code, "}}");
+                raw(&mut code, format!("{} => {{", pats.join(" | ")));
+                code.extend(lines.iter().cloned().map(Line::Stmt));
+                raw(&mut code, "Ok(())".into());
+                raw(&mut code, "}".into());
             }
-            let _ = writeln!(code, "_ => unreachable!(),");
-            let _ = writeln!(code, "}}");
+            raw(&mut code, "_ => unreachable!(),".into());
+            raw(&mut code, "}".into());
         }
-        let _ = writeln!(code, "}}");
-        return Ok(Template { code });
+        raw(&mut code, "}".into());
+        return Ok(Template::new(code));
     }
 }
 

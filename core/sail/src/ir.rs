@@ -281,7 +281,7 @@ pub fn idents(t: &str) -> impl Iterator<Item = &str> {
 
 /// `t` with each identifier token `f` maps replaced; string literals are
 /// left alone.
-fn rename_text(t: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
+pub fn rename_text(t: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
     let b = t.as_bytes();
     let mut out = String::with_capacity(t.len() + 8);
     let mut i = 0;
