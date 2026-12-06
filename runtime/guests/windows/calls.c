@@ -285,6 +285,13 @@ rl_fn rl_win_miss(rl_ctx *c, uint64_t target)
 
 static int guest_code(uint64_t a) { return rl_win_find_module(a) != NULL; }
 
+/* A call into lifted guest code the runtime did not route (system code, or code the guest wrote at run time,
+ * calling a guest function directly) faults on the code page. The guest function must not run inside this
+ * handler: the guest stack is the thread's real stack, and the dispatcher's frames (the exception record, the
+ * context, this handler) lie just below the caller's stack pointer, where the guest function's own frames go.
+ * So the thread resumes at rl_win_rev, the reverse stubs' entry, with the guest address in rax and its image
+ * description in r11 (neither is an argument register at a call): the dispatcher's frames are gone by then, and
+ * the call runs exactly as from a reverse stub. */
 static LONG CALLBACK safety_net(EXCEPTION_POINTERS *ep)
 {
     EXCEPTION_RECORD *r = ep->ExceptionRecord;
@@ -293,29 +300,14 @@ static LONG CALLBACK safety_net(EXCEPTION_POINTERS *ep)
         r->ExceptionInformation[0] != 8 || !guest_code(x->Rip))
         return EXCEPTION_CONTINUE_SEARCH;
     uint32_t err = rl_win_err_take();
-    win_thread *w = rl_win_self();
-    if (!w)
-        w = rl_win_attach((rl_win_desc *)(uintptr_t)rl_win_find_module(x->Rip));
-    rl_ctx *c = w->c;
     uint64_t caller = *(const uint64_t *)(uintptr_t)x->Rsp;
     __atomic_add_fetch(&rl_win_stat_net, 1, __ATOMIC_RELAXED);
     rl_log(RL_LOG_WARN, "windows", "the system called guest function 0x%llx (from 0x%llx) through the safety net",
            (unsigned long long)x->Rip, (unsigned long long)caller);
-    const DWORD64 *gp = &x->Rax;
-    for (int i = 0; i < 16; i++)
-        c->r[i] = gp[i];
-    for (int i = 0; i < 16; i++)
-        memcpy(&c->xmm[i], &x->Xmm0 + i, 16);
-    c->mxcsr = x->MxCsr;
+    x->Rax = x->Rip;
+    x->R11 = (DWORD64)(uintptr_t)rl_win_find_module(x->Rip);
+    x->Rip = (DWORD64)(uintptr_t)rl_win_rev;
     rl_win_err_give(err);
-    rl_win_run(w, x->Rip);
-    DWORD64 *out = &x->Rax;
-    for (int i = 0; i < 16; i++)
-        out[i] = c->r[i];
-    for (int i = 0; i < 16; i++)
-        memcpy(&x->Xmm0 + i, &c->xmm[i], 16);
-    x->MxCsr = c->mxcsr;
-    x->Rip = caller;
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
