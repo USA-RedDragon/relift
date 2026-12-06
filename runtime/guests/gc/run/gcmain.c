@@ -84,8 +84,19 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     int r = rl_call_guest(c, vm.base, entry);
     if (getenv("RELIFT_GC_STATS")) {
         const rl_gc_run_stats *g = rl_gc_run_get_stats();
-        fprintf(stderr, "relift-gc: cycles %llu, interrupts %llu, switches at interrupts %llu\n",
-                (unsigned long long)rl_sched_cycles(k), (unsigned long long)g->irqs, (unsigned long long)g->switches);
+        const rl_ppc_stats *a = rl_ppc_get_stats();
+        uint64_t cyc = rl_sched_cycles(k);
+        /* Per guest second at the CPU clock, for the thread-switch costs
+         * (docs/abi.md, "The Gekko"): a switch drops the host frames above
+         * the run loop, and each later return into one of them goes
+         * through dispatch (returns elsewhere). */
+        double secs = (double)cyc / RL_GC_CPU_HZ;
+        fprintf(stderr,
+                "relift-gc: cycles %llu (%.3f guest s), interrupts %llu, switches at interrupts %llu, "
+                "returns elsewhere %llu (%.0f/s), misses %llu\n",
+                (unsigned long long)cyc, secs, (unsigned long long)g->irqs, (unsigned long long)g->switches,
+                (unsigned long long)a->elsewhere, secs > 0 ? (double)a->elsewhere / secs : 0.0,
+                (unsigned long long)a->misses);
     }
     rl_gc_run_clock(NULL);
     rl_sched_destroy(s);

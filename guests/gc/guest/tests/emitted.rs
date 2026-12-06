@@ -23,6 +23,8 @@ const SUP: &[u8] = include_bytes!("../../formats/tests/prog/sup.dol");
 const SUP_DOLPHIN: &str = include_str!("../../formats/tests/prog/sup-dolphin-interp.txt");
 const MIDRUN: &[u8] = include_bytes!("../../formats/tests/prog/midrun.dol");
 const MIDRUN_EXPECTED: &str = include_str!("../../formats/tests/prog/midrun-expected.txt");
+const PINGPONG: &[u8] = include_bytes!("../../formats/tests/prog/pingpong.dol");
+const PINGPONG_DOLPHIN: &str = include_str!("../../formats/tests/prog/pingpong-dolphin.txt");
 const HELLO: &[u8] = include_bytes!("../../formats/tests/prog/hello.dol");
 const HELLO_DOLPHIN: &str = include_str!("../../formats/tests/prog/hello-dolphin.txt");
 
@@ -218,6 +220,7 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
         ("sup", SUP, SUP_DOLPHIN),
         ("midrun", MIDRUN, MIDRUN_EXPECTED),
         ("hello", HELLO, HELLO_DOLPHIN),
+        ("pingpong", PINGPONG, PINGPONG_DOLPHIN),
     ];
     let names = std::env::var("RELIFT_GC_EMITTED").unwrap_or_else(|_| "uart,ps,sup,midrun".into());
     let wanted: Vec<&str> = names.split(',').map(str::trim).collect();

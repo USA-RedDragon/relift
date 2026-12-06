@@ -24,3 +24,8 @@ and `pingpong.dol` (libogc).
   RELIFT_GC_EMITTED=hello ~/.cache/relift/build-slot.sh \
       cargo test --release -p relift-gc --test emitted
   ```
+
+  `pingpong` (libogc threads) runs the same way. With `RELIFT_GC_STATS=1`
+  the built program (`target/gc-emitted/run/<name>/prog`) prints its
+  interrupts, thread switches at interrupts and returns that went through
+  dispatch, per guest second.
