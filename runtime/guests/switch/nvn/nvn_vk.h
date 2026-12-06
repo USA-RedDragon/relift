@@ -1823,6 +1823,15 @@ extern uint32_t nvn_bank_kind;
 void nvn_vk_thread_misses(uint64_t out[2]);
 /** @brief RELIFT_NVN_DRAW_PHASES=1: logs per present the instructions of each phase of a draw and how often its inputs changed. */
 void nvn_draw_phase_report(double frames);
+/** @brief RELIFT_NVN_DRAW_PHASES forced on (1, 2) or off (0) for tests; -1 reads the setting again. */
+void nvn_draw_phase_force(int on);
+/** @brief How many draw phase reports nvn_draw_phase_report has made. */
+uint64_t nvn_draw_phase_reports(void);
+/**
+ * @brief The per-present reports at the end of a report window: the command kind report under RELIFT_NVN_KIND_STATS
+ * (which ends with the draw phases), else the draw phase report alone, so RELIFT_NVN_DRAW_PHASES prints on its own.
+ */
+void nvn_vk_frame_end_reports(double frames, double replay_ms);
 /** @brief Whether the view nv of image v names a format the host can give the image (no format change, or one of the same block footprint). */
 bool nvn_texset_view_fits(const vimg *v, const nvn_view *nv);
 /** @brief How many texture ids sit in a slot of their own number (0 before the set is made). */

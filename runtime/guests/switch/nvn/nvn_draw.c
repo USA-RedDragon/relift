@@ -2062,10 +2062,18 @@ static void cph_report(void)
     memset(&cph, 0, sizeof cph);
 }
 
+/** @brief The draw phase reports made so far (nvn_draw_phase_reports). */
+static uint64_t ph_reports;
+
+void nvn_draw_phase_force(int on) { ph.on = on; }
+
+uint64_t nvn_draw_phase_reports(void) { return __atomic_load_n(&ph_reports, __ATOMIC_RELAXED); }
+
 void nvn_draw_phase_report(double frames)
 {
     if (!ph_on())
         return;
+    __atomic_fetch_add(&ph_reports, 1, __ATOMIC_RELAXED);
     cph_report();
     if (!ph.draws)
         return;
