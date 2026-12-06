@@ -251,6 +251,24 @@ static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
 }
 
 /**
+ * @brief The kernel's default vblank handler (priority chain 1, after the
+ * program's own elements): it acknowledges IRQ0 and delivers event class
+ * F2000003h (root counter 3, the software vblank counter), spec 2, which
+ * runs the callbacks a library's ResetGraph and VSync installed. Facts from
+ * the console BIOS run under the oracle (vb.exe): with interrupts enabled
+ * and I_MASK bit 0 set, ten ready edges of that event arrive in ten
+ * vblanks; I_STAT bit 0 is never seen set (the handler acknowledges it);
+ * events of class F0000001h (IRQ0) are not delivered.
+ */
+static void default_vblank(rl_ctx *c, uint8_t *mem)
+{
+    if (!(rl_ps1_irq_stat(c->machine) & RL_PS1_IRQ_VBLANK))
+        return;
+    rl_ps1_write(c->machine, 0x1F801070u, 4, ~(uint32_t)RL_PS1_IRQ_VBLANK);
+    deliver(c, mem, 0xF2000003u, 2);
+}
+
+/**
  * @brief The general exception vector (0x80000080) for an interrupt: the
  * handlers of the four priority chains run in order (each element's first
  * function, then its second when the first returned nonzero), the way the
@@ -274,6 +292,8 @@ static uint64_t kernel_exception(rl_ctx *c, uint8_t *mem)
             if (first && call_guest(c, mem, first) && second && !g_chain_done)
                 call_guest(c, mem, second);
         }
+        if (p == 1 && !g_chain_done)
+            default_vblank(c, mem);
     }
     if (!g_chain_done && g_exit) {
         /* The exit's function runs with the registers of its structure (pc, sp, fp, s0..s7, gp) and $v0 = 1, and ends in ReturnFromException. */

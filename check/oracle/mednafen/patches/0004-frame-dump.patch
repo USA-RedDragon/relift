@@ -1,5 +1,5 @@
 --- a/src/psx/psx.cpp	2026-12-06 12:57:17.127809508 -0600
-+++ b/src/psx/psx.cpp	2026-12-06 12:57:24.685608103 -0600
++++ b/src/psx/psx.cpp	2026-12-06 14:38:56.696086254 -0600
 @@ -20,6 +20,11 @@
  */
  
@@ -12,7 +12,7 @@
  #include "mdec.h"
  #include "frontio.h"
  #include "timer.h"
-@@ -1192,6 +1197,51 @@
+@@ -1192,6 +1197,56 @@
  
   FIO->UpdateOutput();
  
@@ -34,7 +34,7 @@
 +    const MDFN_Surface* sf = espec->surface;
 +    int y0 = espec->DisplayRect.y, h = espec->DisplayRect.h, x0 = espec->DisplayRect.x, w = espec->DisplayRect.w;
 +    if(espec->LineWidths && espec->LineWidths[0] != ~0 && h > 0)
-+     w = espec->LineWidths[y0];
++     { int m = 0; for(int y = 0; y < h; y++) if(espec->LineWidths[y0 + y] > m && espec->LineWidths[y0 + y] < 2000) m = espec->LineWidths[y0 + y]; if(m) w = m; }
 +    char fn[512];
 +    snprintf(fn, sizeof fn, "%s%u.ppm", dump, relift_frame);
 +    FILE* o = fopen(fn, "wb");
@@ -55,6 +55,11 @@
 +  }
 +  if(stop && relift_frame >= (unsigned)atoi(stop))
 +  {
++   if(const char* rd = getenv("RELIFT_RAM_DUMP"))
++   {
++    FILE* o = fopen(rd, "wb");
++    if(o) { for(uint32 a = 0; a < 0x200000; a += 4) { uint32 v = MainRAM.Read<uint32>(a); fwrite(&v, 4, 1, o); } fclose(o); }
++   }
 +   fprintf(stderr, "relift: frames %u\n", relift_frame);
 +   fflush(stderr);
 +   _exit(0);
