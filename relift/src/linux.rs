@@ -71,6 +71,8 @@ const LINUX_LAYERS: Layers = Layers {
     cache: "linux-runtime",
     cx16: true,
     share_lifted: true,
+    lifted_defines: data_tbi,
+    rt_defines: data_tbi,
     skip: &[
         "guests/linux/arch_i386.c",
         "guests/linux/vdso_i386.c",
@@ -79,6 +81,18 @@ const LINUX_LAYERS: Layers = Layers {
     ],
     ..Layers::BASE
 };
+
+/// `-DRL_ARM64_DATA_TBI` when the aarch64 guest's address layout ignores the
+/// top byte of data addresses (`relift/arm64/abi.h`): lifted code and the
+/// runtime strip it, so a tagged pointer reaches the memory and the exclusive
+/// monitor of its untagged address, as on arm64 Linux.
+fn data_tbi(_: bool) -> Vec<String> {
+    relift_linux::cpu::VA
+        .tbi
+        .then(|| "-DRL_ARM64_DATA_TBI".to_string())
+        .into_iter()
+        .collect()
+}
 
 const LINUX_LAYERS_I386: Layers = Layers {
     dirs: &LAYERS_I386,
