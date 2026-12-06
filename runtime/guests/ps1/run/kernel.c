@@ -13,6 +13,7 @@
 #include "ps1run.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 #define EVENTS 32u
 #define EVENT_HANDLE 0xF1000000u
@@ -62,6 +63,11 @@ static uint32_t deliver(uint32_t cls, uint32_t spec)
 static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
 {
     switch (c->r[9]) {
+    case 0x49: /* GPU_cw(word): a GP0 command word */
+        rl_ps1_gp0(rl_ps1_run_current()->m, c->r[4]);
+        return back(c, mem);
+    case 0x72: /* CdRemove: the disc driver is the program's */
+        return (c->r[2] = 0, back(c, mem));
     case 0x44: /* FlushCache: the lifted code has no instruction cache to flush. */
         return (c->r[2] = (0), back(c, mem));
     default:
@@ -95,6 +101,17 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
         if ((e = event_of(c->r[4])) && e->state >= EV_ENABLED)
             e->state = EV_OPEN;
         return (c->r[2] = (e != NULL), back(c, mem));
+    case 0x35: { /* write(fd, src, len): fds 1 and 2 are the console, which prints to stderr */
+        uint32_t src = c->r[5] & 0x1FFFFFFFu, len = c->r[6];
+        if ((c->r[4] == 1 || c->r[4] == 2) && src < RL_PS1_RAM_SIZE && len <= RL_PS1_RAM_SIZE - src)
+            fwrite(rl_ps1_ram(rl_ps1_run_current()->m) + src, 1, len, stderr);
+        return (c->r[2] = len, back(c, mem));
+    }
+    case 0x0A: /* UnDeliverEvent(class, spec): no state to undo in the table */
+        return (c->r[2] = 0, back(c, mem));
+    case 0x12: /* InitPad(buf1, siz1, buf2, siz2): the pad driver is the runtime's */
+    case 0x13: /* StartPad */
+        return (c->r[2] = 1, back(c, mem));
     case 0x5B: /* ChangeClearPad(int): the pad driver is the runtime's. */
         return (c->r[2] = (0), back(c, mem));
     default:

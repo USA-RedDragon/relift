@@ -124,6 +124,7 @@ struct Image<'a> {
     frame: BTreeMap<u64, Vec<u8>>,
     frame_at: u64,
     mask: u64,
+    fe: &'a dyn Frontend,
 }
 
 impl GuestMemory for Image<'_> {
@@ -142,7 +143,9 @@ impl GuestMemory for Image<'_> {
             buf.copy_from_slice(src);
             return Ok(());
         }
-        let off = addr
+        let off = self
+            .fe
+            .analysis_address(addr, self.base)
             .checked_sub(self.base)
             .and_then(|o| usize::try_from(o).ok())
             .ok_or(fault)?;
@@ -593,6 +596,7 @@ fn resolve_with(
             frame: slots,
             frame_at: frame_at_,
             mask,
+            fe,
         };
         let slots = body[0].regs.len();
         let seeded = |seeds: &HashMap<Reg, u128>| {
@@ -853,6 +857,7 @@ fn slot_index(
         frame: frame(r, body[0].pc),
         frame_at: at,
         mask,
+        fe: all.fe,
     };
     let run = |blocks: &[Arc<Block>], seeds: HashMap<Reg, u128>, idx: u64, mem: &mut Image<'_>| {
         mem.frame.insert(off & mask, idx.to_le_bytes().to_vec());

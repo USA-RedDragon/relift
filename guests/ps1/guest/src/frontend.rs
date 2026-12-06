@@ -111,7 +111,12 @@ impl Ps1 {
         if matches!(l.encs[0], Encoding::Syscall) {
             // The kernel's syscall handler is the runtime's (kernel.c): the
             // call runs it in place and the program goes on at the next word.
-            b.insts.retain(|i| !matches!(i.op, Op::Guard(..)));
+            // Values are numbered by position, so the guard becomes a no-op in place.
+            for i in &mut b.insts {
+                if matches!(i.op, Op::Guard(..)) {
+                    i.op = Op::Sync;
+                }
+            }
             b.exit.flow = Flow::Trap(SYSCALL_TRAP);
         }
         let (real, _) = self.twins.resolve(pc as u32);
@@ -150,6 +155,31 @@ impl Frontend for Ps1 {
 
     fn regs(&self) -> RegFile {
         regs::regs()
+    }
+
+    fn analysis_address(&self, addr: u64, base: u64) -> u64 {
+        // A load of RAM is reduced to its physical address; the module is at KSEG0.
+        if addr < 0x2000_0000 && base >= 0x8000_0000 {
+            addr | (base & !0x1FFF_FFFF)
+        } else {
+            addr
+        }
+    }
+
+    fn fallthrough_sources(&self, next: u64) -> Vec<u64> {
+        let (real, _) = self.twins.resolve(next as u32);
+        let Some(prev) = real.checked_sub(4).filter(|p| *p >= self.twins.lo) else {
+            return Vec::new();
+        };
+        let mut v = vec![u64::from(prev)];
+        v.extend(
+            self.twins
+                .regs
+                .iter()
+                .filter_map(|&r| self.twins.pc(prev, r))
+                .map(u64::from),
+        );
+        v
     }
 
     fn stack_pointer(&self) -> Option<Reg> {

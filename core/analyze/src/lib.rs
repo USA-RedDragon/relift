@@ -611,6 +611,23 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                 preds: &preds,
             };
             let mut at = |next: u64| {
+                if granule != 1 {
+                    let falls = |b: &Block| match b.exit.next {
+                        Next::Const(t) => t == next && matches!(b.exit.flow, Flow::Jump),
+                        Next::Select {
+                            taken, not_taken, ..
+                        } => taken == next || not_taken == next,
+                        Next::Dynamic(_) => false,
+                    };
+                    for a in fe.fallthrough_sources(next) {
+                        if let Insn::Lifted(b) = lifter.get(a)
+                            && usable(a)
+                            && falls(&b)
+                        {
+                            return Some((a, b));
+                        }
+                    }
+                }
                 let known = insts
                     .range(..next)
                     .rev()

@@ -108,6 +108,22 @@ pub trait Frontend {
     /// The register file of every lifted block.
     fn regs(&self) -> RegFile;
 
+    /// Other addresses of the instruction that falls into `next` than
+    /// `next` minus the granule: a guest that lifts an instruction once
+    /// per state it can be reached in (the R3000A's load delay twins) keeps
+    /// the variants elsewhere. Jump table discovery walks back over them.
+    fn fallthrough_sources(&self, _next: u64) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// The module address a load at `addr` reads, for analysis that runs
+    /// lifted loads over the module's bytes: a guest whose lifted code
+    /// reduces an address to a physical one (the R3000A's KSEG0 and KSEG1
+    /// alias RAM) maps it back to where the module is based.
+    fn analysis_address(&self, addr: u64, _base: u64) -> u64 {
+        addr
+    }
+
     /// The stack pointer, which the landing-pad check compares with the
     /// unwind target's (`c->pend.sp`); `None` for a CPU without one.
     fn stack_pointer(&self) -> Option<Reg>;
