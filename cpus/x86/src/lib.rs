@@ -12,4 +12,4 @@ pub mod profile;
 pub use relift_cpu_x86_rt::{decode, regs, regs64};
 
 pub use frontend::X86;
-pub use frontend64::X64;
+pub use frontend64::{Abi, X64};
