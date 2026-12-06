@@ -32,6 +32,9 @@ pub const RAM_END: u64 = 0x20_0000;
 /// The intrinsic of a call's host frame: the return address.
 pub const CALL: &str = "ps1.call";
 
+/// The intrinsic of a `jr ra`: the call's host frame is over.
+pub const RET: &str = "ps1.ret";
+
 /// The address map: RAM is memory, everything else the machine's.
 #[must_use]
 pub fn io_map() -> IoMap {
@@ -139,6 +142,10 @@ impl Ps1 {
             });
         } else if matches!(l.encs[0], Encoding::Jr) && (word >> 21) & 31 == 31 {
             b.exit.flow = Flow::Return;
+            b.insts.push(Inst {
+                op: Op::intrinsic(RET, vec![]),
+                width: None,
+            });
         }
         b.insts.push(Inst {
             op: Op::Sync,
@@ -208,6 +215,7 @@ impl Frontend for Ps1 {
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match (name, args) {
+            (RET, []) => Some("rl_r3000a_pop(c)".to_string()),
             (CALL, [ret]) => Some(format!("rl_r3000a_call(c, (uint64_t)({ret}))")),
             _ => None,
         }

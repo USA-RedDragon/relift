@@ -396,6 +396,13 @@ static inline void rl_r3000a_call(rl_ctx *c, uint64_t ret)
     c->depth++;
 }
 
+/** @brief A lifted `jr ra` ends the call's host frame (none is open at depth 0). */
+static inline void rl_r3000a_pop(rl_ctx *c)
+{
+    if (c->depth)
+        c->depth--;
+}
+
 /**
  * @brief The exception of guard code (RL_R3000A_GUARD_EXC + ExcCode, plus
  * RL_R3000A_GUARD_IN_DELAY) raised by the instruction at pc: lands a load in
