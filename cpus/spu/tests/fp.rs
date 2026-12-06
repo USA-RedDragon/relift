@@ -10,7 +10,7 @@
 //! Smin flush.
 
 use relift_cpu_spu::fpcore::{self, FEXT};
-use relift_cpu_spu::lift::FP_UNKNOWN;
+use relift_cpu_spu::lift::{FP_UNKNOWN, INVALID};
 use relift_cpu_spu::{lift_word, regs};
 use relift_ir::Flow;
 use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
@@ -468,36 +468,76 @@ fn conversions_match_the_isa_rules() {
 }
 
 #[test]
-fn undefined_or_unknown_results_leave_through_fp_unknown() {
+fn only_the_unmeasured_conversion_corner_leaves_through_fp_unknown() {
     let mut s = Spu::new();
-    // fi with an estimate exponent below 2: its result exponent would leave
-    // the range, which the console was not measured at.
+    // fi with an estimate exponent of 0 or 1 has a value now (probe 2).
     s.set(
         4,
-        from_words([0x0080_0000, 0x3F80_0000, 0x3F80_0000, 0x3F80_0000]),
+        from_words([0x0080_0000, 0x3F80_0000, 0x0000_0001, 0x3F80_0000]),
     );
+    s.set(3, from_words([0x3F80_0000; 4]));
     assert_eq!(
         s.run(rr(0b01111010100, 4, 3, 6)),
-        Flow::Trap(FP_UNKNOWN),
+        Flow::Jump,
         "fi, low exponent"
     );
-    // A scale outside 0 to 127 is undefined (pages 220 to 223).
-    for w in [
-        ri8(0b0111011010, 27, 3, 6),
-        ri8(0b0111011011, 156, 3, 6),
-        ri8(0b0111011000, 45, 3, 6),
-        ri8(0b0111011001, 174, 3, 6),
+    // Every undefined scale lifts and runs for ordinary operands.
+    s.set(3, from_words([0x3F80_0000, 0, 0x8000_0000, 0x4F00_0000]));
+    for (op, ok) in [
+        (0b0111011010, 28..156),
+        (0b0111011011, 28..156),
+        (0b0111011000, 46..174),
+        (0b0111011001, 46..174),
     ] {
-        assert_eq!(s.run(w), Flow::Trap(FP_UNKNOWN), "{w:#010x}");
+        for i8 in (0..256).filter(|i| !ok.contains(i)) {
+            let w = ri8(op, i8, 3, 6);
+            assert_eq!(s.run(w), Flow::Jump, "{w:#010x}");
+        }
+    }
+    // cflts with an exponent field at or past 241 + I8, cfltu with a
+    // positive one at or past 242 + I8: what the probe does not determine.
+    s.set(3, from_words([0x7F80_0000, 0, 0, 0]));
+    assert_eq!(s.run(ri8(0b0111011000, 14, 3, 6)), Flow::Trap(FP_UNKNOWN));
+    assert_eq!(s.run(ri8(0b0111011001, 13, 3, 6)), Flow::Trap(FP_UNKNOWN));
+    assert_eq!(s.run(ri8(0b0111011001, 14, 3, 6)), Flow::Jump);
+    s.set(3, from_words([0xFF80_0000, 0, 0, 0]));
+    assert_eq!(
+        s.run(ri8(0b0111011001, 0, 3, 6)),
+        Flow::Jump,
+        "cfltu, negative"
+    );
+}
+
+#[test]
+fn the_optional_double_compares_stop_at_the_instruction() {
+    // dfceq, dfcmeq, dfcgt, dfcmgt, dftsv (pages 226 to 230): the PS3's
+    // SPU stops at each (probe 2), so the lifted block is the guard
+    // INVALID before any register changes.
+    let mut s = Spu::new();
+    s.set(3, from_words([0x3FF0_0000, 0, 0x3FF0_0000, 0]));
+    s.set(6, from_words([1, 2, 3, 4]));
+    for w in [
+        rr(0b01111000011, 3, 3, 6),
+        rr(0b01111001011, 3, 3, 6),
+        rr(0b01011000011, 3, 3, 6),
+        rr(0b01011001011, 3, 3, 6),
+        0b01110111111 << 21 | 0x7F << 14 | 3 << 7 | 6,
+        // The probe's own words (fp_probe2.elf).
+        0x7875_6D56,
+        0x7977_ACDF,
+        0x5877_AC5F,
+        0x5975_6BD6,
+        0x77E8_2ADD,
+    ] {
+        assert_eq!(s.run(w), Flow::Trap(INVALID), "{w:#010x}");
+        assert_eq!(s.r(6), from_words([1, 2, 3, 4]), "{w:#010x}");
     }
 }
 
 /// Console-recorded values of `cflts` and `cfltu` (a CECHC04 on firmware
 /// 4.81): the instruction, I8, the input word and the result. Every one
 /// has I8 from 0 to 16, a scale of 157 to 173, which the ISA leaves
-/// undefined (pages 221 and 223). They show the console gives fixed values
-/// there, which the model does not describe yet: it must stop on each one
-/// rather than give a value.
+/// undefined (pages 221 and 223); the model gives each one's value.
 const CONSOLE: &[(&str, u32, u32, u32)] = &[
     ("cflts", 15, 0x0000_0000, 0x7FFF_FFFF),
     ("cflts", 16, 0x0000_0000, 0x0000_0000),
@@ -509,8 +549,8 @@ const CONSOLE: &[(&str, u32, u32, u32)] = &[
 ];
 
 #[test]
-fn console_values_at_undefined_scales_stop() {
-    for &(op, i8, input, _console) in CONSOLE {
+fn console_values_at_undefined_scales_match() {
+    for &(op, i8, input, console) in CONSOLE {
         let o = if op == "cflts" {
             0b0111011000
         } else {
@@ -520,8 +560,9 @@ fn console_values_at_undefined_scales_stop() {
         s.set(3, from_words([input; 4]));
         assert_eq!(
             s.run(ri8(o, i8, 3, 6)),
-            Flow::Trap(FP_UNKNOWN),
+            Flow::Jump,
             "{op} {i8} {input:#010x}"
         );
+        assert_eq!(s.r(6), from_words([console; 4]), "{op} {i8} {input:#010x}");
     }
 }

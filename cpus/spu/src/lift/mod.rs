@@ -36,9 +36,15 @@ pub const STOPD: u32 = 0x4000;
 pub const HALT: u32 = 0x300;
 
 /// The guard code of a floating-point instruction or operand whose result
-/// on the PS3's Cell no source gives (the estimates, a conversion with an
-/// undefined scale): the runtime stops with a report at the instruction.
+/// on the PS3's Cell no source gives (a `cflts` or `cfltu` slot whose
+/// exponent plus scale passes 413 or 414): the runtime stops with a report
+/// at the instruction.
 pub const FP_UNKNOWN: u32 = 0x400;
+
+/// The guard code of an instruction the PS3's Cell does not have (the
+/// optional double-precision compares and `dftsv` of ISA 1.2): the SPU
+/// stops at the instruction, as the console's does.
+pub const INVALID: u32 = 0x500;
 
 /// `spu.rdch(ca: u8) -> u128`: reads channel `ca` (may wait).
 pub const RDCH: &str = "spu.rdch";

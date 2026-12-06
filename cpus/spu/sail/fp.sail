@@ -13,25 +13,34 @@ The cut these use (see `prelude.sail`):
   conversion in the slot's rounding mode, giving the result and its six
   flags;
 - `FpUnknown`: an exit for an instruction or operand whose result on the
-  PS3's Cell no source gives, so the runtime stops with a report.
+  PS3's Cell no source gives, so the runtime stops with a report;
+- `Invalid`: an exit for an instruction the PS3's Cell does not have: the
+  SPU stops at it.
 
 Where the ISA leaves a choice, the console decides (hardware wins):
 - `frest`, `frsqest` (pages 215 and 217) give only the result's format
   and accuracy bounds: the tables are the Cell's, measured; `fi` (page
-  219) truncates, measured. `fi` with an estimate whose exponent is 0 or
-  1 (unmeasured; its result's exponent would leave the range) leaves
-  through `FpUnknown`.
+  219) truncates, measured. At an estimate exponent of 0 or 1 (probe 2,
+  `tests/probe2`): a zero exponent makes the estimate zero and the result
+  +0; a result exponent that drops to 0 underflows to +0 with UNF.
 - Double precision (page 198): the Cell reads a denormal operand as a
   zero of its sign and sets DENORM, and gives the default QNaN for every
   NaN result, setting NAN when an input is a NaN; both measured.
 - The conversions with a scale outside 0 to 127 (I8 outside 46 to 173
   for `cflts` and `cfltu`, 28 to 155 for `csflt` and `cuflt`) are
-  undefined (pages 220 to 223) and leave through `FpUnknown`.
+  undefined (pages 220 to 223). Measured (probe 2, every such I8): the
+  Cell applies the same formula with the scale `bias - I8` as a signed
+  number; `cflts` and `cfltu` saturate once the exponent field plus the
+  scale reaches 158 (159), a zero exponent included (`fpcore.rs`). Where
+  that sum passes 413 for `cflts` (414 for a positive `cfltu` operand)
+  the console gives values the probe's few operands there do not
+  determine; those leave through `FpUnknown`.
 - `fscrwr` keeps only the FPSCR's defined bits; `fscrrd` reads unused
   bits as zero either way (page 236).
 - The double-precision compares and `dftsv` (pages 226 to 230) are
   optional instructions of version 1.2, which the PS3's Cell does not
-  have; they are not in the model. */
+  have: on the console (probe 2) each stops the SPU at the instruction.
+  The model decodes them and leaves through `Invalid`. */
 
 /* FPSCR bits that are defined (page 200): RN0, RN1, the single-precision
    flags of every slot, the double-precision flags of both slots, DBZ. */
@@ -120,9 +129,19 @@ function clause decode (0b0111011011 @ I8 : bits(8) @ RA : bits(7) @ RT : bits(7
 function clause decode (0b0111011000 @ I8 : bits(8) @ RA : bits(7) @ RT : bits(7)) = Some(FConvert(I8, RA, RT, 0x8, 173))
 function clause decode (0b0111011001 @ I8 : bits(8) @ RA : bits(7) @ RT : bits(7)) = Some(FConvert(I8, RA, RT, 0x9, 173))
 function clause execute (FConvert(I8, RA, RT, op, bias)) = {
-  let scale : int = bias - unsigned(I8);
-  if scale < 0 | scale > 127 then FpUnknown()
-  else wGPR(RT, FpExtAll(op, rGPR(RA), zeros(128), zeros(128), get_slice_int(8, scale, 0)))
+  let a : bits(128) = rGPR(RA);
+  /* cflts, cfltu: the exponent field of a slot from which the field plus
+     the scale passes 413 (cflts) or 414 (cfltu, positive operands). */
+  let edge : int = if op == 0x8 then 241 + unsigned(I8) else 242 + unsigned(I8);
+  let toint : bool = op == 0x8 | op == 0x9;
+  var unknown : bool = false;
+  foreach (i from 0 to 3) {
+    let e : bits(8) = slice(a, 119 - 32 * i, 8);
+    let pos : bool = slice(a, 127 - 32 * i, 1) == 0b0;
+    unknown = unknown | (toint & unsigned(e) >= edge & (op == 0x8 | pos))
+  };
+  if unknown then FpUnknown()
+  else wGPR(RT, FpExtAll(op, a, zeros(128), zeros(128), I8))
 }
 
 /* frest, frsqest (pages 215 and 217): RB is not used. */
@@ -135,16 +154,19 @@ function clause execute (FEstimate(RA, RT, op)) =
 /* fi (page 219): RB holds the estimate, RA the operand. */
 union clause ast = FInterp : (bits(7), bits(7), bits(7))
 function clause decode (0b01111010100 @ RB : bits(7) @ RA : bits(7) @ RT : bits(7)) = Some(FInterp(RB, RA, RT))
-function clause execute (FInterp(RB, RA, RT)) = {
-  let b : bits(128) = rGPR(RB);
-  var low : bool = false;
-  foreach (i from 0 to 3) {
-    let e : bits(8) = slice(b, 119 - 32 * i, 8);
-    low = low | unsigned(e) < 2
-  };
-  if low then FpUnknown()
-  else wGPR(RT, FpExtAll(0xC, rGPR(RA), b, zeros(128), 0x00))
-}
+function clause execute (FInterp(RB, RA, RT)) =
+  wGPR(RT, FpExtAll(0xC, rGPR(RA), rGPR(RB), zeros(128), 0x00))
+
+/* dfceq, dfcmeq, dfcgt, dfcmgt (pages 226 to 229) and dftsv (page 230):
+   optional in version 1.2 and absent from the PS3's Cell, whose SPU stops
+   at each (probe 2). */
+union clause ast = DAbsent : unit
+function clause decode (0b01111000011 @ _ : bits(21)) = Some(DAbsent())
+function clause decode (0b01111001011 @ _ : bits(21)) = Some(DAbsent())
+function clause decode (0b01011000011 @ _ : bits(21)) = Some(DAbsent())
+function clause decode (0b01011001011 @ _ : bits(21)) = Some(DAbsent())
+function clause decode (0b01110111111 @ _ : bits(21)) = Some(DAbsent())
+function clause execute (DAbsent()) = Invalid()
 
 /* Double precision (pages 203 to 214, 224, 225). Slot `i`'s rounding mode
    is RN0 (FPSCR bits 11:10 of the first word) or RN1 (bits 9:8). */

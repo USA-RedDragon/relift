@@ -157,6 +157,11 @@ const FORMS: &[(&str, &[&str], &str)] = &[
     ("DConvert", &["Frds", "Fesd"], "fp"),
     ("Fscrrd", &["Fscrrd"], "fp"),
     ("Fscrwr", &["Fscrwr"], "fp"),
+    (
+        "DAbsent",
+        &["Dfceq", "Dfcmeq", "Dfcgt", "Dfcmgt", "Dftsv"],
+        "fp",
+    ),
 ];
 
 /// One encoding: a decode clause with its fixed bits.
