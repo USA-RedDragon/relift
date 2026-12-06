@@ -527,8 +527,21 @@ fn resolve_with(
     let sliced = slice(&body);
     let body_pcs: Vec<u64> = body.iter().map(|b| b.pc).collect();
     let mut best: Option<Vec<u64>> = None;
-    for skip in 0..sliced.len() {
-        let body: Vec<Arc<Block>> = sliced[skip..].to_vec();
+    // One more attempt after the slices: the branch block itself runs first
+    // as part of the body when it sets registers the body reads (a delay
+    // slot that computes the table offset), the check then being the
+    // blocks before it.
+    let with_branch = branch
+        .as_ref()
+        .is_some_and(|b| b.insts.iter().any(|i| matches!(i.op, Op::Set(..))));
+    for attempt in 0..sliced.len() + usize::from(with_branch) {
+        let skip = if attempt == sliced.len() { 0 } else { attempt };
+        let mut body: Vec<Arc<Block>> = sliced[skip..].to_vec();
+        if attempt == sliced.len()
+            && let Some(branch) = &branch
+        {
+            body.insert(0, branch.clone());
+        }
         let at = body[0].pc;
         let mut seeds = match &branch {
             Some(branch)

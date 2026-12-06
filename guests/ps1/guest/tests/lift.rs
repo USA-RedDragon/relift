@@ -246,6 +246,16 @@ fn a_jump_table_behind_a_load_delay_is_resolved() {
     assert!(text.contains("run: 486786 1 0xC0FFEE"), "{text}");
 }
 
+/// A GCC-style switch (`jt2.exe`): the bound check's branch carries the
+/// table offset's `sll` in its delay slot, and the table jump follows a
+/// load delay. Discovery runs the branch block with the body to find the
+/// index. Reports the fold `sum * 7 + pick(i)` (228348) and the default (1).
+#[test]
+fn a_jump_table_whose_offset_is_set_in_a_branch_delay_slot_is_resolved() {
+    let text = run_on_runtime("jt2", None);
+    assert!(text.contains("run: 228348 1 0xC0FFEE"), "{text}");
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
 /// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
 /// writes the lifted C there) lifted and run on the runtime until it
