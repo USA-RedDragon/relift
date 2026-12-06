@@ -112,10 +112,11 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Restore the cached packages
+        id: apt-restore-1
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}
           restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install i386 zlib, Mesa and SDL2 and the wrapped libraries' headers for the thunk generator
@@ -127,10 +128,11 @@ jobs:
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
+        if: steps.apt-restore-1.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}
 
       - name: Install the pinned zig for the thunk generator's clang
         run: scripts/ci/install-zig.sh
@@ -182,10 +184,11 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Restore the cached packages
+        id: apt-restore-2
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}
           restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install i386 zlib, Mesa and SDL2 and the wrapped libraries' headers for the thunk generator
@@ -197,10 +200,11 @@ jobs:
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
+        if: steps.apt-restore-2.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}
 
       - name: Install the pinned zig for the thunk generator's clang
         run: scripts/ci/install-zig.sh
@@ -305,10 +309,11 @@ jobs:
           persist-credentials: false
 
       - name: Restore the cached packages
+        id: apt-restore-3
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}
           restore-keys: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install host and i386 Mesa (GL, EGL, GLX, lavapipe) and Xvfb
@@ -321,10 +326,11 @@ jobs:
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
+        if: steps.apt-restore-3.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          key: apt-gpuapi-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}
 
       - name: Restore the zig archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -412,13 +418,14 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Restore the cached packages
+        id: apt-restore-4
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           # The linux part adds the arm64 cross compiler (70 MB, once 14
           # minutes from a slow mirror): its own prefix, so it restores a
           # cache that holds it, not another part's.
-          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
           restore-keys: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the N64 picture test
@@ -446,10 +453,11 @@ jobs:
           echo "RELIFT_LINUX_REQUIRE=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
+        if: steps.apt-restore-4.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
 
       - name: Restore the zig archive
         if: matrix.part == 'linux'
@@ -676,10 +684,11 @@ jobs:
           persist-credentials: false
 
       - name: Restore the cached packages
+        id: apt-restore-5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
           restore-keys: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install what the pinned lavapipe build and the known answers need
@@ -721,10 +730,11 @@ jobs:
           echo "$RUNNER_TEMP/cores/core.%e.%p" | sudo tee /proc/sys/kernel/core_pattern
 
       - name: Save the packages the install downloaded
+        if: steps.apt-restore-5.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Draw the recorded programs with both back ends, then run the compute ones
         run: |
@@ -764,11 +774,12 @@ jobs:
           key: windows-lavapipe-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/patches/**') }}
 
       - name: Restore the cached packages
+        id: apt-restore-6
         if: steps.lavapipe.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
           restore-keys: apt-mesa-build-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install what the pinned lavapipe build needs
@@ -828,10 +839,11 @@ jobs:
           # the artifact holds the folders under their full paths: no extra level
 
       - name: Restore the cached packages
+        id: apt-restore-7
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
           restore-keys: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install the pinned WineHQ wine, Xvfb with Mesa's software OpenGL and the Vulkan loader
@@ -839,10 +851,11 @@ jobs:
         run: scripts/ci/windows-corpus-deps.sh corpus
 
       - name: Save the packages the install downloaded
+        if: steps.apt-restore-7.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Restore the zig archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
