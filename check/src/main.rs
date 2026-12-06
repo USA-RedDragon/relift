@@ -447,6 +447,7 @@ fn main() -> ExitCode {
                 let va = match args.get(i + 1).map(String::as_str) {
                     Some("39") => relift_cpu_arm64::cpu::Va::BITS39,
                     Some("47d") => relift_cpu_arm64::cpu::Va::BITS47_TBID,
+                    Some("39d") => relift_cpu_arm64::cpu::Va::BITS39_TBID,
                     _ => return usage(),
                 };
                 let _ = emu::LAYOUT.set(va);

@@ -44,8 +44,17 @@ impl Va {
         tbid: true,
     };
 
+    /// The 39-bit address space of arm64 Linux as it runs: `TBI0` set and
+    /// `TBID0` set, so a load or store ignores the top byte of its address
+    /// and an instruction fetch does not (a tagged branch target faults).
+    pub const BITS39_TBID: Va = Va {
+        bits: 39,
+        tbi: true,
+        tbid: true,
+    };
+
     /// Every layout a template set is generated for.
-    pub const ALL: [Va; 2] = [Va::BITS39, Va::BITS47_TBID];
+    pub const ALL: [Va; 3] = [Va::BITS39, Va::BITS47_TBID, Va::BITS39_TBID];
 
     /// The `TCR_EL1` fields of the layout: `T0SZ`, `T1SZ`, `TBI0` and
     /// `TBI1`.
