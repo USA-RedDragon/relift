@@ -11,7 +11,9 @@
 //! - GPR: `rGPR` and `wGPR` (`r0` reads 0 and drops writes, kept by `St`);
 //!   on the R3000A also `wGPR_load`, the write of a load, which lands one
 //!   instruction late, and `rGPR_merge`, the read of LWL and LWR that sees
-//!   a load in flight to the same register;
+//!   a load in flight to the same register; on the R5900 also `rGPRq` and
+//!   `wGPRq`, all 128 bits of a general register (`rGPR` and `wGPR` are
+//!   its low 64 bits);
 //!   `rFPR` and `wFPR`, the 64-bit FPU registers as the FR=1 view.
 //! - SYS: every other model register (HI, LO, the CP0 registers, FCR31)
 //!   through `st.reg` and `st.set_reg` by name, when the lifter's register
@@ -66,6 +68,8 @@ const CUT: &[&str] = &[
     "wGPR",
     "rGPR_merge",
     "wGPR_load",
+    "rGPRq",
+    "wGPRq",
     "rGDraw",
     "wGDraw",
     "rGCraw",
@@ -182,6 +186,7 @@ impl Stage for Mips {
         "st.reg(",
         "st.gpr(",
         "st.gpr_merge(",
+        "st.gpr128(",
         "st.gd(",
         "st.gc(",
         "st.fpr(",
@@ -290,6 +295,17 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
                 _ => "fpr",
             };
             g.dy(K::Bits(64), format!("st.{f}(b, {r})"))
+        }
+        "rGPRq" => {
+            let r = reg_no(g, &a[0])?;
+            g.dy(K::Bits(128), format!("st.gpr128(b, {r})"))
+        }
+        "wGPRq" => {
+            let r = reg_no(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set_gpr128(b, {r}, {x}, {gd});"));
+            V::Unit
         }
         "rGDraw" | "rGCraw" => {
             let r = reg_no(g, &a[0])?;

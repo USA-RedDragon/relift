@@ -12,6 +12,7 @@ folder. Neither the generator nor the Sail sources are needed to build;
 |---|---|---|
 | `vr4300` | `vr4300.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
+| `r5900` | `r5900.sail`, `r5900-mmi.sail` | `int`, `mmi` |
 
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
@@ -52,6 +53,14 @@ coprocessor usable checks, the FPU operations and the CP0 effects the
 runtime owns. Their run-time side is each profile's `St` in
 `src/P/lift/rt.rs`; a profile's `St` has the methods of the cuts its
 templates use.
+
+`r5900.sail` keeps the MIPS III clauses the R5900 has plus MOVN and MOVZ,
+drops the 64-bit multiply and divide, LL and SC, and replaces MULT and
+MULTU with the three-operand R5900 forms. `r5900-mmi.sail` is a model of
+our own (sail-cheri-mips has none of it): the multimedia instructions, the
+second multiply/divide pipeline (HI1, LO1) and SA. The general registers
+are 128 bits: its cuts `rGPRq` and `wGPRq` read and write all of one,
+while `rGPR` and `wGPR` keep their 64-bit meaning on the low half.
 
 ## Regenerate
 

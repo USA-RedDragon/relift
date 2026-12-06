@@ -8,6 +8,9 @@
 //!   modules are also at the crate root ([`decode`], [`lift`], [`regs`]).
 //! - [`r3000a`]: the PlayStation CPU (MIPS I, `gen/r3000a.sail`), a stub
 //!   with the `int` class only.
+//! - [`r5900`]: the PlayStation 2 CPU (MIPS III with 128-bit registers and
+//!   the MMI, `gen/r5900.sail` and `gen/r5900-mmi.sail`), the `int` and
+//!   `mmi` classes only.
 //!
 //! A lifted instruction reads and writes its profile's register file. A
 //! branch or jump is lifted together with its delay slot into one block;
@@ -16,6 +19,7 @@
 
 mod common;
 pub mod r3000a;
+pub mod r5900;
 pub mod vr4300;
 
 pub use vr4300::{decode, lift, regs};
