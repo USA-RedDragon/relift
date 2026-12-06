@@ -1134,6 +1134,8 @@ enum { SLOT_CHUNK = 256 };
 static slot **g_chunks;
 static size_t g_nchunks;
 static size_t g_nslots;
+/** @brief Lookups of a setting by name since the start (rl_settings_lookups), and rl_settings_reset's count. */
+static uint64_t g_lookups, g_resets;
 
 static slot *slot_at(size_t i) { return &g_chunks[i / SLOT_CHUNK][i % SLOT_CHUNK]; }
 
@@ -2558,6 +2560,7 @@ void rl_settings_declare_runtime(void)
 void rl_settings_reset(void)
 {
     pthread_mutex_lock(&g_lock);
+    __atomic_add_fetch(&g_resets, 1, __ATOMIC_RELEASE);
     for (size_t i = 0; i < g_nslots; i++) {
         value_free(&slot_at(i)->val);
         value_free(&slot_at(i)->allval);
@@ -2601,8 +2604,13 @@ void rl_settings_reset(void)
 }
 
 /** @brief The slot of key when it has the type, else NULL (with a debug log). */
+
+uint64_t rl_settings_lookups(void) { return __atomic_load_n(&g_lookups, __ATOMIC_RELAXED); }
+
+
 static slot *typed(const char *key, rl_setting_type type)
 {
+    __atomic_add_fetch(&g_lookups, 1, __ATOMIC_RELAXED);
     slot *s = find(key);
     if (!s || s->def->type != type) {
         rl_log(RL_LOG_DEBUG, "settings", "%s is not a declared %s setting", key ? key : "(null)",
@@ -2667,6 +2675,26 @@ static void cell_sync(slot *s)
     else if (s->def->type == RL_SETTING_BOOL)
         bits = v->i != 0;
     __atomic_store_n(&s->cell, bits, __ATOMIC_RELAXED);
+}
+
+uint64_t rl_setting_cached(const char *key, rl_setting_type type, rl_setting_cache *c)
+{
+    uint64_t gen = __atomic_load_n(&g_resets, __ATOMIC_ACQUIRE) + 1;
+    const uint64_t *cell = __atomic_load_n(&c->cell, __ATOMIC_ACQUIRE);
+    if (!cell || __atomic_load_n(&c->gen, __ATOMIC_ACQUIRE) != gen) {
+        pthread_mutex_lock(&g_lock);
+        slot *s = typed(key, type);
+        if (s)
+            cell_sync(s);
+        pthread_mutex_unlock(&g_lock);
+        /* A key not declared yet (read between a reset and the declarations) is not kept: the next read looks again. */
+        if (!s)
+            return 0;
+        cell = &s->cell;
+        __atomic_store_n(&c->gen, gen, __ATOMIC_RELEASE);
+        __atomic_store_n(&c->cell, cell, __ATOMIC_RELEASE);
+    }
+    return __atomic_load_n(cell, __ATOMIC_RELAXED);
 }
 
 const uint64_t *rl_setting_cell(const char *key, rl_setting_type type)

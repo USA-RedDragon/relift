@@ -338,6 +338,23 @@ RL_RUNTIME_API const char *rl_setting_binding(const char *key);
  */
 RL_RUNTIME_API const uint64_t *rl_setting_cell(const char *key, rl_setting_type type);
 
+/** @brief One call site's hold on a setting's cell (rl_setting_cached); zero-initialize it, usually static. */
+typedef struct rl_setting_cache {
+    const uint64_t *cell;
+    uint64_t gen;
+} rl_setting_cache;
+
+/**
+ * @brief A bool, int or enum setting's effective value for hot code: the first call (and the first after
+ * rl_settings_reset) looks the setting up by name and keeps its cell in c, later ones read the cell with no lock and no
+ * lookup. Values set through the settings (rl_settings_set, a settings screen, the frame boundary) are seen at once; an
+ * environment variable is read when the cell is first taken, not again.
+ */
+RL_RUNTIME_API uint64_t rl_setting_cached(const char *key, rl_setting_type type, rl_setting_cache *c);
+
+/** @brief How many times a setting was looked up by name since the start: for tests that hot paths do none. */
+RL_RUNTIME_API uint64_t rl_settings_lookups(void);
+
 /** @brief Writes every declared setting's effective value to out, one `key = value (default|env|set)` line each. */
 RL_RUNTIME_API void rl_settings_dump(FILE *out);
 

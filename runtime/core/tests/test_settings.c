@@ -96,6 +96,30 @@ TEST(settings_defaults)
     CHECK(!rl_setting_bool("mod.fast"));
 }
 
+TEST(settings_cached_reads_follow_sets_and_resets_without_lookups)
+{
+    fresh();
+    static rl_setting_cache c;
+    CHECK_EQ(rl_setting_cached("mode", RL_SETTING_ENUM, &c), 1u);
+    uint64_t n = rl_settings_lookups();
+    for (int i = 0; i < 1000; i++)
+        CHECK_EQ(rl_setting_cached("mode", RL_SETTING_ENUM, &c), 1u);
+    CHECK_EQ(rl_settings_lookups(), n);
+    CHECK_EQ(rl_settings_set("mode", "high"), RL_SETTING_OK);
+    n = rl_settings_lookups();
+    CHECK_EQ(rl_setting_cached("mode", RL_SETTING_ENUM, &c), 2u);
+    CHECK_EQ(rl_settings_lookups(), n);
+    /* after a reset the cell is taken again */
+    fresh();
+    CHECK_EQ(rl_setting_cached("mode", RL_SETTING_ENUM, &c), 1u);
+    static rl_setting_cache h;
+    CHECK_EQ(rl_setting_cached("hud", RL_SETTING_BOOL, &h), 1u);
+    /* a key not declared reads 0 and is looked up again, so a later declaration is seen */
+    static rl_setting_cache u;
+    CHECK_EQ(rl_setting_cached("no.such", RL_SETTING_BOOL, &u), 0u);
+    CHECK(u.cell == NULL);
+}
+
 TEST(settings_types_ranges_and_steps)
 {
     fresh();

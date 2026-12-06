@@ -5290,9 +5290,16 @@ TEST(nvn_an_imported_pool_a_program_stores_to_moves_to_a_mirror_at_its_gpu_addre
     CHECK(run_copy(&r, gpu, gpu + 4 * hp, n));
     CHECK_EQ(rl_ld32(m, a + 4 * hp + 4 * 5), 7001u);
     CHECK_EQ(rl_ld32(m, a + 4 * hp + 4 * 6), 107u);
-    /* asked again: nothing more moves */
-    nvn_pool_stored(gpu);
+    /* asked again: nothing more moves, and a decided span does not read the setting again */
+    uint64_t reads = nvn_pool_stored_setting_reads(), lookups = rl_settings_lookups();
+    for (int i = 0; i < 100; i++) {
+        nvn_pool_stored(gpu + 4 * (uint64_t)i);
+        (void)nvn_pools_may_mirror(true);
+    }
     CHECK(!nvn_pool_migrations_due());
+    CHECK_EQ(nvn_pool_stored_setting_reads(), reads);
+    /* the hot pool paths read nvn.memory through its cell: no lookup by name */
+    CHECK_EQ(rl_settings_lookups(), lookups);
     /* finalized and made again over the same bytes: the kept mirror, at the same address */
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, m);

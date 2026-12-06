@@ -1494,11 +1494,12 @@ uint64_t rl_present_pace_wait_ns(uint64_t last_ns, uint64_t now_ns, uint64_t *av
 static void frame_limit(rl_present *p)
 {
     static const uint32_t limits[] = { 0, 30, 60, 120 };
-    uint32_t c = rl_setting_enum("video.frame_limit");
+    static rl_setting_cache limit_cell, pacing_cell;
+    uint32_t c = (uint32_t)rl_setting_cached("video.frame_limit", RL_SETTING_ENUM, &limit_cell);
     uint32_t limit = c < 4 ? limits[c] : 0;
     uint64_t now = rl_clock_ns();
     uint64_t wait = rl_present_limit_wait_ns(p->limit_last_ns, now, limit);
-    if (rl_setting_bool("video.frame_pacing")) {
+    if (rl_setting_cached("video.frame_pacing", RL_SETTING_BOOL, &pacing_cell)) {
         uint64_t even = rl_present_pace_wait_ns(p->limit_last_ns, now, &p->pace_avg_ns);
         wait = even > wait ? even : wait;
     }
