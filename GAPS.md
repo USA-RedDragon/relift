@@ -183,6 +183,13 @@ The NVN2 graphics layer and the services it needs are in the coordinate-first li
 
 ### Game Boy Advance
 
+#### Code a program copies to EWRAM and enters (medium)
+
+- Missing: `doom.gba` (the GBA port of Doom, homebrew; sha256 584552a46d15c6df...) stops at frame 4 with "missed code: no function at guest 0x2000000" (EWRAM+0x0, reached by an entry transfer; the words there start `eb00017a e28f7b03 e2877f63`, an ARM branch and the start of a relocatable routine). The program copies its code to EWRAM before entering it, and neither the analysis's RAM-code prediction nor a dev-run capture lifts it ahead; `relift-gbarom` lists 73 unresolved transfers for it, among them the IWRAM routines' `BX` to a register at 0x030001DC and 0x03000204.
+- Why: a program that runs its code from EWRAM cannot run past its start.
+- Where: `guests/gba/analyze` (RAM-code prediction); a build-time boot trace with EWRAM as a watched range is the other route (the GameCube lane's `core/analyze` trace, branch gc-wii).
+- Verify: `doom.gba` runs past frame 4 headless with `misses 0` (`--stats`).
+
 #### The sound unit (large)
 
 - Missing: the GBA machine has no sound unit. `runtime/guests/gba/fifo.c` models the two Direct Sound FIFOs only as far as they time the sound DMA; the bytes are never played, the four PSG channels are register storage, and `runtime/guests/gba/run/gbamain.c` has no audio output or `--wav`.

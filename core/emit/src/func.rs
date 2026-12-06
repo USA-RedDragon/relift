@@ -110,6 +110,9 @@ struct Ctx<'a> {
     /// The slow calls of the guards that share the slow path, with the
     /// address each continues at and the guard's own address.
     slow: Vec<(String, u64, u64)>,
+    /// The sync points that share slow paths: each one's call and the
+    /// statements that go on after it.
+    sync_slow: Vec<(String, String)>,
     /// The guest address of the instruction being written: the site a
     /// transfer through dispatch names when it misses, or [`SITE_NONE`].
     site: u64,
@@ -1045,6 +1048,9 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     if plan.shared().is_some() {
         t.push_str("    unsigned rl_k = 0;\n");
     }
+    if plan.shared_sync().is_some() {
+        t.push_str("    unsigned rl_s = 0;\n");
+    }
     let mut cx = Ctx {
         fe,
         f,
@@ -1062,6 +1068,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         written: &written,
         used: &used,
         slow: Vec::new(),
+        sync_slow: Vec::new(),
         site: 0,
         link: fe.return_link(),
         ranges,
@@ -1182,6 +1189,38 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
                 let (_, to, at) = &slow[k];
                 cx.site = *at;
                 let _ = writeln!(t, "    case {k}: {}", cx.jump(*to));
+            }
+            t.push_str("    default: __builtin_unreachable();\n    }\n");
+        }
+    }
+    if let Some((store, reload)) = plan.shared_sync() {
+        let slow = std::mem::take(&mut cx.sync_slow);
+        let st = cx.store(store);
+        let rl = cx.reload(reload);
+        let check = match &cx.lp_sp {
+            Some(sp) => format!(
+                "    if (RL_UNLIKELY(rc)) {{\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}"
+            ),
+            None => "    if (RL_UNLIKELY(rc))\n        return RL_PENDING;".to_string(),
+        };
+        let groups = slow.len().div_ceil(SHARED_GUARDS).max(1);
+        for g in 0..groups {
+            let ks = g * SHARED_GUARDS..((g + 1) * SHARED_GUARDS).min(slow.len());
+            let _ = writeln!(
+                t,
+                "rl_sync{g}:\n{}    switch (rl_s) {{",
+                Ctx::line(&st, "    ")
+            );
+            for k in ks.clone() {
+                let _ = writeln!(t, "    case {k}: rc = {}; break;", slow[k].0);
+            }
+            let _ = writeln!(
+                t,
+                "    default: __builtin_unreachable();\n    }}\n{check}\n{}    switch (rl_s) {{",
+                Ctx::line(&rl, "    ")
+            );
+            for k in ks {
+                let _ = writeln!(t, "    case {k}: {{\n{}\n    }}", slow[k].1);
             }
             t.push_str("    default: __builtin_unreachable();\n    }\n");
         }
@@ -1690,8 +1729,55 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         cx.dirty = cx.plan.none().clone();
     };
     if cx.clock.is_some() && matches!(b.insts.last().map(|i| &i.op), Some(Op::Sync)) {
-        let rl = cx.reload(cx.plan.exit_live(key));
-        s.push_str(&time::sync(cx.fe, b, &next_expr(b, &val), &out_store, &rl));
+        if cx.plan.sync_shared_at(key)
+            && let Next::Const(t) = b.exit.next
+            && !cx.resume
+            && cx
+                .fe
+                .preempt_clock()
+                .is_none_or(|_| matches!(preempts_at(cx, b, key), Need::No | Need::Always))
+        {
+            // The shared slow path stores the locals as they are here, so it
+            // saves this instruction's values, then goes on as this
+            // instruction would after its sync point.
+            // The next pc as the inline sync point passes it (the exit's
+            // target, sign-extended on 32-bit MIPS), not the local key.
+            let next = next_expr(b, &val);
+            let call = cx
+                .fe
+                .sync_call(b, &next)
+                .unwrap_or_else(|| format!("rl_sync(c, mem, {next})"));
+            let saved = std::mem::replace(&mut cx.dirty, cx.plan.none().clone());
+            let mut tail = String::new();
+            if let Some(clk) = cx.fe.preempt_clock()
+                && matches!(preempts_at(cx, b, key), Need::Always)
+            {
+                tail.push_str(&time::preempt(clk));
+            }
+            if loops_back(cx, b) {
+                tail.push_str("    RL_LOOP_FENCE();\n");
+            }
+            let _ = write!(tail, "    {}", cx.jump(t));
+            cx.dirty = saved;
+            // A debugger breakpoint is checked at every sync point, as on
+            // the inline path (RL_E_BP): dev builds also enter the slow
+            // path while one is armed, which stops at this instruction's
+            // next pc and runs the sync only when the budget is spent.
+            let k = cx.sync_slow.len();
+            let budget = time::BUDGET;
+            cx.sync_slow.push((
+                format!("(RL_E_BP_STOP({next}), {budget} <= 0 ? {call} : 0)"),
+                tail,
+            ));
+            let _ = writeln!(
+                s,
+                "    if (RL_UNLIKELY({budget} <= 0 || RL_E_BP_ARMED())) {{ rl_s = {k}; goto rl_sync{}; }}",
+                k / SHARED_GUARDS
+            );
+        } else {
+            let rl = cx.reload(cx.plan.exit_live(key));
+            s.push_str(&time::sync(cx.fe, b, &next_expr(b, &val), &out_store, &rl));
+        }
     }
     // A guessed computed jump leaves before the preemption check when a
     // direct jump to the guess would have none.
