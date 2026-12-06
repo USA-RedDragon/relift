@@ -398,7 +398,7 @@ GBCMP_OBJS := $(call obj,$(GBCMP_SRCS))
 GBCMP := $(BUILD)/gb_devcmp$(EXE)
 
 .PHONY: host-check
-.PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter gdb-test sched-bench vk-present clean
+.PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter print-ldlibs gdb-test sched-bench vk-present clean
 all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
 portable: $(PORTABLE)
@@ -805,6 +805,11 @@ vk-present: $(VK_PRESENT)
 
 charter:
 	$(PYTHON) charter/check.py
+
+# The host libraries a program linking the runtime's archives needs (SDL3,
+# MoltenVK on macOS, ...), one line, for test harnesses built outside make.
+print-ldlibs:
+	@echo $(LDLIBS)
 
 gdb-test: $(SWITCH_TESTS) $(GBAR_TESTS) $(N64R_TESTS)
 	CC="$(CC)" sh tools/gdb/test.sh $(BUILD)

@@ -284,6 +284,28 @@ fn runtime_libs() -> &'static [PathBuf] {
     })
 }
 
+/// The host libraries the runtime's archives need on this host (MoltenVK
+/// on macOS), from the runtime Makefile's `print-ldlibs`.
+fn host_ldlibs() -> Vec<String> {
+    let rt = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../runtime"));
+    let out = relift_proc::command("make")
+        .arg("-s")
+        .arg("-C")
+        .arg(&rt)
+        .arg("print-ldlibs")
+        .output()
+        .expect("runs make");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
 /// [`run_on_runtime_args`] for the PS-EXE at `exe_path`.
 fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi::OsStr]) -> String {
     let e = Exe::parse(&std::fs::read(exe_path).expect("reads the exe")).expect("a PS-EXE");
@@ -318,6 +340,7 @@ fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi:
     }
     cc.args(libs)
         .args(libs)
+        .args(host_ldlibs())
         .args(["-lpthread", "-lm", "-ldl", "-o"])
         .arg(&bin);
     let out = cc.output().expect("runs clang");
