@@ -500,6 +500,7 @@ fn shards_declare_their_foreign_callees() {
             preempt_resume: false,
             count_insns: false,
             write_marks: false,
+            cold_unit: false,
             hooks: BTreeMap::new(),
             alternatives: BTreeMap::new(),
         },
@@ -1024,6 +1025,7 @@ fn emit_with_reports_the_functions_done_after_each_shard() {
         preempt_resume: false,
         count_insns: false,
         write_marks: false,
+        cold_unit: false,
         hooks: BTreeMap::new(),
         alternatives: BTreeMap::new(),
     };

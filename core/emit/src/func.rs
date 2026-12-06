@@ -737,6 +737,34 @@ pub(crate) fn emit_function(
     if opts.test_fault == Some(f.entry) {
         miscompile_first_add(&mut blocks);
     }
+    if opts.cold_unit && !anywhere && exp.is_none() && fe.clock().is_none() {
+        let early = if opts.trampoline {
+            trampoline_entries(f, &blocks, opts.preempt_resume)
+        } else {
+            BTreeSet::new()
+        };
+        let mut preds: BTreeMap<u64, usize> = BTreeMap::new();
+        for (&pc, b) in &blocks {
+            let to: BTreeSet<u64> = successors(f, pc, Some(b)).into_iter().collect();
+            for t in to {
+                *preds.entry(t).or_default() += 1;
+            }
+        }
+        let hot = |pc: u64| {
+            pc == f.entry
+                || f.entries.contains_key(&pc)
+                || f.pads.contains(&pc)
+                || resumes.contains(&pc)
+                || early.contains(&pc)
+        };
+        let start = |pc: u64| {
+            hot(pc)
+                || preds.get(&pc).copied().unwrap_or(0) != 1
+                || opts.hooks.contains_key(&crate::base_key(pc))
+        };
+        let order: Vec<u64> = f.insts.keys().copied().collect();
+        crate::ranges::cut(fe, &order, &mut blocks, &start, &hot);
+    }
     let alts = exp.as_ref();
     let blocks = drop_dead_sets(fe, f, targets, blocks, alts);
     let all: Vec<u64> = f.insts.keys().copied().collect();
@@ -1638,6 +1666,17 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                     Some(r) if cx.hoisted.contains(&r) => flag(r),
                     _ => val(c),
                 };
+                if code == crate::ranges::RANGE_EXIT {
+                    let st = cx.store(cx.plan.dirty_in(key));
+                    let _ = writeln!(
+                        s,
+                        "    if (RL_UNLIKELY({cond})) {{\n{}        RL_JUMP(UINT64_C({:#x}), UINT64_C({:#x}));\n    }}",
+                        Ctx::line(&st, "        "),
+                        b.pc,
+                        b.pc
+                    );
+                    continue;
+                }
                 if let Some(to) = cx.fe.guard_exit(code, b.pc, raw) {
                     let st = cx.store(cx.plan.dirty_in(key));
                     let _ = writeln!(

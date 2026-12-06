@@ -10,9 +10,11 @@
 //! [`crate::lift::TRAP_SYSCALL`].
 
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
-use relift_ir::{Block, FpOp, Reg, RegFile, Width};
+use relift_ir::{BinOp, Block, Builder, CmpOp, FpOp, Op, Reg, RegFile, Value, Width};
 
-use crate::lift::{CPUID, EIP, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes64};
+use crate::lift::{
+    CPUID, EIP, FAULT_BASE, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes64,
+};
 use crate::regs64 as regs;
 
 /// The intrinsics the lifted blocks call.
@@ -233,6 +235,66 @@ impl Frontend for X64 {
             "rl_x64_guard_trap(c, mem, {code:#x}u, UINT64_C({pc:#x}))"
         ))
     }
+
+    fn guard_ends(&self, code: u32) -> bool {
+        (FAULT_BASE..FAULT_BASE + 32).contains(&code)
+    }
+
+    fn guard_addr(&self, b: &Block, at: usize) -> Option<Value> {
+        let Op::Guard(cond, code) = b.insts.get(at)?.op else {
+            return None;
+        };
+        if !canonical_code(code) {
+            return None;
+        }
+        let top = |v: Value, ones: u128| -> Option<Value> {
+            let Op::Cmp(CmpOp::Ne, x, k) = b.insts.get(v.index())?.op else {
+                return None;
+            };
+            let Op::Const(c) = b.insts.get(k.index())?.op else {
+                return None;
+            };
+            let e = b.insts.get(x.index())?;
+            match e.op {
+                Op::Extract(a, 47) if c.get() == ones && e.width == Some(Width::new(17)) => Some(a),
+                _ => None,
+            }
+        };
+        let Op::Bin(BinOp::And, l, r) = b.insts.get(cond.index())?.op else {
+            return None;
+        };
+        let (a, z) = match (top(l, 0), top(r, 0x1_FFFF), top(l, 0x1_FFFF), top(r, 0)) {
+            (Some(a), Some(z), _, _) | (_, _, Some(a), Some(z)) => (a, z),
+            _ => return None,
+        };
+        (a == z).then_some(a)
+    }
+
+    fn range_guard(&self, code: u32, b: &mut Builder, lo: Value, hi: Value) -> Option<Value> {
+        if !canonical_code(code) {
+            return None;
+        }
+        let bad = |b: &mut Builder, a: Value| {
+            let w = Width::new(17);
+            let top = b.extract(a, 47, w);
+            let zero = b.konst(w, 0);
+            let ones = b.konst(w, 0x1_FFFF);
+            let nz = b.cmp(CmpOp::Ne, top, zero);
+            let no = b.cmp(CmpOp::Ne, top, ones);
+            b.and(nz, no)
+        };
+        let l = bad(b, lo);
+        let h = bad(b, hi);
+        Some(b.or(l, h))
+    }
+}
+
+/// Whether guards with `code` are the #SS(0) or #GP(0) of a non-canonical
+/// linear address: one address is canonical when bits 63:47 are all equal,
+/// and every address between two canonical ones less than 2^47 apart (going
+/// up, wrapping) is canonical too.
+fn canonical_code(code: u32) -> bool {
+    code == FAULT_BASE + 12 || code == FAULT_BASE + 13
 }
 
 #[cfg(test)]

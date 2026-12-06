@@ -376,6 +376,42 @@ pub trait Frontend {
         None
     }
 
+    /// Whether the slow path of guards with `code` never goes on to the
+    /// next instruction (a fault that ends the run of the guest there or
+    /// moves it elsewhere). The emitter's range cut (`relift_emit` module
+    /// `ranges`) keeps a run of instructions together only across guards
+    /// like that.
+    fn guard_ends(&self, code: u32) -> bool {
+        let _ = code;
+        false
+    }
+
+    /// For the guard `b.insts[at]`, when its condition is "address `a` is
+    /// outside the set its code allows" for a set that holds every address
+    /// of an interval once it holds both ends (an interval of less than
+    /// 2^40 bytes): the value `a`. The emitter may then test a whole run's
+    /// addresses of one base register at once ([`Frontend::range_guard`]).
+    /// `None` by default.
+    fn guard_addr(&self, b: &Block, at: usize) -> Option<relift_ir::Value> {
+        let _ = (b, at);
+        None
+    }
+
+    /// The one-bit condition, built in `b`, that guards with `code` would
+    /// fail for `lo` or for `hi` (both of the block's address width): one
+    /// test for every address of the interval from `lo` to `hi`, wrapping.
+    /// `None` when the code has no such test.
+    fn range_guard(
+        &self,
+        code: u32,
+        b: &mut relift_ir::Builder,
+        lo: relift_ir::Value,
+        hi: relift_ir::Value,
+    ) -> Option<relift_ir::Value> {
+        let _ = (code, b, lo, hi);
+        None
+    }
+
     /// Every intrinsic the frontend's blocks may call. Code written at run
     /// time (`relift-rtcode`) evaluates an intrinsic through the C
     /// [`Frontend::intrinsic`] gives for it, in a function the build

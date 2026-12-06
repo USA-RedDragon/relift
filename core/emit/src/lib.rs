@@ -19,6 +19,7 @@
 
 mod callee;
 mod func;
+mod ranges;
 mod reuse;
 mod state;
 mod time;
@@ -212,6 +213,13 @@ pub struct Options {
     /// (`rl_guest_desc.write_marks`). A store is on the guest stack when its
     /// address is the stack pointer plus a constant.
     pub write_marks: bool,
+    /// Whether the program has a cold copy whose dispatch slots cover every
+    /// instruction of these functions that is no entry of this unit: then
+    /// runs of instructions test their address guards of one base register
+    /// once, at the run's start, and leave for the cold copy when that test
+    /// fails (module `ranges`). Off for the cold copy itself and for builds
+    /// without one, which keep every guard.
+    pub cold_unit: bool,
     /// Host C functions run before the instruction at an address, in order:
     /// each is called as `int f(rl_ctx *c, uint8_t *mem)` with the
     /// registers in the context, and the registers are read again after
@@ -426,6 +434,7 @@ impl Default for Options {
             preempt_resume: false,
             count_insns: false,
             write_marks: false,
+            cold_unit: false,
             hooks: BTreeMap::new(),
             alternatives: BTreeMap::new(),
         }
