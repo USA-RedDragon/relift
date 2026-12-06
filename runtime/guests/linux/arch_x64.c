@@ -585,6 +585,21 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_mremap: id = NR_mremap; break;
     case X64_madvise: id = NR_madvise; break;
     case X64_clone: id = NR_clone; break;
+    case X64_pause:
+        id = NR_ppoll;
+        b[0] = b[1] = b[2] = b[3] = 0;
+        b[4] = 8;
+        break;
+    case X64_fork:
+        id = NR_clone;
+        b[0] = L_SIGCHLD;
+        b[1] = 0;
+        break;
+    case X64_vfork:
+        id = NR_clone;
+        b[0] = L_CLONE_VM | L_CLONE_VFORK | L_SIGCHLD;
+        b[1] = 0;
+        break;
     case X64_clone3: id = NR_clone3; break;
     case X64_rseq: id = NR_rseq; break;
     case X64_rt_sigreturn: id = NR_rt_sigreturn; break;

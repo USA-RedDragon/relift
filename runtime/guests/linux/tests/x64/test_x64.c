@@ -530,3 +530,41 @@ TEST(the_socket_ids_and_inotify_calls_reach_the_layer_from_x86_64)
     CHECK_EQ(fd, -L_ENOSYS);
 #endif
 }
+
+TEST(fork_and_vfork_give_the_child_zero_and_wait4_reports_its_status)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int64_t pid = sys(c, X64_fork, 0, 0, 0, 0, 0, 0);
+    if (pid == 0)
+        _Exit(5);
+    CHECK(pid > 0);
+    wr64(0x401f00, 0xdeadbeefdeadbeefull);
+    CHECK_EQ(sys(c, X64_wait4, (uint64_t)pid, 0x401f00, 0, 0, 0, 0), pid);
+    CHECK_EQ(rd32(0x401f00), 5u << 8);
+    pid = sys(c, X64_vfork, 0, 0, 0, 0, 0, 0);
+    if (pid == 0)
+        _Exit(6);
+    CHECK(pid > 0);
+    CHECK_EQ(sys(c, X64_wait4, (uint64_t)pid, 0x401f00, 0, 0, 0, 0), pid);
+    CHECK_EQ(rd32(0x401f00), 6u << 8);
+}
+
+TEST(pause_waits_for_a_signal_and_is_interrupted_by_the_signal)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int64_t pid = sys(c, X64_fork, 0, 0, 0, 0, 0, 0);
+    if (pid == 0) {
+        for (int i = 0; i < 5000 && !lx_signal_ready(); i++)
+            rl_sleep_ns(1000000);
+        int64_t r = sys(c, X64_pause, 0, 0, 0, 0, 0, 0);
+        _Exit(r < 0 && r != -L_ENOSYS ? 9 : 8);
+    }
+    CHECK(pid > 0);
+    rl_sleep_ns(100000000);
+    CHECK_EQ(sys(c, X64_kill, (uint64_t)pid, 15, 0, 0, 0, 0), 0);
+    wr64(0x401f00, 0xdeadbeefdeadbeefull);
+    CHECK_EQ(sys(c, X64_wait4, (uint64_t)pid, 0x401f00, 0, 0, 0, 0), pid);
+    CHECK_EQ(rd32(0x401f00), 9u << 8);
+}
