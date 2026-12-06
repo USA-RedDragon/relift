@@ -16,7 +16,7 @@ for dir in "$here"/*/; do
     [ -n "${ONLY_DYNAMIC:-}" ] && break
     name=$(basename "$dir")
     case $arch in
-    aarch64) [ -f "$dir/i386_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue ;;
+    aarch64) [ -f "$dir/i386_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue; [ -f "$dir/x86_only" ] && continue ;;
     i386) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue ;;
     x86_64) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/i386_only" ] && continue ;;
     esac
@@ -53,6 +53,7 @@ if [ -n "$gcc" ] && [ "$arch" = aarch64 ]; then
         [ -f "$dir/main.go" ] && continue
         [ -f "$dir/i386_only" ] && continue
         [ -f "$dir/x86_64_only" ] && continue
+        [ -f "$dir/x86_only" ] && continue
         if [ -f "$dir/main.cpp" ]; then
             cc=$gxx
             src="$dir/main.cpp"
