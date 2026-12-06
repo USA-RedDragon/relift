@@ -102,3 +102,40 @@ fn code_reached_only_after_the_trap_is_still_lifted() {
     }
     assert_eq!(f.tables.get(&JMP), None, "nothing is known after the trap");
 }
+
+/// MSVC's shape at Mono +0x3e8340: the bound check's failure path calls an
+/// assertion that never returns, then `int3`, and the jump table follows
+/// the `int3`. Discovery lifts the table's bytes as code past the trap; its
+/// first entry (case RVA 0xe47c) decodes as `jl` into the middle of the
+/// table's `lea`, an instruction that ends where the `lea` does.
+/// `push rbx; mov ebx, ecx; cmp ebx, 3; ja fail; lea rcx, [image base];
+/// movsxd rax, ebx; mov eax, [rcx + rax*4 + 0x1024]; add rax, rcx; jmp rax;
+/// fail: call 0x1080; int3`, the table at 0x1024.
+const TABLE_AFTER_TRAP: &[u8] = &[
+    0x53, 0x89, 0xcb, 0x83, 0xfb, 0x03, 0x77, 0x16, 0x48, 0x8d, 0x0d, 0xf1, 0xef, 0xff, 0xff, 0x48,
+    0x63, 0xc3, 0x8b, 0x84, 0x81, 0x24, 0x10, 0x00, 0x00, 0x48, 0x01, 0xc8, 0xff, 0xe0, 0xe8, 0x5d,
+    0x00, 0x00, 0x00, 0xcc,
+];
+
+#[test]
+fn a_table_after_the_trap_is_resolved_past_its_own_bytes_lifted_as_code() {
+    let mut m = module(TABLE_AFTER_TRAP);
+    m.image.resize(0xf000, 0);
+    m.sections[0].size = 0xe000;
+    let cases: Vec<u32> = vec![0xe47c, 0xe48c, 0xe49c, 0xe47c];
+    for (k, c) in cases.iter().enumerate() {
+        m.image[0x1024 + 4 * k..0x1028 + 4 * k].copy_from_slice(&c.to_le_bytes());
+    }
+    for &c in &cases[..3] {
+        let at = c as usize;
+        m.image[at..at + 7].copy_from_slice(&[0xb8, (at & 0xff) as u8, 0, 0, 0, 0x5b, 0xc3]);
+    }
+    let a = discover(&X64, &m);
+    let f = &a.functions[&(BASE + 0x1000)];
+    assert!(
+        f.insts.contains_key(&(BASE + 0x1024)) && f.insts.contains_key(&(BASE + 0x100a)),
+        "the table's bytes are lifted as code, and the `jl` target in the `lea`"
+    );
+    let want: Vec<u64> = cases.iter().map(|&c| BASE + u64::from(c)).collect();
+    assert_eq!(f.tables.get(&(BASE + 0x101c)), Some(&want));
+}

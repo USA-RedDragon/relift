@@ -335,6 +335,50 @@ pub(crate) fn dead_returns(fe: &dyn Frontend, insts: &BTreeMap<u64, Insn>) -> BT
         .collect()
 }
 
+/// The instructions of `insts` that `entry` and the landing pads `pads` reach without crossing a call
+/// whose return point is in `dead` ([`dead_returns`]).
+pub(crate) fn live_from(
+    insts: &BTreeMap<u64, Insn>,
+    tables: &BTreeMap<u64, Vec<u64>>,
+    pads: &BTreeSet<u64>,
+    entry: u64,
+    dead: &BTreeSet<u64>,
+) -> BTreeSet<u64> {
+    let mut live = BTreeSet::new();
+    let mut work: Vec<u64> = std::iter::once(entry).chain(pads.iter().copied()).collect();
+    while let Some(pc) = work.pop() {
+        let Some(Insn::Lifted(b)) = insts.get(&pc) else {
+            continue;
+        };
+        if !live.insert(pc) {
+            continue;
+        }
+        match (b.exit.flow, b.exit.next) {
+            (Flow::Return, _) => work.extend(b.select_targets()),
+            (Flow::Call { ret }, _) => {
+                if !dead.contains(&ret) {
+                    work.push(ret);
+                }
+            }
+            (_, Next::Const(t)) => work.push(t),
+            (
+                _,
+                Next::Select {
+                    taken, not_taken, ..
+                },
+            ) => {
+                work.push(taken);
+                work.push(not_taken);
+            }
+            (_, Next::Dynamic(_)) => {
+                work.extend(tables.get(&pc).into_iter().flatten());
+                work.extend(b.select_targets());
+            }
+        }
+    }
+    live
+}
+
 /// Lifts the extent of the function at `entry`: everything reachable over
 /// [`successors`], over the jump tables found in it and from the landing
 /// pads that serve its calls.
@@ -383,6 +427,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
             break;
         }
         let dead = dead_returns(lifter.fe, &insts);
+        let live = live_from(&insts, &tables, &pads, entry, &dead);
         let states = consts::in_states(&insts, &tables, entry, &preserved, &dead);
         let bounds = ranges::in_states(&insts, &tables, entry, &preserved, &dead);
         let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
@@ -417,13 +462,19 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         let mut resolved = Vec::new();
         for (pc, b) in jumps {
             let granule = fe.granule();
+            // The walk back from the jump uses only instructions the entry reaches without crossing
+            // a call that never returns: what follows such a call's trap (data the compiler put
+            // there, a table) is lifted but tells nothing about the jump.
+            let usable = |a: u64| !live.contains(&pc) || live.contains(&a);
             let mut at = |next: u64| {
                 let known = insts
                     .range(..next)
                     .rev()
                     .take(16)
                     .find_map(|(&a, i)| match i {
-                        Insn::Lifted(b) if a + u64::from(b.len) == next => Some((a, b.clone())),
+                        Insn::Lifted(b) if a + u64::from(b.len) == next && usable(a) => {
+                            Some((a, b.clone()))
+                        }
                         _ => None,
                     });
                 if known.is_some() || granule == 1 {
@@ -436,12 +487,12 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
                 }
             };
             let entering = |a: u64| {
-                insts.values().find_map(|i| match i {
-                    Insn::Lifted(b) => match b.exit.next {
+                insts.iter().find_map(|(&at, i)| match i {
+                    Insn::Lifted(b) if usable(at) => match b.exit.next {
                         Next::Select { taken, .. } if taken == a => Some(b.clone()),
                         _ => None,
                     },
-                    Insn::Failed(_) => None,
+                    _ => None,
                 })
             };
             let t =
