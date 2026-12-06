@@ -1233,6 +1233,8 @@ typedef struct nvn_import {
      */
     bool direct;
     uint64_t place_guest, place_size;
+    /** @brief The guest range of a host-pointer import, whose watched pages stay writable (nvn_watch_import); 0 for none. */
+    uint64_t imp_guest, imp_size;
 } nvn_import;
 /**
  * @brief Imports size guest bytes at guest as a buffer whose device address is
@@ -2329,10 +2331,13 @@ void nvn_mirror_wrote(uint64_t addr, uint64_t size);
  * as a guest store's would be. Nothing when mem is not the guest space's memory (a host buffer). Every write of the
  * layer into guest memory calls it, but those of nvn_track_write, which puts its bytes into the captures itself.
  */
+void nvn_watch_wrote(uint64_t addr, uint64_t size, bool before);
 static inline void nvn_wrote(const uint8_t *mem, uint64_t addr, uint64_t size)
 {
     if (mem == hos.vm.base) {
+        nvn_watch_wrote(addr, size, true);
         rl_dirty_mark_vm(&hos.vm, addr, size);
+        nvn_watch_wrote(addr, size, false);
         nvn_mirror_wrote(addr, size);
     }
 }

@@ -123,10 +123,40 @@ typedef struct chunk {
      * memory, the shadow that copies it or NULL.
      */
     nvn_track_shadow **shadow;
+    /**
+     * @brief Per page, the live host-pointer imports over it (nvn_watch_import), NULL until one covers a page of the
+     * chunk. Such a page is never write protected: its watches learn CPU writes from write marks (imp_absorb).
+     */
+    uint16_t *imp;
 } chunk;
+
+/** @brief Host pages a live import covers (nvn_watch_import); 0 keeps every watch on write faults alone. */
+static uint64_t g_imp_pages;
+/**
+ * @brief Imported pages found where write marks cannot see every write (imp_unsafe): shared memory (the runtime writes
+ * the time and pl objects through their own views, unmarked) or within RL_DIRTY_STACK_REACH of a guest stack (lifted
+ * code sets no mark for a stack store). Each is logged as an error; none should ever be.
+ */
+static uint64_t g_imp_unsafe;
+static void imp_unsafe(uint64_t page, const char *why);
+#define STACK_SPANS 256u
+static pthread_mutex_t g_stack_mu;
+static bool near_stack(const uint64_t (*spans)[2], uint32_t n, uint32_t max, uint64_t p);
+static uint16_t imp_of(const chunk *ck, uint32_t i)
+{
+    uint16_t *imp = __atomic_load_n(&ck->imp, __ATOMIC_ACQUIRE);
+    return imp ? __atomic_load_n(&imp[i], __ATOMIC_ACQUIRE) : 0;
+}
+static int watch_ro(uint64_t addr, uint64_t size);
+static bool ready(void);
+static void harvest(void);
+static void imp_absorb(uint64_t lo, uint64_t hi, bool layer);
+struct chunk;
+static void imp_hit(struct chunk *ck, uint64_t c, uint32_t i, bool layer);
 
 static chunk **g_chunks;
 static uint64_t g_nchunks;
+static chunk *chunk_for(uint64_t c);
 static uint64_t g_stamp;
 static uint64_t g_faults, g_starts, g_epoch;
 
@@ -286,6 +316,9 @@ static void log_range(uint64_t lo, uint64_t hi)
 
 uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)[2], uint32_t max)
 {
+    /* writes to watched imported pages reach the log from their marks */
+    if (g_ready && __atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
+        harvest();
     uint64_t head = __atomic_load_n(&wlog.head, __ATOMIC_ACQUIRE);
     uint64_t mg = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
     bool lost = *map_gen != mg || head - *cursor > LOG_SIZE / 2 || head - *cursor > max;
@@ -492,7 +525,7 @@ static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
         ok = move_back(page, b, on ? PROT_READ : PROT_READ | PROT_WRITE);
         scratch_put(b);
     } else if (on) {
-        rl_vm_host_watch(vm, page, hp, true);
+        watch_ro(page, hp);
     }
     if (__atomic_fetch_and(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_SEQ_CST) & F_PEND)
         __atomic_sub_fetch(&g_pend_pages, 1, __ATOMIC_SEQ_CST);
@@ -1043,13 +1076,75 @@ static void check_resolve(uint32_t h)
  * fault hook tracks keep their faults: a mark on them is not counted, so their stamps keep their order. Under the
  * marks check, it records which pages it took and checks the faults noted.
  */
+/**
+ * @brief Takes the write marks of guest [lo, hi) (harvest lock held) and applies each page's: an armed watch over an
+ * imported page (nvn_watch_import) is found written, as a fault would have found it (imp_hit; layer: the write was the
+ * layer's own); a page a capture tracks by marks is dirtied. Returns the tracked pages dirtied.
+ */
+static uint64_t take_span(uint64_t lo, uint64_t hi, uint32_t h, uint64_t stamp, bool layer)
+{
+    rl_vm *vm = &hos.vm;
+    uint64_t hp = vm->host_page, pages = 0;
+    rl_dirty_run runs[256];
+    for (uint64_t at = lo; at < hi;) {
+        uint64_t next = hi;
+        size_t n = rl_dirty_take(vm, at, hi, runs, sizeof runs / sizeof runs[0], &next);
+        for (size_t r = 0; r < n; r++) {
+            uint64_t p = runs[r].addr / hp, e = (runs[r].addr + runs[r].size - 1) / hp;
+            for (; p <= e; p++) {
+                uint64_t c = p / CHUNK_PAGES;
+                chunk *ck = c < g_nchunks ? __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE) : NULL;
+                if (!ck)
+                    continue;
+                uint32_t i = (uint32_t)(p - c * CHUNK_PAGES);
+                uint32_t *use = __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE), *mg = __atomic_load_n(&ck->mgen, __ATOMIC_ACQUIRE);
+                if (mg)
+                    __atomic_store_n(&mg[i], h + 1, __ATOMIC_RELEASE);
+                uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
+                if ((fl & F_ON) && imp_of(ck, i))
+                    imp_hit(ck, c, i, layer);
+                if ((fl & (F_MIRROR | F_MARK)) != (F_MIRROR | F_MARK))
+                    continue;
+                set_dirty_by(ck, i, stamp, 0);
+                pages++;
+                if (use) {
+                    __atomic_add_fetch(&use[i], 1, __ATOMIC_RELAXED);
+                    __atomic_add_fetch(&use[CHUNK_PAGES + i], 1, __ATOMIC_RELAXED);
+                }
+            }
+        }
+        if (next <= at)
+            break;
+        at = next;
+    }
+    return pages;
+}
+
+/**
+ * @brief take_span over [lo, hi) alone, under the harvest lock, with the marks' bytes made visible: what a watch over
+ * imported pages runs before it answers or starts, so a store made before the call is placed before it.
+ */
+static void harvest_range(uint64_t lo, uint64_t hi, bool layer)
+{
+    if (!g_ready || !rl_dirty_on(&hos.vm) || hi <= lo)
+        return;
+    pthread_mutex_lock(&g_harvest_mu);
+    __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
+    uint64_t pages = take_span(lo, hi, g_hgen, __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + 1, layer);
+    rl_dirty_sync();
+    if (pages)
+        __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+    g_harvest_pages += pages;
+    __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&g_harvest_mu);
+}
+
 static void harvest(void)
 {
     rl_vm *vm = &hos.vm;
     if (!g_ready || !rl_dirty_on(vm))
         return;
     uint64_t hp = vm->host_page, span = CHUNK_PAGES * hp;
-    rl_dirty_run runs[256];
     pthread_mutex_lock(&g_harvest_mu);
     __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
     uint32_t h = g_hgen;
@@ -1058,31 +1153,7 @@ static void harvest(void)
         chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
         if (!ck || !__atomic_load_n(&ck->marked, __ATOMIC_ACQUIRE))
             continue;
-        uint32_t *use = __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE), *mg = __atomic_load_n(&ck->mgen, __ATOMIC_ACQUIRE);
-        for (uint64_t at = c * span, end = at + span; at < end;) {
-            uint64_t next = end;
-            size_t n = rl_dirty_take(vm, at, end, runs, sizeof runs / sizeof runs[0], &next);
-            for (size_t r = 0; r < n; r++) {
-                uint64_t p = runs[r].addr / hp, e = (runs[r].addr + runs[r].size - 1) / hp;
-                for (; p <= e; p++) {
-                    uint32_t i = (uint32_t)(p - c * CHUNK_PAGES);
-                    if (mg)
-                        __atomic_store_n(&mg[i], h + 1, __ATOMIC_RELEASE);
-                    uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
-                    if ((fl & (F_MIRROR | F_MARK)) != (F_MIRROR | F_MARK))
-                        continue;
-                    set_dirty_by(ck, i, stamp, 0);
-                    pages++;
-                    if (use) {
-                        __atomic_add_fetch(&use[i], 1, __ATOMIC_RELAXED);
-                        __atomic_add_fetch(&use[CHUNK_PAGES + i], 1, __ATOMIC_RELAXED);
-                    }
-                }
-            }
-            if (next <= at)
-                break;
-            at = next;
-        }
+        pages += take_span(c * span, (c + 1) * span, h, stamp, false);
     }
     rl_dirty_sync();
     if (pages)
@@ -1091,6 +1162,13 @@ static void harvest(void)
     g_harvests++;
     if (check_on())
         check_resolve(h);
+    if (check_on() && __atomic_load_n(&g_imp_pages, __ATOMIC_RELAXED) && g_harvests % 1000 == 0)
+        rl_log(RL_LOG_INFO, "nvn",
+               "write marks check: %llu faults checked, %llu unmarked writes, %llu lost to a full ring (%llu imported "
+               "pages watched by marks, %llu takes)",
+               (unsigned long long)g_chk.checked, (unsigned long long)g_chk.unmarked,
+               (unsigned long long)__atomic_load_n(&g_chk.lost, __ATOMIC_RELAXED),
+               (unsigned long long)__atomic_load_n(&g_imp_pages, __ATOMIC_RELAXED), (unsigned long long)g_harvests);
     __atomic_store_n(&g_hgen, h + 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_unlock(&g_harvest_mu);
@@ -1199,7 +1277,7 @@ static bool fault_hook(const rl_fault *f)
     /* the layer's own write (a mirror readback), or on a device that runs on the host CPU the device's (device_write),
      * is not a guest CPU write */
     bool device = device_write(f), layer = t_internal || device;
-    if ((fl & (F_MARK | F_ON)) == (F_MARK | F_ON) && !device && check_on())
+    if ((fl & F_ON) && ((fl & F_MARK) || imp_of(ck, i)) && !device && check_on())
         check_note(page, f, t_internal);
     if (!layer) {
         cpu_hist_add(ck, i, f->guest_addr % hp, stamp);
@@ -1261,6 +1339,181 @@ static bool fault_hook(const rl_fault *f)
     }
     raise_leave();
     return ok;
+}
+
+/** @brief Watched imported pages found written from their marks (imp_hit), by guest stores and by the layer. */
+static uint64_t g_imp_hits[2];
+
+/**
+ * @brief Armed page i of chunk c (ck), which a live import covers, was written (its mark was taken): what the fault
+ * hook does for a write to an armed page, for this page alone. The write's offset in the page is not known, so every
+ * remembered CPU write of the page is this one (cpu_hist_hits then counts it for any bytes of the page).
+ */
+static void imp_hit(chunk *ck, uint64_t c, uint32_t i, bool layer)
+{
+    uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
+    if (!(fl & F_ON))
+        return;
+    uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
+    if (!layer) {
+        for (uint32_t k = 0; k < CPU_HIST; k++)
+            cpu_hist_add(ck, i, 0, stamp);
+        __atomic_store_n(&ck->cpu[i], stamp, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_cpu_last, stamp, __ATOMIC_RELEASE);
+    }
+    put_cstamp(ck, i, stamp);
+    if ((fl & (F_MIRROR | F_MARK)) == F_MIRROR) {
+        set_dirty_by(ck, i, stamp, 1);
+        __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+    }
+    __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
+    log_range((c * CHUNK_PAGES + i) * hos.vm.host_page, (c * CHUNK_PAGES + i + 1) * hos.vm.host_page);
+    __atomic_add_fetch(&g_imp_hits[layer], 1, __ATOMIC_RELAXED);
+}
+
+/** @brief Whether a page of [addr, addr + size) is covered by a live import. */
+static bool imp_any(uint64_t addr, uint64_t size)
+{
+    if (!__atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE) || !size)
+        return false;
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        if (!ck || !__atomic_load_n(&ck->imp, __ATOMIC_ACQUIRE)) {
+            p = (p / CHUNK_PAGES + 1) * CHUNK_PAGES - 1;
+            continue;
+        }
+        if (imp_of(ck, (uint32_t)(p % CHUNK_PAGES)))
+            return true;
+    }
+    return false;
+}
+
+/** @brief Takes the marks of the imported pages of [lo, hi) before a watch answers or starts over them. */
+static void imp_absorb(uint64_t lo, uint64_t hi, bool layer)
+{
+    uint64_t hp = hos.vm.host_page;
+    lo = lo / hp * hp;
+    hi = (hi + hp - 1) / hp * hp;
+    if (imp_any(lo, hi - lo))
+        harvest_range(lo, hi, layer);
+}
+
+/**
+ * @brief Write protects the host pages [addr, addr + size) for their watches, but those a live import covers: the host
+ * driver may check an imported range for write access at every submit (amdgpu refuses the submission, EPERM, when a
+ * page of a userptr buffer object is read-only), so those stay writable and their watches learn writes from write
+ * marks. Under the marks check (debug.check_marks) they are protected too, as the check's observers.
+ */
+static int watch_ro(uint64_t addr, uint64_t size)
+{
+    rl_vm *vm = &hos.vm;
+    if (check_on() || !imp_any(addr, size))
+        return rl_vm_host_watch(vm, addr, size, true);
+    uint64_t hp = vm->host_page, run = 0, n = 0;
+    int rc = 0;
+    for (uint64_t p = addr / hp, end = (addr + size) / hp; p <= end; p++) {
+        uint32_t i;
+        chunk *ck = p < end ? page_chunk(p, &i) : NULL;
+        bool skip = p == end || (ck && imp_of(ck, i));
+        if (skip) {
+            if (n && rl_vm_host_watch(vm, run * hp, n * hp, true) != 0)
+                rc = -1;
+            n = 0;
+            continue;
+        }
+        if (!n)
+            run = p;
+        n++;
+    }
+    return rc;
+}
+
+void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
+{
+    if (!ready() || !size)
+        return;
+    rl_vm *vm = &hos.vm;
+    uint64_t hp = vm->host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
+    if (!on)
+        harvest_range(first * hp, end * hp, false);
+    if (on) {
+        static uint64_t spans[STACK_SPANS][2];
+        pthread_mutex_lock(&g_stack_mu);
+        uint32_t nspans = hos_stack_spans(spans, STACK_SPANS);
+        for (uint64_t p = first; p < end; p++) {
+            rl_vm_block b = rl_vm_query(vm, p * hp);
+            if (b.size && (uint32_t)b.tag == MS_SHARED_MEMORY)
+                imp_unsafe(p, "shared memory");
+            else if (near_stack(spans, nspans, STACK_SPANS, p))
+                imp_unsafe(p, "within reach of a guest stack");
+        }
+        pthread_mutex_unlock(&g_stack_mu);
+    }
+    raise_enter();
+    for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
+        chunk *ck = chunk_for(p / CHUNK_PAGES);
+        if (!ck)
+            continue;
+        uint16_t *imp = __atomic_load_n(&ck->imp, __ATOMIC_ACQUIRE);
+        if (!imp) {
+            pthread_mutex_lock(&g_lock);
+            if (!(imp = ck->imp) && (imp = calloc(CHUNK_PAGES, sizeof *imp)))
+                __atomic_store_n(&ck->imp, imp, __ATOMIC_RELEASE);
+            pthread_mutex_unlock(&g_lock);
+            if (!imp)
+                continue;
+        }
+        uint32_t i = (uint32_t)(p % CHUNK_PAGES);
+        if (on) {
+            __atomic_store_n(&ck->marked, 1, __ATOMIC_RELEASE);
+            if (__atomic_fetch_add(&imp[i], 1, __ATOMIC_ACQ_REL) == 0)
+                __atomic_add_fetch(&g_imp_pages, 1, __ATOMIC_ACQ_REL);
+            /* a page armed before the import: open, its watch goes on by marks (the marks set from now on) */
+            if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && !(ck->flags[i] & F_PEND))
+                rl_vm_host_access(vm, p * hp, hp, true);
+        } else if (__atomic_load_n(&imp[i], __ATOMIC_ACQUIRE)) {
+            if (__atomic_sub_fetch(&imp[i], 1, __ATOMIC_ACQ_REL) == 0) {
+                __atomic_sub_fetch(&g_imp_pages, 1, __ATOMIC_ACQ_REL);
+                /* the watch goes back on faults: armed again, its marks already taken */
+                if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && rl_vm_host_writable(vm, p * hp))
+                    rl_vm_host_watch(vm, p * hp, hp, true);
+            }
+        }
+    }
+    raise_leave();
+}
+
+void nvn_watch_wrote(uint64_t addr, uint64_t size, bool before)
+{
+    if (!g_ready || !__atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
+        return;
+    uint64_t hp = hos.vm.host_page, lo = addr / hp * hp, hi = (addr + size + hp - 1) / hp * hp;
+    bool armed = false;
+    for (uint64_t p = lo / hp; p < hi / hp && !armed; p++) {
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        armed = ck && imp_of(ck, i) && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON);
+    }
+    if (armed)
+        harvest_range(lo, hi, before ? false : t_internal);
+}
+
+static void imp_unsafe(uint64_t page, const char *why)
+{
+    if (__atomic_fetch_add(&g_imp_unsafe, 1, __ATOMIC_RELAXED) < 16)
+        rl_log(RL_LOG_ERROR, "nvn",
+               "imported page 0x%llx is %s: write marks may miss writes to it, so its watches may miss changes",
+               (unsigned long long)(page * hos.vm.host_page), why);
+}
+
+uint64_t nvn_watch_import_unsafe(void) { return __atomic_load_n(&g_imp_unsafe, __ATOMIC_RELAXED); }
+
+void nvn_watch_import_counts(uint64_t out[3])
+{
+    out[0] = __atomic_load_n(&g_imp_pages, __ATOMIC_RELAXED);
+    out[1] = __atomic_load_n(&g_imp_hits[0], __ATOMIC_RELAXED);
+    out[2] = __atomic_load_n(&g_imp_hits[1], __ATOMIC_RELAXED);
 }
 
 static bool ready(void)
@@ -1414,6 +1667,8 @@ static bool watch_start(nvn_watch *w, uint64_t addr, uint64_t size, uint8_t extr
     for (uint64_t p = first; p < end; p++)
         if (!rl_vm_host_writable(vm, p * hp))
             return false;
+    /* marks of imported pages made before the watch begins are writes before it */
+    imp_absorb(first * hp, end * hp, false);
     uint64_t map_gen = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
     uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE);
     raise_enter();
@@ -1427,7 +1682,7 @@ static bool watch_start(nvn_watch *w, uint64_t addr, uint64_t size, uint8_t extr
         land_if_pending(p, NVN_LAND_SYNC);
         __atomic_or_fetch(&ck->flags[p % CHUNK_PAGES], (uint8_t)(F_EVER | F_ON | extra), __ATOMIC_RELEASE);
     }
-    bool armed = rl_vm_host_watch(vm, first * hp, (end - first) * hp, true) == 0;
+    bool armed = watch_ro(first * hp, (end - first) * hp) == 0;
     raise_leave();
     if (!armed)
         return false;
@@ -1483,6 +1738,8 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
 
 uint64_t nvn_watch_stamp(void)
 {
+    if (g_ready && __atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
+        harvest();
     return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
 }
 
@@ -1535,9 +1792,11 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
         if (map_settle())
             __atomic_store_n(&((nvn_watch *)w)->map_gen, at, __ATOMIC_RELEASE);
     }
+    uint64_t lo = addr > w->addr ? addr : w->addr, hi = addr + size < w->addr + w->size ? addr + size : w->addr + w->size;
+    if (hi > lo)
+        imp_absorb(lo, hi, false);
     if (__atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) == w->stamp)
         return false;
-    uint64_t lo = addr > w->addr ? addr : w->addr, hi = addr + size < w->addr + w->size ? addr + size : w->addr + w->size;
     if (hi <= lo)
         return false;
     uint64_t hp = vm->host_page;
@@ -1554,6 +1813,7 @@ bool nvn_watch_cpu_changed(const nvn_watch *w)
     rl_vm *vm = &hos.vm;
     if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen)
         return true;
+    imp_absorb(w->addr, w->addr + w->size, false);
     if (__atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) == w->stamp)
         return false;
     uint64_t hp = vm->host_page;
@@ -1639,7 +1899,7 @@ static void rearm_page(rl_vm *vm, uint64_t p, uint64_t *run, uint64_t *n)
     uint32_t i = (uint32_t)(p % CHUNK_PAGES);
     bool open = ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_EXACT | F_ON)) == F_EXACT;
     if (*n && (!open || p != *run + *n)) {
-        rl_vm_host_watch(vm, *run * hp, *n * hp, true);
+        watch_ro(*run * hp, *n * hp);
         __atomic_add_fetch(&g_rearm_calls, 1, __ATOMIC_RELAXED);
         *n = 0;
     }
@@ -1698,6 +1958,8 @@ static bool page_cpu_after(uint64_t p, uint64_t addr, uint64_t size, uint64_t si
 
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
 {
+    if (g_ready && size)
+        imp_absorb(addr, addr + size, false);
     if (!g_ready || !size || __atomic_load_n(&g_cpu_last, __ATOMIC_ACQUIRE) <= since)
         return false;
     uint64_t hp = hos.vm.host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
@@ -1716,6 +1978,8 @@ bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
 
 bool nvn_watch_cpu_opened_after(uint64_t addr, uint64_t size, uint64_t since)
 {
+    if (g_ready && size)
+        imp_absorb(addr, addr + size, false);
     if (!g_ready || !size || __atomic_load_n(&g_cpu_last, __ATOMIC_ACQUIRE) <= since)
         return false;
     uint64_t hp = hos.vm.host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
@@ -1739,6 +2003,7 @@ void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t 
     uint64_t hp = hos.vm.host_page;
     if (!g_ready || !hp || !size)
         return;
+    imp_absorb(addr, addr + size, false);
     uint64_t first = addr / hp, end = (addr + size + hp - 1) / hp;
     if (end > g_nchunks * CHUNK_PAGES)
         end = g_nchunks * CHUNK_PAGES;
@@ -1794,7 +2059,6 @@ bool nvn_track_add(uint64_t addr, uint64_t size) { return track_add(addr, size, 
 static pthread_mutex_t g_stack_mu = PTHREAD_MUTEX_INITIALIZER;
 /** @brief Pages the stack guard kept on faults, at adds and at thread creation. */
 static uint64_t g_stack_pages;
-#define STACK_SPANS 256u
 
 /** @brief Whether host page p lies within RL_DIRTY_STACK_REACH of one of the n spans (n above max: of any memory). */
 static bool near_stack(const uint64_t (*spans)[2], uint32_t n, uint32_t max, uint64_t p)
@@ -1832,6 +2096,8 @@ static void stack_added(uint64_t lo, uint64_t hi)
     for (uint64_t p = a / hp, end = (b + hp - 1) / hp; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         uint32_t i;
         chunk *ck = page_chunk(p, &i);
+        if (ck && imp_of(ck, i) && near_stack(span, 1, 1, p))
+            imp_unsafe(p, "within reach of a guest stack made or moved now");
         if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MARK) || !near_stack(span, 1, 1, p))
             continue;
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_MARK, __ATOMIC_RELEASE);
@@ -2091,7 +2357,7 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
             e++;
         for (uint32_t j = k; j < e; j++)
             __atomic_or_fetch(&ck->flags[j], F_EVER | F_ON, __ATOMIC_RELEASE);
-        rl_vm_host_watch(vm, (base + k) * hp, (uint64_t)(e - k) * hp, true);
+        watch_ro((base + k) * hp, (uint64_t)(e - k) * hp);
         k = e;
     }
     raise_leave();
@@ -2218,7 +2484,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     }
     if (write_window_hook)
         write_window_hook(p);
-    rl_vm_host_watch(vm, p, hp, true);
+    watch_ro(p, hp);
     pthread_mutex_unlock(&vm->lock);
     raise_leave();
     /* Read-only again: a guest write from here faults. One that ran while the page was open changed bytes the

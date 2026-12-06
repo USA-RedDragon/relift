@@ -2239,6 +2239,10 @@ static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again
     if (out->gpu) {
         out->direct = true;
         __atomic_add_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
+        /* the driver may check these pages for write access at every submit: watches over them go by write marks */
+        nvn_watch_import(guest, size, true);
+        out->imp_guest = guest;
+        out->imp_size = size;
     }
     if (out->gpu && import_stamps_on()) {
         /* The device writes these pages in place, as it does a placement's: finished batches stamp the watches. */
@@ -2701,6 +2705,8 @@ void nvn_vk_unimport_keep(nvn_import *im, bool keep)
         VK(vkFreeMemory)(g.dev, (VkDeviceMemory)im->memory, NULL);
     if (im->direct)
         __atomic_sub_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
+    if (im->imp_size)
+        nvn_watch_import(im->imp_guest, im->imp_size, false);
     memset(im, 0, sizeof *im);
 }
 
