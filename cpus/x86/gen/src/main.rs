@@ -758,7 +758,7 @@ fn fix_leaf(e: &Ex, fix: &dyn Fn(&str) -> String) -> Option<Ex> {
 /// The templates of `ok` prepared, with the runs they repeat moved into
 /// the shared crate's helpers, and that crate's `lib.rs`.
 fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, String) {
-    let codes: Vec<String> = ok.iter().map(|(_, t)| stage::render(&prepare(t))).collect();
+    let codes: Vec<Vec<Line>> = ok.iter().map(|(_, t)| prepare(t)).collect();
     let o = outline::outline(&codes);
     eprintln!("{} shared helpers", o.count);
     let long = bits() == "64";
@@ -775,8 +775,15 @@ fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, String) {
     } else {
         "use relift_cpu_x86_rt::regs;\n\n"
     });
-    lib.push_str(&o.helpers);
-    let ok = ok.iter().map(|(op, _)| *op).zip(o.codes).collect();
+    for h in &o.helpers {
+        lib.push_str(&stage::render(h));
+        lib.push('\n');
+    }
+    let ok = ok
+        .iter()
+        .map(|(op, _)| *op)
+        .zip(o.codes.iter().map(|c| stage::render(c)))
+        .collect();
     (ok, lib)
 }
 
