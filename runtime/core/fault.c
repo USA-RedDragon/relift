@@ -25,6 +25,19 @@
 #endif
 
 static rl_vm *g_vm;
+
+/**
+ * @brief The guest address of a host address inside the space: through the address table's reverse map when the
+ * space has one. In its guard slot (a slot nothing was mapped in) the address is known only modulo the slot size, and
+ * f->guard_slot says so (GAPS.md: faults in an address table's guard slot, until the shared precise-fault replay).
+ */
+static uint64_t guest_of(uintptr_t a, rl_fault *f)
+{
+    bool guard;
+    uint64_t g = rl_vm_out(g_vm, (uint64_t)(a - (uintptr_t)g_vm->base), &guard);
+    f->guard_slot = guard;
+    return g;
+}
 static rl_fault_hook *g_hook;
 static rl_fault_hook *g_hooks[RL_FAULT_HOOKS];
 static int g_nhooks;
@@ -62,6 +75,7 @@ static int win_access(const EXCEPTION_RECORD *er)
     return er->ExceptionInformation[0] == 1 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_UNKNOWN;
 }
 
+
 static LONG CALLBACK handler(EXCEPTION_POINTERS *ep)
 {
     EXCEPTION_RECORD *er = ep->ExceptionRecord;
@@ -77,7 +91,7 @@ static LONG CALLBACK handler(EXCEPTION_POINTERS *ep)
     f.access = win_access(er);
     if (g_vm && a >= (uintptr_t)g_vm->map_start && a < (uintptr_t)g_vm->map_start + g_vm->map_len) {
         f.in_guest = true;
-        f.guest_addr = (uint64_t)(a - (uintptr_t)g_vm->base);
+        f.guest_addr = guest_of(a, &f);
     }
     if (f.in_guest && run_hooks(&f))
         return EXCEPTION_CONTINUE_EXECUTION;
@@ -202,7 +216,7 @@ static void handler(int sig, siginfo_t *si, void *uc)
     f.host_ctx = uc;
     if (g_vm && a >= (uintptr_t)g_vm->map_start && a < (uintptr_t)g_vm->map_start + g_vm->map_len) {
         f.in_guest = true;
-        f.guest_addr = (uint64_t)(a - (uintptr_t)g_vm->base);
+        f.guest_addr = guest_of(a, &f);
     }
     rl_fault_debug_hook *dbg = __atomic_load_n(&g_debug, __ATOMIC_ACQUIRE);
     if (f.in_guest && dbg && dbg(&f, uc))

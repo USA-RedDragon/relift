@@ -96,6 +96,21 @@ static const char *os_error(void)
 #endif
 }
 
+static int vm_set_c(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content);
+static rl_vm_block vm_query_c(const rl_vm *vm, uint64_t addr);
+static int vm_host_prot_c(const rl_vm *vm, uint64_t addr);
+static bool vm_changed_since_at_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at);
+
+/** @brief True when compact range [addr, addr+size) is inside the space (the internal functions take compact addresses). */
+static bool c_contains(const rl_vm *vm, uint64_t addr, uint64_t size) { return addr < vm->size && size <= vm->size - addr; }
+
+/** @brief A compact address as the guest sees it, for the hooks the guest layer gave (they take guest addresses). */
+static uint64_t g_of(const rl_vm *vm, uint64_t c)
+{
+    bool guard;
+    return rl_vm_out(vm, c, &guard);
+}
+
 static uint64_t align_down(uint64_t v, uint64_t a) { return v & ~(a - 1); }
 static uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) & ~(a - 1); }
 
@@ -181,6 +196,39 @@ int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page)
     return 0;
 }
 
+uint8_t *rl_addr_tbl[RL_SLOT_COUNT];
+
+int rl_vm_slots_init(rl_vm *vm, const uint16_t *used, uint32_t count)
+{
+    const uint64_t span = 1ull << RL_SLOT_SHIFT;
+    if (!vm->base || vm->dirty || count == 0 || count + 1 > RL_SLOT_COUNT || vm->size != (uint64_t)(count + 1) * span)
+        return -1;
+    uint16_t *slot = calloc(RL_SLOT_COUNT, sizeof *slot), *slot_of = calloc(count + 1, sizeof *slot_of);
+    if (!slot || !slot_of) {
+        free(slot);
+        free(slot_of);
+        return -1;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (used[i] >= RL_SLOT_COUNT || slot[used[i]]) {
+            free(slot);
+            free(slot_of);
+            return -1;
+        }
+        slot[used[i]] = (uint16_t)(i + 1);
+        slot_of[i + 1] = used[i];
+    }
+    for (uint32_t g = 0; g < RL_SLOT_COUNT; g++) {
+        uint64_t guest = (g < RL_SLOT_COUNT / 2 ? (uint64_t)g : (0xffff000ull | g)) << RL_SLOT_SHIFT;
+        uint64_t compact = (uint64_t)slot[g] << RL_SLOT_SHIFT;
+        rl_addr_tbl[g] = vm->base + compact - guest;
+    }
+    vm->slot = slot;
+    vm->slot_of = slot_of;
+    vm->slot_count = count + 1;
+    return 0;
+}
+
 void rl_vm_destroy(rl_vm *vm)
 {
     regions_free(vm);
@@ -191,6 +239,8 @@ void rl_vm_destroy(rl_vm *vm)
         pthread_mutex_destroy(&vm->lock);
     }
     free(vm->blocks);
+    free((void *)vm->slot);
+    free(vm->slot_of);
     memset(vm, 0, sizeof *vm);
 }
 
@@ -305,7 +355,7 @@ static int union_perm(const rl_vm *vm, uint64_t hp_start, uint64_t hp_end)
     return code_mask(vm, hp_start, hp_end, union_guest(vm, hp_start, hp_end));
 }
 
-bool rl_vm_host_writable(const rl_vm *vm, uint64_t addr) { return (rl_vm_host_prot(vm, addr) & PROT_WRITE) != 0; }
+static bool vm_host_writable_c(const rl_vm *vm, uint64_t addr) { return (vm_host_prot_c(vm, addr) & PROT_WRITE) != 0; }
 
 /** @brief rl_vm_host_prot with the lock held. */
 static int page_prot(const rl_vm *vm, uint64_t addr)
@@ -314,7 +364,7 @@ static int page_prot(const rl_vm *vm, uint64_t addr)
     return union_perm(vm, s, s + vm->host_page);
 }
 
-int rl_vm_host_prot(const rl_vm *vm, uint64_t addr)
+static int vm_host_prot_c(const rl_vm *vm, uint64_t addr)
 {
     vm_lock(vm);
     int prot = page_prot(vm, addr);
@@ -333,7 +383,7 @@ static int host_protect(rl_vm *vm, uint64_t addr, uint64_t len, int prot)
     return 0;
 }
 
-bool rl_vm_guest_writes(const rl_vm *vm, uint64_t addr)
+static bool vm_guest_writes_c(const rl_vm *vm, uint64_t addr)
 {
     vm_lock(vm);
     uint64_t s = align_down(addr, vm->host_page);
@@ -347,7 +397,7 @@ static const rl_vm_change_hook *change_begin(const rl_vm *vm, uint64_t addr, uin
 {
     const rl_vm_change_hook *h = __atomic_load_n(&vm->change_hook, __ATOMIC_ACQUIRE);
     if (h)
-        h->begin(addr, size, content);
+        h->begin(g_of(vm, addr), size, content);
     return h;
 }
 
@@ -358,12 +408,12 @@ static void change_end(const rl_vm_change_hook *h)
         h->end();
 }
 
-void rl_vm_resolve(rl_vm *vm, uint64_t addr, uint64_t size) { change_end(change_begin(vm, addr, size, RL_VM_KEEP)); }
+static void vm_resolve_c(rl_vm *vm, uint64_t addr, uint64_t size) { change_end(change_begin(vm, addr, size, RL_VM_KEEP)); }
 
-int rl_vm_host_reapply(rl_vm *vm, uint64_t addr, uint64_t size)
+static int vm_host_reapply_c(rl_vm *vm, uint64_t addr, uint64_t size)
 {
     uint64_t hp = vm->host_page;
-    if ((addr | size) & (hp - 1) || !rl_vm_contains(vm, addr, size))
+    if ((addr | size) & (hp - 1) || !c_contains(vm, addr, size))
         return -1;
     int rc = 0;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_KEEP);
@@ -376,16 +426,16 @@ int rl_vm_host_reapply(rl_vm *vm, uint64_t addr, uint64_t size)
     return rc;
 }
 
-int rl_vm_host_access(rl_vm *vm, uint64_t addr, uint64_t size, bool access)
+static int vm_host_access_c(rl_vm *vm, uint64_t addr, uint64_t size, bool access)
 {
-    if ((addr | size) & (vm->host_page - 1) || !rl_vm_contains(vm, addr, size))
+    if ((addr | size) & (vm->host_page - 1) || !c_contains(vm, addr, size))
         return -1;
     return os_protect(vm->base + addr, size, access ? PROT_READ | PROT_WRITE : PROT_NONE);
 }
 
-int rl_vm_host_watch(rl_vm *vm, uint64_t addr, uint64_t size, bool watch)
+static int vm_host_watch_c(rl_vm *vm, uint64_t addr, uint64_t size, bool watch)
 {
-    if ((addr | size) & (vm->host_page - 1) || !rl_vm_contains(vm, addr, size))
+    if ((addr | size) & (vm->host_page - 1) || !c_contains(vm, addr, size))
         return -1;
     return os_protect(vm->base + addr, size, watch ? PROT_READ : PROT_READ | PROT_WRITE);
 }
@@ -539,13 +589,13 @@ static void note_change(rl_vm *vm, uint64_t addr, uint64_t size)
     pthread_mutex_unlock(&g_changes_lock);
 }
 
-bool rl_vm_changed_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size)
+static bool vm_changed_since_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size)
 {
     uint64_t now;
-    return rl_vm_changed_since_at(vm, gen, addr, size, &now);
+    return vm_changed_since_at_c(vm, gen, addr, size, &now);
 }
 
-bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at)
+static bool vm_changed_since_at_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at)
 {
     pthread_mutex_lock(&g_changes_lock);
     uint64_t now = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
@@ -568,7 +618,7 @@ bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t siz
     return hit;
 }
 
-bool rl_vm_changes_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at,
+static bool vm_changes_since_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at,
                          void (*each)(void *user, uint64_t addr, uint64_t size), void *user)
 {
     pthread_mutex_lock(&g_changes_lock);
@@ -626,14 +676,14 @@ static int set_locked(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, ui
     return apply_range(vm, addr, size, perm);
 }
 
-int rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
+static int vm_set_c(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
 {
     note_change(vm, addr, size);
-    if ((addr | size) & (vm->guest_page - 1) || size == 0 || !rl_vm_contains(vm, addr, size))
+    if ((addr | size) & (vm->guest_page - 1) || size == 0 || !c_contains(vm, addr, size))
         return -1;
     void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&vm->discard_hook, __ATOMIC_ACQUIRE);
     if (content == RL_VM_DISCARD && hook)
-        hook(addr, size);
+        hook(g_of(vm, addr), size);
     const rl_vm_change_hook *h = change_begin(vm, addr, size, content);
     vm_lock(vm);
     int rc = set_locked(vm, addr, size, perm, tag, content);
@@ -642,7 +692,7 @@ int rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t t
     return rc;
 }
 
-rl_vm_block rl_vm_query(const rl_vm *vm, uint64_t addr)
+static rl_vm_block vm_query_c(const rl_vm *vm, uint64_t addr)
 {
     vm_lock(vm);
     rl_vm_block b = vm->blocks[find(vm, addr)];
@@ -650,11 +700,11 @@ rl_vm_block rl_vm_query(const rl_vm *vm, uint64_t addr)
     return b;
 }
 
-bool rl_vm_uniform(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_block *out)
+static bool vm_uniform_c(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_block *out)
 {
-    if (!rl_vm_contains(vm, addr, size) || size == 0)
+    if (!c_contains(vm, addr, size) || size == 0)
         return false;
-    rl_vm_block b = rl_vm_query(vm, addr);
+    rl_vm_block b = vm_query_c(vm, addr);
     if (out)
         *out = b;
     return addr + size <= b.addr + b.size;
@@ -678,7 +728,7 @@ static void relock_range(rl_vm *vm, uint64_t addr, uint64_t size)
     }
 }
 
-void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
+static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
 {
     if (!size)
         return;
@@ -697,7 +747,7 @@ void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
     change_end(hs);
 }
 
-void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
+static void vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
 {
     if (!size)
         return;
@@ -712,7 +762,7 @@ void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
     change_end(h);
 }
 
-void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
+static void vm_kernel_read_c(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
 {
     if (!size)
         return;
@@ -756,7 +806,7 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
-int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 {
     note_change(vm, addr, size);
     (void)vm;
@@ -801,10 +851,10 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
-int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 {
     note_change(vm, addr, size);
-    if (((addr | size) & (vm->host_page - 1)) || size > s->size || !rl_vm_contains(vm, addr, size))
+    if (((addr | size) & (vm->host_page - 1)) || size > s->size || !c_contains(vm, addr, size))
         return -1;
     vm_address_t at = (vm_address_t)(uintptr_t)(vm->base + addr);
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
@@ -862,10 +912,10 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
-int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 {
     note_change(vm, addr, size);
-    if (((addr | size) & (vm->host_page - 1)) || size > s->size || !rl_vm_contains(vm, addr, size))
+    if (((addr | size) & (vm->host_page - 1)) || size > s->size || !c_contains(vm, addr, size))
         return -1;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
     void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED, s->fd, 0);
@@ -875,10 +925,10 @@ int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 }
 #endif
 
-int rl_vm_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
+static int vm_map_file_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
 {
     __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);
-    if (((addr | size | off) & (vm->host_page - 1)) || !rl_vm_contains(vm, addr, size))
+    if (((addr | size | off) & (vm->host_page - 1)) || !c_contains(vm, addr, size))
         return -1;
 #if defined(_WIN32)
     (void)fd;
@@ -891,10 +941,10 @@ int rl_vm_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off
 #endif
 }
 
-int rl_vm_map_fd(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
+static int vm_map_fd_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
 {
     __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);
-    if (((addr | size | off) & (vm->host_page - 1)) || !rl_vm_contains(vm, addr, size))
+    if (((addr | size | off) & (vm->host_page - 1)) || !c_contains(vm, addr, size))
         return -1;
 #if defined(_WIN32)
     (void)fd;
@@ -905,4 +955,161 @@ int rl_vm_map_fd(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
     change_end(h);
     return p == MAP_FAILED ? -1 : 0;
 #endif
+}
+
+/** @brief rl_vm_in for the wrappers below: a range outside the space (or a slot never mapped) is refused. */
+#define SLOT_IN(addr, size, c, fail)                                                                                        \
+    uint64_t c;                                                                                                        \
+    if (!rl_vm_in(vm, addr, size, &c))                                                                                 \
+        return fail
+
+/** @brief A block's guest address from its compact one, clipped to the slot that holds addr. */
+static rl_vm_block block_out(const rl_vm *vm, rl_vm_block b, uint64_t c)
+{
+    if (!vm->slot)
+        return b;
+    const uint64_t span = 1ull << RL_SLOT_SHIFT, lo = c & ~(span - 1), hi = lo + span;
+    uint64_t s = b.addr < lo ? lo : b.addr, e = b.addr + b.size > hi ? hi : b.addr + b.size;
+    bool guard;
+    b.addr = rl_vm_out(vm, s, &guard);
+    b.size = e - s;
+    return b;
+}
+
+int rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
+{
+    SLOT_IN(addr, size, c, -1);
+    return vm_set_c(vm, c, size, perm, tag, content);
+}
+
+bool rl_vm_changed_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size)
+{
+    SLOT_IN(addr, size, c, true);
+    return vm_changed_since_c(vm, gen, c, size);
+}
+
+bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at)
+{
+    SLOT_IN(addr, size, c, (*at = vm->map_gen, true));
+    return vm_changed_since_at_c(vm, gen, c, size, at);
+}
+
+/** @brief Hands a change range back to the caller of rl_vm_changes_since in guest addresses. */
+typedef struct out_each {
+    const rl_vm *vm;
+    void (*each)(void *user, uint64_t addr, uint64_t size);
+    void *user;
+} out_each;
+
+static void each_out(void *user, uint64_t addr, uint64_t size)
+{
+    const out_each *o = user;
+    bool guard;
+    o->each(o->user, rl_vm_out(o->vm, addr, &guard), size);
+}
+
+bool rl_vm_changes_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at,
+                         void (*each)(void *user, uint64_t addr, uint64_t size), void *user)
+{
+    SLOT_IN(addr, size, c, (*at = vm->map_gen, false));
+    if (!vm->slot)
+        return vm_changes_since_c(vm, gen, c, size, at, each, user);
+    out_each o = { vm, each, user };
+    return vm_changes_since_c(vm, gen, c, size, at, each_out, &o);
+}
+
+rl_vm_block rl_vm_query(const rl_vm *vm, uint64_t addr)
+{
+    uint64_t c;
+    if (!rl_vm_in(vm, addr, 1, &c))
+        return (rl_vm_block){ addr & ~(vm->guest_page - 1), vm->guest_page, 0, RL_VM_NONE, 0 };
+    return block_out(vm, vm_query_c(vm, c), c);
+}
+
+bool rl_vm_uniform(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_block *out)
+{
+    SLOT_IN(addr, size, c, false);
+    bool u = vm_uniform_c(vm, c, size, out);
+    if (u && out)
+        *out = block_out(vm, *out, c);
+    return u;
+}
+
+bool rl_vm_host_writable(const rl_vm *vm, uint64_t addr)
+{
+    SLOT_IN(addr, 1, c, false);
+    return vm_host_writable_c(vm, c);
+}
+
+int rl_vm_host_prot(const rl_vm *vm, uint64_t addr)
+{
+    SLOT_IN(addr, 1, c, PROT_NONE);
+    return vm_host_prot_c(vm, c);
+}
+
+int rl_vm_host_access(rl_vm *vm, uint64_t addr, uint64_t size, bool access)
+{
+    SLOT_IN(addr, size, c, -1);
+    return vm_host_access_c(vm, c, size, access);
+}
+
+int rl_vm_host_watch(rl_vm *vm, uint64_t addr, uint64_t size, bool watch)
+{
+    SLOT_IN(addr, size, c, -1);
+    return vm_host_watch_c(vm, c, size, watch);
+}
+
+bool rl_vm_guest_writes(const rl_vm *vm, uint64_t addr)
+{
+    SLOT_IN(addr, 1, c, false);
+    return vm_guest_writes_c(vm, c);
+}
+
+int rl_vm_host_reapply(rl_vm *vm, uint64_t addr, uint64_t size)
+{
+    SLOT_IN(addr, size, c, -1);
+    return vm_host_reapply_c(vm, c, size);
+}
+
+void rl_vm_resolve(rl_vm *vm, uint64_t addr, uint64_t size)
+{
+    SLOT_IN(addr, size, c, );
+    vm_resolve_c(vm, c, size);
+}
+
+void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
+{
+    SLOT_IN(dst, size, d, );
+    SLOT_IN(src, size, s, );
+    vm_kernel_copy_c(vm, d, s, size);
+}
+
+void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
+{
+    SLOT_IN(dst, size, d, );
+    vm_kernel_write_c(vm, d, src, size);
+}
+
+void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
+{
+    SLOT_IN(src, size, s, );
+    vm_kernel_read_c(vm, dst, s, size);
+}
+
+int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *sh)
+{
+    SLOT_IN(addr, size, c, -1);
+    return vm_map_shm_c(vm, c, size, sh);
+}
+
+int rl_vm_map_fd(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
+{
+    SLOT_IN(addr, size, c, -1);
+    return vm_map_fd_c(vm, c, size, fd, off);
+}
+
+int rl_vm_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
+{
+    SLOT_IN(addr, size, c, -1);
+    return vm_map_file_c(vm, c, size, fd, off);
 }
