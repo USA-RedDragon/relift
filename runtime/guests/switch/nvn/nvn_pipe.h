@@ -193,11 +193,13 @@ uint32_t nvn_pipe_recorded(void);
 const nvn_pipe_rec *nvn_pipe_recorded_at(uint32_t i);
 
 /**
- * @brief The records of the keys file at path (a pipeline-keys.bin), *count of them, in a new array the caller frees;
- * NULL when it is not a keys file of this layout of a record. *same, when not NULL, says whether it was made for this
- * device and driver (only meaningful once the device is up); a launch reads only such a file, the compile check any.
+ * @brief The records of the keys file at path (a pipeline-keys.bin), *count of them, in this runtime's layout (an
+ * older format it knows is converted) in a new array the caller frees; NULL when it has none, with why (why_n bytes)
+ * saying why: no file, not a keys file, or a format and record size this runtime cannot read or convert. *same, when
+ * not NULL, says whether it was made for this device and driver (only meaningful once the device is up); a launch
+ * reads only such a file, the compile check any.
  */
-nvn_pipe_rec *nvn_pipe_keys_read(const char *path, uint32_t *count, bool *same);
+nvn_pipe_rec *nvn_pipe_keys_read(const char *path, uint32_t *count, bool *same, char *why, size_t why_n);
 
 /** @brief Makes r (count records, owned from now on) the previous launches' records nvn_pipe_recorded_at gives. */
 void nvn_pipe_recorded_take(nvn_pipe_rec *r, uint32_t count);

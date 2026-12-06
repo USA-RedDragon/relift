@@ -31,6 +31,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dirent.h>
@@ -2242,7 +2243,19 @@ void nvn_pipe_init(void)
            P.cache ? "on" : "off", len / 1048576.0);
 }
 
-#define KEYS_MAGIC "RLPLK001"
+/**
+ * @brief The keys file's format: the magic names the layout of its records. RLPLK002 is this runtime's nvn_pipe_rec,
+ * as keys_save writes it. RLPLK001 files hold records of the layout before nvn_pipe_key had coverage truncation and
+ * the coverage modulation table (KEYS_V1_BYTES each, which keys_read converts), or, written by runtimes between that
+ * change and RLPLK002, this layout already. A change to nvn_pipe_rec takes a new magic and a conversion in keys_read,
+ * or every player's recorded pipelines are lost at the update and the next launch warms nothing.
+ */
+#define KEYS_MAGIC "RLPLK002"
+#define KEYS_MAGIC_V1 "RLPLK001"
+/** @brief Where the fields RLPLK001's first layout lacks start in a record, and how many bytes they take. */
+#define KEYS_V1_AT (offsetof(nvn_pipe_rec, k) + offsetof(nvn_pipe_key, coverage_truncate))
+#define KEYS_V1_GROW (offsetof(nvn_pipe_key, alpha_to_coverage) - offsetof(nvn_pipe_key, coverage_truncate))
+#define KEYS_V1_BYTES (sizeof(nvn_pipe_rec) - KEYS_V1_GROW)
 #define KEYS_HEAD (8u + CACHE_IDENTITY + 8u)
 
 /** @brief The keys file's path, beside the cache file. */
@@ -2259,38 +2272,68 @@ static bool keys_path(char *out, size_t n)
 }
 
 /**
- * @brief The records of the keys file at path, *count of them, NULL when it is not a keys file of this layout of a
- * record; *same (when not NULL) says whether it was made for this device and driver (identity_matches).
+ * @brief The records of the keys file at path in this runtime's layout, *count of them, converted from an older
+ * format keys_read knows (KEYS_MAGIC); NULL when there is none, with why saying what the file was, in a sentence that
+ * names its format and record size when it is a keys file this runtime cannot read. *same (when not NULL) says
+ * whether it was made for this device and driver (identity_matches).
  */
-static nvn_pipe_rec *keys_read(const char *path, uint32_t *count, bool *same)
+static nvn_pipe_rec *keys_read(const char *path, uint32_t *count, bool *same, char *why, size_t why_n)
 {
     *count = 0;
     if (same)
         *same = false;
+    if (why_n)
+        why[0] = 0;
     FILE *f = fopen(path, "rb");
-    if (!f)
+    if (!f) {
+        snprintf(why, why_n, "no keys file");
         return NULL;
+    }
     uint8_t head[KEYS_HEAD];
-    uint32_t n = 0, size = 0;
-    bool ok = fread(head, 1, sizeof head, f) == sizeof head && !memcmp(head, KEYS_MAGIC, 8);
-    if (ok) {
-        size = (uint32_t)head[8 + CACHE_IDENTITY] | (uint32_t)head[9 + CACHE_IDENTITY] << 8 |
-               (uint32_t)head[10 + CACHE_IDENTITY] << 16 | (uint32_t)head[11 + CACHE_IDENTITY] << 24;
-        n = (uint32_t)head[12 + CACHE_IDENTITY] | (uint32_t)head[13 + CACHE_IDENTITY] << 8 |
-            (uint32_t)head[14 + CACHE_IDENTITY] << 16 | (uint32_t)head[15 + CACHE_IDENTITY] << 24;
-        ok = size == sizeof(nvn_pipe_rec) && n < (1u << 20);
+    if (fread(head, 1, sizeof head, f) != sizeof head || memcmp(head, "RLPLK", 5)) {
+        fclose(f);
+        snprintf(why, why_n, "not a pipeline keys file");
+        return NULL;
     }
-    nvn_pipe_rec *r = ok ? malloc((size_t)(n ? n : 1) * sizeof *r) : NULL;
-    if (r && n && fread(r, sizeof *r, n, f) != n) {
-        free(r);
-        r = NULL;
+    uint32_t size = (uint32_t)head[8 + CACHE_IDENTITY] | (uint32_t)head[9 + CACHE_IDENTITY] << 8 |
+                    (uint32_t)head[10 + CACHE_IDENTITY] << 16 | (uint32_t)head[11 + CACHE_IDENTITY] << 24;
+    uint32_t n = (uint32_t)head[12 + CACHE_IDENTITY] | (uint32_t)head[13 + CACHE_IDENTITY] << 8 |
+                 (uint32_t)head[14 + CACHE_IDENTITY] << 16 | (uint32_t)head[15 + CACHE_IDENTITY] << 24;
+    bool current = size == sizeof(nvn_pipe_rec) && (!memcmp(head, KEYS_MAGIC, 8) || !memcmp(head, KEYS_MAGIC_V1, 8));
+    bool v1 = size == KEYS_V1_BYTES && !memcmp(head, KEYS_MAGIC_V1, 8);
+    if ((!current && !v1) || n >= (1u << 20)) {
+        fclose(f);
+        snprintf(why, why_n,
+                 "format %.8s with %u records of %u bytes, which this runtime cannot read or convert (it reads %s, "
+                 "and %s with %zu-byte records)",
+                 (const char *)head, n, size, KEYS_MAGIC, KEYS_MAGIC_V1, (size_t)KEYS_V1_BYTES);
+        return NULL;
     }
-    if (r) {
-        *count = n;
-        if (same)
-            *same = identity_matches(head + 8);
+    nvn_pipe_rec *r = malloc((size_t)(n ? n : 1) * sizeof *r);
+    uint8_t *old = v1 ? malloc(KEYS_V1_BYTES) : NULL;
+    bool ok = r && (!v1 || old);
+    for (uint32_t i = 0; ok && i < n; i++) {
+        if (!v1) {
+            ok = fread(&r[i], sizeof *r, 1, f) == 1;
+            continue;
+        }
+        ok = fread(old, 1, KEYS_V1_BYTES, f) == KEYS_V1_BYTES;
+        uint8_t *to = (uint8_t *)&r[i];
+        memcpy(to, old, KEYS_V1_AT);
+        memset(to + KEYS_V1_AT, 0, KEYS_V1_GROW);
+        memcpy(to + KEYS_V1_AT + KEYS_V1_GROW, old + KEYS_V1_AT, KEYS_V1_BYTES - KEYS_V1_AT);
     }
+    free(old);
     fclose(f);
+    if (!ok) {
+        free(r);
+        snprintf(why, why_n, "format %.8s cut short (%u records of %u bytes expected)", (const char *)head, n, size);
+        return NULL;
+    }
+    *count = n;
+    if (same)
+        *same = identity_matches(head + 8);
+    snprintf(why, why_n, "format %.8s, %u records%s", (const char *)head, n, v1 ? ", converted" : "");
     return r;
 }
 
@@ -2305,11 +2348,18 @@ static void keys_load(void)
         return;
     uint32_t count;
     bool same;
-    nvn_pipe_rec *r = keys_read(path, &count, &same);
+    char why[300];
+    nvn_pipe_rec *r = keys_read(path, &count, &same, why, sizeof why);
     if (r && same) {
         P.old = r;
         P.nold = count;
+        if (memcmp(why, "format " KEYS_MAGIC, 15))
+            rl_log(RL_LOG_INFO, "nvn", "recorded pipelines %s: %s", path, why);
         r = NULL;
+    } else if (r) {
+        rl_log(RL_LOG_INFO, "nvn", "discarded the recorded pipelines %s: made for another device or driver", path);
+    } else if (strcmp(why, "no keys file")) {
+        rl_log(RL_LOG_WARN, "nvn", "discarded the recorded pipelines %s: %s; this launch warms none of them", path, why);
     }
     free(r);
     for (uint32_t i = 0; i < P.nold; i++)
@@ -2317,9 +2367,9 @@ static void keys_load(void)
     P.dirty = false;
 }
 
-nvn_pipe_rec *nvn_pipe_keys_read(const char *path, uint32_t *count, bool *same)
+nvn_pipe_rec *nvn_pipe_keys_read(const char *path, uint32_t *count, bool *same, char *why, size_t why_n)
 {
-    return keys_read(path, count, same);
+    return keys_read(path, count, same, why, why_n);
 }
 
 void nvn_pipe_recorded_take(nvn_pipe_rec *r, uint32_t count)

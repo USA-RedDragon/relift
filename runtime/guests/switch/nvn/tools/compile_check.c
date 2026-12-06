@@ -256,7 +256,8 @@ static int run_child(const char *statefile, uint32_t first, uint32_t count, uint
     if (recorded && *recorded) {
         /* The device's own keys file is read when the device comes up; the records to check replace it after. */
         bool up = nvn_vk_ready(), same = false;
-        g_recs = nvn_pipe_keys_read(recorded, &g_nrecs, &same);
+        char why[300];
+        g_recs = nvn_pipe_keys_read(recorded, &g_nrecs, &same, why, sizeof why);
         if (!g_recs)
             return 2;
         nvn_pipe_rec *copy = malloc((size_t)(g_nrecs ? g_nrecs : 1) * sizeof *copy);
@@ -807,7 +808,8 @@ static int self_test_recorded(opts *o)
     fwrite(head, 1, sizeof head, f);
     fwrite(rec, sizeof rec[0], 3, f);
     fclose(f);
-    g_recs = nvn_pipe_keys_read(path, &g_nrecs, NULL);
+    char why[300];
+    g_recs = nvn_pipe_keys_read(path, &g_nrecs, NULL, why, sizeof why);
     if (!g_recs || g_nrecs != 3) {
         printf("self-test: the planted keys file was not read back\n");
         return 1;
@@ -1079,12 +1081,13 @@ int main(int argc, char **argv)
         o.work = wk;
     if (realpath(o.dir, dk))
         o.dir = dk;
-    char rk[PATH_MAX];
+    char rk[PATH_MAX], why[300] = "no such file";
     if (o.recorded) {
-        if (!realpath(o.recorded, rk) || !(g_recs = nvn_pipe_keys_read(rk, &g_nrecs, NULL))) {
-            fprintf(stderr, "%s is not a pipeline keys file of this runtime (pipeline-keys.bin)\n", o.recorded);
+        if (!realpath(o.recorded, rk) || !(g_recs = nvn_pipe_keys_read(rk, &g_nrecs, NULL, why, sizeof why))) {
+            fprintf(stderr, "%s: cannot read its recorded pipelines: %s\n", o.recorded, why);
             return 2;
         }
+        printf("records: %s\n", why);
         o.recorded = rk;
     }
     report r = { 0 };
