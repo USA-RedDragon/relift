@@ -186,6 +186,104 @@ fn a_hand_assembled_program_builds_and_exits_with_its_status() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A program whose code is `code` and whose page at `BASE + 0x1000` is writable.
+fn program_with_data(code: &[u32]) -> Vec<u8> {
+    let mut text: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    text.extend_from_slice(&0xd503_201fu32.to_le_bytes());
+    let size = text.len() as u64;
+    Builder {
+        entry: BASE,
+        segments: vec![
+            SegmentSpec {
+                addr: BASE,
+                data: text,
+                mem_size: size,
+                flags: 5,
+            },
+            SegmentSpec {
+                addr: BASE + 0x1000,
+                data: vec![0; 8],
+                mem_size: 0x1000,
+                flags: 6,
+            },
+        ],
+        ..Builder::default()
+    }
+    .build()
+}
+
+/// Builds and runs `code`; `None` when clang is missing (the test skips).
+fn run_raw(name: &str, code: &[u32]) -> Option<std::process::Output> {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return None;
+    }
+    let root = tiny::scratch(name);
+    let elf = root.join("prog");
+    std::fs::create_dir_all(&root).expect("the scratch dir is creatable");
+    relift_cache::write_if_changed(&elf, &program_with_data(code))
+        .expect("the program is writable");
+    let cache = root.join("cache").display().to_string();
+    let (exe, _) = built(&root, &elf, &cache, (false, false, false), None);
+    let out = relift_proc::command(&exe)
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .expect("the program runs");
+    let _ = std::fs::remove_dir_all(&root);
+    Some(out)
+}
+
+/// Top-byte ignore (`TBI0`) as arm64 Linux sets it: a store and a load through
+/// a pointer with 0x5a in its top byte reach the untagged address.
+#[test]
+fn a_tagged_pointer_loads_and_stores_as_on_hardware() {
+    let Some(out) = run_raw(
+        "e2e-linux-tbi-data",
+        &[
+            0xd282_0001, // movz x1, #0x1000
+            0xf2a0_0801, // movk x1, #0x40, lsl 16
+            0xf2eb_4001, // movk x1, #0x5a00, lsl 48: x1 = 0x5a00_0000_0040_1000
+            0xd280_0f62, // movz x2, #0x7b
+            0xf900_0022, // str x2, [x1]
+            0xd282_0003, // movz x3, #0x1000
+            0xf2a0_0803, // movk x3, #0x40, lsl 16: x3 = 0x40_1000
+            0xf940_0060, // ldr x0, [x3]: the untagged load sees the tagged store
+            0xf940_0024, // ldr x4, [x1]: the tagged load sees it too
+            0x8b04_0000, // add x0, x0, x4
+            0xd280_0ba8, // mov x8, #93
+            0xd400_0001, // svc #0
+        ],
+    ) else {
+        return;
+    };
+    assert_eq!(
+        out.status.code(),
+        Some(0x7b * 2),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// `TBID0` is set on arm64 Linux's layout: an instruction fetch keeps the top
+/// byte, so a branch to a tagged address faults, as it does on the device.
+#[test]
+fn a_branch_through_a_tagged_pointer_still_faults() {
+    let Some(out) = run_raw(
+        "e2e-linux-tbi-fetch",
+        &[
+            0xd280_0001, // movz x1, #0
+            0xf2a0_0801, // movk x1, #0x40, lsl 16
+            0xf2eb_4001, // movk x1, #0x5a00, lsl 48: x1 = 0x5a00_0000_0040_0000
+            0xd61f_0020, // br x1
+        ],
+    ) else {
+        return;
+    };
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_ne!(out.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("instruction abort"), "{stderr}");
+}
+
 #[test]
 fn the_program_is_named_after_the_project() {
     if relift_build::find_tool("clang").is_none() {

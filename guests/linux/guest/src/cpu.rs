@@ -69,9 +69,11 @@ impl GuestCpu {
     }
 }
 
-/// The address bits of a process, `TCR_EL1`'s T0SZ of 25, without
-/// top-byte ignore for instruction fetches.
-pub const VA: Va = Va::BITS39;
+/// The address layout of a process as arm64 Linux sets it: `TCR_EL1`'s T0SZ
+/// of 25, `TBI0` for data accesses (a load or store ignores the top byte of
+/// its address, as HWASan, Scudo's tagged heaps and some JITs need) and
+/// `TBID0`, so an instruction fetch keeps it and faults on a tagged address.
+pub const VA: Va = Va::BITS39_TBID;
 
 /// `HWCAP_CPUID`: `MRS` of the ID registers at EL0 is emulated by the kernel.
 pub const HWCAP_CPUID: u64 = 1 << 11;
