@@ -167,26 +167,38 @@ _Static_assert(offsetof(rl_ctx, pend) == RL_X64_COMMON_OFFSET + offsetof(rl_ctx_
 _Static_assert(offsetof(rl_ctx, disp_count) == RL_X64_COMMON_OFFSET + offsetof(rl_ctx_common, disp_count), "common disp_count");
 _Static_assert(sizeof(rl_ctx_common) == offsetof(rl_ctx, time) - RL_X64_COMMON_OFFSET, "common block size");
 
+/**
+ * @brief The host address of guest address a. Flat (mem + a) for every x86-64 guest by default; with RL_ADDR_TABLE
+ * (a guest whose space no host reserves whole: the x86_64 Mac guest, whose shared cache and commpage sit near 2^47)
+ * through the address table, rl_addr_tbl's bias of a's 64 GiB slot (relift/abi_core.h). A non-canonical address never
+ * gets here: the templates fault with #GP first (canonical_guard).
+ */
+#if defined(RL_ADDR_TABLE)
+#define RL_X64_HOST(mem, a) ((void)(mem), RL_TBL_HOST(a))
+#else
+#define RL_X64_HOST(mem, a) ((mem) + (a))
+#endif
+
 /** @brief Guest memory accessors over the host window: little-endian, any alignment. */
-static inline uint8_t rl_ld8(const uint8_t *mem, uint64_t a) { return mem[a]; }
+static inline uint8_t rl_ld8(const uint8_t *mem, uint64_t a) { return *RL_X64_HOST(mem, a); }
 /** @brief A 16-bit load. */
-static inline uint16_t rl_ld16(const uint8_t *mem, uint64_t a) { uint16_t v; memcpy(&v, mem + a, 2); return v; }
+static inline uint16_t rl_ld16(const uint8_t *mem, uint64_t a) { uint16_t v; memcpy(&v, RL_X64_HOST(mem, a), 2); return v; }
 /** @brief A 32-bit load. */
-static inline uint32_t rl_ld32(const uint8_t *mem, uint64_t a) { uint32_t v; memcpy(&v, mem + a, 4); return v; }
+static inline uint32_t rl_ld32(const uint8_t *mem, uint64_t a) { uint32_t v; memcpy(&v, RL_X64_HOST(mem, a), 4); return v; }
 /** @brief A 64-bit load. */
-static inline uint64_t rl_ld64(const uint8_t *mem, uint64_t a) { uint64_t v; memcpy(&v, mem + a, 8); return v; }
+static inline uint64_t rl_ld64(const uint8_t *mem, uint64_t a) { uint64_t v; memcpy(&v, RL_X64_HOST(mem, a), 8); return v; }
 /** @brief A 128-bit load. */
-static inline rl_u128 rl_ld128(const uint8_t *mem, uint64_t a) { rl_u128 v; memcpy(&v, mem + a, 16); return v; }
+static inline rl_u128 rl_ld128(const uint8_t *mem, uint64_t a) { rl_u128 v; memcpy(&v, RL_X64_HOST(mem, a), 16); return v; }
 /** @brief An 8-bit store. */
-static inline void rl_st8(uint8_t *mem, uint64_t a, uint8_t v) { mem[a] = v; }
+static inline void rl_st8(uint8_t *mem, uint64_t a, uint8_t v) { *RL_X64_HOST(mem, a) = v; }
 /** @brief A 16-bit store. */
-static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(mem + a, &v, 2); }
+static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(RL_X64_HOST(mem, a), &v, 2); }
 /** @brief A 32-bit store. */
-static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(mem + a, &v, 4); }
+static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(RL_X64_HOST(mem, a), &v, 4); }
 /** @brief A 64-bit store. */
-static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + a, &v, 8); }
+static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(RL_X64_HOST(mem, a), &v, 8); }
 /** @brief A 128-bit store. */
-static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + a, &v, 16); }
+static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(RL_X64_HOST(mem, a), &v, 16); }
 
 /** @brief MFENCE: a sequentially consistent fence. */
 static inline void rl_dmb_full(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
@@ -206,7 +218,7 @@ static inline rl_u128 rl_x64_load_if(const uint8_t *mem, unsigned cond, uint64_t
     if (!cond)
         return 0;
     for (unsigned i = 0; i < bytes; i++)
-        v |= (rl_u128)mem[a + i] << (8 * i);
+        v |= (rl_u128)*RL_X64_HOST(mem, a + i) << (8 * i);
     return v;
 }
 
@@ -220,7 +232,7 @@ static inline void rl_x64_store_if(uint8_t *mem, unsigned cond, uint64_t a, rl_u
     if (!cond)
         return;
     for (unsigned i = 0; i < bytes; i++)
-        mem[a + i] = (uint8_t)(v >> (8 * i));
+        *RL_X64_HOST(mem, a + i) = (uint8_t)(v >> (8 * i));
 }
 
 /** @brief Order selector of rl_cas: relaxed. */
@@ -231,7 +243,7 @@ static inline void rl_x64_store_if(uint8_t *mem, unsigned cond, uint64_t a, rl_u
 /** @brief The compare-and-swap of a locked read-modify-write (LOCK prefix, XCHG with memory; size 1, 2, 4, 8): stores v if memory holds expected and gives the old value, zero-extended. A word that is not naturally aligned is atomic only where the host makes it so (an x86-64 host's split lock, an arm64 host with FEAT_LSE2 within 16 bytes). */
 static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
 {
-    void *p = mem + a;
+    void *p = RL_X64_HOST(mem, a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     switch (size) {
     case 1: { uint8_t x = (uint8_t)expected; __atomic_compare_exchange_n((uint8_t *)p, &x, (uint8_t)v, 0, o, o); return x; }
@@ -244,7 +256,7 @@ static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t 
 /** @brief CMPXCHG16B: 16-byte compare-and-swap (the RDX:RAX pair in bits 127:0, RAX low). Stores v if memory holds expected and gives the old value. Needs -mcx16 on an x86-64 host. */
 static inline rl_u128 rl_cas128(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u128 v, int ord)
 {
-    rl_u128 *p = (rl_u128 *)(void *)(mem + a);
+    rl_u128 *p = (rl_u128 *)(void *)RL_X64_HOST(mem, a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     __atomic_compare_exchange_n(p, &expected, v, 0, o, o);
     return expected;

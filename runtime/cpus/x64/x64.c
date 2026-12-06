@@ -361,7 +361,7 @@ void rl_x64_ymmh_set(rl_ctx *c, const uint8_t ymmh[256])
 static uint64_t str_ld(const uint8_t *mem, uint64_t a, unsigned size)
 {
     uint64_t v = 0;
-    memcpy(&v, mem + a, size);
+    memcpy(&v, RL_X64_HOST(mem, a), size);
     return v;
 }
 
@@ -396,13 +396,13 @@ uint64_t rl_x64_str(uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uin
         switch (kind) {
         case 0: {
             uint64_t v = str_ld(mem, rsi, size);
-            memcpy(mem + rdi, &v, size);
+            memcpy(RL_X64_HOST(mem, rdi), &v, size);
             rsi += step;
             rdi += step;
             break;
         }
         case 1:
-            memcpy(mem + rdi, &rax, size);
+            memcpy(RL_X64_HOST(mem, rdi), &rax, size);
             rdi += step;
             break;
         case 2:
