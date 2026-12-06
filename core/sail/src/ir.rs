@@ -174,14 +174,21 @@ impl Ex {
         });
     }
 
-    /// Whether a call this expression makes, or a text leaf, names
-    /// `name` (a builder call `b.load`, a helper path `align::`).
+    /// Whether a call this expression makes (with its opening parenthesis),
+    /// or a text leaf, names `name` (a builder call `b.load`, a helper path
+    /// `align::`).
     pub fn mentions(&self, name: &str) -> bool {
         match self {
             Ex::Atom(_) => false,
             Ex::Text(t) => t.contains(name),
-            Ex::Call(f, args) => f.contains(name) || args.iter().any(|a| a.mentions(name)),
-            Ex::Method(r, _, args) => r.mentions(name) || args.iter().any(|a| a.mentions(name)),
+            Ex::Call(f, args) => {
+                format!("{f}(").contains(name) || args.iter().any(|a| a.mentions(name))
+            }
+            Ex::Method(r, m, args) => {
+                r.mentions(name)
+                    || format!(".{m}(").contains(name)
+                    || args.iter().any(|a| a.mentions(name))
+            }
             Ex::Bin(a, _, b) => a.mentions(name) || b.mentions(name),
             Ex::Not(a) | Ex::Paren(a) | Ex::Cast(a, _) => a.mentions(name),
             Ex::If(c, a, b) => c.mentions(name) || a.mentions(name) || b.mentions(name),
