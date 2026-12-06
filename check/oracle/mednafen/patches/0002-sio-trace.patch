@@ -1,0 +1,66 @@
+--- a/src/psx/frontio.cpp
++++ b/src/psx/frontio.cpp
+@@ -365,6 +365,26 @@
+ 
+ static const uint8 ScaleShift[4] = { 0, 0, 4, 6 };
+ 
++static FILE* relift_sio = NULL;
++static bool relift_sio_init = false;
++static int32 relift_sio_start = 0;
++
++static void relift_sio_log(uint8 out, uint8 in, int32 ack)
++{
++ if(!relift_sio_init)
++ {
++  const char* fn = getenv("RELIFT_SIO_TRACE");
++  relift_sio_init = true;
++  if(fn && *fn)
++   relift_sio = fopen(fn, "w");
++ }
++ if(relift_sio)
++ {
++  fprintf(relift_sio, "%02x %02x %d\n", out, in, ack);
++  fflush(relift_sio);
++ }
++}
++
+ void FrontIO::CheckStartStopPending(pscpu_timestamp_t timestamp, bool skip_event_set)
+ {
+  //const bool prior_ReceiveInProgress = ReceiveInProgress;
+@@ -389,6 +409,7 @@
+    TransmitPending = false;
+    TransmitInProgress = true;
+    TransmitBitCounter = 0;
++   relift_sio_start = timestamp;
+   }
+ 
+   ClockDivider = std::max<uint32>(0x20, (Baudrate << ScaleShift[Mode & 0x3]) & ~1); // Minimum of 0x20 is an emulation sanity check to prevent severe performance degradation.
+@@ -635,10 +656,20 @@
+      }
+     }
+ 
++    const bool relift_last = TransmitInProgress == false && TransmitBitCounter == 0;
+     rxd  = Ports[0]->Clock(txd, dsr_pulse_delay[0]);
+     rxd &= Ports[1]->Clock(txd, dsr_pulse_delay[1]);
+     rxd &= MCPorts[0]->Clock(txd, dsr_pulse_delay[2]);
+     rxd &= MCPorts[1]->Clock(txd, dsr_pulse_delay[3]);
++    if(relift_last)
++    {
++     int32 d = 0;
++     for(int i = 0; i < 4; i++)
++      if(dsr_pulse_delay[i] > 0)
++       d = dsr_pulse_delay[i];
++     const uint8 in = ReceiveInProgress && ReceiveBitCounter == 7 ? (uint8)((ReceiveBuffer & 0x7F) | (rxd << 7)) : 0xFF;
++     relift_sio_log((uint8)TransmitBuffer, in, d ? (timestamp + ClockDivider - relift_sio_start) + d : 0);
++    }
+ 
+     if(ReceiveInProgress)
+     {
+@@ -698,6 +729,7 @@
+    irq10_pulse_ts[i] -= lastts;
+  }
+ 
++ relift_sio_start -= lastts;
+  for(int i = 0; i < 4; i++)
+  {
+   if(dsr_active_until_ts[i] >= 0)
