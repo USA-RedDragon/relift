@@ -3,9 +3,12 @@
  * @brief The GPU ASTC decoder (nvn_astc_gpu.c, astc.comp) gives the CPU decoder's bytes (nvn_astc_block), which test_astc
  * checks against the reference encoder's 8 bit decoder: for every block footprint, UNORM and sRGB, over random 128-bit
  * blocks (legal and illegal encodings, void-extent and HDR blocks among them), and over an image whose size is not a
- * multiple of the footprint, two layers and the level below.
+ * multiple of the footprint, two layers and the level below; and a guest ASTC texture made and uploaded the way a game's
+ * is holds the CPU decoder's texels on a host without ASTC.
  */
+#include "hos.h"
 #include "nvn/nvn_astc.h"
+#include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "runner.h"
 
@@ -276,4 +279,116 @@ TEST(nvn_astc_gpu_decodes_a_partial_image_with_layers_and_levels_as_the_cpu_deco
     VK(vkFreeMemory)(g.dev, sm, NULL);
     VK(vkDestroyBuffer)(g.dev, dst, NULL);
     VK(vkFreeMemory)(g.dev, dm, NULL);
+}
+
+TEST(nvn_astc_gpu_reports_no_room_past_a_batchs_decodes_and_room_again_after_release)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_astc_gpu_on())
+        return;
+    nvn_astc_gpu_slot(1);
+    nvn_astc_gpu_release(1);
+    CHECK(nvn_astc_gpu_room(4096));
+    CHECK(!nvn_astc_gpu_room(4097));
+    /* fill most of the slot's room with real decodes into one image, then ask past what is left */
+    VkBuffer src = 0;
+    VkDeviceMemory sm = 0;
+    uint8_t *smap = NULL;
+    CHECK(host_buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &src, &sm, &smap));
+    if (!smap)
+        return;
+    random_block(smap);
+    VkImage img = 0;
+    VkDeviceMemory im = 0;
+    VkCommandBuffer cb = begin_cb();
+    CHECK(cb && rgba_image(cb, false, 4, 4, 1, 1, &img, &im));
+    nvn_astc_gpu_slot(1);
+    uint32_t made = 0;
+    while (made < 4090 && nvn_astc_gpu_decode(cb, src, 0, img, 0, 1, 4, 4, false, 4, 4))
+        made++;
+    CHECK_EQ(made, 4090u);
+    CHECK(nvn_astc_gpu_room(6));
+    CHECK(!nvn_astc_gpu_room(7));
+    CHECK(run(cb));
+    nvn_astc_gpu_release(1);
+    CHECK(nvn_astc_gpu_room(4096));
+    nvn_astc_gpu_slot(0);
+    VK(vkDestroyImage)(g.dev, img, NULL);
+    VK(vkFreeMemory)(g.dev, im, NULL);
+    VK(vkDestroyBuffer)(g.dev, src, NULL);
+    VK(vkFreeMemory)(g.dev, sm, NULL);
+}
+
+/** @brief A replay over 1 MiB of guest memory, with a pool over all of it. */
+typedef struct rig {
+    rl_ctx c;
+    uint8_t mem[0x100000];
+    nvn_gfx st;
+    replay r;
+} rig;
+
+TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_decoders_texels)
+{
+    static rig k;
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = sizeof k.mem;
+    }
+    memset(&k, 0, sizeof k);
+    k.r.c = &k.c;
+    k.r.mem = k.mem;
+    k.r.st = &k.st;
+    const uint64_t gpool = 0x1110, tex = 0x1210;
+    CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
+                       .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&d));
+    uint32_t bpb = 0, bw = 0, bh = 0;
+    CHECK(nvn_tex_format(d.format, &bpb, &bw, &bh));
+    CHECK(d.offset + d.size <= sizeof k.mem);
+    for (uint64_t i = 0; i < d.size; i += 16)
+        random_block(k.mem + d.offset + i);
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&k.r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    if (!v->decoded) {
+        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
+        CHECK(nvn_vk_flush(&k.r));
+        return;
+    }
+    CHECK(v->astc_store);
+    uint64_t at[4], total = 0;
+    for (uint32_t l = 0; l < 4; l++) {
+        at[l] = total;
+        total += 4ull * (d.width >> l) * (d.height >> l);
+    }
+    staging out;
+    CHECK(nvn_vk_readback_new(&out, total));
+    CHECK(nvn_vk_begin(&k.r));
+    nvn_vk_barrier(g.cb);
+    for (uint32_t l = 0; l < 4; l++) {
+        VkBufferImageCopy bc = { .bufferOffset = at[l], .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 },
+                                 .imageExtent = { d.width >> l, d.height >> l, 1 } };
+        VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &bc);
+    }
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&k.r));
+    VK(vkQueueWaitIdle)(g.queue);
+    static uint8_t guest_blocks[16 * 50 * 30], want[200 * 120 * 4];
+    uint32_t bad = 0;
+    for (uint32_t l = 0; l < 4; l++) {
+        uint32_t w = d.width >> l, h = d.height >> l;
+        nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, 1 };
+        CHECK(nvn_tex_read(&d, k.mem + d.offset, l, 0, &rg, guest_blocks));
+        nvn_astc_image(bw, bh, false, w, h, guest_blocks, want);
+        bad += memcmp(out.map + at[l], want, 4ull * w * h) != 0;
+    }
+    printf("    200x120 %ux%u ASTC texture, 4 levels, made and uploaded as a game's: %u of 4 levels differ from the CPU "
+           "decoder\n", bw, bh, bad);
+    CHECK_EQ(bad, 0u);
 }
