@@ -177,6 +177,16 @@ per compiler and flags (the answer is kept in the cache folder's
 saying so. The CPU and its extensions stay the same; only vector width
 changes, and a compiler with the fix gets no flag.
 
+The choice changes how fast the program runs, never what the game
+computes. Lifted code and the runtime are compiled with `-ffp-contract=off`,
+and the runtime picks the host's fused multiply-add at run time, not from
+the build's CPU. The test `relift/tests/e2e_cpu_exact.rs` checks this. It
+builds a program of AArch64 FP, SIMD, crypto and integer instructions,
+run under eight FPCR modes, for `this-computer`, `x86-64-v3` and `x86-64`.
+All three builds must print the same output, FPSR flags included. A copy
+built with `--cpu modern-pc` therefore runs the game the same way as a
+native build, so diagnostic runs can go to other computers.
+
 The build asks the compiler which extensions the choice enables and records
 them in the program's description (`needs.cpu` in `--relift-info`: the
 choice, its name in plain words, the compiler's CPU, the extensions). Before
