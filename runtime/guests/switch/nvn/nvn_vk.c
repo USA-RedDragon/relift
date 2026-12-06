@@ -12843,6 +12843,14 @@ static void log_call_counts(double frames)
 /** @brief Set by nvn_vk_report_now: the next present_rate reports at once, whatever the time since the last. */
 static bool rate_forced;
 
+void nvn_vk_frame_end_reports(double frames, double replay_ms)
+{
+    if (kind_on())
+        kind_report(frames, replay_ms);
+    else
+        nvn_draw_phase_report(frames);
+}
+
 static void present_rate(uint64_t total)
 {
     static uint64_t last_ns, last_total;
@@ -12903,8 +12911,7 @@ static void present_rate(uint64_t total)
     pn0 = pn;
     pl0 = pl;
     pln0 = pln;
-    if (kind_on())
-        kind_report(frames, (double)tm.run_ns / 1e6 / frames);
+    nvn_vk_frame_end_reports(frames, (double)tm.run_ns / 1e6 / frames);
     ab_report();
     memset(&tm, 0, sizeof tm);
     nvn_gpuprof_report(frames);
