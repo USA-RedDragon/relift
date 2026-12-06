@@ -221,6 +221,8 @@ void rl_win_err_give(uint32_t e);
 rl_fn rl_win_miss(rl_ctx *c, uint64_t target);
 /** @brief The guest function of reverse stub a (an image's own or a spare one), or 0 when a is no stub. */
 uint64_t rl_win_stub_guest(uint64_t a);
+/** @brief The guest address of the landing stub at a (an `__except` target), or 0 when a is none. */
+uint64_t rl_win_land_guest(uint64_t a);
 /** @brief The calls layer's start: the vectored handler. */
 int rl_win_calls_init(void);
 /** @brief Reads an image's import slots into the host address map. */

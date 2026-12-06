@@ -193,7 +193,10 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
             }
         }
         if (f->role == RL_WIN_ROLE_UNWIND && c->r[2]) {
-            w->land_pc = c->r[2];
+            /* A guest's own __C_specific_handler (a statically linked CRT, Mono's) unwinds to the __except
+             * target it reads from its scope table, which the build points at the target's landing stub. */
+            uint64_t g = rl_win_land_guest(c->r[2]);
+            w->land_pc = g ? g : c->r[2];
             c->r[2] = (uint64_t)(uintptr_t)rl_win_land;
         } else if (f->role == RL_WIN_ROLE_CAPTURE) {
             CONTEXT *x = (CONTEXT *)(uintptr_t)c->r[1];
@@ -250,6 +253,33 @@ uint64_t rl_win_stub_guest(uint64_t a)
     return 0;
 }
 
+uint64_t rl_win_land_guest(uint64_t a)
+{
+    /* A landing stub (guests/windows table.rs stubs_asm) follows the reverse stubs in 32-byte steps:
+     * movabsq $guest, %r10 (49 BA imm64), then jmpq *__imp_rl_win_land_to(%rip) (FF 25 rel32). */
+    const rl_win_desc *d = rl_win_find_module(a);
+    if (!d || !d->stub_count)
+        return 0;
+    uint64_t first = (uint64_t)(uintptr_t)d->stubs[0].stub;
+    if (a < first || (a - first) % RL_WIN_STUB_BYTES != 0 || (a - first) / RL_WIN_STUB_BYTES < d->stub_count)
+        return 0;
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery((const void *)(uintptr_t)a, &m, sizeof m) || m.State != MEM_COMMIT ||
+        (uint64_t)(uintptr_t)m.BaseAddress + m.RegionSize < a + 16)
+        return 0;
+    const uint8_t *s = (const uint8_t *)(uintptr_t)a;
+    if (s[0] != 0x49 || s[1] != 0xBA || s[10] != 0xFF || s[11] != 0x25)
+        return 0;
+    int32_t rel;
+    memcpy(&rel, s + 12, 4);
+    void *const *slot = (void *const *)(uintptr_t)(a + 16 + (int64_t)rel);
+    if (*slot != (void *)(uintptr_t)rl_win_land_to)
+        return 0;
+    uint64_t g;
+    memcpy(&g, s + 2, 8);
+    return g;
+}
+
 static rl_fn miss(rl_ctx *c, uint64_t target)
 {
     if (rl_win_module_of(target))
@@ -258,6 +288,8 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
      * gives the previous filter, a stub when the guest set one) or a guest copies it from a structure the system
      * filled. Guest code that calls or jumps there runs the stub's guest function, lifted. */
     uint64_t g = rl_win_stub_guest(target);
+    if (!g)
+        g = rl_win_land_guest(target);
     if (g) {
         c->pc = g;
         return rl_find(c, g);
