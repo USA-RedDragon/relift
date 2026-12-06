@@ -1,0 +1,73 @@
+/**
+ * @file gxvk.h
+ * @brief The GameCube GPU's host renderer: draws what the GPU front end (gpus/flipper behind rlfl.h) hands its sink
+ * with Vulkan on the core's device (vkdev.h), into an embedded frame buffer (EFB) of 640x528 RGBA8 colour and D32
+ * depth, and reads the EFB back at each copy to the external frame buffer (XFB).
+ *
+ * Per draw it takes the programs (one pipeline per program key and fixed-function state), and the fixed-function
+ * state from the BP words of the register buffer: PE_ZMODE (0x40: enable bit 0, function bits 1-3, update bit 4),
+ * PE_CMODE0 (0x41: blend enable bit 0, colour update bit 3, alpha update bit 4, destination factor bits 5-7, source
+ * factor bits 8-10, subtract bit 11) and GEN_MODE (0x00: cull mode bits 14-15). Draws are batched into one submit
+ * until a copy to the XFB (or a full arena), which waits for the GPU and keeps the copied rectangle as the frame.
+ *
+ * RELIFT_GC_DUMP=<dir>:<N>[,<N>...] writes XFB frame N (rlfl_copy.frame) to <dir>/gc-frame-<N>.png.
+ *
+ * Every call may come from any thread; calls are serialized inside.
+ */
+#ifndef RELIFT_GC_GXVK_H
+#define RELIFT_GC_GXVK_H
+
+#include "rlfl.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief The EFB's size in pixels. */
+#define RL_GXVK_EFB_W 640
+#define RL_GXVK_EFB_H 528
+
+/** @brief The renderer; opaque. */
+typedef struct rl_gxvk rl_gxvk;
+
+/**
+ * @brief Registers what the renderer needs of the core's Vulkan device (Vulkan 1.1 for the flipped viewport, a
+ * graphics queue). Call once at startup, before anything asks for the device (rl_vkdev); calling it later aborts
+ * (vkdev.h). Calling it twice is harmless.
+ */
+void rl_gxvk_require(void);
+
+/** @brief A renderer on the core's device, with the EFB cleared to colour 0 and depth 1. NULL without a device. */
+rl_gxvk *rl_gxvk_create(void);
+/** @brief Waits for the GPU and frees everything. NULL is fine. */
+void rl_gxvk_destroy(rl_gxvk *g);
+
+/** @brief Fills s with the renderer's draw and copy callbacks (user = g); finish is left NULL for the machine. */
+void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s);
+/** @brief The sink's draw callback (user is the rl_gxvk). */
+void rl_gxvk_draw(void *user, const rlfl_draw *d);
+/** @brief The sink's copy callback (user is the rl_gxvk). */
+void rl_gxvk_copy(void *user, const rlfl_copy *c);
+
+/**
+ * @brief Copies the last XFB frame (RGBA8, w * h * 4 bytes, top row first) into out when cap is big enough, and
+ * gives its size and frame number. Returns the frame number, 0 when there has been no frame yet or cap is too small
+ * (w and h are still set).
+ */
+uint64_t rl_gxvk_frame(rl_gxvk *g, uint8_t *out, size_t cap, uint32_t *w, uint32_t *h);
+/** @brief Writes the last XFB frame to path as an RGB PNG; false when there is none or the write failed. */
+bool rl_gxvk_frame_png(rl_gxvk *g, const char *path);
+
+/**
+ * @brief Finishes every pending draw and reads EFB rectangle x, y, w, h (clamped to the EFB) as RGBA8 into out (w * h
+ * * 4 bytes); depth, when not NULL, gets the same rectangle's depth as floats 0..1. False on a GPU error.
+ */
+bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *out, float *depth);
+
+/** @brief Counters for tests and logs. */
+typedef struct rl_gxvk_stats {
+    uint64_t draws, dropped, pipelines, textures, submits;
+} rl_gxvk_stats;
+void rl_gxvk_get_stats(rl_gxvk *g, rl_gxvk_stats *s);
+
+#endif
