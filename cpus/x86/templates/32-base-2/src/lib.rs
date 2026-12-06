@@ -6721,10 +6721,10 @@ pub fn OpF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
         | 0x0001dd00 | 0x0001de00 | 0x0001df00 | 0x0001e000 | 0x0001e100 | 0x0001e200
         | 0x0001e300 | 0x0001e400 | 0x0001e500 | 0x0001e600 | 0x0001e700 | 0x0001e800
         | 0x0001e900 | 0x0001ea00 | 0x0001eb00 | 0x0001ec00 | 0x0001ed00 | 0x0001ee00
-        | 0x0001ef00 => OpF7_1(word, b, st),
-        0x0001f000 | 0x0001f100 | 0x0001f200 | 0x0001f300 | 0x0001f400 | 0x0001f500
-        | 0x0001f600 | 0x0001f700 | 0x0001f800 | 0x0001f900 | 0x0001fa00 | 0x0001fb00
-        | 0x0001fc00 | 0x0001fd00 | 0x0001fe00 | 0x0001ff00 => OpF7_2(word, b, st),
+        | 0x0001ef00 | 0x0001f000 => OpF7_1(word, b, st),
+        0x0001f100 | 0x0001f200 | 0x0001f300 | 0x0001f400 | 0x0001f500 | 0x0001f600
+        | 0x0001f700 | 0x0001f800 | 0x0001f900 | 0x0001fa00 | 0x0001fb00 | 0x0001fc00
+        | 0x0001fd00 | 0x0001fe00 | 0x0001ff00 => OpF7_2(word, b, st),
         _ => unreachable!(),
     }
 }
@@ -9065,20 +9065,6 @@ fn OpF7_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             xh::h1528(b, st, &mut v, &[25, 26, 27]);
             Ok(())
         }
-        _ => unreachable!(),
-    }
-}
-
-/// Part 2 of [`OpF7`].
-fn OpF7_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 64];
-    let mut s_bool: Vec<bool> = vec![Default::default(); 4];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 8];
-    let mut s_u128: Vec<u128> = vec![Default::default(); 32];
-    const ENC: Encoding = Encoding::OpF7;
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    match word & 0x0001ff00 {
         0x0001f000 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);
@@ -9100,6 +9086,20 @@ fn OpF7_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             Ok(())
         }
+        _ => unreachable!(),
+    }
+}
+
+/// Part 2 of [`OpF7`].
+fn OpF7_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    let mut v = vec![relift_ir::Value(0); 64];
+    let mut s_bool: Vec<bool> = vec![Default::default(); 4];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 8];
+    let mut s_u128: Vec<u128> = vec![Default::default(); 32];
+    const ENC: Encoding = Encoding::OpF7;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0001ff00 {
         0x0001f100 => {
             s_bool[2] = (w & 0x100000) != 0;
             st.used(1);

@@ -10,7 +10,6 @@
 //! relift-cpu-x86-gen gen64 SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR REPO_ROOT MISSING_TXT
 //! relift-cpu-x86-gen kat|kat-fp|kat-avx SAIL_LIB MODEL_DIR RUNNER OUT_DIR
-//! relift-cpu-x86-gen split FILE...
 //! relift-cpu-x86-gen tables FILE...
 //! ```
 //!
@@ -284,7 +283,7 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
         .map(|(o, t)| (*o, stage::render(&prepare(t))))
         .collect();
     Ok((0..chunks(class))
-        .map(|k| render_chunk(&ok, class, k))
+        .map(|k| render_chunk(&ok, &assign(&ok), class, k))
         .collect())
 }
 
@@ -403,160 +402,198 @@ fn slot(w: &str, types: &std::collections::HashMap<u32, String>, vmax: Option<u3
     }
 }
 
-/// `text`, a formatted file of templates, with each template longer than
-/// [`SPLIT_LINES`] cut by [`split`]. A template starts at its doc comment
-/// before a line `pub fn ` and ends at the line `}`.
-fn split_file(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + text.len() / 64);
-    let mut cur = String::new();
-    let mut inside = false;
-    for line in text.lines() {
-        if !inside && line.starts_with("pub fn ") {
-            inside = true;
-        }
-        if inside {
-            cur.push_str(line);
-            cur.push('\n');
-            if line == "}" {
-                out.push_str(&split(&cur));
-                cur.clear();
-                inside = false;
-            }
+/// The most formatted lines of one generated function before [`split`]
+/// cuts it, as [`est_lines`] counts them.
+const SPLIT_LINES: usize = 1200;
+
+/// The lines rustfmt (max width 100, its default small heuristics) gives a
+/// statement of a `match` arm, from the statement alone; over every x86
+/// template this totals rustfmt's count to within 0.1%. A guarded effect
+/// takes its `if` and `}` lines; a block value one line per statement plus
+/// two; an if-else value over 50 columns five; a call whose arguments pass
+/// 60 columns, or whose line passes 100, one line per argument plus two,
+/// an argument array over 60 columns packed into lines of the width left.
+fn est_lines(l: &Line) -> usize {
+    est_text(l.to_string().trim(), 12)
+}
+
+fn est_text(t: &str, ind: usize) -> usize {
+    if let Some(r) = t.strip_prefix("if ")
+        && t.ends_with('}')
+        && let (Some(a), Some(z)) = (r.find('{'), r.rfind('}'))
+        && a < z
+    {
+        return 2 + est_text(r[a + 1..z].trim(), ind + 4);
+    }
+    if t.contains(" = {") {
+        return 2 + t.matches(';').count();
+    }
+    if let Some(i) = t.find(" = if ") {
+        let e = t[i + 3..].trim_end_matches(';');
+        return if e.len() <= 50 && t.len() + ind <= 100 {
+            1
         } else {
-            out.push_str(line);
-            out.push('\n');
+            5
+        };
+    }
+    let Some(args) = outer_args(t) else {
+        return if t.len() + ind <= 100 { 1 } else { 2 };
+    };
+    if args.len() <= 60 && t.len() + ind <= 100 {
+        return 1;
+    }
+    let mut n = 2;
+    for a in top_args(args) {
+        match a.strip_prefix("&[").or_else(|| a.strip_prefix('[')) {
+            Some(inner) if a.len() > 60 => n += 2 + inner.len().div_ceil(100 - (ind + 8)),
+            _ => n += 1,
         }
     }
-    out.push_str(&cur);
+    n
+}
+
+/// The text between the parentheses of a statement's first call.
+fn outer_args(t: &str) -> Option<&str> {
+    let i = t.find('(')?;
+    let mut depth = 0usize;
+    for (j, c) in t[i..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&t[i + 1..i + j]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `a` split at its top-level commas, each part trimmed.
+fn top_args(a: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut from) = (0usize, 0);
+    for (i, c) in a.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                out.push(a[from..i].trim());
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if !a[from..].trim().is_empty() {
+        out.push(a[from..].trim());
+    }
     out
 }
 
-/// Most lines of one generated function before [`split`] cuts it.
-const SPLIT_LINES: usize = 1200;
-
-/// `code`, one flattened template, cut into functions of at most about
-/// [`SPLIT_LINES`] lines when it is longer: each run of the top-level
-/// `match word & MASK` arms becomes `NAME_K` with the same prelude, and
-/// `NAME` matches the same mask and calls the part that holds the arm.
-/// rustc's memory and time grow faster than a function's length, and the
-/// largest templates (the `F7` group in 64-bit mode, 56,000 lines) made one
-/// crate need over 13 GB to compile. An arm is never cut.
-fn split(code: &str) -> String {
-    let lines: Vec<&str> = code.lines().collect();
-    if lines.len() <= SPLIT_LINES {
-        return code.to_string();
+/// `t`, one outlined template's lines, cut into functions of at most about
+/// [`SPLIT_LINES`] estimated lines when it is longer: each run of the
+/// top-level `match word & MASK` arms becomes `NAME_K` with the same
+/// prelude, and `NAME` matches the same mask and calls the part that holds
+/// the arm. rustc's memory and time grow faster than a function's length,
+/// and the largest templates (the `F7` group in 64-bit mode, 56,000 lines)
+/// made one crate need over 13 GB to compile. An arm is never cut, and its
+/// statements are the same whichever part holds it.
+fn split(t: &[Line]) -> Vec<Line> {
+    let raw = |l: &Line| match l {
+        Line::Raw(r) => Some(r.clone()),
+        Line::Stmt(_) => None,
+    };
+    if t.iter().map(est_lines).sum::<usize>() <= SPLIT_LINES {
+        return t.to_vec();
     }
-    let Some(sig) = lines.iter().position(|l| l.starts_with("pub fn ")) else {
-        return code.to_string();
-    };
-    let Some(m) = lines
+    let Some(sig) = t
         .iter()
-        .position(|l| l.starts_with("    match word & "))
+        .position(|l| raw(l).is_some_and(|r| r.starts_with("pub fn ")))
     else {
-        return code.to_string();
+        return t.to_vec();
     };
-    let Some(name) = lines[sig]
+    let Some(m) = t
+        .iter()
+        .position(|l| raw(l).is_some_and(|r| r.starts_with("match word & ")))
+    else {
+        return t.to_vec();
+    };
+    let Some(sigl) = raw(&t[sig]) else {
+        return t.to_vec();
+    };
+    let Some(name) = sigl
         .strip_prefix("pub fn ")
         .and_then(|r| r.split_once('('))
         .map(|(n, _)| n.to_string())
     else {
-        return code.to_string();
+        return t.to_vec();
     };
     // The arms: (pattern, first line, one past the last line).
     let mut arms: Vec<(String, usize, usize)> = Vec::new();
-    let mut default: Option<String> = None;
     let mut i = m + 1;
-    while i < lines.len() {
-        let l = lines[i];
-        if l == "    }" {
+    loop {
+        let Some(l) = t.get(i).and_then(raw) else {
+            return t.to_vec();
+        };
+        if l == "_ => unreachable!()," {
             break;
         }
-        if let Some(first) = l.strip_prefix("        ").filter(|p| p.starts_with("0x")) {
-            let start = i;
-            let mut p = first.to_string();
-            while !p.ends_with(" => {") {
-                i += 1;
-                match lines.get(i).and_then(|c| c.strip_prefix("        | ")) {
-                    Some(c) => {
-                        p.push_str(" | ");
-                        p.push_str(c);
-                    }
-                    None => return code.to_string(),
-                }
-            }
-            let p = p.trim_end_matches(" => {");
-            while i < lines.len() && lines[i] != "        }" {
-                i += 1;
-            }
-            arms.push((p.to_string(), start, i + 1));
+        let Some(p) = l.strip_suffix(" => {").filter(|p| p.starts_with("0x")) else {
+            return t.to_vec();
+        };
+        let start = i;
+        i += 1;
+        while i < t.len() && raw(&t[i]).as_deref() != Some("}") {
             i += 1;
-            continue;
         }
-        if let Some(d) = l.strip_prefix("        _ => ") {
-            default = Some(d.to_string());
-            i += 1;
-            continue;
-        }
-        // A shape this does not know: leave the template whole.
-        return code.to_string();
+        arms.push((p.to_string(), start, i + 1));
+        i += 1;
     }
-    let end = i;
-    if arms.len() < 2
-        || default.as_deref() != Some("unreachable!(),")
-        || lines[end + 1..]
-            .iter()
-            .any(|l| !l.trim().is_empty() && *l != "}")
-    {
-        return code.to_string();
+    if arms.len() < 2 || t[i + 1..].iter().any(|l| raw(l).as_deref() != Some("}")) {
+        return t.to_vec();
     }
-    let prelude = &lines[sig + 1..m];
+    let prelude = &t[sig + 1..m];
     let mut parts: Vec<Vec<usize>> = vec![Vec::new()];
     let mut size = 0;
     for (k, (_, a, b)) in arms.iter().enumerate() {
-        if size > 0 && size + (b - a) > SPLIT_LINES {
+        let n: usize = t[*a..*b].iter().map(est_lines).sum();
+        if size > 0 && size + n > SPLIT_LINES {
             parts.push(Vec::new());
             size = 0;
         }
         parts.last_mut().unwrap_or_else(|| unreachable!()).push(k);
-        size += b - a;
+        size += n;
     }
-    let mut out = String::new();
-    for l in &lines[..=sig] {
-        out.push_str(l);
-        out.push('\n');
-    }
-    out.push_str(lines[m]);
-    out.push('\n');
+    let mut out: Vec<Line> = t[..=sig].to_vec();
+    out.push(t[m].clone());
     for (n, part) in parts.iter().enumerate() {
         let pats: Vec<&str> = part.iter().map(|&k| arms[k].0.as_str()).collect();
-        let _ = writeln!(
-            out,
-            "        {} => {name}_{n}(word, b, st),",
+        out.push(Line::Raw(format!(
+            "{} => {name}_{n}(word, b, st),",
             pats.join(" | ")
-        );
+        )));
     }
-    out.push_str("        _ => unreachable!(),\n    }\n}\n");
+    for l in ["_ => unreachable!(),", "}", "}"] {
+        out.push(Line::Raw(l.into()));
+    }
     for (n, part) in parts.iter().enumerate() {
-        let _ = writeln!(out, "\n/// Part {n} of [`{name}`].");
-        out.push_str(&lines[sig].replacen(
+        out.push(Line::Raw(String::new()));
+        out.push(Line::Raw(format!("/// Part {n} of [`{name}`].")));
+        out.push(Line::Raw(sigl.replacen(
             &format!("pub fn {name}("),
             &format!("fn {name}_{n}("),
             1,
-        ));
-        out.push('\n');
-        for l in prelude {
-            out.push_str(l);
-            out.push('\n');
-        }
-        out.push_str(lines[m]);
-        out.push('\n');
+        )));
+        out.extend(prelude.iter().cloned());
+        out.push(t[m].clone());
         for &k in part {
-            for l in &lines[arms[k].1..arms[k].2] {
-                out.push_str(l);
-                out.push('\n');
-            }
+            out.extend(t[arms[k].1..arms[k].2].iter().cloned());
         }
-        out.push_str("        _ => unreachable!(),\n    }\n}\n");
+        for l in ["_ => unreachable!(),", "}", "}"] {
+            out.push(Line::Raw(l.into()));
+        }
     }
     out
 }
@@ -666,10 +703,10 @@ fn render_dispatch(ok: &[(Op, String)]) -> String {
     out
 }
 
-/// `lib.rs` of crate `k` of map `class`: its templates of `ok`.
-fn render_chunk(ok: &[(Op, String)], class: &str, k: usize) -> String {
+/// `lib.rs` of crate `k` of map `class`: its templates of `ok`, each in
+/// crate `at[i]` (from [`assign`]).
+fn render_chunk(ok: &[(Op, String)], at: &[usize], class: &str, k: usize) -> String {
     let long = bits() == "64";
-    let at = assign(ok);
     let mut out = String::from(HEADER);
     let _ = writeln!(
         out,
@@ -757,7 +794,7 @@ fn fix_leaf(e: &Ex, fix: &dyn Fn(&str) -> String) -> Option<Ex> {
 
 /// The templates of `ok` prepared, with the runs they repeat moved into
 /// the shared crate's helpers, and that crate's `lib.rs`.
-fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, String) {
+fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, Vec<Vec<Line>>, String) {
     let codes: Vec<Vec<Line>> = ok.iter().map(|(_, t)| prepare(t)).collect();
     let o = outline::outline(&codes);
     eprintln!("{} shared helpers", o.count);
@@ -784,7 +821,7 @@ fn outlined(ok: &[(Op, stage::Template)]) -> (Vec<(Op, String)>, String) {
         .map(|(op, _)| *op)
         .zip(o.codes.iter().map(|c| stage::render(c)))
         .collect();
-    (ok, lib)
+    (ok, o.codes, lib)
 }
 
 /// The Rust name of the current mode's shared crate.
@@ -859,7 +896,15 @@ fn render_all(ok: &[(Op, stage::Template)]) -> Vec<(String, String)> {
     } else {
         "encoding"
     };
-    let (shaped, lib) = outlined(ok);
+    let (shaped, lines, lib) = outlined(ok);
+    // Crates are assigned by the whole templates' sizes; the split parts
+    // stay in their template's crate.
+    let at = assign(&shaped);
+    let cut: Vec<(Op, String)> = shaped
+        .iter()
+        .zip(&lines)
+        .map(|((o, _), l)| (*o, stage::render(&split(l))))
+        .collect();
     let sdir = format!("cpus/x86/templates/{}-shared", bits());
     let mut out = vec![
         (
@@ -876,7 +921,10 @@ fn render_all(ok: &[(Op, stage::Template)]) -> Vec<(String, String)> {
     for class in &CLASSES[1..] {
         for k in 0..chunks(class) {
             let dir = chunk_dir(class, k);
-            out.push((format!("{dir}/src/lib.rs"), render_chunk(&shaped, class, k)));
+            out.push((
+                format!("{dir}/src/lib.rs"),
+                render_chunk(&cut, &at, class, k),
+            ));
             out.push((format!("{dir}/Cargo.toml"), render_manifest(class, k)));
         }
     }
@@ -895,7 +943,6 @@ fn main() -> ExitCode {
         ExitCode::from(2)
     };
     let pass: Option<Pass> = match args.get(1).map(String::as_str) {
-        Some("split") => Some(|_, t| Ok(split_file(t))),
         Some("tables") => Some(tables::tables),
         _ => None,
     };
@@ -1120,4 +1167,37 @@ pub(crate) fn runner_cpu() -> String {
                 .map(|(_, v)| v.trim().to_string())
         })
         .unwrap_or_else(|| "an unknown CPU".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::est_text;
+
+    #[test]
+    fn estimates_match_rustfmt_on_template_statements() {
+        // Each with the line count rustfmt gave it in an arm (indent 12).
+        let cases: &[(&str, usize)] = &[
+            ("v[3] = b.bin(BinOp::Add, v[1], v[2]);", 1),
+            ("if s_bool[2] { return Err(LiftError::Undefined(ENC)); }", 3),
+            (
+                "let a560 = { let k = b.konst(Width::new(64), 0u128); b.add(v[559], k) };",
+                4,
+            ),
+            (
+                "v[74] = if s_bool[69] { st.load(b, v[73], 8, None) } else { b.konst(Width::new(8), 0) };",
+                5,
+            ),
+            (
+                "xh::h1382(b, st, w, &mut s_u128, &[9, 10, 11, 12, 13], &mut v, &[14, 15]);",
+                9,
+            ),
+            (
+                "xh::h744(b, st, &mut s_u128, &[20, 9, 23], &mut s_i128, &[21, 22], &mut s_bool, &[24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]);",
+                12,
+            ),
+        ];
+        for (t, n) in cases {
+            assert_eq!(est_text(t, 12), *n, "{t}");
+        }
+    }
 }
