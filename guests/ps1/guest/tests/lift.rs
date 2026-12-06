@@ -349,9 +349,21 @@ fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi:
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let mut run = relift_proc::command("timeout");
-    run.arg("120").arg(&bin).arg(exe_path).args(args);
-    let out = run.output().expect("runs");
+    let mut child = relift_proc::command(&bin)
+        .arg(exe_path)
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("runs");
+    let start = std::time::Instant::now();
+    while child.try_wait().expect("waits").is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(120) {
+            child.kill().expect("stops the harness after 120 s");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().expect("reads its output");
     format!(
         "stdout {} stderr {}",
         String::from_utf8_lossy(&out.stdout),
