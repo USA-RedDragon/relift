@@ -85,8 +85,8 @@ pub fn write_stub(path: &Path, stub: &str) -> std::io::Result<bool> {
     relift_cache::write_if_changed(path, text.as_bytes())
 }
 
-/// The project file `manifest`, as a table, with the `[game]` keys of the
-/// local file beside it laid over the ones in it. A project with every key
+/// The project file `manifest`, as a table, with the tables of the
+/// local file beside it laid over it. A project with every key
 /// in `manifest` reads as before.
 ///
 /// # Errors
@@ -105,17 +105,16 @@ pub fn merged(manifest: &Path) -> Result<toml::Table, Box<dyn std::error::Error 
     Ok(table)
 }
 
-/// The `[game]` keys of `local` laid over `table`'s.
+/// Every table of `local` laid over `table`'s, key by key: a key in both takes
+/// the local value, a table in both is merged the same way, and any other
+/// top-level key or table of `local` is added.
 fn overlay(table: &mut toml::Table, local: &toml::Table) {
-    let Some(keys) = local.get("game").and_then(|g| g.as_table()) else {
-        return;
-    };
-    let game = table
-        .entry("game")
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    if let Some(game) = game.as_table_mut() {
-        for (k, v) in keys {
-            game.insert(k.clone(), v.clone());
+    for (k, v) in local {
+        match (table.get_mut(k), v) {
+            (Some(toml::Value::Table(base)), toml::Value::Table(over)) => overlay(base, over),
+            _ => {
+                table.insert(k.clone(), v.clone());
+            }
         }
     }
 }
@@ -343,6 +342,31 @@ mod tests {
         assert_eq!(t["game"]["dump_toc"].as_str(), Some("ab"));
         write_local(&d, None).unwrap();
         assert_eq!(merged(&m).unwrap()["game"]["dump"].as_str(), Some("old"));
+        write_local(&d, None).unwrap();
+    }
+
+    #[test]
+    fn every_table_of_the_local_file_applies() {
+        let d = scratch("merge-tables");
+        let m = d.join(FILE);
+        relift_cache::write_if_changed(
+            &m,
+            b"[game]\nguest = \"switch\"\n[hints]\na = 1\nb = 2\n[settings.gfx]\nscale = 1\n",
+        )
+        .unwrap();
+        write_local(
+            &d,
+            Some("[hints]\nb = 3\nc = 4\n[settings.gfx]\nscale = 2\n[settings.audio]\nvol = 5\n[extra]\nx = 6\n"),
+        )
+        .unwrap();
+        let t = merged(&m).unwrap();
+        assert_eq!(t["game"]["guest"].as_str(), Some("switch"));
+        assert_eq!(t["hints"]["a"].as_integer(), Some(1));
+        assert_eq!(t["hints"]["b"].as_integer(), Some(3));
+        assert_eq!(t["hints"]["c"].as_integer(), Some(4));
+        assert_eq!(t["settings"]["gfx"]["scale"].as_integer(), Some(2));
+        assert_eq!(t["settings"]["audio"]["vol"].as_integer(), Some(5));
+        assert_eq!(t["extra"]["x"].as_integer(), Some(6));
         write_local(&d, None).unwrap();
     }
 }

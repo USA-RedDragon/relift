@@ -60,7 +60,7 @@ switches are in [the C runtime](../../runtime/README.md).
 
 `relift.toml` can be committed to a repository for one game. For a Switch game `[game]` holds the identity: `guest`, `title_id`, `version` (the title version) and one `[[game.module]]` with `name` and `build_id` for each module. `relift import` writes them, and when the file already has a `[game]` it checks the dump against the keys present there (guest, title id, version, every module's build id) and fails with the differing fields instead of importing.
 
-The keys that belong to one machine are in `relift.local.toml` beside `relift.toml`, a `[game]` table that `relift import` writes and a repository ignores: `dump` (the path of the dump) and `dump_toc` (the hash of its table). Every reader takes the `[game]` keys of `relift.toml` with those of `relift.local.toml` laid over them, so a project that holds all of them in `relift.toml` works as before. `game.import_dir` is optional; without it the import directory is `projects/<folder name>/import` under the cache directory, and a value there (relative to the cache directory, or absolute) overrides that.
+The keys that belong to one machine are in `relift.local.toml` beside `relift.toml`, a `[game]` table that `relift import` writes and a repository ignores: `dump` (the path of the dump) and `dump_toc` (the hash of its table). Every reader takes `relift.toml` with the keys of every table in `relift.local.toml` laid over it, so a project that holds all of them in `relift.toml` works as before. `game.import_dir` is optional; without it the import directory is `projects/<folder name>/import` under the cache directory, and a value there (relative to the cache directory, or absolute) overrides that.
 
 ## Game or application
 
