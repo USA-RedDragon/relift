@@ -7090,7 +7090,8 @@ static bool upload_body(replay *r, vimg *v)
     /* ASTC on a host without it: the GPU decodes the blocks into the image (nvn_astc_gpu.c), bit for bit the CPU
      * decoder's, unless the image has depth slices, the decoder is not up or the batch has no room for more
      * decodes. */
-    bool gpu_astc = v->decoded && depth_of(d, 0) == 1 && astc_gpu_wanted() && nvn_astc_gpu_room(rr.levelCount);
+    bool gpu_astc = v->decoded && v->astc_store && depth_of(d, 0) == 1 && astc_gpu_wanted() &&
+                    nvn_astc_gpu_room(rr.levelCount);
     if (gpu_astc)
         return upload_astc_gpu(r, v, rr, bpb, bw, bh);
     uint64_t total = 0;
@@ -8500,10 +8501,14 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     bool can_store = !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT &&
                      nvn_tex_format(d->format, &sbpb, &sbw, &sbh) && sbw == 1 && sbh == 1;
     v->storage_ok = can_store;
+    /* An ASTC image decoded on the GPU is written by the decoder's compute pass through a 32-bit unsigned view (storage
+     * on R32_UINT is required of every device; extended usage covers an sRGB format without it). */
+    bool astc_store = v->decoded && nvn_astc_gpu_on();
+    v->astc_store = astc_store;
     VkImageCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .flags = (depth ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) |
-                 (can_store ? VK_IMAGE_CREATE_EXTENDED_USAGE_BIT : 0) |
+                 (can_store || astc_store ? VK_IMAGE_CREATE_EXTENDED_USAGE_BIT : 0) |
                  (d->target == NVN_TARGET_CUBEMAP || d->target == NVN_TARGET_CUBEMAP_ARRAY ||
                           (d->target == 4 && d->width == d->height && rr.layerCount >= 6)
                       ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT
@@ -8517,7 +8522,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
         .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | attach |
-                 (can_store ? VK_IMAGE_USAGE_STORAGE_BIT : 0) |
+                 (can_store || astc_store ? VK_IMAGE_USAGE_STORAGE_BIT : 0) |
                  (g.shading_rate_image && f == VK_FORMAT_R8_UINT && d->target == 1 ? SHADING_RATE_USAGE : 0),
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
