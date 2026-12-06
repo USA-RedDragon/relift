@@ -1,0 +1,415 @@
+//! The statement IR the staged evaluator writes: one template arm is a
+//! list of [`Stmt`]s whose right sides are [`Ex`] trees. Passes after the
+//! evaluator (dead definitions, alignment hoisting, flattening, splitting,
+//! tables) read and rewrite this form; Rust text is made once, by
+//! `Display`, when a file is written.
+//!
+//! The leaves are atoms: a local (`v3`, `s7`, `w`, `pc`), a literal
+//! (`0x1fu128`, `(3i128)`, `true`) or a path (`BinOp::Add`). A CPU layer
+//! that still writes Rust text gives [`Ex::Text`] or [`Stmt::Text`]; the
+//! passes read those leaves by their tokens.
+
+use std::fmt;
+use std::rc::Rc;
+
+/// An expression.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ex {
+    /// A local, a literal or a path.
+    Atom(Rc<str>),
+    /// `f(args)`: a builder call (`b.bin`), a helper (`rt::sext`) or a
+    /// constructor (`Width::new`, `Some`).
+    Call(Rc<str>, Vec<Ex>),
+    /// `recv.f(args)`.
+    Method(Box<Ex>, &'static str, Vec<Ex>),
+    /// `a op b`, unparenthesized.
+    Bin(Box<Ex>, &'static str, Box<Ex>),
+    /// `!a`.
+    Not(Box<Ex>),
+    /// `(a)`.
+    Paren(Box<Ex>),
+    /// `a as T`.
+    Cast(Box<Ex>, &'static str),
+    /// `if c { a } else { b }`.
+    If(Box<Ex>, Box<Ex>, Box<Ex>),
+    /// Rust text a CPU layer wrote.
+    Text(Rc<str>),
+}
+
+/// A statement.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stmt {
+    /// `let name: ty = rhs;` for a static value (`ty` given) or
+    /// `let name = rhs;` for a dynamic one.
+    Let {
+        /// The local.
+        name: Rc<str>,
+        /// The Rust type of a static value.
+        ty: Option<&'static str>,
+        /// Its value.
+        rhs: Ex,
+    },
+    /// `if cond { stmt }`: an effect under a static guard.
+    If(Ex, Box<Stmt>),
+    /// `return Err(LiftError::kind(ENC));`.
+    Throw(&'static str),
+    /// A statement a CPU layer wrote as Rust text.
+    Text(Rc<str>),
+}
+
+impl From<String> for Ex {
+    fn from(s: String) -> Ex {
+        Ex::Text(s.into())
+    }
+}
+
+impl From<&str> for Ex {
+    fn from(s: &str) -> Ex {
+        Ex::Text(s.into())
+    }
+}
+
+impl From<&str> for Stmt {
+    fn from(s: &str) -> Stmt {
+        Stmt::Text(s.into())
+    }
+}
+
+impl From<String> for Stmt {
+    fn from(s: String) -> Stmt {
+        Stmt::Text(s.into())
+    }
+}
+
+/// An atom.
+pub fn atom(s: impl Into<Rc<str>>) -> Ex {
+    Ex::Atom(s.into())
+}
+
+/// `f(args)`.
+pub fn call(f: &str, args: Vec<Ex>) -> Ex {
+    Ex::Call(f.into(), args)
+}
+
+/// `recv.f(args)`.
+pub fn method(recv: Ex, f: &'static str, args: Vec<Ex>) -> Ex {
+    Ex::Method(Box::new(recv), f, args)
+}
+
+/// `a op b`.
+pub fn bin(a: Ex, op: &'static str, b: Ex) -> Ex {
+    Ex::Bin(Box::new(a), op, Box::new(b))
+}
+
+/// `(a)`.
+pub fn paren(a: Ex) -> Ex {
+    Ex::Paren(Box::new(a))
+}
+
+/// `a as t`.
+pub fn cast(a: Ex, t: &'static str) -> Ex {
+    Ex::Cast(Box::new(a), t)
+}
+
+/// `!a`.
+pub fn not(a: Ex) -> Ex {
+    Ex::Not(Box::new(a))
+}
+
+/// `if c { a } else { b }`.
+pub fn ite(c: Ex, a: Ex, b: Ex) -> Ex {
+    Ex::If(Box::new(c), Box::new(a), Box::new(b))
+}
+
+/// The hexadecimal literal of a mask, as `{m:#x}` writes it.
+pub fn hex(m: u128) -> Ex {
+    atom(format!("{m:#x}"))
+}
+
+/// A decimal literal without a suffix.
+pub fn num(n: impl fmt::Display) -> Ex {
+    atom(n.to_string())
+}
+
+/// `b.<f>(args)`, a builder call.
+pub fn b(f: &str, args: Vec<Ex>) -> Ex {
+    Ex::Call(format!("b.{f}").into(), args)
+}
+
+/// `Width::new(w)`.
+pub fn width(w: u32) -> Ex {
+    call("Width::new", vec![num(w)])
+}
+
+impl Ex {
+    /// Calls `f` on every atom and text leaf, in order.
+    pub fn leaves<'a>(&'a self, f: &mut dyn FnMut(&'a Ex)) {
+        match self {
+            Ex::Atom(_) | Ex::Text(_) => f(self),
+            Ex::Call(_, args) => args.iter().for_each(|a| a.leaves(f)),
+            Ex::Method(r, _, args) => {
+                r.leaves(f);
+                args.iter().for_each(|a| a.leaves(f));
+            }
+            Ex::Bin(a, _, b) => {
+                a.leaves(f);
+                b.leaves(f);
+            }
+            Ex::Not(a) | Ex::Paren(a) | Ex::Cast(a, _) => a.leaves(f),
+            Ex::If(c, a, b) => {
+                c.leaves(f);
+                a.leaves(f);
+                b.leaves(f);
+            }
+        }
+    }
+
+    /// Calls `f` on every identifier the expression reads, in order: the
+    /// atoms that are names, and the identifier tokens of text leaves.
+    pub fn idents<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+        self.leaves(&mut |l| match l {
+            Ex::Atom(a) if is_ident(a) => f(a),
+            Ex::Text(t) => idents(t).for_each(&mut *f),
+            _ => {}
+        });
+    }
+
+    /// Whether a call this expression makes, or a text leaf, names
+    /// `name` (a builder call `b.load`, a helper path `align::`).
+    pub fn mentions(&self, name: &str) -> bool {
+        match self {
+            Ex::Atom(_) => false,
+            Ex::Text(t) => t.contains(name),
+            Ex::Call(f, args) => f.contains(name) || args.iter().any(|a| a.mentions(name)),
+            Ex::Method(r, _, args) => r.mentions(name) || args.iter().any(|a| a.mentions(name)),
+            Ex::Bin(a, _, b) => a.mentions(name) || b.mentions(name),
+            Ex::Not(a) | Ex::Paren(a) | Ex::Cast(a, _) => a.mentions(name),
+            Ex::If(c, a, b) => c.mentions(name) || a.mentions(name) || b.mentions(name),
+        }
+    }
+
+    /// The expression with every atom `f` maps replaced; text leaves have
+    /// their identifier tokens mapped.
+    pub fn rename(&self, f: &dyn Fn(&str) -> Option<String>) -> Ex {
+        let r = |e: &Ex| e.rename(f);
+        let rs = |v: &[Ex]| v.iter().map(r).collect();
+        match self {
+            Ex::Atom(a) => match f(a) {
+                Some(n) => atom(n),
+                None => self.clone(),
+            },
+            Ex::Text(t) => Ex::Text(rename_text(t, f).into()),
+            Ex::Call(n, args) => Ex::Call(n.clone(), rs(args)),
+            Ex::Method(x, m, args) => Ex::Method(Box::new(r(x)), m, rs(args)),
+            Ex::Bin(a, o, b) => Ex::Bin(Box::new(r(a)), o, Box::new(r(b))),
+            Ex::Not(a) => not(r(a)),
+            Ex::Paren(a) => paren(r(a)),
+            Ex::Cast(a, t) => cast(r(a), t),
+            Ex::If(c, a, b) => ite(r(c), r(a), r(b)),
+        }
+    }
+}
+
+impl Stmt {
+    /// The local a `let` defines.
+    pub fn def(&self) -> Option<&str> {
+        match self {
+            Stmt::Let { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Calls `f` on every identifier the statement reads.
+    pub fn uses<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+        match self {
+            Stmt::Let { rhs, .. } => rhs.idents(f),
+            Stmt::If(c, s) => {
+                c.idents(f);
+                s.uses(f);
+            }
+            Stmt::Throw(_) => {}
+            Stmt::Text(t) => idents(t).for_each(f),
+        }
+    }
+
+    /// Whether the statement names `name` in a call or text.
+    pub fn mentions(&self, name: &str) -> bool {
+        match self {
+            Stmt::Let { rhs, .. } => rhs.mentions(name),
+            Stmt::If(c, s) => c.mentions(name) || s.mentions(name),
+            Stmt::Throw(_) => false,
+            Stmt::Text(t) => t.contains(name),
+        }
+    }
+
+    /// The statement with its atoms renamed by `f` (see [`Ex::rename`]);
+    /// a `let`'s own name is renamed too.
+    pub fn rename(&self, f: &dyn Fn(&str) -> Option<String>) -> Stmt {
+        match self {
+            Stmt::Let { name, ty, rhs } => Stmt::Let {
+                name: f(name).map_or_else(|| name.clone(), Into::into),
+                ty: *ty,
+                rhs: rhs.rename(f),
+            },
+            Stmt::If(c, s) => Stmt::If(c.rename(f), Box::new(s.rename(f))),
+            Stmt::Throw(k) => Stmt::Throw(k),
+            Stmt::Text(t) => Stmt::Text(rename_text(t, f).into()),
+        }
+    }
+}
+
+/// Whether `s` is an identifier (a local's name).
+pub fn is_ident(s: &str) -> bool {
+    s.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The identifier-like tokens of Rust text.
+pub fn idents(t: &str) -> impl Iterator<Item = &str> {
+    t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|t| !t.is_empty())
+}
+
+/// `t` with each identifier token `f` maps replaced; string literals are
+/// left alone.
+fn rename_text(t: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
+    let b = t.as_bytes();
+    let mut out = String::with_capacity(t.len() + 8);
+    let mut i = 0;
+    let mut in_str = false;
+    let ident = |x: u8| x.is_ascii_alphanumeric() || x == b'_';
+    while i < b.len() {
+        let c = b[i];
+        if in_str {
+            out.push(c as char);
+            if c == b'\\' && i + 1 < b.len() {
+                out.push(b[i + 1] as char);
+                i += 2;
+                continue;
+            }
+            in_str = c != b'"';
+            i += 1;
+            continue;
+        }
+        if c == b'"' {
+            in_str = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if ident(c) && (i == 0 || !ident(b[i - 1])) {
+            let mut j = i;
+            while j < b.len() && ident(b[j]) {
+                j += 1;
+            }
+            let w = &t[i..j];
+            match f(w) {
+                Some(n) => out.push_str(&n),
+                None => out.push_str(w),
+            }
+            i = j;
+            continue;
+        }
+        out.push(c as char);
+        i += 1;
+    }
+    out
+}
+
+fn list(f: &mut fmt::Formatter<'_>, args: &[Ex]) -> fmt::Result {
+    for (i, a) in args.iter().enumerate() {
+        if i > 0 {
+            f.write_str(", ")?;
+        }
+        write!(f, "{a}")?;
+    }
+    Ok(())
+}
+
+impl fmt::Display for Ex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Ex::Atom(a) | Ex::Text(a) => f.write_str(a),
+            Ex::Call(n, args) => {
+                write!(f, "{n}(")?;
+                list(f, args)?;
+                f.write_str(")")
+            }
+            Ex::Method(r, m, args) => {
+                write!(f, "{r}.{m}(")?;
+                list(f, args)?;
+                f.write_str(")")
+            }
+            Ex::Bin(a, o, b) => write!(f, "{a} {o} {b}"),
+            Ex::Not(a) => write!(f, "!{a}"),
+            Ex::Paren(a) => write!(f, "({a})"),
+            Ex::Cast(a, t) => write!(f, "{a} as {t}"),
+            Ex::If(c, a, b) => write!(f, "if {c} {{ {a} }} else {{ {b} }}"),
+        }
+    }
+}
+
+impl fmt::Display for Stmt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Stmt::Let {
+                name,
+                ty: Some(t),
+                rhs,
+            } => write!(f, "let {name}: {t} = {rhs};"),
+            Stmt::Let {
+                name,
+                ty: None,
+                rhs,
+            } => write!(f, "let {name} = {rhs};"),
+            Stmt::If(c, s) => write!(f, "if {c} {{ {s} }}"),
+            Stmt::Throw(k) => write!(f, "return Err(LiftError::{k}(ENC));"),
+            Stmt::Text(t) => f.write_str(t),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn statements_print_as_the_evaluator_wrote_them() {
+        let s = Stmt::Let {
+            name: "s3".into(),
+            ty: Some("u128"),
+            rhs: bin(
+                method(atom("s1"), "wrapping_add", vec![atom("s2")]),
+                "&",
+                hex(0xff),
+            ),
+        };
+        assert_eq!(s.to_string(), "let s3: u128 = s1.wrapping_add(s2) & 0xff;");
+        let d = Stmt::Let {
+            name: "v4".into(),
+            ty: None,
+            rhs: b("bin", vec![atom("BinOp::Add"), atom("v1"), atom("v2")]),
+        };
+        assert_eq!(d.to_string(), "let v4 = b.bin(BinOp::Add, v1, v2);");
+        let g = Stmt::If(atom("s3"), Box::new(Stmt::Throw("Undefined")));
+        assert_eq!(
+            g.to_string(),
+            "if s3 { return Err(LiftError::Undefined(ENC)); }"
+        );
+    }
+
+    #[test]
+    fn uses_and_rename_read_atoms_and_text_tokens() {
+        let s = Stmt::If(
+            atom("s3"),
+            Box::new(Stmt::Text("st.set(b, regs::A, v4, \"v9\");".into())),
+        );
+        let mut u = Vec::new();
+        s.uses(&mut |n| u.push(n));
+        assert_eq!(u, ["s3", "st", "set", "b", "regs", "A", "v4", "v9"]);
+        let r = s.rename(&|n| (n == "v4" || n == "v9").then(|| format!("v[{}]", &n[1..])));
+        assert_eq!(r.to_string(), "if s3 { st.set(b, regs::A, v[4], \"v9\"); }");
+    }
+}

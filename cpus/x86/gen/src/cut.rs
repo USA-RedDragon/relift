@@ -398,7 +398,7 @@ impl Cpu for X86 {
     fn read_reg(g: &mut Gen<'_, X86>, name: &str) -> Option<R<V>> {
         if name == "decode_pos" {
             g.used_cut.insert("CTRL");
-            return Some(Ok(g.st(K::Bits(64), "st.next_pc()".into(), 0)));
+            return Some(Ok(g.st(K::Bits(64), "st.next_pc()", 0)));
         }
         let (slot, w, sw) = slot(name)?;
         g.used_cut.insert("STATE");
@@ -589,18 +589,18 @@ fn prefixes(g: &mut Gen<'_, X86>, from_vex: bool) -> R<V> {
                     V::Int(0)
                 } else {
                     g.used_cut.insert("DECODE");
-                    g.st(K::Int, "st.vvvv()".into(), 0)
+                    g.st(K::Int, "st.vvvv()", 0)
                 }
             }
             "has_adsize" => {
                 if g.known & word::ADSIZE != 0 {
                     V::Bits(1, u128::from(g.value & word::ADSIZE != 0))
                 } else {
-                    g.st(K::Bits(1), "(w >> 17) & 1".into(), word::ADSIZE)
+                    g.st(K::Bits(1), "(w >> 17) & 1", word::ADSIZE)
                 }
             }
             "seg_override" => {
-                let s = g.st(K::Int, "rt::seg_or(w, 3)".into(), word::SEG & !g.known);
+                let s = g.st(K::Int, "rt::seg_or(w, 3)", word::SEG & !g.known);
                 V::Union("Some".into(), Box::new(s))
             }
             "has_rex" if long() => flag(g, word::REX),
@@ -715,8 +715,8 @@ fn modrm_rm(g: &mut Gen<'_, X86>) -> R<V> {
         return Ok(V::Union("RM_reg".into(), Box::new(r)));
     }
     g.used_cut.insert("DECODE");
-    let seg = g.st(K::Int, "st.ea_seg()".into(), 0);
-    let addr = g.dy(K::Bits(64), "st.ea(b)".into());
+    let seg = g.st(K::Int, "st.ea_seg()", 0);
+    let addr = g.dy(K::Bits(64), "st.ea(b)");
     g.cpu.pos = Pos::AfterEa(0);
     let m = V::Struct(
         "MemRef".into(),
@@ -928,7 +928,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             if g.cpu.pos != Pos::At(3) {
                 return fail(format!("peek_sib at {:?}", g.cpu.pos));
             }
-            g.st(K::Bits(8), "st.op_byte(2)".into(), 0)
+            g.st(K::Bits(8), "st.op_byte(2)", 0)
         }
         "peek_modrm" => {
             g.used_cut.insert("DECODE");
@@ -956,7 +956,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
         }
         "__stmxcsr" => {
             g.used_cut.insert("STATE");
-            g.dy(K::Bits(32), "st.get(b, regs::MXCSR)".into())
+            g.dy(K::Bits(32), "st.get(b, regs::MXCSR)")
         }
         "__ldmxcsr" => {
             g.used_cut.insert("STATE");
@@ -1020,19 +1020,19 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
         }
         "relift_x87_masked" => {
             g.used_cut.insert("STATE");
-            g.effect("st.fp_units |= 2;".into());
+            g.effect("st.fp_units |= 2;");
             V::Unit
         }
         "relift_x87_c1" => {
             g.used_cut.insert("STATE");
-            g.dy(K::Bits(1), "st.x87_c1(b)".into())
+            g.dy(K::Bits(1), "st.x87_c1(b)")
         }
         "relift_unsupported_f80" => {
             // Refused whatever the run-time condition: the form is not
             // lifted. Under a lift-time condition the path goes on, dead, so
             // its values keep their types.
             if g.guard.s.is_some() {
-                g.effect("return Err(LiftError::Unsupported(ENC));".into());
+                g.effect("return Err(LiftError::Unsupported(ENC));");
             } else {
                 g.guard.d = None;
                 g.throw("Unsupported")?;
@@ -1048,7 +1048,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             // lifted. Under a lift-time condition the path goes on, dead, so
             // its values keep their types.
             if g.guard.s.is_some() {
-                g.effect("return Err(LiftError::Unsupported(ENC));".into());
+                g.effect("return Err(LiftError::Unsupported(ENC));");
             } else {
                 g.guard.d = None;
                 g.throw("Unsupported")?;

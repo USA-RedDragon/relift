@@ -393,7 +393,7 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "__v4t_internal_if" => {
             let c = g.truth(&a[0])?;
             match c {
-                V::Bool(true) => g.effect("st.internal(1);".into()),
+                V::Bool(true) => g.effect("st.internal(1);"),
                 V::Bool(false) => {}
                 V::S(_, e, _) => g.effect(format!("if {e} {{ st.internal(1); }}")),
                 _ => {
@@ -405,7 +405,7 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Unit
         }
         "__v4t_force_n" => {
-            g.effect("st.force_n();".into());
+            g.effect("st.force_n();");
             V::Unit
         }
         "__v4t_RegShiftForm" => V::Bool(g.cpu.reg_shift),

@@ -325,7 +325,7 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
             };
             let fin = C::finish_run(&g);
             cut.extend(g.used_cut.iter().copied());
-            let mut lines = g.take();
+            let mut lines: Vec<String> = g.take().iter().map(ToString::to_string).collect();
             match r {
                 Ok(()) => {
                     good += 1;

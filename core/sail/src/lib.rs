@@ -8,6 +8,7 @@
 pub mod ast;
 mod builtins;
 pub mod eval;
+pub mod ir;
 pub mod model;
 pub mod ops;
 pub mod parse;
