@@ -24,3 +24,10 @@ pub fn tool_hash() -> Result<[u8; 32], BoxError> {
 pub fn lift_hash() -> [u8; 32] {
     relift_liftcache::sha256(env!("RELIFT_LIFT_HASH").as_bytes())
 }
+
+/// [`lift_hash`] of the Linux guest: the hash of its own lifting sources
+/// only (`lift_hash::LINUX_CRATES`), so a change to another guest or CPU,
+/// or to a comment, keeps its outlines and emitted C.
+pub fn lift_hash_linux() -> [u8; 32] {
+    relift_liftcache::sha256(env!("RELIFT_LIFT_HASH_LINUX").as_bytes())
+}
