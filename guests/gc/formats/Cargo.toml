@@ -10,5 +10,10 @@ publish.workspace = true
 [package.metadata.relift]
 band = "2"
 
+[lib]
+# No unit or doc tests: the DOL tests are in tests/.
+test = false
+doctest = false
+
 [lints]
 workspace = true
