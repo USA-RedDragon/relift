@@ -1,0 +1,135 @@
+//! The register state the commands load: what a draw is drawn with.
+//!
+//! - BP: 256 24-bit registers; register 0xFE is a mask that limits the next
+//!   BP load to the bits it sets, then resets to all ones.
+//! - CP: 256 registers (vertex formats, array bases and strides).
+//! - XF: 0x1000 words of memory (position and texture matrices from 0x000,
+//!   normal matrices from 0x400, post-transform matrices from 0x500, lights
+//!   from 0x600) and the registers from 0x1000 (channels, viewport,
+//!   projection, texgens).
+//!
+//! Display lists and the indexed XF loads read guest memory, which the
+//! caller gives as a function from a physical address and a length to
+//! bytes.
+
+use crate::{Command, Decoder, Error};
+
+/// The first XF register address.
+pub const XF_REGS: u16 = 0x1000;
+/// XF registers 0x1000 to 0x1057.
+pub const XF_REG_COUNT: usize = 0x58;
+/// The BP mask register.
+pub const BP_MASK: u8 = 0xFE;
+/// The CP register of array `n`'s base (0xA0 + n) and stride (0xB0 + n).
+pub const CP_ARRAY_BASE: u8 = 0xA0;
+/// The CP register of array `n`'s stride.
+pub const CP_ARRAY_STRIDE: u8 = 0xB0;
+
+/// The register files.
+#[derive(Clone, Debug)]
+pub struct State {
+    /// BP registers, 24 bits each.
+    pub bp: [u32; 256],
+    /// CP registers.
+    pub cp: [u32; 256],
+    /// XF memory.
+    pub xf_mem: Vec<u32>,
+    /// XF registers 0x1000 to 0x1057.
+    pub xf_regs: [u32; XF_REG_COUNT],
+    bp_mask: u32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            bp: [0; 256],
+            cp: [0; 256],
+            xf_mem: vec![0; 0x1000],
+            xf_regs: [0; XF_REG_COUNT],
+            bp_mask: 0xFF_FFFF,
+        }
+    }
+}
+
+impl State {
+    /// An XF word: memory below 0x1000, registers from there.
+    pub fn xf(&self, addr: u16) -> u32 {
+        match addr {
+            a if a < XF_REGS => self.xf_mem[a as usize],
+            a if usize::from(a - XF_REGS) < XF_REG_COUNT => self.xf_regs[usize::from(a - XF_REGS)],
+            _ => 0,
+        }
+    }
+
+    fn set_xf(&mut self, addr: u16, v: u32) {
+        match addr {
+            a if a < XF_REGS => self.xf_mem[a as usize] = v,
+            a if usize::from(a - XF_REGS) < XF_REG_COUNT => {
+                self.xf_regs[usize::from(a - XF_REGS)] = v;
+            }
+            // Past the last register: the hardware ignores it (YAGCD).
+            _ => {}
+        }
+    }
+
+    /// Applies `cmd`. Each draw it makes is given to `on_draw` with the
+    /// state of its point in the stream: a plain draw at once, a display
+    /// list's draws in order, each after the loads before it in the list.
+    pub fn apply(
+        &mut self,
+        cmd: &Command,
+        dec: &mut Decoder,
+        mem: &mut dyn FnMut(u32, usize) -> Vec<u8>,
+        on_draw: &mut dyn FnMut(&State, &Command),
+    ) -> Result<(), Error> {
+        match cmd {
+            Command::Cp { reg, value } => self.cp[*reg as usize] = *value,
+            Command::Bp { reg, value } => {
+                if *reg == BP_MASK {
+                    self.bp_mask = *value;
+                } else {
+                    let r = &mut self.bp[*reg as usize];
+                    *r = (*r & !self.bp_mask) | (value & self.bp_mask);
+                    self.bp_mask = 0xFF_FFFF;
+                }
+            }
+            Command::Xf { addr, values } => {
+                for (k, v) in values.iter().enumerate() {
+                    self.set_xf(addr.wrapping_add(k as u16), *v);
+                }
+            }
+            Command::XfIndexed {
+                array,
+                index,
+                len,
+                addr,
+            } => {
+                let n = 12 + *array;
+                let base = self.cp[(CP_ARRAY_BASE + n) as usize];
+                let stride = self.cp[(CP_ARRAY_STRIDE + n) as usize];
+                let at = base.wrapping_add(u32::from(*index) * stride);
+                let bytes = mem(at, 4 * usize::from(*len));
+                for k in 0..usize::from(*len) {
+                    let w = u32::from_be_bytes([
+                        bytes[4 * k],
+                        bytes[4 * k + 1],
+                        bytes[4 * k + 2],
+                        bytes[4 * k + 3],
+                    ]);
+                    self.set_xf(addr + k as u16, w);
+                }
+            }
+            Command::CallList { addr, size } => {
+                let bytes = mem(*addr, *size as usize);
+                for c in dec.decode_list(&bytes)? {
+                    // A display list may not call another (YAGCD); one that
+                    // does is applied the same way.
+                    self.apply(&c, dec, mem, on_draw)?;
+                }
+            }
+            Command::Draw { .. } => on_draw(self, cmd),
+            Command::Nop | Command::InvalidateVertexCache => {}
+        }
+        Ok(())
+    }
+}
