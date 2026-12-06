@@ -304,6 +304,16 @@ fn a_jump_table_whose_bound_check_stores_in_a_delay_slot_is_resolved() {
     assert!(text.contains("run: 228348 1 0xC0FFEE"), "{text}");
 }
 
+/// The kernel's card function slots (`card.exe`): GetB0Table's entry 91
+/// points at a kernel struct, and the functions at +2180 and +2196 (which a
+/// libcard init keeps and jumps through) answer 0. Reports 7 (struct found,
+/// both calls returned 0).
+#[test]
+fn the_kernel_card_slots_answer() {
+    let text = run_on_runtime("card", None);
+    assert!(text.contains("run: 7 0 0xC0FFEE"), "{text}");
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
 /// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
 /// writes the lifted C there) lifted and run on the runtime until it
