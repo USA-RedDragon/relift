@@ -1,0 +1,1525 @@
+/**
+ * @file gx2.c
+ * @brief gx2.rpl as host functions: GX2 and GX2R calls write the Latte
+ * registers they would write into a register shadow keyed by Latte byte
+ * offset (and, as the command processor's shadowing does, into the current
+ * GX2ContextState's shadow memory); draws, clears, copies and swaps become
+ * records that the GPU side executes at GX2Flush, GX2DrawDone and
+ * GX2SwapScanBuffers. No PM4 stream exists (.work/design/wiiu-gx2-plan.md).
+ *
+ * The GPU side here is headless and on the CPU: clears and the copy to the
+ * scan buffer write guest memory in the surfaces' tiled layouts (surface.c),
+ * and a flip can dump the TV or DRC scan buffer as a PNG. Draws are recorded
+ * with their register state and counted; rasterizing them waits for the
+ * R700 shader translator (gpus/r700, plan step 3).
+ *
+ * Settings (environment):
+ * - RELIFT_WIIU_TV_SCAN: the TV scan mode GX2GetSystemTVScanMode answers,
+ *   480p, 720p or 1080p (default 1080p, what Cemu and decaf-emu answer).
+ * - RELIFT_WIIU_DUMP=DIR: write DIR/tv-NNNN.png and DIR/drc-NNNN.png of the
+ *   scan buffers each flip shows; RELIFT_WIIU_DUMP_FRAMES=a,b,c only those flips.
+ * - RELIFT_WIIU_GX2_LOG=FILE: one line per executed record.
+ * - RELIFT_WIIU_GX2_REGS=FILE: one line per register write.
+ * - RELIFT_WIIU_VSYNC=free: GX2WaitForVsync does not wait for the 60 Hz timeline.
+ */
+#include "gx2.h"
+
+#include "png.h"
+
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/* ---- arguments ---- */
+
+static uint32_t arg(const rl_ctx *c, unsigned n) { return (uint32_t)c->r[3 + n]; }
+static void ret(rl_ctx *c, uint32_t v) { c->r[3] = v; }
+/** @brief The n-th floating-point argument (f1 + n), as the single it was passed as. */
+static float argf(const rl_ctx *c, unsigned n)
+{
+    double d;
+    uint64_t b = c->f[1 + n];
+    memcpy(&d, &b, 8);
+    return (float)d;
+}
+static uint32_t fbits(float f)
+{
+    uint32_t v;
+    memcpy(&v, &f, 4);
+    return v;
+}
+
+static uint8_t *g_mem;
+static uint32_t ld(uint32_t a) { return rl_wiiu_ld32(g_mem, a); }
+static void st(uint32_t a, uint32_t v) { rl_wiiu_st32(g_mem, a, v); }
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static FILE *open_env_file(const char *var)
+{
+    const char *p = getenv(var);
+    return p && *p ? fopen(p, "w") : NULL;
+}
+
+static FILE *g_log, *g_reglog;
+static int g_logs_open;
+
+static void open_logs(void)
+{
+    if (g_logs_open)
+        return;
+    g_logs_open = 1;
+    g_log = open_env_file("RELIFT_WIIU_GX2_LOG");
+    g_reglog = open_env_file("RELIFT_WIIU_GX2_REGS");
+}
+
+/* ---- the register shadow ---- */
+
+static uint32_t g_reg[RL_GX2_NREGS];
+/** @brief The GX2ContextState register writes are shadowed into, or 0. */
+static uint32_t g_state;
+
+/** @brief A shadowed register section: its first Latte offset, its place in GX2ShadowState, and the word ranges the command processor saves and loads. */
+typedef struct section {
+    uint32_t base, at;
+    const uint16_t (*ranges)[2];
+    uint32_t nranges;
+} section;
+
+/* Word ranges (first, count) of each section, relative to its first register. */
+static const uint16_t g_config_ranges[][2] = {{0x300, 6}, {0x900, 0x48}, {0x980, 0x48}, {0xA00, 0x48}, {0x310, 0xC},
+                                              {0x542, 1}, {0x235, 1},    {0x232, 2},    {0x23A, 1},    {0x256, 1},
+                                              {0x60C, 1}, {0x5C5, 1},    {0x2C8, 1},    {0x363, 1},    {0x404, 2}};
+static const uint16_t g_context_ranges[][2] = {
+    {0, 2},      {3, 3},      {0xA, 4},     {0x10, 0x38}, {0x50, 0x34}, {0x8E, 4},    {0x94, 0x40}, {0x100, 9},
+    {0x10C, 3},  {0x10F, 0x60}, {0x185, 0xA}, {0x191, 0x27}, {0x1E0, 9},  {0x200, 1},    {0x202, 7},  {0xE0, 0x20},
+    {0x210, 0x29}, {0x250, 0x34}, {0x290, 1}, {0x292, 2},    {0x2A1, 1},  {0x2A5, 1},    {0x2A8, 2},  {0x2AC, 3},
+    {0x2CA, 1},  {0x2CC, 1},    {0x2CE, 1},   {0x300, 9},    {0x30C, 1},  {0x312, 1},    {0x316, 2},  {0x343, 2},
+    {0x349, 3},  {0x34C, 2},    {0x351, 1},   {0x37E, 6},    {0x2B4, 3},  {0x2B8, 3},    {0x2BC, 3},  {0x2C0, 3},
+    {0x2C8, 1},  {0x29B, 1},    {0x8C, 1},    {0xD5, 1},     {0x284, 0xC}};
+static const uint16_t g_alu_ranges[][2] = {{0, 0x800}};
+static const uint16_t g_loop_ranges[][2] = {{0, 0x60}};
+static const uint16_t g_resource_ranges[][2] = {{0, 0x70},     {0x380, 0x70}, {0x460, 0x70}, {0x7E0, 0x70}, {0x8B9, 7},
+                                                {0x8C0, 0x70}, {0x930, 0x70}, {0xCB0, 0x70}, {0xD89, 7}};
+static const uint16_t g_sampler_ranges[][2] = {{0, 0x36}, {0x36, 0x36}, {0x6C, 0x36}};
+
+#define NR(a) (sizeof a / sizeof *a)
+/* GX2ShadowState: config at 0x0, context at 0x2C00, alu at 0x3C00, loop at 0x5C00, resource at 0x5E00, sampler at 0x9500. */
+static const section g_sections[] = {
+    {0x08000u, 0x0000u, g_config_ranges, NR(g_config_ranges)},
+    {0x28000u, 0x2C00u, g_context_ranges, NR(g_context_ranges)},
+    {0x30000u, 0x3C00u, g_alu_ranges, NR(g_alu_ranges)},
+    {LR_SQ_LOOP_CONST_0, 0x5C00u, g_loop_ranges, NR(g_loop_ranges)},
+    {0x38000u, 0x5E00u, g_resource_ranges, NR(g_resource_ranges)},
+    {0x3C000u, 0x9500u, g_sampler_ranges, NR(g_sampler_ranges)},
+};
+
+/** @brief Where register off lives in a GX2ContextState, or 0 when the command processor does not shadow it. */
+static uint32_t shadow_place(uint32_t off)
+{
+    for (size_t i = 0; i < NR(g_sections); i++) {
+        const section *s = &g_sections[i];
+        if (off < s->base)
+            continue;
+        uint32_t w = (off - s->base) / 4;
+        for (uint32_t k = 0; k < s->nranges; k++)
+            if (w >= s->ranges[k][0] && w < (uint32_t)s->ranges[k][0] + s->ranges[k][1])
+                return s->at + 4 * w;
+    }
+    return 0;
+}
+
+uint32_t rl_wiiu_gx2_reg(uint32_t off) { return off < 4 * RL_GX2_NREGS ? g_reg[off / 4] : 0; }
+
+/** @brief Writes a Latte register: the shadow, the context state's shadow memory, the register log. */
+static void reg(uint32_t off, uint32_t v)
+{
+    if (off >= 4 * RL_GX2_NREGS)
+        return;
+    g_reg[off / 4] = v;
+    uint32_t at = g_state ? shadow_place(off) : 0;
+    if (at)
+        st(g_state + at, v);
+    if (g_reglog)
+        fprintf(g_reglog, "0x%05x = 0x%08x\n", off, v);
+}
+
+/** @brief GX2SetContextState's load: every shadowed register from the state's memory. */
+static void state_load(uint32_t state)
+{
+    for (size_t i = 0; i < NR(g_sections); i++) {
+        const section *s = &g_sections[i];
+        for (uint32_t k = 0; k < s->nranges; k++)
+            for (uint32_t w = s->ranges[k][0]; w < (uint32_t)s->ranges[k][0] + s->ranges[k][1]; w++)
+                g_reg[(s->base / 4) + w] = ld(state + s->at + 4 * w);
+    }
+}
+
+/* ---- GX2Surface ---- */
+
+enum {
+    S_DIM = 0x00,
+    S_WIDTH = 0x04,
+    S_HEIGHT = 0x08,
+    S_DEPTH = 0x0C,
+    S_MIPS = 0x10,
+    S_FORMAT = 0x14,
+    S_AA = 0x18,
+    S_USE = 0x1C,
+    S_IMAGE_SIZE = 0x20,
+    S_IMAGE = 0x24,
+    S_MIPMAP_SIZE = 0x28,
+    S_MIPMAPS = 0x2C,
+    S_TILE = 0x30,
+    S_SWIZZLE = 0x34,
+    S_ALIGN = 0x38,
+    S_PITCH = 0x3C,
+    S_MIP_OFFSET = 0x40,
+};
+
+#define USE_COLOR 2u
+#define USE_DEPTH 4u
+#define USE_SCAN 8u
+#define TILE_DEFAULT 0u
+#define TILE_LINEAR_ALIGNED 1u
+#define TILE_1D_THIN1 2u
+#define TILE_1D_THICK 3u
+#define TILE_2D_THIN1 4u
+#define TILE_2D_THICK 7u
+#define TILE_LINEAR_SPECIAL 0x10u
+#define TILE_DEFAULT_BAD_ALIGN 0x20u
+#define DIM_1D 0u
+#define DIM_2D 1u
+#define DIM_3D 2u
+#define DIM_CUBE 3u
+
+/** @brief A surface as the layout code sees it (a host copy of the guest fields that matter). */
+typedef struct surf {
+    uint32_t dim, width, height, depth, mips, format, aa, use, tile, swizzle, image, mipmaps;
+} surf;
+
+static surf surf_read(uint32_t s)
+{
+    return (surf){ld(s + S_DIM),  ld(s + S_WIDTH), ld(s + S_HEIGHT), ld(s + S_DEPTH),   ld(s + S_MIPS),  ld(s + S_FORMAT),
+                  ld(s + S_AA),   ld(s + S_USE),   ld(s + S_TILE),   ld(s + S_SWIZZLE), ld(s + S_IMAGE), ld(s + S_MIPMAPS)};
+}
+
+static uint32_t umax(uint32_t a, uint32_t b) { return a > b ? a : b; }
+
+/** @brief Lays out level `level` of a surface the way GX2 asks the address library; 0 or -1. */
+static int surf_level(const surf *s, uint32_t level, rl_wiiu_surf_info *o)
+{
+    uint32_t block, bpp = rl_wiiu_format_bpp(s->format, &block);
+    if (!bpp)
+        return -1;
+    uint32_t w = umax(1, s->width >> level), h = 1, slices = 1;
+    switch (s->dim) {
+    case DIM_2D:
+    case 6: /* 2D MSAA */
+        h = umax(1, s->height >> level);
+        break;
+    case DIM_3D:
+        h = umax(1, s->height >> level);
+        slices = umax(1, s->depth >> level);
+        break;
+    case DIM_CUBE:
+        h = umax(1, s->height >> level);
+        slices = umax(6, s->depth);
+        break;
+    case 4: /* 1D array */
+        slices = s->depth;
+        break;
+    case 5: /* 2D array */
+    case 7: /* 2D MSAA array */
+        h = umax(1, s->height >> level);
+        slices = s->depth;
+        break;
+    default:
+        break;
+    }
+    if (s->tile == TILE_LINEAR_SPECIAL) {
+        uint32_t ew = (w + block - 1) / block, eh = (h + block - 1) / block;
+        memset(o, 0, sizeof *o);
+        o->tile_mode = 0;
+        o->bpp = bpp;
+        o->pitch = umax(1, ew);
+        o->height = umax(1, eh);
+        o->depth = slices;
+        o->base_align = o->pitch_align = o->height_align = o->depth_align = 1;
+        o->size = (uint64_t)o->height * o->pitch * (1u << s->aa) * slices * (bpp / 8);
+        return 0;
+    }
+    rl_wiiu_surf_in in = {
+        .width = (w + block - 1) / block,
+        .height = (h + block - 1) / block,
+        .slices = slices,
+        .bpp = bpp,
+        .samples = 1u << s->aa,
+        .tile_mode = s->tile & 0xF,
+        .level = level,
+        .depth = (s->use & USE_DEPTH) != 0,
+        .cube = s->dim == DIM_CUBE,
+    };
+    if (s->dim == DIM_2D && in.width == 0)
+        return -1;
+    return rl_wiiu_surface_info(&in, o);
+}
+
+static uint32_t num_levels(const surf *s)
+{
+    uint32_t m = umax(s->width, s->height);
+    if (s->dim == DIM_3D)
+        m = umax(m, s->depth);
+    uint32_t n = 1;
+    while (m > 1) {
+        m >>= 1;
+        n++;
+    }
+    return n;
+}
+
+/** @brief GX2CalcSurfaceSizeAndAlignment on the guest surface at sa. */
+static void calc_surface(uint32_t sa)
+{
+    surf s = surf_read(sa);
+    int depth = (s.use & USE_DEPTH) != 0, color = (s.use & USE_COLOR) != 0;
+    int changed = 0, bad_align = s.tile == TILE_DEFAULT_BAD_ALIGN;
+    if (s.tile == TILE_DEFAULT || s.tile == TILE_DEFAULT_BAD_ALIGN) {
+        if (s.dim || s.aa || depth)
+            s.tile = (s.dim != DIM_3D || color) ? TILE_2D_THIN1 : TILE_2D_THICK;
+        else
+            s.tile = TILE_LINEAR_ALIGNED;
+        changed = 1;
+    }
+    s.mips = umax(s.mips, 1);
+    if (s.mips > num_levels(&s))
+        s.mips = num_levels(&s);
+    uint32_t mip_off[13] = {0};
+    s.swizzle &= 0xFF00FFFFu;
+    if (s.tile >= TILE_2D_THIN1 && s.tile != TILE_LINEAR_SPECIAL)
+        s.swizzle |= 0xD0000u;
+    uint32_t block;
+    rl_wiiu_format_bpp(s.format, &block);
+    uint32_t shift = bad_align && block > 1 ? 2 : 0;
+    uint32_t last_tile = s.tile, prev = 0, off0 = 0, image_size = 0, align = 0, pitch = 0;
+    rl_wiiu_surf_info o;
+    for (uint32_t level = 0; level < s.mips; level++) {
+        if (surf_level(&s, level, &o) != 0)
+            return;
+        if (level) {
+            uint32_t padb = 0;
+            if (last_tile >= TILE_2D_THIN1 && last_tile != TILE_LINEAR_SPECIAL && o.tile_mode < TILE_2D_THIN1) {
+                s.swizzle = (level << 16) | (s.swizzle & 0xFF00FFFFu);
+                last_tile = o.tile_mode;
+                if (level > 1)
+                    padb = s.swizzle & 0xFFFF;
+            }
+            padb += (o.base_align - prev % o.base_align) % o.base_align;
+            if (level == 1)
+                off0 = padb + prev;
+            else
+                mip_off[level - 1] = padb + prev + mip_off[level - 2];
+        } else {
+            if (changed) {
+                if (s.tile != o.tile_mode) {
+                    s.tile = o.tile_mode;
+                    surf_level(&s, level, &o);
+                    if (s.tile < TILE_2D_THIN1 || s.tile == TILE_LINEAR_SPECIAL)
+                        s.swizzle &= 0xFF00FFFFu;
+                    last_tile = s.tile;
+                }
+                if (s.width < (o.pitch_align << shift) && s.height < (o.height_align << shift)) {
+                    s.tile = s.tile == TILE_2D_THICK ? TILE_1D_THICK : TILE_1D_THIN1;
+                    surf_level(&s, level, &o);
+                    s.swizzle &= 0xFF00FFFFu;
+                    last_tile = s.tile;
+                }
+            }
+            image_size = (uint32_t)o.size;
+            align = o.base_align;
+            pitch = o.pitch;
+        }
+        prev = (uint32_t)o.size;
+    }
+    uint32_t mip_size = s.mips <= 1 ? 0 : prev + mip_off[s.mips - 2];
+    mip_off[0] = off0;
+    st(sa + S_TILE, s.tile);
+    st(sa + S_MIPS, s.mips);
+    st(sa + S_SWIZZLE, s.swizzle);
+    st(sa + S_IMAGE_SIZE, image_size);
+    st(sa + S_ALIGN, align);
+    st(sa + S_PITCH, pitch);
+    st(sa + S_MIPMAP_SIZE, mip_size);
+    for (uint32_t i = 0; i < 13; i++)
+        st(sa + S_MIP_OFFSET + 4 * i, mip_off[i]);
+}
+
+/* ---- colour and depth buffers ---- */
+
+enum { CB_VIEW_MIP = 0x74, CB_FIRST_SLICE = 0x78, CB_NUM_SLICES = 0x7C, CB_AA_BUFFER = 0x80, CB_REGS = 0x88 };
+enum { DB_VIEW_MIP = 0x74, DB_FIRST_SLICE = 0x78, DB_NUM_SLICES = 0x7C, DB_HIZ = 0x80, DB_DEPTH_CLEAR = 0x88, DB_STENCIL_CLEAR = 0x8C, DB_REGS = 0x90 };
+
+/* CB_COLOR0_INFO source format per data format: 1 (EXPORT_NORM) where the format takes normalized exports. */
+static uint32_t cb_source_format(uint32_t fmt)
+{
+    switch (fmt & 0x3F) {
+    case 0x01: case 0x02: case 0x06: case 0x07: case 0x08: case 0x09: case 0x0A: case 0x0B: case 0x0C:
+    case 0x10: case 0x16: case 0x19: case 0x1A: case 0x1B: case 0x20:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/** @brief GX2InitColorBufferRegs: CB_COLOR0_SIZE, INFO, MASK and VIEW of the buffer, from its view level's layout. */
+static void init_color_regs(uint32_t cb)
+{
+    surf s = surf_read(cb);
+    rl_wiiu_surf_info o;
+    if (surf_level(&s, ld(cb + CB_VIEW_MIP), &o) != 0)
+        return;
+    uint32_t type = s.format >> 8;
+    uint32_t number = type == 0 ? 0 : type == 1 ? 4 : type == 2 ? 1 : type == 3 ? 5 : type == 4 ? 6 : 7;
+    uint32_t fmt = s.format & 0x3F;
+    uint32_t swap = (fmt == 0x0C || fmt == 0x1B) ? 1 : 0; /* COLOR_5_5_5_1 and COLOR_10_10_10_2 take STD_REV */
+    int bypass = type == 1 || s.format == 0x011 || s.format == 0x811 || s.format == 0x81C;
+    uint32_t round = type == 8 ? 1 : 0;
+    uint32_t src = type == 1 ? 1 : cb_source_format(s.format);
+    uint32_t size = (o.pitch / 8 - 1) | ((o.pitch * o.height / 64 - 1) << 10);
+    /* BLEND_CLAMP: set for a UNORM buffer as Cemu's GX2 sets it (08100468 for 1280x720 RGBA8); the other
+     * number types follow the same rule until an oracle shows otherwise. */
+    uint32_t clamp = type != 8 && !bypass;
+    uint32_t info = fmt << 2 | (o.tile_mode & 0xF) << 8 | number << 12 | swap << 16 | (s.aa ? 1u : 0u) << 18 |
+                    clamp << 20 | (uint32_t)bypass << 22 | round << 25 | src << 27;
+    uint32_t view = 0;
+    if (s.tile != TILE_LINEAR_SPECIAL) {
+        uint32_t first = ld(cb + CB_FIRST_SLICE), n = ld(cb + CB_NUM_SLICES);
+        view = (first & 0x7FF) | ((first + n - 1) & 0x7FF) << 13;
+    }
+    st(cb + CB_REGS + 0x0, size);
+    st(cb + CB_REGS + 0x4, info);
+    st(cb + CB_REGS + 0x8, view);
+    st(cb + CB_REGS + 0xC, 0);
+}
+
+/** @brief GX2InitDepthBufferRegs. */
+static void init_depth_regs(uint32_t db)
+{
+    surf s = surf_read(db);
+    rl_wiiu_surf_info o;
+    if (surf_level(&s, ld(db + DB_VIEW_MIP), &o) != 0)
+        return;
+    uint32_t first = ld(db + DB_FIRST_SLICE), n = ld(db + DB_NUM_SLICES);
+    uint32_t fmt, neg_bits, is_float = 0;
+    switch (s.format) {
+    case 0x005: fmt = 1; neg_bits = 240; break;                  /* UNORM_R16: DEPTH_16 */
+    case 0x011: fmt = 3; neg_bits = 232; break;                  /* UNORM_R24_X8: DEPTH_8_24 */
+    case 0x80E: fmt = 6; neg_bits = 233; is_float = 1; break;    /* FLOAT_R32: DEPTH_32_FLOAT */
+    case 0x811: fmt = 4; neg_bits = 236; is_float = 1; break;    /* FLOAT_D24_S8: DEPTH_8_24_FLOAT */
+    case 0x81C: fmt = 7; neg_bits = 233; is_float = 1; break;    /* FLOAT_X8_X24: DEPTH_X24_8_32_FLOAT */
+    default: fmt = 0; neg_bits = 0; break;
+    }
+    uint32_t info = fmt | 1u << 3 /* READ_512_BITS */ | (o.tile_mode & 0xF) << 15 | (ld(db + DB_HIZ) ? 1u : 0u) << 25;
+    st(db + DB_REGS + 0x00, (o.pitch / 8 - 1) | ((o.pitch * o.height / 64 - 1) << 10));
+    st(db + DB_REGS + 0x04, (first & 0x7FF) | ((first + n - 1) & 0x7FF) << 13);
+    st(db + DB_REGS + 0x08, info);
+    st(db + DB_REGS + 0x0C, 1u | 1u << 1 | 1u << 2);
+    st(db + DB_REGS + 0x10, ((s.height / 8 - 1) & 0x3FF));
+    st(db + DB_REGS + 0x14, (s.width / 32 & 0xFF) << 8 | (s.height / 32 & 0xFF) << 24);
+    st(db + DB_REGS + 0x18, (neg_bits & 0xFF) | is_float << 8);
+}
+
+/* ---- records ---- */
+
+enum { R_CLEAR_COLOR, R_CLEAR_DEPTH, R_DRAW, R_COPY_SCAN, R_SWAP };
+
+typedef struct rec {
+    int kind;
+    /** @brief A copy of the colour or depth buffer (0x9C or 0xAC bytes, big-endian as in guest memory). */
+    uint8_t buf[0xAC];
+    uint32_t at;
+    float f[4];
+    uint32_t u[8];
+    /** @brief A draw's context registers (0x28000..0x28FFF) and program addresses. */
+    uint32_t *ctx;
+} rec;
+
+static rec *g_recs;
+static uint32_t g_nrecs, g_caprecs;
+
+static rec *rec_new(int kind)
+{
+    if (g_nrecs == g_caprecs) {
+        g_caprecs = g_caprecs ? 2 * g_caprecs : 64;
+        g_recs = realloc(g_recs, g_caprecs * sizeof *g_recs);
+        if (!g_recs)
+            abort();
+    }
+    rec *r = &g_recs[g_nrecs++];
+    memset(r, 0, sizeof *r);
+    r->kind = kind;
+    return r;
+}
+
+/* ---- display ---- */
+
+typedef struct scan {
+    uint32_t base, size, mode, format, nbuf;
+    uint32_t width, height;
+    rl_wiiu_surf_info info;
+    uint32_t stride;
+    /** @brief The buffer the next copy writes, and the one being shown (-1 before the first flip). */
+    uint32_t back;
+    int32_t front;
+    int enabled;
+    uint32_t scale_x, scale_y;
+} scan;
+
+static scan g_tv, g_drc;
+static uint32_t g_swaps, g_flips, g_swap_interval = 1;
+static uint64_t g_t0, g_last_flip_ns;
+static uint32_t g_draws, g_draws_logged;
+static uint32_t g_alloc_fn, g_free_fn;
+
+uint32_t rl_wiiu_gx2_flips(void) { return __atomic_load_n(&g_flips, __ATOMIC_ACQUIRE); }
+
+static uint64_t now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static uint64_t ticks_of(uint64_t ns) { return (uint64_t)((unsigned __int128)ns * RL_WIIU_TICK_HZ / 1000000000ull); }
+
+static void tv_size(uint32_t mode, uint32_t *w, uint32_t *h)
+{
+    switch (mode) {
+    case 1: *w = 640; *h = 480; break;
+    case 2: *w = 854; *h = 480; break;
+    case 3:
+    case 4: *w = 1280; *h = 720; break;
+    case 5: *w = 1920; *h = 1080; break;
+    default: *w = 0; *h = 0; break;
+    }
+}
+
+static uint32_t nbuffers(uint32_t mode) { return mode >= 1 && mode <= 3 ? mode : 0; }
+
+/** @brief A scan buffer's layout: the colour-buffer surface GX2 makes of it (2D, default tiling). */
+static int scan_layout(uint32_t w, uint32_t h, uint32_t format, rl_wiiu_surf_info *o)
+{
+    uint32_t block, bpp = rl_wiiu_format_bpp(format, &block);
+    if (!bpp || block != 1 || !w || !h)
+        return -1;
+    rl_wiiu_surf_in in = {.width = w, .height = h, .slices = 1, .bpp = bpp, .samples = 1, .tile_mode = TILE_2D_THIN1};
+    return rl_wiiu_surface_info(&in, o);
+}
+
+/** @brief GX2CalcTVSize and GX2CalcDRCSize: the size of the buffers of a scan surface. */
+static uint32_t scan_size(uint32_t w, uint32_t h, uint32_t format, uint32_t buffering)
+{
+    rl_wiiu_surf_info o;
+    if (scan_layout(w, h, format, &o) != 0)
+        return 0;
+    uint32_t per = (uint32_t)((o.size + o.base_align - 1) / o.base_align * o.base_align);
+    return per * nbuffers(buffering);
+}
+
+static void scan_set(scan *d, uint32_t base, uint32_t size, uint32_t w, uint32_t h, uint32_t mode, uint32_t format,
+                     uint32_t buffering)
+{
+    memset(d, 0, sizeof *d);
+    d->base = base;
+    d->size = size;
+    d->mode = mode;
+    d->format = format;
+    d->nbuf = nbuffers(buffering);
+    d->width = w;
+    d->height = h;
+    d->front = -1;
+    if (scan_layout(w, h, format, &d->info) == 0)
+        d->stride = (uint32_t)((d->info.size + d->info.base_align - 1) / d->info.base_align * d->info.base_align);
+}
+
+/* ---- the GPU side (headless, on the CPU) ---- */
+
+static int dump_wanted(uint32_t flip)
+{
+    const char *f = getenv("RELIFT_WIIU_DUMP_FRAMES");
+    if (!f || !*f)
+        return 1;
+    for (const char *p = f; *p;) {
+        char *e;
+        unsigned long v = strtoul(p, &e, 10);
+        if (e == p)
+            break;
+        if (v == flip)
+            return 1;
+        p = *e ? e + 1 : e;
+    }
+    return 0;
+}
+
+static void dump_scan(const scan *d, const char *name, uint32_t flip)
+{
+    const char *dir = getenv("RELIFT_WIIU_DUMP");
+    if (!dir || !*dir || d->front < 0 || !d->stride || !dump_wanted(flip))
+        return;
+    if ((d->format & 0x3F) != 0x1A) {
+        fprintf(stderr, "wiiu: gx2: no dump of a %s scan buffer of format 0x%x\n", name, d->format);
+        return;
+    }
+    uint8_t *px = malloc((size_t)d->width * d->height * 4);
+    if (!px)
+        return;
+    uint32_t base = d->base + (uint32_t)d->front * d->stride, ps, bs;
+    rl_wiiu_surface_swizzles(base >> 8, &ps, &bs);
+    for (uint32_t y = 0; y < d->height; y++)
+        for (uint32_t x = 0; x < d->width; x++)
+            memcpy(px + ((size_t)y * d->width + x) * 4, g_mem + base + rl_wiiu_surface_addr(x, y, 0, 0, &d->info, 1, 0, 0, 0), 4);
+    char path[4096];
+    snprintf(path, sizeof path, "%s/%s-%04u.png", dir, name, flip);
+    if (!rl_png_write_rgb(path, d->width, d->height, px, (size_t)d->width * 4, false))
+        fprintf(stderr, "wiiu: gx2: cannot write %s\n", path);
+    free(px);
+}
+
+/** @brief One colour as the 8-bit unsigned normalized value the colour buffer stores (round to nearest even). */
+static uint8_t unorm8(float v)
+{
+    if (!(v > 0.0f))
+        return 0;
+    if (v >= 1.0f)
+        return 255;
+    return (uint8_t)lrintf(v * 255.0f);
+}
+
+/** @brief Executes a colour clear: every pixel of the view writes the clear colour in the buffer's layout. */
+static int exec_clear_color(rl_ctx *c, const rec *r)
+{
+    surf s;
+    const uint8_t *b = r->buf;
+#define BL(o) rl_wiiu_ld32(b, o)
+    s = (surf){BL(S_DIM), BL(S_WIDTH), BL(S_HEIGHT), BL(S_DEPTH), BL(S_MIPS), BL(S_FORMAT), BL(S_AA), BL(S_USE), BL(S_TILE), BL(S_SWIZZLE), BL(S_IMAGE), BL(S_MIPMAPS)};
+    uint32_t mip = BL(CB_VIEW_MIP), first = BL(CB_FIRST_SLICE), n = BL(CB_NUM_SLICES);
+#undef BL
+    uint8_t px[4];
+    switch (s.format) {
+    case 0x01A: /* UNORM_R8_G8_B8_A8 */
+        for (int i = 0; i < 4; i++)
+            px[i] = unorm8(r->f[i]);
+        break;
+    default:
+        return rl_guest_fatal(c, "wiiu", "gx2: GX2ClearColor of a colour buffer of format 0x%03x is not implemented", s.format);
+    }
+    if (mip || s.aa)
+        return rl_guest_fatal(c, "wiiu", "gx2: GX2ClearColor of mip %u or an AA buffer is not implemented", mip);
+    rl_wiiu_surf_info o;
+    if (surf_level(&s, 0, &o) != 0)
+        return rl_guest_fatal(c, "wiiu", "gx2: GX2ClearColor of a surface with no layout");
+    uint32_t ps, bs;
+    rl_wiiu_surface_swizzles(s.image >> 8, &ps, &bs);
+    if (n == 0)
+        n = 1;
+    for (uint32_t z = first; z < first + n; z++)
+        for (uint32_t y = 0; y < s.height; y++)
+            for (uint32_t x = 0; x < s.width; x++)
+                memcpy(g_mem + s.image + rl_wiiu_surface_addr(x, y, z, 0, &o, 1, 0, 0, 0), px, 4);
+    if (g_log)
+        fprintf(g_log, "clear color 0x%08x %ux%u fmt 0x%03x tile %u pitch %u rgba %g %g %g %g\n", s.image, s.width,
+                s.height, s.format, o.tile_mode, o.pitch, r->f[0], r->f[1], r->f[2], r->f[3]);
+    return 0;
+}
+
+/** @brief Executes a depth/stencil clear of a FLOAT_R32 depth buffer (the formats WHB uses). */
+static int exec_clear_depth(rl_ctx *c, const rec *r)
+{
+    const uint8_t *b = r->buf;
+    surf s = {rl_wiiu_ld32(b, S_DIM),  rl_wiiu_ld32(b, S_WIDTH), rl_wiiu_ld32(b, S_HEIGHT), rl_wiiu_ld32(b, S_DEPTH),
+              rl_wiiu_ld32(b, S_MIPS), rl_wiiu_ld32(b, S_FORMAT), rl_wiiu_ld32(b, S_AA), rl_wiiu_ld32(b, S_USE),
+              rl_wiiu_ld32(b, S_TILE), rl_wiiu_ld32(b, S_SWIZZLE), rl_wiiu_ld32(b, S_IMAGE), rl_wiiu_ld32(b, S_MIPMAPS)};
+    uint32_t mode = r->u[1];
+    if (!(mode & 1)) {
+        if (g_log)
+            fprintf(g_log, "clear depth 0x%08x mode %u (stencil only: no stencil in format 0x%03x)\n", s.image, mode, s.format);
+        return 0;
+    }
+    if (s.format != 0x80E || s.aa)
+        return rl_guest_fatal(c, "wiiu", "gx2: GX2ClearDepthStencilEx of depth format 0x%03x is not implemented", s.format);
+    rl_wiiu_surf_info o;
+    if (surf_level(&s, 0, &o) != 0)
+        return rl_guest_fatal(c, "wiiu", "gx2: depth buffer with no layout");
+    uint32_t v = fbits(r->f[0]);
+    for (uint32_t y = 0; y < s.height; y++)
+        for (uint32_t x = 0; x < s.width; x++)
+            memcpy(g_mem + s.image + rl_wiiu_surface_addr(x, y, 0, 0, &o, 1, 1, 0, 0), &v, 4); /* GPU byte order */
+    if (g_log)
+        fprintf(g_log, "clear depth 0x%08x %ux%u fmt 0x%03x tile %u depth %g stencil %u mode %u\n", s.image, s.width,
+                s.height, s.format, o.tile_mode, r->f[0], r->u[0], mode);
+    return 0;
+}
+
+/** @brief Executes GX2CopyColorBufferToScanBuffer: the colour buffer's pixels into the back scan buffer's layout. */
+static int exec_copy_scan(rl_ctx *c, const rec *r)
+{
+    const uint8_t *b = r->buf;
+    surf s = {rl_wiiu_ld32(b, S_DIM),  rl_wiiu_ld32(b, S_WIDTH), rl_wiiu_ld32(b, S_HEIGHT), rl_wiiu_ld32(b, S_DEPTH),
+              rl_wiiu_ld32(b, S_MIPS), rl_wiiu_ld32(b, S_FORMAT), rl_wiiu_ld32(b, S_AA), rl_wiiu_ld32(b, S_USE),
+              rl_wiiu_ld32(b, S_TILE), rl_wiiu_ld32(b, S_SWIZZLE), rl_wiiu_ld32(b, S_IMAGE), rl_wiiu_ld32(b, S_MIPMAPS)};
+    uint32_t target = r->u[0];
+    scan *d = (target & 3) ? &g_tv : (target & 0xC) ? &g_drc : NULL;
+    if (!d || !d->stride)
+        return rl_guest_fatal(c, "wiiu", "gx2: GX2CopyColorBufferToScanBuffer to target %u with no scan buffer set", target);
+    if (s.format != d->format || s.aa)
+        return rl_guest_fatal(c, "wiiu", "gx2: copy of format 0x%03x (aa %u) to a 0x%03x scan buffer is not implemented",
+                              s.format, s.aa, d->format);
+    if (s.width != d->width || s.height != d->height)
+        return rl_guest_fatal(c, "wiiu", "gx2: scaled copy %ux%u to %ux%u is not implemented", s.width, s.height,
+                              d->width, d->height);
+    rl_wiiu_surf_info o;
+    if (surf_level(&s, 0, &o) != 0)
+        return rl_guest_fatal(c, "wiiu", "gx2: colour buffer with no layout");
+    uint32_t dst = d->base + d->back * d->stride, bpp = o.bpp / 8;
+    for (uint32_t y = 0; y < s.height; y++)
+        for (uint32_t x = 0; x < s.width; x++)
+            memcpy(g_mem + dst + rl_wiiu_surface_addr(x, y, 0, 0, &d->info, 1, 0, 0, 0),
+                   g_mem + s.image + rl_wiiu_surface_addr(x, y, 0, 0, &o, 1, 0, 0, 0), bpp);
+    if (g_log)
+        fprintf(g_log, "copy 0x%08x -> %s buffer %u at 0x%08x %ux%u\n", s.image, d == &g_tv ? "tv" : "drc", d->back, dst,
+                s.width, s.height);
+    return 0;
+}
+
+static void flip(scan *d)
+{
+    if (!d->stride || !d->nbuf)
+        return;
+    d->front = (int32_t)d->back;
+    d->back = (d->back + 1) % d->nbuf;
+}
+
+static void exec_swap(void)
+{
+    flip(&g_tv);
+    flip(&g_drc);
+    uint32_t n = __atomic_add_fetch(&g_flips, 1, __ATOMIC_ACQ_REL);
+    g_last_flip_ns = now_ns();
+    if (g_log)
+        fprintf(g_log, "flip %u interval %u (draws so far %u, not rasterized)\n", n, g_swap_interval, g_draws);
+    dump_scan(&g_tv, "tv", n);
+    dump_scan(&g_drc, "drc", n);
+}
+
+/** @brief Runs every queued record in order; nonzero after a fatal stop. */
+static int submit(rl_ctx *c)
+{
+    int rc = 0;
+    for (uint32_t i = 0; i < g_nrecs && !rc; i++) {
+        rec *r = &g_recs[i];
+        switch (r->kind) {
+        case R_CLEAR_COLOR:
+            rc = exec_clear_color(c, r);
+            break;
+        case R_CLEAR_DEPTH:
+            rc = exec_clear_depth(c, r);
+            break;
+        case R_COPY_SCAN:
+            rc = exec_copy_scan(c, r);
+            break;
+        case R_SWAP:
+            exec_swap();
+            break;
+        case R_DRAW:
+            g_draws++;
+            if (g_log && g_draws_logged < 4) {
+                g_draws_logged++;
+                fprintf(g_log, "draw prim %u count %u offset %u instances %u fs 0x%08x vs 0x%08x ps 0x%08x cb0 0x%08x"
+                               " (recorded, not rasterized: no R700 shader translator yet)\n",
+                        r->u[0], r->u[1], r->u[2], r->u[3], r->ctx[(LR_SQ_PGM_START_FS - 0x28000) / 4] << 8,
+                        r->ctx[(LR_SQ_PGM_START_VS - 0x28000) / 4] << 8, r->ctx[(LR_SQ_PGM_START_PS - 0x28000) / 4] << 8,
+                        r->ctx[(LR_CB_COLOR0_BASE - 0x28000) / 4] << 8);
+            }
+            free(r->ctx);
+            r->ctx = NULL;
+            break;
+        }
+    }
+    for (uint32_t i = 0; i < g_nrecs; i++)
+        free(g_recs[i].ctx);
+    g_nrecs = 0;
+    if (g_log)
+        fflush(g_log);
+    return rc;
+}
+
+/** @brief Ends a host function after submit: RL_PENDING when the GPU side stopped the program. */
+static uint64_t done(rl_ctx *c, int rc) { return rc ? (uint64_t)rc : c->lr; }
+
+/* ---- guest calls (GX2R allocator) ---- */
+
+#define HOST_RET 0x01FFBFF0u
+
+static uint64_t host_ret_reached(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: a guest callback returned past its host caller");
+}
+
+/** @brief Calls the guest function fn with up to 8 word arguments; its r3, or 0 (with *rc set) when it stopped. */
+static uint32_t call_guest(rl_ctx *c, uint32_t fn, const uint32_t *args, unsigned n, int *rc)
+{
+    uint64_t r[32], f[32], ps1[32], lr = c->lr, ctr = c->ctr;
+    uint8_t cr[32];
+    memcpy(r, c->r, sizeof r);
+    memcpy(f, c->f, sizeof f);
+    memcpy(ps1, c->ps1, sizeof ps1);
+    memcpy(cr, c->cr, sizeof cr);
+    for (unsigned i = 0; i < n && i < 8; i++)
+        c->r[3 + i] = args[i];
+    c->r[1] = (c->r[1] - 0x40) & ~0xFull;
+    c->lr = HOST_RET;
+    int k = rl_call_guest(c, g_mem, fn);
+    uint32_t v = (uint32_t)c->r[3];
+    if (k != RL_OK) {
+        *rc = k;
+        return 0;
+    }
+    memcpy(c->r, r, sizeof r);
+    memcpy(c->f, f, sizeof f);
+    memcpy(c->ps1, ps1, sizeof ps1);
+    memcpy(c->cr, cr, sizeof cr);
+    c->lr = lr;
+    c->ctr = ctr;
+    return v;
+}
+
+/* ---- GX2: setup and display ---- */
+
+static uint64_t gx2_init(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    open_logs();
+    pthread_mutex_lock(&g_lock);
+    g_t0 = now_ns();
+    memset(g_reg, 0, sizeof g_reg);
+    g_state = 0;
+    pthread_mutex_unlock(&g_lock);
+    if (g_log)
+        fprintf(g_log, "init attributes 0x%08x\n", arg(c, 0));
+    return c->lr;
+}
+
+static uint64_t gx2_shutdown(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    pthread_mutex_lock(&g_lock);
+    int rc = submit(c);
+    pthread_mutex_unlock(&g_lock);
+    return done(c, rc);
+}
+
+static uint64_t gx2_reset_gpu(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return c->lr;
+}
+
+/** @brief GX2GetSystemTVScanMode: RELIFT_WIIU_TV_SCAN, else 1080p (GX2_TV_SCAN_MODE_1080P, 7). */
+static uint64_t gx2_tv_scan_mode(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const char *m = getenv("RELIFT_WIIU_TV_SCAN");
+    uint32_t v = 7;
+    if (m && strcmp(m, "720p") == 0)
+        v = 4;
+    else if (m && strcmp(m, "480p") == 0)
+        v = 3;
+    ret(c, v);
+    return c->lr;
+}
+
+static uint64_t gx2_tv_aspect(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    ret(c, 1); /* GX2_ASPECT_RATIO_16_9 */
+    return c->lr;
+}
+
+static uint64_t gx2_drc_mode(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    ret(c, 1); /* GX2_DRC_RENDER_MODE_SINGLE: one GamePad, as Cemu answers */
+    return c->lr;
+}
+
+static uint64_t gx2_calc_tv_size(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t w, h;
+    tv_size(arg(c, 0), &w, &h);
+    if (arg(c, 3))
+        st(arg(c, 3), scan_size(w, h, arg(c, 1), arg(c, 2)));
+    if (arg(c, 4))
+        st(arg(c, 4), 0);
+    return c->lr;
+}
+
+static uint64_t gx2_calc_drc_size(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t sz = arg(c, 0) ? scan_size(854, 480, arg(c, 1), arg(c, 2)) : 0;
+    if (arg(c, 3))
+        st(arg(c, 3), sz);
+    if (arg(c, 4))
+        st(arg(c, 4), 0);
+    return c->lr;
+}
+
+static uint64_t gx2_set_tv_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t w, h;
+    tv_size(arg(c, 2), &w, &h);
+    pthread_mutex_lock(&g_lock);
+    scan_set(&g_tv, arg(c, 0), arg(c, 1), w, h, arg(c, 2), arg(c, 3), arg(c, 4));
+    pthread_mutex_unlock(&g_lock);
+    if (g_log)
+        fprintf(g_log, "tv buffer 0x%08x size %u %ux%u fmt 0x%03x buffers %u stride %u\n", arg(c, 0), arg(c, 1), w, h,
+                arg(c, 3), nbuffers(arg(c, 4)), g_tv.stride);
+    return c->lr;
+}
+
+static uint64_t gx2_set_drc_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    scan_set(&g_drc, arg(c, 0), arg(c, 1), 854, 480, arg(c, 2), arg(c, 3), arg(c, 4));
+    pthread_mutex_unlock(&g_lock);
+    if (g_log)
+        fprintf(g_log, "drc buffer 0x%08x size %u 854x480 fmt 0x%03x buffers %u stride %u\n", arg(c, 0), arg(c, 1),
+                arg(c, 3), nbuffers(arg(c, 4)), g_drc.stride);
+    return c->lr;
+}
+
+static uint64_t gx2_set_tv_enable(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_tv.enabled = arg(c, 0) != 0;
+    return c->lr;
+}
+
+static uint64_t gx2_set_drc_enable(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_drc.enabled = arg(c, 0) != 0;
+    return c->lr;
+}
+
+static uint64_t gx2_set_tv_scale(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_tv.scale_x = arg(c, 0);
+    g_tv.scale_y = arg(c, 1);
+    return c->lr;
+}
+
+static uint64_t gx2_set_drc_scale(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_drc.scale_x = arg(c, 0);
+    g_drc.scale_y = arg(c, 1);
+    return c->lr;
+}
+
+static uint64_t gx2_set_swap_interval(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_swap_interval = arg(c, 0);
+    return c->lr;
+}
+
+static uint64_t gx2_copy_to_scan(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    rec *r = rec_new(R_COPY_SCAN);
+    memcpy(r->buf, mem + arg(c, 0), 0x9C);
+    r->at = arg(c, 0);
+    r->u[0] = arg(c, 1);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_swap(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    g_swaps++;
+    rec_new(R_SWAP);
+    int rc = submit(c);
+    pthread_mutex_unlock(&g_lock);
+    return done(c, rc);
+}
+
+static uint64_t gx2_flush(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    int rc = submit(c);
+    pthread_mutex_unlock(&g_lock);
+    return done(c, rc);
+}
+
+static uint64_t gx2_draw_done(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    int rc = submit(c);
+    pthread_mutex_unlock(&g_lock);
+    ret(c, 1);
+    return done(c, rc);
+}
+
+/** @brief GX2GetSwapStatus(&swaps, &flips, &lastFlip, &lastVsync); flips happen at submit, so they keep up. */
+static uint64_t gx2_swap_status(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    pthread_mutex_lock(&g_lock);
+    uint64_t now = now_ns(), period = 1000000000ull / 60;
+    uint64_t vs = g_t0 + (now - g_t0) / period * period;
+    if (arg(c, 0))
+        st(arg(c, 0), g_swaps);
+    if (arg(c, 1))
+        st(arg(c, 1), g_flips);
+    if (arg(c, 2)) {
+        uint64_t t = ticks_of(g_last_flip_ns);
+        st(arg(c, 2), (uint32_t)(t >> 32));
+        st(arg(c, 2) + 4, (uint32_t)t);
+    }
+    if (arg(c, 3)) {
+        uint64_t t = ticks_of(vs);
+        st(arg(c, 3), (uint32_t)(t >> 32));
+        st(arg(c, 3) + 4, (uint32_t)t);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/** @brief GX2WaitForVsync: until the next 60 Hz vsync of the timeline started at GX2Init. */
+static uint64_t gx2_wait_vsync(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const char *v = getenv("RELIFT_WIIU_VSYNC");
+    if (v && strcmp(v, "free") == 0)
+        return c->lr;
+    uint64_t period = 1000000000ull / 60, now = now_ns();
+    uint64_t next = g_t0 + ((now - g_t0) / period + 1) * period;
+    struct timespec ts = {(time_t)((next - now) / 1000000000ull), (long)((next - now) % 1000000000ull)};
+    nanosleep(&ts, NULL);
+    return c->lr;
+}
+
+static uint64_t gx2_invalidate(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return c->lr; /* host memory is coherent */
+}
+
+/* ---- GX2: state ---- */
+
+static uint64_t gx2_setup_context_state(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t s = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    memset(mem + s, 0, 0xA100);
+    g_state = s;
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_context_state(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t s = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    g_state = s;
+    if (s)
+        state_load(s);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_calc_surface(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    calc_surface(arg(c, 0));
+    return c->lr;
+}
+
+static uint64_t gx2_init_color_regs(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    init_color_regs(arg(c, 0));
+    return c->lr;
+}
+
+static uint64_t gx2_init_depth_regs(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    init_depth_regs(arg(c, 0));
+    return c->lr;
+}
+
+/** @brief The base address register value of a colour or depth buffer's view (256-byte units, with the bank swizzle). */
+static uint32_t view_base(uint32_t b, uint32_t view_mip)
+{
+    uint32_t addr = ld(b + S_IMAGE), tile = ld(b + S_TILE), swz = ld(b + S_SWIZZLE), mip = ld(b + view_mip);
+    if (mip) {
+        addr = ld(b + S_MIPMAPS);
+        if (mip > 1)
+            addr += ld(b + S_MIP_OFFSET + 4 * (mip - 1));
+    }
+    if (tile >= TILE_2D_THIN1 && tile != TILE_LINEAR_SPECIAL && mip < ((swz >> 16) & 0xFF))
+        addr ^= swz & 0xFFFF;
+    return addr >> 8;
+}
+
+static uint64_t gx2_set_color_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t cb = arg(c, 0), t = arg(c, 1) & 7;
+    pthread_mutex_lock(&g_lock);
+    uint32_t frag = 0, tile = 0;
+    if (ld(cb + S_AA)) {
+        frag = ld(cb + CB_AA_BUFFER);
+        tile = frag + ld(cb + CB_REGS + 0x10);
+    }
+    reg(LR_CB_COLOR0_BASE + 4 * t, view_base(cb, CB_VIEW_MIP));
+    reg(LR_CB_COLOR0_SIZE + 4 * t, ld(cb + CB_REGS + 0x0));
+    reg(LR_CB_COLOR0_INFO + 4 * t, ld(cb + CB_REGS + 0x4));
+    reg(LR_CB_COLOR0_TILE + 4 * t, tile >> 8);
+    reg(LR_CB_COLOR0_FRAG + 4 * t, frag >> 8);
+    reg(LR_CB_COLOR0_VIEW + 4 * t, ld(cb + CB_REGS + 0x8));
+    reg(LR_CB_COLOR0_MASK + 4 * t, ld(cb + CB_REGS + 0xC));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_depth_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t db = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    reg(LR_DB_DEPTH_SIZE, ld(db + DB_REGS + 0x00));
+    reg(LR_DB_DEPTH_VIEW, ld(db + DB_REGS + 0x04));
+    reg(LR_DB_DEPTH_BASE, view_base(db, DB_VIEW_MIP));
+    reg(LR_DB_DEPTH_INFO, ld(db + DB_REGS + 0x08));
+    reg(LR_DB_HTILE_DATA_BASE, ld(db + DB_HIZ) >> 8);
+    reg(LR_DB_HTILE_SURFACE, ld(db + DB_REGS + 0x0C));
+    reg(LR_DB_PREFETCH_LIMIT, ld(db + DB_REGS + 0x10));
+    reg(LR_DB_PRELOAD_CONTROL, ld(db + DB_REGS + 0x14));
+    reg(LR_PA_SU_POLY_OFFSET_DB_FMT_CNTL, ld(db + DB_REGS + 0x18));
+    reg(LR_DB_STENCIL_CLEAR, ld(db + DB_STENCIL_CLEAR));
+    reg(LR_DB_DEPTH_CLEAR, ld(db + DB_DEPTH_CLEAR));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_viewport(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    float x = argf(c, 0), y = argf(c, 1), w = argf(c, 2), h = argf(c, 3), n = argf(c, 4), f = argf(c, 5);
+    pthread_mutex_lock(&g_lock);
+    reg(LR_PA_CL_VPORT_XSCALE_0, fbits(w * 0.5f));
+    reg(LR_PA_CL_VPORT_XOFFSET_0, fbits(x + w * 0.5f));
+    reg(LR_PA_CL_VPORT_YSCALE_0, fbits(h * -0.5f));
+    reg(LR_PA_CL_VPORT_YOFFSET_0, fbits(y + h * 0.5f));
+    reg(LR_PA_CL_VPORT_ZSCALE_0, fbits((f - n) * 0.5f));
+    reg(LR_PA_CL_VPORT_ZOFFSET_0, fbits((f + n) * 0.5f));
+    reg(LR_PA_SC_VPORT_ZMIN_0, fbits(n < f ? n : f));
+    reg(LR_PA_SC_VPORT_ZMAX_0, fbits(n < f ? f : n));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_scissor(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t x = arg(c, 0), y = arg(c, 1), w = arg(c, 2), h = arg(c, 3);
+    pthread_mutex_lock(&g_lock);
+    reg(LR_PA_SC_GENERIC_SCISSOR_TL, (x & 0x3FFF) | (y & 0x3FFF) << 16);
+    reg(LR_PA_SC_GENERIC_SCISSOR_BR, ((x + w) & 0x3FFF) | ((y + h) & 0x3FFF) << 16);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_depth_only_control(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    uint32_t v = rl_wiiu_gx2_reg(LR_DB_DEPTH_CONTROL) & ~0x76u;
+    v |= (arg(c, 0) ? 1u : 0u) << 1 | (arg(c, 1) ? 1u : 0u) << 2 | (arg(c, 2) & 7) << 4;
+    reg(LR_DB_DEPTH_CONTROL, v);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/* ---- GX2: shaders and vertex data ---- */
+
+static uint64_t gx2_calc_fetch_size(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t attribs = arg(c, 0), type = arg(c, 1);
+    if (type != 0)
+        return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: GX2CalcFetchShaderSizeEx of tessellation type %u is not implemented", type);
+    /* One 16-byte vertex fetch per attribute, one 8-byte control-flow word per 16 fetches plus the end. */
+    uint32_t cf = (attribs + 15) / 16 + 1;
+    ret(c, 16 * attribs + ((8 * cf + 15) & ~15u));
+    return c->lr;
+}
+
+/** @brief The attribute streams of each fetch shader GX2InitFetchShaderEx made, by program address (for the translator). */
+static struct fetch_rec {
+    uint32_t program, count;
+    uint8_t attribs[32][0x20];
+} *g_fetch;
+static uint32_t g_nfetch;
+
+static uint64_t gx2_init_fetch_shader(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t fs = arg(c, 0), buf = arg(c, 1), n = arg(c, 2), attribs = arg(c, 3), type = arg(c, 4);
+    if (type != 0 || arg(c, 5) != 0)
+        return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: GX2InitFetchShaderEx with tessellation is not implemented");
+    if (n > 32)
+        return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: fetch shader of %u attributes", n);
+    uint32_t cf = (n + 15) / 16 + 1, size = 16 * n + ((8 * cf + 15) & ~15u);
+    /* The R700 fetch program words wait for the shader assembler (plan step 3); the streams are kept here. */
+    memset(mem + buf, 0, size);
+    pthread_mutex_lock(&g_lock);
+    g_fetch = realloc(g_fetch, (g_nfetch + 1) * sizeof *g_fetch);
+    if (!g_fetch)
+        abort();
+    struct fetch_rec *f = &g_fetch[g_nfetch++];
+    f->program = buf;
+    f->count = n;
+    memcpy(f->attribs, mem + attribs, (size_t)n * 0x20);
+    uint32_t divisors[2] = {0, 0}, ndiv = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t d = ld(attribs + 0x20 * i + 0x14);
+        if (d > 1 && ndiv < 2 && d != divisors[0])
+            divisors[ndiv++] = d;
+    }
+    pthread_mutex_unlock(&g_lock);
+    st(fs + 0x00, 0);              /* type: no tessellation */
+    st(fs + 0x04, 0);              /* sq_pgm_resources_fs: no GPRs */
+    st(fs + 0x08, size);
+    st(fs + 0x0C, buf);
+    st(fs + 0x10, n);
+    st(fs + 0x14, ndiv);
+    st(fs + 0x18, divisors[0]);
+    st(fs + 0x1C, divisors[1]);
+    return c->lr;
+}
+
+static uint64_t gx2_set_fetch_shader(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t fs = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    reg(LR_SQ_PGM_START_FS, ld(fs + 0x0C) >> 8);
+    reg(LR_SQ_PGM_SIZE_FS, ld(fs + 0x08) >> 3);
+    reg(LR_SQ_PGM_RESOURCES_FS, ld(fs + 0x04));
+    reg(LR_VGT_INSTANCE_STEP_RATE_0, ld(fs + 0x18));
+    reg(LR_VGT_INSTANCE_STEP_RATE_1, ld(fs + 0x1C));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_vertex_shader(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t vs = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    uint32_t prog = ld(vs + 0xD4);
+    reg(LR_SQ_PGM_START_VS, prog >> 8);
+    reg(LR_SQ_PGM_SIZE_VS, ld(vs + 0xD0) >> 3);
+    reg(LR_SQ_PGM_RESOURCES_VS, ld(vs + 0x00));
+    reg(LR_VGT_PRIMITIVEID_EN, ld(vs + 0x04));
+    reg(LR_SPI_VS_OUT_CONFIG, ld(vs + 0x08));
+    uint32_t nid = ld(vs + 0x0C);
+    for (uint32_t i = 0; i < 10; i++)
+        reg(LR_SPI_VS_OUT_ID_0 + 4 * i, i < nid ? ld(vs + 0x10 + 4 * i) : 0xFFFFFFFFu);
+    reg(LR_PA_CL_VS_OUT_CNTL, ld(vs + 0x38));
+    reg(LR_SQ_VTX_SEMANTIC_CLEAR, ld(vs + 0x3C));
+    uint32_t nsem = ld(vs + 0x40);
+    for (uint32_t i = 0; i < 32; i++)
+        reg(LR_SQ_VTX_SEMANTIC_0 + 4 * i, i < nsem ? ld(vs + 0x44 + 4 * i) : 0xFFu);
+    reg(LR_VGT_STRMOUT_BUFFER_EN, ld(vs + 0xC4));
+    reg(LR_VGT_VERTEX_REUSE_BLOCK_CNTL, ld(vs + 0xC8));
+    reg(LR_VGT_HOS_REUSE_DEPTH, ld(vs + 0xCC));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_pixel_shader(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t ps = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    reg(LR_SQ_PGM_START_PS, ld(ps + 0xA8) >> 8);
+    reg(LR_SQ_PGM_SIZE_PS, ld(ps + 0xA4) >> 3);
+    reg(LR_SQ_PGM_RESOURCES_PS, ld(ps + 0x00));
+    reg(LR_SQ_PGM_EXPORTS_PS, ld(ps + 0x04));
+    reg(LR_SPI_PS_IN_CONTROL_0, ld(ps + 0x08));
+    reg(LR_SPI_PS_IN_CONTROL_1, ld(ps + 0x0C));
+    uint32_t n = ld(ps + 0x10);
+    for (uint32_t i = 0; i < 32; i++)
+        reg(LR_SPI_PS_INPUT_CNTL_0 + 4 * i, i < n ? ld(ps + 0x14 + 4 * i) : 0);
+    reg(LR_CB_SHADER_MASK, ld(ps + 0x94));
+    reg(LR_CB_SHADER_CONTROL, ld(ps + 0x98));
+    reg(LR_DB_SHADER_CONTROL, ld(ps + 0x9C));
+    reg(LR_SPI_INPUT_Z, ld(ps + 0xA0));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_set_vertex_uniform_reg(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t off = arg(c, 0), n = arg(c, 1), data = arg(c, 2);
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < n; i++)
+        reg(LR_SQ_ALU_CONSTANT0_256 + 4 * (off + i), ld(data + 4 * i));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/** @brief GX2SetAttribBuffer's registers: the 7-word vertex fetch resource of attribute buffer `index`. */
+static void set_attrib_buffer(uint32_t index, uint32_t size, uint32_t stride, uint32_t buffer)
+{
+    uint32_t r = LR_SQ_RESOURCE_WORD0_0 + 4 * 7 * (LR_VS_ATTRIB_RESOURCE_0 + index);
+    reg(r + 0x00, buffer);
+    reg(r + 0x04, size - 1);
+    reg(r + 0x08, (stride & 0x7FF) << 8);
+    reg(r + 0x0C, 0);
+    reg(r + 0x10, 0);
+    reg(r + 0x14, 0);
+    reg(r + 0x18, 3u << 30); /* SQ_TEX_VTX_VALID_BUFFER */
+}
+
+static void draw_record(uint32_t mode, uint32_t count, uint32_t offset, uint32_t instances, uint32_t indices,
+                        uint32_t index_type)
+{
+    reg(LR_SQ_VTX_BASE_VTX_LOC, offset);
+    reg(LR_VGT_PRIMITIVE_TYPE, mode);
+    reg(LR_VGT_DMA_NUM_INSTANCES, instances);
+    reg(LR_VGT_NUM_INDICES, count);
+    rec *r = rec_new(R_DRAW);
+    r->u[0] = mode;
+    r->u[1] = count;
+    r->u[2] = offset;
+    r->u[3] = instances;
+    r->u[4] = indices;
+    r->u[5] = index_type;
+    r->ctx = malloc(0x1000);
+    if (!r->ctx)
+        abort();
+    memcpy(r->ctx, &g_reg[0x28000 / 4], 0x1000);
+}
+
+static uint64_t gx2_draw_ex(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    draw_record(arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3), 0, 0);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_draw_indexed_immediate_ex(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    draw_record(arg(c, 0), arg(c, 1), arg(c, 4), arg(c, 5), arg(c, 3), arg(c, 2));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/* ---- GX2: clears ---- */
+
+static uint64_t gx2_clear_color(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    rec *r = rec_new(R_CLEAR_COLOR);
+    memcpy(r->buf, mem + arg(c, 0), 0x9C);
+    r->at = arg(c, 0);
+    for (int i = 0; i < 4; i++)
+        r->f[i] = argf(c, (unsigned)i);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+static uint64_t gx2_clear_depth_stencil_ex(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    rec *r = rec_new(R_CLEAR_DEPTH);
+    memcpy(r->buf, mem + arg(c, 0), 0xAC);
+    r->at = arg(c, 0);
+    r->f[0] = argf(c, 0);
+    r->u[0] = arg(c, 1) & 0xFF;
+    r->u[1] = arg(c, 2);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/* ---- GX2R ---- */
+
+#define GX2R_LOCKED (1u << 30)
+#define GX2R_GX2R_ALLOCATED (1u << 29)
+
+static uint64_t gx2r_set_allocator(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_alloc_fn = arg(c, 0);
+    g_free_fn = arg(c, 1);
+    return c->lr;
+}
+
+static uint64_t gx2r_create_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t b = arg(c, 0);
+    uint32_t flags = ld(b + 0x00), size = (ld(b + 0x04) * ld(b + 0x08) + 63) & ~63u;
+    flags = (flags & ~GX2R_LOCKED) | GX2R_GX2R_ALLOCATED;
+    st(b + 0x00, flags);
+    if (!g_alloc_fn)
+        return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: GX2RCreateBuffer with no allocator (the default is not implemented)");
+    int rc = 0;
+    uint32_t args[3] = {flags, size, 256};
+    uint32_t p = call_guest(c, g_alloc_fn, args, 3, &rc);
+    if (rc)
+        return (uint64_t)rc;
+    st(b + 0x0C, p);
+    ret(c, p ? 1 : 0);
+    return c->lr;
+}
+
+static uint64_t gx2r_destroy_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t b = arg(c, 0), p = ld(b + 0x0C), flags = ld(b + 0x00);
+    if (p && (flags & GX2R_GX2R_ALLOCATED) && g_free_fn) {
+        int rc = 0;
+        uint32_t args[2] = {flags, p};
+        call_guest(c, g_free_fn, args, 2, &rc);
+        if (rc)
+            return (uint64_t)rc;
+    }
+    st(b + 0x0C, 0);
+    return c->lr;
+}
+
+static uint64_t gx2r_lock_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t b = arg(c, 0);
+    st(b, ld(b) | GX2R_LOCKED);
+    ret(c, ld(b + 0x0C));
+    return c->lr;
+}
+
+static uint64_t gx2r_unlock_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t b = arg(c, 0);
+    st(b, ld(b) & ~GX2R_LOCKED);
+    return c->lr;
+}
+
+static uint64_t gx2r_set_attribute_buffer(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t b = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    set_attrib_buffer(arg(c, 1), ld(b + 0x04) * ld(b + 0x08), arg(c, 2), ld(b + 0x0C) + arg(c, 3));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/* ---- the table ---- */
+
+static const struct {
+    const char *name;
+    rl_fn fn;
+} g_fns[] = {
+    {"GX2Init", gx2_init},
+    {"GX2Shutdown", gx2_shutdown},
+    {"GX2ResetGPU", gx2_reset_gpu},
+    {"GX2GetSystemTVScanMode", gx2_tv_scan_mode},
+    {"GX2GetSystemTVAspectRatio", gx2_tv_aspect},
+    {"GX2GetSystemDRCMode", gx2_drc_mode},
+    {"GX2CalcTVSize", gx2_calc_tv_size},
+    {"GX2CalcDRCSize", gx2_calc_drc_size},
+    {"GX2SetTVBuffer", gx2_set_tv_buffer},
+    {"GX2SetDRCBuffer", gx2_set_drc_buffer},
+    {"GX2SetTVEnable", gx2_set_tv_enable},
+    {"GX2SetDRCEnable", gx2_set_drc_enable},
+    {"GX2SetTVScale", gx2_set_tv_scale},
+    {"GX2SetDRCScale", gx2_set_drc_scale},
+    {"GX2SetSwapInterval", gx2_set_swap_interval},
+    {"GX2CopyColorBufferToScanBuffer", gx2_copy_to_scan},
+    {"GX2SwapScanBuffers", gx2_swap},
+    {"GX2Flush", gx2_flush},
+    {"GX2DrawDone", gx2_draw_done},
+    {"GX2GetSwapStatus", gx2_swap_status},
+    {"GX2WaitForVsync", gx2_wait_vsync},
+    {"GX2Invalidate", gx2_invalidate},
+    {"GX2SetupContextStateEx", gx2_setup_context_state},
+    {"GX2SetContextState", gx2_set_context_state},
+    {"GX2CalcSurfaceSizeAndAlignment", gx2_calc_surface},
+    {"GX2InitColorBufferRegs", gx2_init_color_regs},
+    {"GX2InitDepthBufferRegs", gx2_init_depth_regs},
+    {"GX2SetColorBuffer", gx2_set_color_buffer},
+    {"GX2SetDepthBuffer", gx2_set_depth_buffer},
+    {"GX2SetViewport", gx2_set_viewport},
+    {"GX2SetScissor", gx2_set_scissor},
+    {"GX2SetDepthOnlyControl", gx2_set_depth_only_control},
+    {"GX2CalcFetchShaderSizeEx", gx2_calc_fetch_size},
+    {"GX2InitFetchShaderEx", gx2_init_fetch_shader},
+    {"GX2SetFetchShader", gx2_set_fetch_shader},
+    {"GX2SetVertexShader", gx2_set_vertex_shader},
+    {"GX2SetPixelShader", gx2_set_pixel_shader},
+    {"GX2SetVertexUniformReg", gx2_set_vertex_uniform_reg},
+    {"GX2DrawEx", gx2_draw_ex},
+    {"GX2DrawIndexedImmediateEx", gx2_draw_indexed_immediate_ex},
+    {"GX2ClearColor", gx2_clear_color},
+    {"GX2ClearDepthStencilEx", gx2_clear_depth_stencil_ex},
+    {"GX2RSetAllocator", gx2r_set_allocator},
+    {"GX2RCreateBuffer", gx2r_create_buffer},
+    {"GX2RDestroyBufferEx", gx2r_destroy_buffer},
+    {"GX2RLockBufferEx", gx2r_lock_buffer},
+    {"GX2RUnlockBufferEx", gx2r_unlock_buffer},
+    {"GX2RSetAttributeBuffer", gx2r_set_attribute_buffer},
+};
+
+static int g_host_ret_bound;
+
+rl_fn rl_wiiu_gx2_find(const char *name)
+{
+    if (!g_host_ret_bound) {
+        g_host_ret_bound = 1;
+        rl_dispatch_set(HOST_RET, host_ret_reached);
+    }
+    for (size_t i = 0; i < sizeof g_fns / sizeof *g_fns; i++)
+        if (strcmp(g_fns[i].name, name) == 0)
+            return g_fns[i].fn;
+    return NULL;
+}

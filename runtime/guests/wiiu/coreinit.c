@@ -27,6 +27,8 @@
 #define MAX_HEAPS 64u
 #define DYNLOAD_NOT_FOUND 0xFFFCFFE9u
 
+#define MAX_FRM_STATES 16u
+
 typedef struct heap {
     uint32_t base, end, bump;
     struct blk {
@@ -34,12 +36,20 @@ typedef struct heap {
         int live;
     } *blk;
     uint32_t nblk, cap;
+    /** @brief As a frame heap: the low end of the tail allocations (end when there are none) and the recorded states. */
+    uint32_t tail;
+    struct frm_state {
+        uint32_t tag, bump, tail;
+    } st[MAX_FRM_STATES];
+    uint32_t nst;
 } heap;
 
 static pthread_mutex_t g_heap_lock = PTHREAD_MUTEX_INITIALIZER;
 static heap g_heaps[MAX_HEAPS];
 static uint32_t g_nheaps;
 static uint32_t g_default_heap;
+/** @brief The base heaps MEMGetBaseHeapHandle names: MEM1, MEM2 and the foreground bucket. */
+static uint32_t g_mem1_heap, g_mem2_heap, g_fg_heap;
 
 /** @brief The handle (header address) of a heap over [base, base + size). */
 static uint32_t heap_new(uint32_t base, uint32_t size)
@@ -47,8 +57,9 @@ static uint32_t heap_new(uint32_t base, uint32_t size)
     if (g_nheaps >= MAX_HEAPS)
         return 0;
     heap *h = &g_heaps[g_nheaps];
+    memset(h, 0, sizeof *h);
     h->base = h->bump = base;
-    h->end = base + size;
+    h->end = h->tail = base + size;
     return SYS_BASE + 0x100u * ++g_nheaps;
 }
 
@@ -72,7 +83,7 @@ static uint32_t heap_alloc_locked(heap *h, uint32_t size, uint32_t align)
         }
     }
     uint64_t at = ((uint64_t)h->bump + align - 1) & ~(uint64_t)(align - 1);
-    if (at + size > h->end || at + size < at)
+    if (at + size > h->tail || at + size < at)
         return 0;
     if (h->nblk == h->cap) {
         h->cap = h->cap ? 2 * h->cap : 64;
@@ -410,6 +421,167 @@ static uint64_t mem_free_default(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
+/* ---- frame heaps and expanded heaps over a block ---- */
+
+static uint32_t align_up32(uint32_t v, uint32_t a) { return (uint32_t)(((uint64_t)v + a - 1) & ~(uint64_t)(a - 1)); }
+
+/** @brief MEMGetBaseHeapHandle(type): MEM1 (0), MEM2 (1) or the foreground bucket (8), wut's MEMBaseHeapType. */
+static uint64_t mem_base_heap(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t t = arg(c, 0);
+    ret(c, t == 0 ? g_mem1_heap : t == 1 ? g_mem2_heap : t == 8 ? g_fg_heap : 0);
+    return c->lr;
+}
+
+/** @brief MEMGetAllocatableSizeForFrmHeapEx(heap, align): the largest block that fits between the head and the tail. */
+static uint64_t frm_allocatable(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    heap *h = heap_of(arg(c, 0));
+    int32_t al = (int32_t)arg(c, 1);
+    uint32_t a = (uint32_t)(al < 0 ? -al : al);
+    if (a < 4)
+        a = 4;
+    pthread_mutex_lock(&g_heap_lock);
+    uint32_t at = h ? align_up32(h->bump, a) : 0;
+    ret(c, h && at <= h->tail ? h->tail - at : 0);
+    pthread_mutex_unlock(&g_heap_lock);
+    return c->lr;
+}
+
+/** @brief MEMAllocFromFrmHeapEx(heap, size, align): from the head for a positive alignment, the tail for a negative one. */
+static uint64_t frm_alloc(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    heap *h = heap_of(arg(c, 0));
+    uint32_t size = arg(c, 1), r = 0;
+    int32_t al = (int32_t)arg(c, 2);
+    uint32_t a = (uint32_t)(al < 0 ? -al : al);
+    if (a < 4)
+        a = 4;
+    pthread_mutex_lock(&g_heap_lock);
+    if (h && al >= 0) {
+        uint64_t at = align_up32(h->bump, a);
+        if (at + size <= h->tail) {
+            h->bump = (uint32_t)(at + size);
+            r = (uint32_t)at;
+        }
+    } else if (h && h->tail >= size) {
+        uint32_t at = (h->tail - size) & ~(a - 1);
+        if (at >= h->bump) {
+            h->tail = at;
+            r = at;
+        }
+    }
+    pthread_mutex_unlock(&g_heap_lock);
+    ret(c, r);
+    return c->lr;
+}
+
+/** @brief MEMFreeToFrmHeap(heap, mode): mode bit 0 frees the head allocations, bit 1 the tail ones. */
+static uint64_t frm_free(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    heap *h = heap_of(arg(c, 0));
+    uint32_t mode = arg(c, 1);
+    pthread_mutex_lock(&g_heap_lock);
+    if (h && (mode & 1)) {
+        h->bump = h->base;
+        h->nblk = 0;
+        h->nst = 0;
+    }
+    if (h && (mode & 2))
+        h->tail = h->end;
+    pthread_mutex_unlock(&g_heap_lock);
+    return c->lr;
+}
+
+/** @brief MEMRecordStateForFrmHeap(heap, tag): TRUE, or FALSE when the heap is unknown or keeps too many states. */
+static uint64_t frm_record(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    heap *h = heap_of(arg(c, 0));
+    uint32_t ok = 0;
+    pthread_mutex_lock(&g_heap_lock);
+    if (h && h->nst < MAX_FRM_STATES) {
+        h->st[h->nst++] = (struct frm_state){arg(c, 1), h->bump, h->tail};
+        ok = 1;
+    }
+    pthread_mutex_unlock(&g_heap_lock);
+    ret(c, ok);
+    return c->lr;
+}
+
+/** @brief MEMFreeByStateToFrmHeap(heap, tag): back to the newest state with tag (tag 0: the newest state). */
+static uint64_t frm_free_by_state(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    heap *h = heap_of(arg(c, 0));
+    uint32_t tag = arg(c, 1), ok = 0;
+    pthread_mutex_lock(&g_heap_lock);
+    for (uint32_t i = h ? h->nst : 0; i-- > 0;)
+        if (!tag || h->st[i].tag == tag) {
+            h->bump = h->st[i].bump;
+            h->tail = h->st[i].tail;
+            h->nst = i;
+            ok = 1;
+            break;
+        }
+    pthread_mutex_unlock(&g_heap_lock);
+    ret(c, ok);
+    return c->lr;
+}
+
+/** @brief MEMCreateExpHeapEx(base, size, flags): a heap over the block, or 0. */
+static uint64_t mem_create_exp(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    pthread_mutex_lock(&g_heap_lock);
+    uint32_t h = arg(c, 0) && arg(c, 1) ? heap_new(arg(c, 0), arg(c, 1)) : 0;
+    pthread_mutex_unlock(&g_heap_lock);
+    ret(c, h);
+    return c->lr;
+}
+
+/** @brief MEMDestroyExpHeap(heap): the heap's base address; its blocks are forgotten. */
+static uint64_t mem_destroy_exp(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    heap *h = heap_of(arg(c, 0));
+    pthread_mutex_lock(&g_heap_lock);
+    uint32_t base = 0;
+    if (h) {
+        base = h->base;
+        h->nblk = 0;
+        h->bump = h->base;
+        h->tail = h->bump;
+    }
+    pthread_mutex_unlock(&g_heap_lock);
+    ret(c, base);
+    return c->lr;
+}
+
+/* ---- the title ---- */
+
+/** @brief OSGetTitleID: a title id that is not the Homebrew Launcher's or Mii Maker's, so wut runs the ProcUI loop. */
+static uint64_t os_get_title_id(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint64_t id = RL_WIIU_TITLE_ID;
+    c->r[3] = id >> 32;
+    c->r[4] = (uint32_t)id;
+    return c->lr;
+}
+
+/** @brief OSEnableHomeButtonMenu(enable): TRUE; there is no HOME menu to overlay. */
+static uint64_t os_enable_home(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    ret(c, 1);
+    return c->lr;
+}
+
 /**
  * @brief FSAMount with no SD card in the console: FS_ERROR_MEDIA_NOT_READY
  * (wut's coreinit/filesystem.h value), which is what the console answers
@@ -602,11 +774,26 @@ static const struct {
     {"FSAAddClient", returns_one},
     {"FSADelClient", returns_zero},
     {"FSAMount", fsa_mount_no_media},
+    {"MEMGetBaseHeapHandle", mem_base_heap},
+    {"MEMGetAllocatableSizeForFrmHeapEx", frm_allocatable},
+    {"MEMAllocFromFrmHeapEx", frm_alloc},
+    {"MEMFreeToFrmHeap", frm_free},
+    {"MEMRecordStateForFrmHeap", frm_record},
+    {"MEMFreeByStateToFrmHeap", frm_free_by_state},
+    {"MEMCreateExpHeapEx", mem_create_exp},
+    {"MEMDestroyExpHeap", mem_destroy_exp},
+    {"OSGetTitleID", os_get_title_id},
+    {"OSEnableHomeButtonMenu", os_enable_home},
+    {"OSSavesDone_ReadyToRelease", returns_void},
 };
 
 rl_fn rl_wiiu_coreinit_find(const char *name)
 {
     rl_fn t = rl_wiiu_threads_find(name);
+    if (!t)
+        t = rl_wiiu_gx2_find(name);
+    if (!t)
+        t = rl_wiiu_sys_find(name);
     if (t)
         return t;
     for (size_t i = 0; i < sizeof g_fns / sizeof *g_fns; i++)
@@ -622,11 +809,14 @@ int rl_wiiu_coreinit_init(rl_ctx *c, uint8_t *mem)
     g_nheaps = 0;
     /* MEM1, the foreground bucket and MEM2, as the console lays them out. */
     uint32_t mem1 = heap_new(0xF4000000u, 0x02000000u);
-    uint32_t fg = heap_new(0xE0000000u, 0x00800000u);
+    uint32_t fg = heap_new(0xE0000000u, RL_WIIU_FG_SIZE);
     uint32_t mem2 = heap_new(0x20000000u, 0x04000000u);
     if (!mem1 || !fg || !mem2)
         return -1;
     g_default_heap = mem2;
+    g_mem1_heap = mem1;
+    g_mem2_heap = mem2;
+    g_fg_heap = fg;
     /* The three handles __preinit_user reads, at the top of the system page. */
     rl_wiiu_st32(mem, SYS_BASE + SYS_SIZE - 12, mem1);
     rl_wiiu_st32(mem, SYS_BASE + SYS_SIZE - 8, fg);

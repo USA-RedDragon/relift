@@ -48,34 +48,101 @@ Not in a group above (51, debug, test and internal calls and unclear ones): Disa
 
 ## 3. coreinit as an HLE boundary: functions by area
 
-wut declares **637** coreinit functions in 62 headers. relift implements **62**.
+wut declares **637** coreinit functions in 62 headers. relift implements **79**.
 
 | Area | wut functions | implemented | Headers |
 |---|---:|---:|---|
 | Threads and scheduling | 111 | 21 | thread, threadqueue, scheduler, core, fiber, coroutine, context, exception, interrupts, rendezvous, taskqueue, alarm |
 | Synchronisation | 69 | 18 | mutex, fastmutex, condition, fastcondition, event, semaphore, spinlock, messagequeue, atomic, atomic64, ipcbufpool |
-| Memory | 112 | 6 | memory, memheap, memexpheap, memfrmheap, memunitheap, memblockheap, memlist, memallocator, memdefaultheap, memorymap, cache, codegen, copydata |
-| Time and system info | 27 | 1 | time, stopwatch, stopwatchatomic, systeminfo, performancemonitor |
-| Filesystem | 123 | 4 | filesystem, filesystem_fsa |
+| Memory | 112 | 14 | memory, memheap, memexpheap, memfrmheap, memunitheap, memblockheap, memlist, memallocator, memdefaultheap, memorymap, cache, codegen, copydata |
+| Time and system info | 27 | 2 | time, stopwatch, stopwatchatomic, systeminfo, performancemonitor |
+| Filesystem | 123 | 10 | filesystem, filesystem_fsa |
 | Debug and log | 41 | 5 | debug, cosreport, savedframe, internal |
-| Loader, lifecycle | 31 | 7 | dynload, launch, title, foreground, exit, transition |
+| Loader, lifecycle | 31 | 9 | dynload, launch, title, foreground, exit, transition |
 | IOS, MCP, power, config, screen | 116 | 0 | ios, mcp, bsp, im, energysaver, smd, userconfig, screen |
 | Other (kernel) | 7 | 0 |  |
-| **Total** | **637** | **62** | |
+| **Total** | **637** | **79** | |
 
-Implemented (`runtime/guests/wiiu/coreinit.c` and `threads.c`; each is checked against this list by `tests/coverage.rs`):
+Implemented (`runtime/guests/wiiu/coreinit.c`, `threads.c`, `gx2.c` and `sysmods.c`, coreinit and the other
+libraries together; each is checked against this list by `tests/coverage.rs`):
 
 IMPLEMENTED_BEGIN
+- `ACClose`
+- `ACConnectAsync`
+- `ACFinalize`
+- `ACInitialize`
 - `FSAAddClient`
+- `FSACloseFile`
 - `FSADelClient`
+- `FSAGetStat`
+- `FSAGetStatFile`
 - `FSAInit`
 - `FSAMount`
+- `FSAOpenFileEx`
+- `FSAReadFile`
+- `FSASetPosFile`
+- `GX2CalcDRCSize`
+- `GX2CalcFetchShaderSizeEx`
+- `GX2CalcSurfaceSizeAndAlignment`
+- `GX2CalcTVSize`
+- `GX2ClearColor`
+- `GX2ClearDepthStencilEx`
+- `GX2CopyColorBufferToScanBuffer`
+- `GX2DrawDone`
+- `GX2DrawEx`
+- `GX2DrawIndexedImmediateEx`
+- `GX2Flush`
+- `GX2GetSwapStatus`
+- `GX2GetSystemDRCMode`
+- `GX2GetSystemTVAspectRatio`
+- `GX2GetSystemTVScanMode`
+- `GX2Init`
+- `GX2InitColorBufferRegs`
+- `GX2InitDepthBufferRegs`
+- `GX2InitFetchShaderEx`
+- `GX2Invalidate`
+- `GX2RCreateBuffer`
+- `GX2RDestroyBufferEx`
+- `GX2RLockBufferEx`
+- `GX2RSetAllocator`
+- `GX2RSetAttributeBuffer`
+- `GX2RUnlockBufferEx`
+- `GX2ResetGPU`
+- `GX2SetColorBuffer`
+- `GX2SetContextState`
+- `GX2SetDRCBuffer`
+- `GX2SetDRCEnable`
+- `GX2SetDRCScale`
+- `GX2SetDepthBuffer`
+- `GX2SetDepthOnlyControl`
+- `GX2SetFetchShader`
+- `GX2SetPixelShader`
+- `GX2SetScissor`
+- `GX2SetSwapInterval`
+- `GX2SetTVBuffer`
+- `GX2SetTVEnable`
+- `GX2SetTVScale`
+- `GX2SetVertexShader`
+- `GX2SetVertexUniformReg`
+- `GX2SetViewport`
+- `GX2SetupContextStateEx`
+- `GX2Shutdown`
+- `GX2SwapScanBuffers`
+- `GX2WaitForVsync`
 - `MEMAllocFromDefaultHeap`
 - `MEMAllocFromDefaultHeapEx`
 - `MEMAllocFromExpHeapEx`
+- `MEMAllocFromFrmHeapEx`
+- `MEMCreateExpHeapEx`
+- `MEMDestroyExpHeap`
+- `MEMFreeByStateToFrmHeap`
 - `MEMFreeToDefaultHeap`
 - `MEMFreeToExpHeap`
+- `MEMFreeToFrmHeap`
 - `MEMGetAllocatableSizeForExpHeapEx`
+- `MEMGetAllocatableSizeForFrmHeapEx`
+- `MEMGetBaseHeapHandle`
+- `MEMRecordStateForFrmHeap`
 - `OSCompareAndSwapAtomicEx`
 - `OSCreateThread`
 - `OSDetachThread`
@@ -85,6 +152,7 @@ IMPLEMENTED_BEGIN
 - `OSDynLoad_Release`
 - `OSDynLoad_SetAllocator`
 - `OSDynLoad_SetTLSAllocator`
+- `OSEnableHomeButtonMenu`
 - `OSExitThread`
 - `OSFastMutex_Init`
 - `OSFastMutex_Lock`
@@ -99,6 +167,7 @@ IMPLEMENTED_BEGIN
 - `OSGetThreadName`
 - `OSGetThreadPriority`
 - `OSGetThreadSpecific`
+- `OSGetTitleID`
 - `OSInitMessageQueue`
 - `OSInitMessageQueueEx`
 - `OSInitMutex`
@@ -113,6 +182,7 @@ IMPLEMENTED_BEGIN
 - `OSReceiveMessage`
 - `OSReport`
 - `OSResumeThread`
+- `OSSavesDone_ReadyToRelease`
 - `OSSendMessage`
 - `OSSetThreadCleanupCallback`
 - `OSSetThreadName`
@@ -126,24 +196,49 @@ IMPLEMENTED_BEGIN
 - `OSUninterruptibleSpinLock_TryAcquire`
 - `OSUnlockMutex`
 - `OSYieldThread`
+- `ProcUIDrawDoneRelease`
+- `ProcUIInit`
+- `ProcUIInitEx`
+- `ProcUIProcessMessages`
+- `ProcUIRegisterCallback`
+- `ProcUIShutdown`
+- `ProcUISubProcessMessages`
+- `VPADRead`
+- `VPADSetGyroAngle`
 - `__os_snprintf`
 - `exit`
+- `htonl`
+- `htons`
+- `recv`
+- `send`
+- `sendto`
+- `set_multicast_state`
+- `setsockopt`
+- `shutdown`
+- `socket`
+- `socket_lib_finish`
+- `socket_lib_init`
+- `socketclose`
+- `socketlasterr`
 IMPLEMENTED_END
 
 Fixed answers instead of a model (listed so none is mistaken for a model): `FSAMount` answers
 `FS_ERROR_MEDIA_NOT_READY` (no SD card), `OSSetThreadCleanupCallback` and `FSADelClient` return 0, `FSAAddClient`
 returns client 1, the locks are no-ops (one guest thread so far), the spin-lock acquires return TRUE,
-`OSGetThreadSpecific/Set` use one table (one thread).
+`OSGetThreadSpecific/Set` use one table (one thread). Outside coreinit: nn_ac and nsysnet are a console with no
+network (sockets are made, sends succeed and go nowhere, nothing is received), `VPADRead` gives a GamePad lying still
+with nothing pressed, ProcUI stays in the foreground until `RELIFT_WIIU_FRAMES` flips, `OSGetTitleID` answers a
+plain application's id, and the FSA file calls read `/vol/content` from the folder `RELIFT_WIIU_CONTENT` names.
 
-## 4. Other libraries (wut declares; none implemented)
+## 4. Other libraries (wut declares)
 
 | Library | wut functions | Plan |
 |---|---:|---|
 | nn | 654 | per-game replacements (account, act, boss, friends, save...), never pass-through |
 | padscore | 276 | Wii Remote / Pro Controller: input layer |
-| gx2 | 199 | GX2 API replacement on the Vulkan path (`gpus/r700` for GFD microcode): step 4 of the order of work |
-| nsysnet | 92 | sockets over host sockets |
-| vpad | 77 | GamePad: input layer + second surface |
+| gx2 | 199 | 42 in `gx2.c` (a register shadow by Latte offset, clear/copy/swap records run headless; draws recorded, not rasterized until `gpus/r700`); plan in `wiiu-gx2-plan.md` |
+| nsysnet | 92 | 13 in `sysmods.c` as a console with no network; sockets over host sockets later |
+| vpad | 77 | 2 in `sysmods.c` (a still GamePad); input layer + second surface later |
 | sndcore2 | 68 | AX mixer in the runtime |
 | whb | 60 | wut's helper layer: lifted from the title, calls proc_ui/coreinit |
 | nsysccr | 53 | GamePad/CCR management |
@@ -151,12 +246,12 @@ returns client 1, the locks are no-ops (one guest thread so far), the spin-lock 
 | avm | 37 | display modes: answers a fixed TV/GamePad mode |
 | swkbd | 36 | on-screen keyboard: a relift UI (mock first) |
 | nfc | 29 | amiibo: NFC input layer |
-| gx2r | 27 | with gx2 |
+| gx2r | 27 | 6 in `gx2.c` (buffers through the title's allocator) |
 | erreula | 23 | error viewer: relift UI |
 | ntag | 23 | with nfc |
 | gfd | 22 | later |
 | h264 | 19 | host decoder |
-| proc_ui | 19 | foreground/background state machine (HOME menu) |
+| proc_ui | 19 | 6 in `sysmods.c` (always in the foreground); the HOME menu state machine later |
 | nsysuhs | 18 | USB host stack |
 | sys | 16 | wut's own |
 | vpadbase | 15 | with vpad |
