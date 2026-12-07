@@ -8977,6 +8977,16 @@ static VkImageView draw_view(rt *t, uint32_t layers)
 
 static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRect2D *part);
 
+bool nvn_vk_no_targets(uint32_t ncolor, const rt *color, const vimg *depth)
+{
+    if (depth)
+        return false;
+    for (uint32_t i = 0; i < ncolor; i++)
+        if (color[i].v)
+            return false;
+    return true;
+}
+
 bool nvn_vk_begin_rendering(replay *r, VkRect2D *area) { return begin_rendering(r, area, false, NULL); }
 
 bool nvn_vk_begin_rendering_layered(replay *r, VkRect2D *area, bool layered)
@@ -9037,8 +9047,11 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
         h = (lh ? lh : 1) < h ? (lh ? lh : 1) : h;
     }
     if (w == UINT32_MAX) {
+        /* No texture in any slot: nvnCommandBufferSetRenderTargets with every color slot NULL and no depth binds no
+         * target, as a count of zero does (a draw for its image stores alone); its null slots are unused attachments
+         * with an undefined format in the pipeline (fixed_state), and the area is the viewport's. */
         const float *v = r->st->viewports[0];
-        if (r->st->ncolor || r->st->depth.v || v[2] < 1 || v[3] < 1)
+        if (!nvn_vk_no_targets(r->st->ncolor, r->st->color, r->st->depth.v) || v[2] < 1 || v[3] < 1)
             return false;
         w = (uint32_t)v[2];
         h = (uint32_t)v[3];
