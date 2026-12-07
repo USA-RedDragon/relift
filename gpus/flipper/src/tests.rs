@@ -700,6 +700,11 @@ fn raw_vertex(pos: [f32; 3], rgba: [u8; 4]) -> [f32; shader::VERTEX_FLOATS] {
 /// (x, y) of triangle `tri` with the register buffer `regs` (records
 /// appended). Returns the colour output, 0..255.
 fn run_fragment(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> [u8; 4] {
+    run_fragment_z(c, regs, tri, x, y).0
+}
+
+/// [`run_fragment`] with the depth the program writes, times 2^24 - 1.
+fn run_fragment_z(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> ([u8; 4], f64) {
     use relift_gpu_spvi::{Env, Memory, Module, Run, io_key};
     let words = shader::fragment(c).expect("a fragment program");
     let m = Module::parse(&words);
@@ -724,6 +729,7 @@ fn run_fragment(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> [u8; 4] {
         .collect();
     io.insert(io_key(1, 15, true), place(fc, &mut regions));
     io.insert(io_key(3, 0, false), place(vec![0; 16], &mut regions));
+    io.insert(io_key(3, 22, true), place(vec![0; 16], &mut regions));
     let env = Env {
         denorm: relift_gpu_spvi::Denorm::Preserve,
         canonical_nan: false,
@@ -742,10 +748,12 @@ fn run_fragment(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> [u8; 4] {
     let mut run = Run::new(&m, &env, Memory { regions });
     run.main();
     let o = io[&io_key(3, 0, false)];
-    std::array::from_fn(|k| {
+    let col = std::array::from_fn(|k| {
         let v = f32::from_bits(run.mem.read(o + 4 * k as u64, 4) as u32);
         (v * 255.0).round() as u8
-    })
+    });
+    let z = f32::from_bits(run.mem.read(io[&io_key(3, 22, true)], 4) as u32);
+    (col, f64::from(z) * 16_777_215.0)
 }
 
 #[test]
@@ -922,4 +930,35 @@ fn the_alpha_combiners_subtraction_rounds_toward_minus_infinity() {
     let mut regs = st.regs_words();
     regs.extend_from_slice(&set.records);
     assert_eq!(run_fragment(&c, &regs, 0, 300, 300)[3], 60);
+}
+
+#[test]
+fn depth_is_the_z_plane_at_the_sample_point_truncated_to_24_bits() {
+    // A perspective triangle tilted in depth: the depth the program writes
+    // (and fog reads) is the screen-z plane read 0.495 px in, clamped and
+    // truncated (Rasterizer.cpp:153), not the host's interpolation at the
+    // pixel centre.
+    let (st, c) = screen(true);
+    let raw: Vec<f32> = [
+        ([-1.0f32, -1.0, -2.0], [0u8; 4]),
+        ([4.0, -4.0, -8.0], [0; 4]),
+        ([-1.0, 1.0, -2.0], [0; 4]),
+    ]
+    .iter()
+    .flat_map(|(p, c)| raw_vertex(*p, *c))
+    .collect();
+    let s = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+    let mut regs = st.regs_words();
+    regs.extend_from_slice(&s.records);
+    for (x, y) in [(320, 300), (161, 359), (400, 355)] {
+        let want = setup::z_at(&c, &s.records, x, y);
+        let (_, z) = run_fragment_z(&c, &regs, 0, x, y);
+        assert_eq!(z.round() as u32, want, "pixel ({x}, {y})");
+        // The 0.495 point differs from the centre here.
+        let centre = setup::plane_at(&s.records, setup::z_plane(&c), x, y)
+            + 0.005
+                * (f32::from_bits(s.records[4 + 3 * setup::z_plane(&c) + 1])
+                    + f32::from_bits(s.records[4 + 3 * setup::z_plane(&c) + 2]));
+        assert_ne!(centre as u32, want, "pixel ({x}, {y}) centre");
+    }
 }

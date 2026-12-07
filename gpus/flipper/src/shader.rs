@@ -52,6 +52,7 @@ const DECO_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const BUILTIN_POSITION: u32 = 0;
 const BUILTIN_FRAG_COORD: u32 = 15;
+const BUILTIN_FRAG_DEPTH: u32 = 22;
 const GLSL_EXP2: u32 = 29;
 const GLSL_FMAX: u32 = 40;
 const GLSL_FCLAMP: u32 = 43;
@@ -249,7 +250,9 @@ impl G {
         a.extend(self.iface.iter().copied());
         inst(&mut self.m.head, op::ENTRY_POINT, &a);
         if model == 4 {
+            // OriginUpperLeft, DepthReplacing.
             inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, 7]);
+            inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, 12]);
         }
         self.m.finish()
     }
@@ -442,6 +445,23 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
         g.e(op::CONVERT_F_TO_S, i, &[y])
     };
     let r = Record::read(&mut g, rec);
+    // The depth: the plane clamped to 0..2^24-1 and truncated
+    // (Rasterizer.cpp:153), written as the fragment's depth (k / (2^24 - 1)
+    // in a float: distinct and in order for every k) and read by fog.
+    let z24 = {
+        let v = r.at(&mut g, setup::z_plane(c), px, py);
+        let (z, m) = (g.cf(0.0), g.cf(16_777_215.0));
+        let v = g.ext(f, GLSL_FCLAMP, &[v, z, m]);
+        let t = g.e(op::CONVERT_F_TO_S, i, &[v]);
+        g.e(op::CONVERT_S_TO_F, f, &[t])
+    };
+    {
+        let m = g.cf(16_777_215.0);
+        let d = g.fbin(op::F_DIV, z24, m);
+        let out = g.var(OUTPUT, f);
+        g.m.deco(out, DECO_BUILTIN, &[BUILTIN_FRAG_DEPTH]);
+        g.m.emit_void(op::STORE, &[out, d]);
+    }
     // Colours: each component's plane at the pixel, clamped to 0..255 and
     // truncated (Rasterizer.cpp:175-182).
     let mut cols: Vec<Lanes> = Vec::new();
@@ -670,7 +690,7 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     }
     alpha_test(&mut g, c, px[3]);
     if let Some((kind, ortho)) = c.fog {
-        fog(&mut g, kind, ortho, &mut px);
+        fog(&mut g, kind, ortho, z24, &mut px);
     }
     let mut o = [0; 4];
     for (k, out) in o.iter_mut().enumerate() {
@@ -690,15 +710,8 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
 /// BP 0xF2. Linear fog takes `ze - c` clamped to 0..1; the others curve
 /// it: 4 `1 - 2^(-8f)`, 5 `1 - 2^(-8f^2)`, 6 `2^(8(f-1))`, 7 with `1 - f`
 /// squared (Dolphin's software renderer is the oracle).
-fn fog(g: &mut G, kind: u8, ortho: bool, px: &mut [u32; 4]) {
-    let (f, u, v4) = (g.f, g.u, g.v4);
-    let fc = g.builtin_input(v4, BUILTIN_FRAG_COORD);
-    let z = g.extract(f, fc, 2);
-    let big = g.cf(16_777_215.0);
-    let z24f = g.fbin(op::F_MUL, z, big);
-    let half = g.cf(0.5);
-    let z24f = g.fbin(op::F_ADD, z24f, half);
-    let z24f = g.ext(f, glsl::FLOOR, &[z24f]);
+fn fog(g: &mut G, kind: u8, ortho: bool, z24f: u32, px: &mut [u32; 4]) {
+    let (f, u) = (g.f, g.u);
     let float_of = |g: &mut G, w: u32| -> u32 {
         let r = g.reg_c(REGS_BP + w);
         let m = g.cu(0xF_FFFF);
