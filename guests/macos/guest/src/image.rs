@@ -272,7 +272,9 @@ pub fn relative_tables_x86(
 #[must_use]
 pub fn stubs_x86(addr: u64, bytes: &[u8]) -> Vec<u64> {
     bytes
-        .chunks_exact(6)
+        .as_chunks::<6>()
+        .0
+        .iter()
         .enumerate()
         .filter(|(_, c)| c[0] == 0xff && c[1] == 0x25)
         .map(|(i, _)| addr + 6 * i as u64)
