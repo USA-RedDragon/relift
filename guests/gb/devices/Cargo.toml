@@ -12,6 +12,7 @@ description = "rustyboi-core's Game Boy devices behind a C ABI, for the relift G
 [lib]
 name = "relift_gb_devices"
 crate-type = ["staticlib", "rlib"]
+doctest = false
 
 [features]
 default = ["interpreter"]
