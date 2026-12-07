@@ -1842,6 +1842,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-gpu-r700"
+version = "0.1.0"
+dependencies = [
+ "relift-cache",
+ "relift-gpu-nv",
+ "relift-gpu-spvi",
+ "relift-proc",
+]
+
+[[package]]
 name = "relift-gpu-sm53"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,26 @@
+[package]
+name = "relift-gpu-r700"
+description = "AMD R600/R700 (Wii U Latte) shader microcode: ISA tables from AMD's R700-Family ISA document, decoder, GX2-style listing, GFD (.gsh) parser and translation to SPIR-V"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-gpu-nv = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+relift-gpu-spvi = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
