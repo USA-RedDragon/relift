@@ -7,14 +7,15 @@
 # The backend's config name is "Software Renderer" (VideoBackends/Software/VideoBackend.h); Dolphin keeps its
 # default (hardware) backend for a name it does not know, silently, so the log is checked after the run: a
 # hardware backend logs its driver (OGLConfig, Vulkan) and its shader cache, which the software renderer never does.
-lane=$(cd "$(dirname "$0")/.." && pwd)
-log="$lane/dolphin-sw/Logs/dolphin.log"
-rm -f "$log"; rm -rf "$lane/dolphin-sw/Dump/Frames"; mkdir -p "$lane/dolphin-sw/Dump/Frames" "$2"
-QT_QPA_PLATFORM=xcb xvfb-run -a timeout -s KILL "$3" dolphin-emu -u "$lane/dolphin-sw" -b -v "Software Renderer" -e "$1" > /dev/null 2>&1
+# DOLPHIN_USER: the Dolphin user folder (default: dolphin-sw beside the folder holding this script, as in a lane).
+u=${DOLPHIN_USER:-$(cd "$(dirname "$0")/.." && pwd)/dolphin-sw}
+log="$u/Logs/dolphin.log"
+rm -f "$log"; rm -rf "$u/Dump/Frames"; mkdir -p "$u/Dump/Frames" "$2"
+QT_QPA_PLATFORM=xcb xvfb-run -a timeout -s KILL "$3" dolphin-emu -u "$u" -b -v "Software Renderer" -e "$1" > /dev/null 2>&1
 if [ ! -s "$log" ] || grep -q 'VideoBackends/OGL/\|VideoBackends/Vulkan/\|VideoCommon/ShaderCache\|VideoCommon/PixelShaderGen' "$log"; then
     echo "dolphin-frames: not the software renderer (or no log at $log); frames discarded" >&2
-    rm -rf "$lane/dolphin-sw/Dump/Frames"
+    rm -rf "$u/Dump/Frames"
     exit 1
 fi
-mv "$lane/dolphin-sw/Dump/Frames/"framedump_*.png "$2"/ 2>/dev/null
+mv "$u/Dump/Frames/"framedump_*.png "$2"/ 2>/dev/null
 ls "$2" | wc -l
