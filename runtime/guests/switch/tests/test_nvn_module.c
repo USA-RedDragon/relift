@@ -11,9 +11,11 @@
 
 #include <ftw.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static void put_le(uint8_t *p, uint64_t v, unsigned n)
@@ -245,6 +247,110 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
     magic = file_u64(path, 0);
     CHECK(!memcmp(&magic, "RLPLP002", 8));
     CHECK(file_u64(path, 8 + 48 + 64) >= size);
+    nvn_pipe_set_warmed(false);
+    unsetenv("RELIFT_PIPELINE_CACHE");
+    nvn_pipe_cache_uuid_for_test(NULL);
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/** @brief What the group hook saw: the destroyed caches, and an event on a cache already destroyed. */
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    bool park, parked, go, after_destroy;
+    VkPipelineCache destroyed[64];
+    uint32_t ndestroyed, writes;
+} gh = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER };
+
+/** @brief The group hook: the first write parks until the test says go; every event checks for a destroyed cache. */
+static void group_hook(int event, uint32_t group, VkPipelineCache c)
+{
+    (void)group;
+    pthread_mutex_lock(&gh.lock);
+    if (event == NVN_PIPE_GROUP_WRITE && gh.park) {
+        gh.park = false;
+        gh.parked = true;
+        pthread_cond_broadcast(&gh.cond);
+        while (!gh.go)
+            pthread_cond_wait(&gh.cond, &gh.lock);
+    }
+    for (uint32_t i = 0; i < gh.ndestroyed; i++)
+        gh.after_destroy |= gh.destroyed[i] == c;
+    if (event == NVN_PIPE_GROUP_WRITE)
+        gh.writes++;
+    if (event == NVN_PIPE_GROUP_DESTROY && gh.ndestroyed < 64)
+        gh.destroyed[gh.ndestroyed++] = c;
+    pthread_mutex_unlock(&gh.lock);
+}
+
+static void *warmed_thread(void *arg)
+{
+    (void)arg;
+    nvn_pipe_warmed();
+    return NULL;
+}
+
+/**
+ * @brief Two closers of one program group, the saver's and the warm-up end's, never write or destroy one cache twice:
+ * the first closer takes the group's cache and writes it; a make takes the cache back meanwhile; the second closer
+ * then closes the group. Before the fix the second took the same cache while the first still wrote it, and one of them
+ * wrote the cache after the other destroyed it (the relift-render thread's SIGSEGV in group_close after group_write).
+ */
+TEST(nvn_pipe_two_closers_of_a_group_never_write_or_destroy_its_cache_twice)
+{
+    char dir[PATH_MAX];
+    CHECK(make_scratch(dir));
+    CHECK(write_handle_tables(dir));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+        return;
+    }
+    char caches[PATH_MAX + 8];
+    snprintf(caches, sizeof caches, "%s/pc", dir);
+    setenv("RELIFT_PIPELINE_CACHE", caches, 1);
+    static const uint8_t zero_uuid[16];
+    nvn_pipe_cache_uuid_for_test(zero_uuid);
+    nvn_pipe_set_warmed(false);
+    nvn_pipe_init();
+    CHECK(nvn_draw_layouts());
+    char key[65], why[256] = "";
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
+    nvn_module *m = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
+    CHECK(m != NULL);
+    VkSpecializationMapEntry map[1] = { { 0, 0, 4 } };
+    uint32_t vals[1] = { 0x61 };
+    CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    memset(&gh.destroyed, 0, sizeof gh.destroyed);
+    gh.ndestroyed = gh.writes = 0;
+    gh.parked = gh.go = gh.after_destroy = false;
+    gh.park = true;
+    nvn_pipe_group_hook_for_test(group_hook);
+    pthread_t first, second;
+    CHECK_EQ(pthread_create(&first, NULL, warmed_thread, NULL), 0);
+    pthread_mutex_lock(&gh.lock);
+    while (!gh.parked)
+        pthread_cond_wait(&gh.cond, &gh.lock);
+    pthread_mutex_unlock(&gh.lock);
+    /* The first closer writes the group's cache; a make takes it back, and a second closer comes. */
+    vals[0] = 0x62;
+    CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    CHECK_EQ(pthread_create(&second, NULL, warmed_thread, NULL), 0);
+    struct timespec ts = { 0, 300 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    pthread_mutex_lock(&gh.lock);
+    gh.go = true;
+    pthread_cond_broadcast(&gh.cond);
+    pthread_mutex_unlock(&gh.lock);
+    pthread_join(first, NULL);
+    pthread_join(second, NULL);
+    nvn_pipe_group_hook_for_test(NULL);
+    CHECK(!gh.after_destroy);
+    CHECK(gh.ndestroyed <= 1u);
+    CHECK(gh.writes >= 2);
     nvn_pipe_set_warmed(false);
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
