@@ -1117,6 +1117,7 @@ fn run_group(g: &Group, n: u32, group: [u32; 3], rows: &[[u32; 4]]) -> Vec<u32> 
         mul_zero_positive: false,
         uniforms,
         arrays,
+        io: Default::default(),
         local_id: [0; 3],
         group_id: group,
         local_index: 0,
