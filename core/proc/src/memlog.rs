@@ -2,13 +2,21 @@
 //! process's peak and current resident size since the last mark to standard
 //! error and starts a new peak, so each line is the peak of the phase it
 //! names. Linux only (reads `/proc/self/status`, resets the peak through
-//! `/proc/self/clear_refs`); elsewhere it does nothing.
+//! `/proc/self/clear_refs`); elsewhere it does nothing. With
+//! `RELIFT_MEM_LOG=stop` a build also ends after its lift and emit
+//! ([`stop`]), for tests that measure only those.
 
 use std::sync::OnceLock;
 
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("RELIFT_MEM_LOG").is_some())
+}
+
+/// Whether `RELIFT_MEM_LOG` is `stop`: the build ends once its lift and
+/// emit are logged, before the compile.
+pub fn stop() -> bool {
+    std::env::var_os("RELIFT_MEM_LOG").is_some_and(|v| v == "stop")
 }
 
 /// The `VmHWM` and `VmRSS` lines of `/proc/self/status`, in KiB.

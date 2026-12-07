@@ -1001,6 +1001,9 @@ pub fn build(
         );
     }
     relift_proc::memlog::phase("cold emit");
+    if relift_proc::memlog::stop() {
+        return Err("stopped after the lift (RELIFT_MEM_LOG=stop)".into());
+    }
     relift_cache::write_if_changed(&out.join("unlifted.txt"), list.as_bytes())?;
     ui.note(&Line::new().text(match &reason {
         Some(why) => format!("returns: trampoline mode ({why})"),
