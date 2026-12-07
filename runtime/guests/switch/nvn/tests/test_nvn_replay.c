@@ -204,6 +204,78 @@ TEST(nvn_compute_table_puts_pushes_then_buffers_then_handles)
     CHECK(!nvn_compute_table(&st, groups, 2, 5, 0, 1, 0xf8, c0, &img_lo, &end));
 }
 
+TEST(nvn_compute_table_v1_puts_groups_uniforms_and_storage_where_the_switch1_driver_does)
+{
+    /* Scarlet's first compute dispatch (program dbbf1482, frame trace at present 300): the game's binds before it and
+     * the c[0] bytes the dispatch got, every nonzero 16 bytes of them. */
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    st.ubo[NVN_STAGE_COMPUTE][0].addr = 0xe015785300ull;
+    st.ubo[NVN_STAGE_COMPUTE][0].size = 0xe60;
+    st.ubo[NVN_STAGE_COMPUTE][2].addr = 0xe015720c00ull;
+    st.ubo[NVN_STAGE_COMPUTE][2].size = 0x220;
+    st.ubo[NVN_STAGE_COMPUTE][3].addr = 0xe01577c000ull;
+    st.ubo[NVN_STAGE_COMPUTE][3].size = 0x330;
+    static const uint64_t ssbo[5][2] = { { 0xe015d0e1e0ull, 0x8010 }, { 0xe015cc6180ull, 0x40000 },
+                                         { 0xe0158c6180ull, 0x400000 }, { 0xe015886180ull, 0x40000 },
+                                         { 0xe015786180ull, 0x100000 } };
+    for (uint32_t i = 0; i < 5; i++) {
+        st.storage[i].addr = ssbo[i][0];
+        st.storage[i].size = ssbo[i][1];
+    }
+    st.push_used[NVN_STAGE_COMPUTE] = 1; /* Switch 2 pushes have no place in the Switch 1 table */
+    static const uint8_t seen[][17] = {
+        { 0x00, 0x02, 0, 0, 0, 0x01, 0, 0, 0, 0x01, 0, 0, 0, 0, 0, 0, 0 },
+        { 0x10, 0x00, 0x53, 0x78, 0x15, 0xe0, 0, 0, 0, 0x60, 0x0e, 0, 0, 0, 0, 0, 0 },
+        { 0x30, 0x00, 0x0c, 0x72, 0x15, 0xe0, 0, 0, 0, 0x20, 0x02, 0, 0, 0, 0, 0, 0 },
+        { 0x40, 0x00, 0xc0, 0x77, 0x15, 0xe0, 0, 0, 0, 0x30, 0x03, 0, 0, 0, 0, 0, 0 },
+        { 0x10, 0xe0, 0xe1, 0xd0, 0x15, 0xe0, 0, 0, 0, 0x10, 0x80, 0, 0, 0, 0, 0, 0 },
+        { 0x20, 0x80, 0x61, 0xcc, 0x15, 0xe0, 0, 0, 0, 0x00, 0x00, 0x04, 0, 0, 0, 0, 0 },
+        { 0x30, 0x80, 0x61, 0x8c, 0x15, 0xe0, 0, 0, 0, 0x00, 0x00, 0x40, 0, 0, 0, 0, 0 },
+        { 0x40, 0x80, 0x61, 0x88, 0x15, 0xe0, 0, 0, 0, 0x00, 0x00, 0x04, 0, 0, 0, 0, 0 },
+        { 0x50, 0x80, 0x61, 0x78, 0x15, 0xe0, 0, 0, 0, 0x00, 0x00, 0x10, 0, 0, 0, 0, 0 },
+    };
+    /* the first byte is the line's offset: 0x200 + it for the first four, 0x300 + it for the storage buffers */
+    const uint32_t groups[3] = { 2, 1, 1 };
+    uint8_t c0[NVN_BANK2_BYTES], want[NVN_BANK2_BYTES];
+    memset(want, 0, sizeof want);
+    for (uint32_t i = 0; i < sizeof seen / sizeof seen[0]; i++)
+        memcpy(want + (i < 4 ? 0x200u : 0x300u) + seen[i][0], seen[i] + 1, 16);
+    nvn_compute_table_v1(&st, groups, c0);
+    for (uint32_t o = 0; o < NVN_BANK2_BYTES; o += 4)
+        CHECK_EQ(rl_ld32(c0, o), rl_ld32(want, o));
+}
+
+TEST(nvn_compute_bank2_v1_holds_the_drivers_words_then_textures_and_images)
+{
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    rl_st32(st.bank2[NVN_STAGE_COMPUTE], NVN_BANK2_TEXTURES + 8, 0x00500123);
+    st.image[NVN_STAGE_COMPUTE][2] = 0x77;
+    st.image[NVN_STAGE_COMPUTE][8] = 0x99; /* past the 8 the driver's bank holds */
+    uint8_t b2[NVN_BANK2_BYTES];
+    nvn_compute_bank2_v1(&st, b2);
+    for (uint32_t i = 0; i < 8; i++)
+        CHECK_EQ(rl_ld32(b2, 4 * i), i);
+    CHECK_EQ(rl_ld32(b2, NVN_BANK2_TEXTURES + 8), 0x00500123);
+    CHECK_EQ(rl_ld32(b2, NVN_BANK2_IMAGES + 16), 0x77);
+    CHECK_EQ(rl_ld32(b2, NVN_BANK2_IMAGES + 64), 0);
+}
+
+TEST(nvn_control_layout_follows_the_sections_header_word)
+{
+    uint8_t h[8] = { 0x34, 0x12, 0x76, 0x98, 1, 0, 0, 0 };
+    nvn_control_layout l = nvn_control_layout_of(h);
+    CHECK_EQ(l.gen, 1);
+    CHECK_EQ(l.workgroup, 0x748);
+    CHECK_EQ(l.shared, 0x754);
+    h[4] = 0xc9;
+    l = nvn_control_layout_of(h);
+    CHECK_EQ(l.gen, 2);
+    CHECK_EQ(l.workgroup, 0x58);
+    CHECK_EQ(l.shared, NVN_CONTROL_SHARED_BYTES);
+}
+
 TEST(nvn_graphics_table_puts_storage_buffers_where_the_drivers_table_does)
 {
     static nvn_gfx st;

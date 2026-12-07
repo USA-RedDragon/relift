@@ -496,19 +496,19 @@ TEST(nvn_compute_shared_memory_is_the_size_the_control_section_declares)
     memset(ctl, 0, sizeof ctl);
     uint32_t words = 0;
     rl_st32(ctl, NVN_CONTROL_SHARED_BYTES, 0x6000);
-    CHECK(nvn_compute_shared_words(ctl, 0, 49152, &words));
+    CHECK(nvn_compute_shared_words(ctl, 0, NVN_CONTROL_SHARED_BYTES, 49152, &words));
     CHECK_EQ(words, 0x1800u);
     rl_st32(ctl, NVN_CONTROL_SHARED_BYTES, 608);
-    CHECK(nvn_compute_shared_words(ctl, 0, 49152, &words));
+    CHECK(nvn_compute_shared_words(ctl, 0, NVN_CONTROL_SHARED_BYTES, 49152, &words));
     CHECK_EQ(words, 152u);
     rl_st32(ctl, NVN_CONTROL_SHARED_BYTES, 6);
-    CHECK(nvn_compute_shared_words(ctl, 0, 49152, &words));
+    CHECK(nvn_compute_shared_words(ctl, 0, NVN_CONTROL_SHARED_BYTES, 49152, &words));
     CHECK_EQ(words, 2u);
     rl_st32(ctl, NVN_CONTROL_SHARED_BYTES, 0);
-    CHECK(nvn_compute_shared_words(ctl, 0, 49152, &words));
+    CHECK(nvn_compute_shared_words(ctl, 0, NVN_CONTROL_SHARED_BYTES, 49152, &words));
     CHECK_EQ(words, 1u);
     rl_st32(ctl, NVN_CONTROL_SHARED_BYTES, 49156);
-    CHECK(!nvn_compute_shared_words(ctl, 0, 49152, &words));
+    CHECK(!nvn_compute_shared_words(ctl, 0, NVN_CONTROL_SHARED_BYTES, 49152, &words));
 }
 
 TEST(nvn_a_program_writing_at_the_top_of_its_declared_shared_memory_keeps_its_data)
@@ -531,7 +531,7 @@ TEST(nvn_a_program_writing_at_the_top_of_its_declared_shared_memory_keeps_its_da
     memset(m + ctl, 0, 0x100);
     rl_st32(m, ctl + NVN_CONTROL_SHARED_BYTES, 0x5e80 + 0x100);
     uint32_t words = 0;
-    CHECK(nvn_compute_shared_words(m, ctl, g.max_compute_shared, &words));
+    CHECK(nvn_compute_shared_words(m, ctl, NVN_CONTROL_SHARED_BYTES, g.max_compute_shared, &words));
     CHECK_EQ(words, (0x5e80u + 0x100u) / 4u);
     memset(m + at, 0, 0x400);
     VkSpecializationMapEntry se = { NVN_SHARED_SPEC, 0, 4 };

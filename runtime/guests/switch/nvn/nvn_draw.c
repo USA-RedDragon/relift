@@ -2540,7 +2540,8 @@ static bool indexed_covered(const module *m, uint32_t i)
     return false;
 }
 
-static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uint8_t *bank0, uint32_t size0)
+static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uint8_t *bank0, uint32_t size0,
+                               const uint8_t *bank2)
 {
     nvn_gfx *st = r->st;
     for (uint32_t i = 0; i < m->nrecs; i++) {
@@ -2552,8 +2553,8 @@ static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uin
         if (h->bank == 0 && bank0) {
             bytes = bank0;
             size = size0;
-        } else if (h->bank == 2 && s < NVN_STAGE_COMPUTE) {
-            bytes = st->bank2[s];
+        } else if (h->bank == 2 && (s < NVN_STAGE_COMPUTE || bank2)) {
+            bytes = bank2 ? bank2 : st->bank2[s];
             size = NVN_BANK2_BYTES;
         } else if (h->bank >= 3 && h->bank < 3 + NVN_UBO_SLOTS) {
             uint64_t addr = st->ubo[s][h->bank - 3].addr, ubo = st->ubo[s][h->bank - 3].size;
@@ -3211,7 +3212,7 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
         return trc;
     if (ph.on > 0)
         ph_mark(PH_TEX_USER);
-    trc = bind_handle_sources(r, mods[s], s, NULL, 0);
+    trc = bind_handle_sources(r, mods[s], s, NULL, 0, NULL);
     if (trc != RL_OK)
         return trc;
     nvn_module_origin_spec(mods[s], &k->nspec[s], k->spec_map[s], k->spec[s]);
@@ -4581,6 +4582,8 @@ static VkPipeline mesh_pass_pipeline(replay *r, const module *m, uint32_t n, con
 typedef struct dispatch_data {
     const module *m;
     const uint8_t *c0;
+    /** @brief A Switch 1 dispatch's driver bank c[2] (nvn_compute_bank2_v1), NULL on Switch 2. */
+    const uint8_t *bank2;
     VkDescriptorSet sets[3];
     /** @brief Where c[0] went in the batch (buffer NULL when the program does not read it). */
     VkDescriptorBufferInfo c0_at;
@@ -4715,6 +4718,8 @@ static int stage_dispatch(replay *r, void *arg)
         }
         else if (b == 1)
             rc = nvn_draw_c1_bank(r, k, &bi[nw]);
+        else if (b == 2 && dd->bank2)
+            rc = bank_of(r, dd->bank2, NVN_BANK2_BYTES, &bi[nw]);
         else
             rc = nvn_vk_stop(r, "compute program %s reads driver constant bank c[%u]", m->key, b);
         if (rc != RL_OK)
@@ -4783,6 +4788,85 @@ bool nvn_compute_table(const nvn_gfx *st, const uint32_t groups[3], uint32_t nub
         memcpy(c0 + at, &st->image[NVN_STAGE_COMPUTE][i], 4);
     *table_end = at;
     return true;
+}
+
+/**
+ * The Switch 1 driver (Pokémon Scarlet's nnSdk; addresses are image offsets) records a compute command as a token
+ * (nvnCommandBufferDispatchCompute 0x4cb7a0: token 0xe {x, y, z}; BindStorageBuffer 0x4c4080, BindUniformBuffer
+ * 0x4c3920, BindTexture 0x4c48a0, BindImage 0x4c62e0 and BindProgram 0x4c3280 take tokens 0xd, 0xc, 8, 0xb and 7 for
+ * the compute stage) and fills the dispatch when the queue runs the token (0x4b4120). It keeps an image of c[0] in its
+ * compute state at +0x880, NVN_V1_C0_BYTES long, cleared when the state is reset (0x4cb560):
+ *   0x100 + 4 i  nvnCommandBufferSetProgramSubroutines' values for the compute stage (0x4e0778), uploaded only once
+ *                a subroutine was set (+0xce0)
+ *   0x200        the group counts x, y and z (0x4cc5a8; an indirect dispatch copies its three words there, 0x4cc778)
+ *   0x210 + 16 k uniform buffer slot k: GPU address, u32 size (0x4cbbe0; slots 0 to 4 are also hardware banks c[3] to
+ *                c[7], 0x4cbc10)
+ *   0x310 + 16 k storage buffer slot k: GPU address, u32 size (0x4cbd00)
+ *   0x420        a GPU address of the driver's own (0x4cb5a8), which no compute program of the game reads
+ * and uploads bytes 0x200 to 0x430 (0x100 to 0x430 after a subroutine) into the dispatch's memory, whose start it
+ * binds as c[0] (0x4cc4c0). Everything else of the table is 0.
+ */
+void nvn_compute_table_v1(const nvn_gfx *st, const uint32_t groups[3], uint8_t c0[NVN_BANK2_BYTES])
+{
+    memset(c0, 0, NVN_BANK2_BYTES);
+    memcpy(c0 + NVN_V1_C0_GROUPS, groups, 12);
+    for (uint32_t k = 0; k < NVN_UBO_SLOTS; k++) {
+        uint32_t size = (uint32_t)st->ubo[NVN_STAGE_COMPUTE][k].size;
+        memcpy(c0 + NVN_V1_C0_UNIFORM + 16 * k, &st->ubo[NVN_STAGE_COMPUTE][k].addr, 8);
+        memcpy(c0 + NVN_V1_C0_UNIFORM + 16 * k + 8, &size, 4);
+    }
+    for (uint32_t k = 0; k < NVN_STORAGE_SLOTS; k++) {
+        uint32_t size = (uint32_t)st->storage[k].size;
+        memcpy(c0 + NVN_V1_C0_STORAGE + 16 * k, &st->storage[k].addr, 8);
+        memcpy(c0 + NVN_V1_C0_STORAGE + 16 * k + 8, &size, 4);
+    }
+}
+
+/**
+ * The Switch 1 driver's c[2] of a compute dispatch (0x4cbd40, bound as hardware bank 2): words 0 to 7 hold 0 to 7
+ * (its constants at 0xaa55e0 and 0xaa40f0), then the texture handles from NVN_BANK2_TEXTURES (BindTexture's slots),
+ * the NVN_V1_COMPUTE_IMAGES image handles from NVN_BANK2_IMAGES (BindImage's slots), and the separate texture and
+ * sampler handles at NVN_BANK2_SEPARATE_TEXTURES and NVN_BANK2_SEPARATE_SAMPLERS, 8 bytes each.
+ */
+void nvn_compute_bank2_v1(const nvn_gfx *st, uint8_t bank2[NVN_BANK2_BYTES])
+{
+    memcpy(bank2, st->bank2[NVN_STAGE_COMPUTE], NVN_BANK2_BYTES);
+    for (uint32_t i = 0; i < 8; i++)
+        memcpy(bank2 + 4 * i, &i, 4);
+    for (uint32_t k = 0; k < NVN_V1_COMPUTE_IMAGES; k++) {
+        uint64_t h = st->image[NVN_STAGE_COMPUTE][k];
+        memcpy(bank2 + NVN_BANK2_IMAGES + 8 * k, &h, 8);
+    }
+}
+
+/**
+ * @brief The Switch 1 slots a dispatch of m reads: uniform buffers through the hardware banks (c[3] to c[7]) or
+ * through c[0] addresses, storage buffers through c[0]; *nubo and *nssbo are one past the highest of each.
+ */
+static void nvn_v1_compute_slots(const module *m, uint32_t *nubo, uint32_t *nssbo)
+{
+    *nubo = *nssbo = 0;
+    for (uint32_t b = 0; b < NVN_V1_HW_UNIFORMS; b++)
+        if (m->user & 1u << b)
+            *nubo = b + 1;
+    for (uint32_t j = 0; j < m->ncbase; j++) {
+        uint32_t off = m->cbase[j];
+        if (off >= NVN_V1_C0_UNIFORM && off < NVN_V1_C0_UNIFORM + 16 * NVN_UBO_SLOTS && off % 16 == 0 &&
+            (off - NVN_V1_C0_UNIFORM) / 16 + 1 > *nubo)
+            *nubo = (off - NVN_V1_C0_UNIFORM) / 16 + 1;
+        if (off >= NVN_V1_C0_STORAGE && off < NVN_V1_C0_STORAGE + 16 * NVN_STORAGE_SLOTS && off % 16 == 0 &&
+            (off - NVN_V1_C0_STORAGE) / 16 + 1 > *nssbo)
+            *nssbo = (off - NVN_V1_C0_STORAGE) / 16 + 1;
+    }
+}
+
+nvn_control_layout nvn_control_layout_of(const uint8_t *header)
+{
+    /* Switch 1 (Scarlet sdk 0x4b1d90 and 0x4b21d0, every section version alike): the workgroup size at +0x748, the
+     * shared bytes at +0x754. Switch 2: +0x58 and +0x64. */
+    if (rl_ld32(header, 4) == NVN_CONTROL_V1_FORMAT)
+        return (nvn_control_layout){ 1, 0x748, 0x754, 0x768 };
+    return (nvn_control_layout){ 2, 0x58, NVN_CONTROL_SHARED_BYTES, 0xbc };
 }
 
 /**
@@ -5059,9 +5143,9 @@ static void note_last(const char *kind, module *const *mods, uint32_t n)
             rl_frame_program_ran(mods[s]->key);
 }
 
-bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t limit, uint32_t *words)
+bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t at, uint32_t limit, uint32_t *words)
 {
-    uint32_t bytes = rl_ld32(mem, ctl + NVN_CONTROL_SHARED_BYTES);
+    uint32_t bytes = rl_ld32(mem, ctl + at);
     if (bytes > limit)
         return false;
     *words = bytes ? (bytes + 3u) / 4u : 1u;
@@ -5245,16 +5329,30 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return nvn_vk_stop(r, "cannot make or clear the GPU trace buffer");
     if (m->trace_words)
         memset(d.tbuf.map, 0, 4u * m->trace_words);
-    const uint8_t *ctlw = nvn_rd("compute control", r->mem, ctl, 0xbc);
-    uint32_t nubo = ctlw[0xb1], nssbo = ctlw[0xb2], ntex = ctlw[0xb3];
-    uint32_t nimg = ctlw[0xb6], end = ctlw[0xba] | ctlw[0xbb] << 8;
+    const nvn_control_layout cl = nvn_control_layout_of(nvn_rd("compute control header", r->mem, ctl, 8));
+    const uint8_t *ctlw = nvn_rd("compute control", r->mem, ctl, cl.bytes);
     uint8_t c0[NVN_BANK2_BYTES];
-    uint32_t img_lo, at;
-    if (!nvn_compute_table(st, (uint32_t[3]){ x, y, z }, nubo, nssbo, ntex, nimg, end, c0, &img_lo, &at))
-        return nvn_vk_stop(r,
-                           "compute program %s has a driver table of %u, %u, %u and %u entries ending at 0x%x, with "
-                           "constants pushed in slots 0x%x",
-                           m->key, nubo, nssbo, ntex, nimg, end, st->push_used[NVN_STAGE_COMPUTE]);
+    uint32_t nubo, nssbo, ntex = 0, nimg = 0, end = 0, img_lo = 0, at = 0, groups_at, storage_at;
+    if (cl.gen == 1) {
+        /* The Switch 1 driver fills every slot; the dispatch reads the ones the program reaches. */
+        nvn_compute_table_v1(st, (uint32_t[3]){ x, y, z }, c0);
+        nvn_v1_compute_slots(m, &nubo, &nssbo);
+        groups_at = NVN_V1_C0_GROUPS;
+        storage_at = NVN_V1_C0_STORAGE;
+    } else {
+        nubo = ctlw[0xb1];
+        nssbo = ctlw[0xb2];
+        ntex = ctlw[0xb3];
+        nimg = ctlw[0xb6];
+        end = ctlw[0xba] | ctlw[0xbb] << 8;
+        if (!nvn_compute_table(st, (uint32_t[3]){ x, y, z }, nubo, nssbo, ntex, nimg, end, c0, &img_lo, &at))
+            return nvn_vk_stop(r,
+                               "compute program %s has a driver table of %u, %u, %u and %u entries ending at 0x%x, "
+                               "with constants pushed in slots 0x%x",
+                               m->key, nubo, nssbo, ntex, nimg, end, st->push_used[NVN_STAGE_COMPUTE]);
+        groups_at = NVN_C0_GROUPS;
+        storage_at = end - 8 * (ntex + nimg) - 16 * nssbo;
+    }
     if (m->global_store)
         reach_note(c0, st);
     for (uint32_t i = 0; i < nssbo; i++)
@@ -5269,12 +5367,12 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     uint32_t vals[MAX_SPECS], n = 4;
     for (uint32_t i = 0; i < 3; i++) {
         map[i] = (VkSpecializationMapEntry){ i, 4 * i, 4 };
-        vals[i] = rl_ld32(ctlw, 0x58 + 4 * i);
+        vals[i] = rl_ld32(ctlw, cl.workgroup + 4 * i);
     }
     map[3] = (VkSpecializationMapEntry){ NVN_SHARED_SPEC, 4 * 3, 4 };
-    if (!nvn_compute_shared_words(ctlw - ctl, ctl, g.max_compute_shared, &vals[3]))
+    if (!nvn_compute_shared_words(ctlw - ctl, ctl, cl.shared, g.max_compute_shared, &vals[3]))
         return nvn_vk_stop(r, "compute program %s declares %u bytes of shared memory, more than the device's %u", m->key,
-                           rl_ld32(ctlw, NVN_CONTROL_SHARED_BYTES), g.max_compute_shared);
+                           rl_ld32(ctlw, cl.shared), g.max_compute_shared);
     cph_mark(CPH_TABLE);
     nvn_vk_dispatch_reset();
     for (uint32_t i = 0; i < m->nrecs; i++)
@@ -5321,9 +5419,19 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     rc = m->register_handles ? nvn_texset_sync_registered(r) : RL_OK;
     if (rc != RL_OK)
         return rc;
-    if ((rc = bind_handle_sources(r, m, NVN_STAGE_COMPUTE, c0, sizeof c0)) != RL_OK)
+    uint8_t *bank2 = NULL;
+    if (cl.gen == 1) {
+        /* Switch 1: the handles are in the dispatch's c[2] (nvn_compute_bank2_v1), as a draw stage's are. */
+        bank2 = st->bank2_host[NVN_STAGE_COMPUTE];
+        nvn_compute_bank2_v1(st, bank2);
+    }
+    if ((rc = bind_handle_sources(r, m, NVN_STAGE_COMPUTE, c0, sizeof c0, bank2)) != RL_OK)
         return rc;
-    if ((rc = bind_textures(r, m, 0, c0, sizeof c0, &n, map, vals, img_lo, at)) != RL_OK)
+    if (bank2) {
+        if ((rc = bind_textures(r, m, 2, bank2, NVN_BANK2_BYTES, &n, map, vals, NVN_BANK2_IMAGES,
+                                NVN_BANK2_IMAGES + 8 * NVN_V1_COMPUTE_IMAGES)) != RL_OK)
+            return rc;
+    } else if ((rc = bind_textures(r, m, 0, c0, sizeof c0, &n, map, vals, img_lo, at)) != RL_OK)
         return rc;
     if ((rc = bind_user_textures(r, m, NVN_STAGE_COMPUTE, &n, map, vals)) != RL_OK)
         return rc;
@@ -5352,10 +5460,10 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
                    "pipestat cs %s: groups %u x %u x %u%s, spec %u=%u %u=%u %u=%u, shared %u bytes, %u storage buffers",
                    m->key, x, y, z, ibuf ? " (indirect)" : "", n > 0 ? map[0].constantID : 0, n > 0 ? vals[0] : 0,
                    n > 1 ? map[1].constantID : 0, n > 1 ? vals[1] : 0, n > 2 ? map[2].constantID : 0, n > 2 ? vals[2] : 0,
-                   rl_ld32(ctlw, NVN_CONTROL_SHARED_BYTES), nssbo);
+                   rl_ld32(ctlw, cl.shared), nssbo);
         }
     }
-    dispatch_data dd = { .m = m, .c0 = c0, .c0_at = { 0 } };
+    dispatch_data dd = { .m = m, .c0 = c0, .bank2 = bank2, .c0_at = { 0 } };
     cph_mark(CPH_PIPELINE);
     if ((rc = nvn_vk_stage(r, stage_dispatch, &dd, "a dispatch")) != RL_OK)
         return rc;
@@ -5368,7 +5476,6 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         if (m->stores_guest)
             nvn_vk_mark_write_range(nvn_gpu_guest(st->storage[i].addr), st->storage[i].size);
     }
-    uint32_t storage_at = end - 8 * (ntex + nimg) - 16 * nssbo;
     for (uint32_t j = 0; m->stores_guest && j < m->ncbase; j++) {
         uint64_t gpu, bytes;
         uint32_t off = m->cbase[j];
@@ -5411,7 +5518,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         nvn_label_draw(g.cb, "dispatch", keys);
     }
     if (ibuf) {
-        nvn_vk_dispatch_indirect(g.cb, ibuf, ioff, dd.c0_at.buffer, dd.c0_at.offset + NVN_C0_GROUPS);
+        nvn_vk_dispatch_indirect(g.cb, ibuf, ioff, dd.c0_at.buffer, dd.c0_at.offset + groups_at);
     } else {
         VK(vkCmdDispatch)(g.cb, x, y, z);
     }
@@ -5496,7 +5603,7 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
     int rc = m->register_handles ? nvn_texset_sync_registered(r) : RL_OK;
     if (rc != RL_OK)
         return rc;
-    if ((rc = bind_handle_sources(r, m, NVN_STAGE_COMPUTE, c0, sizeof c0)) != RL_OK)
+    if ((rc = bind_handle_sources(r, m, NVN_STAGE_COMPUTE, c0, sizeof c0, NULL)) != RL_OK)
         return rc;
     nvn_spec_sort(&n, map, vals);
     VkPipeline p = nvn_pipe_compute(m->id, n, map, vals);
