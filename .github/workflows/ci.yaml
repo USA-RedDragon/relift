@@ -391,7 +391,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, linux, mods, tools, tiny, rest]
+        part: [slow, gb-1, gb-2, n64, linux-corpus, linux-dynamic, linux-small, mods, tools, tiny, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -425,8 +425,8 @@ jobs:
           # The linux part adds the arm64 cross compiler (70 MB, once 14
           # minutes from a slow mirror): its own prefix, so it restores a
           # cache that holds it, not another part's.
-          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
-          restore-keys: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
+          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
+          restore-keys: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the N64 picture test
         run: |
@@ -447,7 +447,7 @@ jobs:
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Install the arm64 Linux cross compiler for the dynamic program
-        if: matrix.part == 'linux'
+        if: startsWith(matrix.part, 'linux')
         run: |
           scripts/ci/apt-install.sh gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
           echo "RELIFT_LINUX_REQUIRE=1" >> "$GITHUB_ENV"
@@ -457,21 +457,21 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
+          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
 
       - name: Restore the zig archive
-        if: matrix.part == 'linux' || matrix.part == 'rest'
+        if: startsWith(matrix.part, 'linux') || matrix.part == 'rest'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
           key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
 
       - name: Install the pinned zig for the static corpus programs and the CPU-exact program
-        if: matrix.part == 'linux' || matrix.part == 'rest'
+        if: startsWith(matrix.part, 'linux') || matrix.part == 'rest'
         run: scripts/ci/install-zig.sh
 
       - name: Restore the compiled libraries of the dynamic program
-        if: matrix.part == 'linux'
+        if: startsWith(matrix.part, 'linux')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/tmp/e2e-linux-dynamic-cache
@@ -1434,9 +1434,13 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-linux:
-    name: the Linux corpus and mods end-to-end tests of relift (macOS)
+    name: the Linux and mods end-to-end tests of relift (macOS, ${{ matrix.part }})
     runs-on: macos-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [corpus, dynamic, small, mods]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1471,8 +1475,8 @@ jobs:
       - name: Install the pinned zig for the static corpus programs
         run: scripts/ci/install-zig.sh
 
-      - name: the Linux corpus and mods end-to-end tests of relift (macOS)
-        run: scripts/ci/tests.sh e2e-linux
+      - name: the Linux and mods end-to-end tests of relift (macOS, ${{ matrix.part }})
+        run: scripts/ci/tests.sh ${{ matrix.part == 'mods' && 'e2e-mods' || format('e2e-linux {0}', matrix.part) }}
         env:
           RELIFT_CI: "1"
 

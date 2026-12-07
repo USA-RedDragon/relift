@@ -13,7 +13,7 @@
 # tiny are the hand-assembled Switch programs (the tiny program, eh, ret,
 # spin), three of which run a second time in trampoline mode: with the rest
 # they passed 15 minutes on a hosted macOS runner.
-# Usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|mods|tools|tiny|rest]
+# Usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-corpus|linux-dynamic|linux-small|mods|tools|tiny|rest]
 # The targets that build Switch programs run a second time with emit.trampoline.
 . "$(dirname "$0")/lib.sh"
 
@@ -66,7 +66,8 @@ for name in "${all[@]}"; do
     all) args+=(--test "$name") ;;
     slow | gb | n64 | linux | mods | tools | tiny | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
     gb-1 | gb-2) [ "$part" != gb ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|mods|tools|tiny|rest]" >&2; exit 2 ;;
+    linux-corpus | linux-dynamic | linux-small) [ "$part" != linux ] || args+=(--test "$name") ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-corpus|linux-dynamic|linux-small|mods|tools|tiny|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
@@ -84,6 +85,31 @@ case ${1:-all} in
     done < <(cargo test -p relift --locked "${args[@]}" -- --list --format terse | sed -n 's/: test$//p' | LC_ALL=C sort)
     [ ${#names[@]} -gt 0 ] || { echo "tests-relift-e2e.sh: part $1 has no tests" >&2; exit 1; }
     echo "part $1: ${#names[@]} of $i tests: ${names[*]}"
+    cargo test -p relift --locked "${args[@]}" -- --exact "${names[@]}"
+    exit
+    ;;
+esac
+
+# linux-corpus, linux-dynamic and linux-small: the three tests of e2e_linux that
+# take the time (the static corpus, the dynamic corpus) and the rest of its
+# tests, each in a job of its own: together on four cores they took over 15
+# minutes. Every test of the target runs in exactly one of the three.
+case ${1:-all} in
+  linux-corpus | linux-dynamic | linux-small)
+    corpus=corpus_programs_print_what_they_printed_on_arm64_linux
+    dynamic=dynamic_corpus_programs_print_what_they_printed_on_arm64_linux
+    case $1 in
+      linux-corpus) names=("$corpus") ;;
+      linux-dynamic) names=("$dynamic") ;;
+      linux-small)
+        names=()
+        while read -r t; do
+          [ "$t" = "$corpus" ] || [ "$t" = "$dynamic" ] || names+=("$t")
+        done < <(cargo test -p relift --locked "${args[@]}" -- --list --format terse | sed -n 's/: test$//p' | LC_ALL=C sort)
+        ;;
+    esac
+    [ ${#names[@]} -gt 0 ] || { echo "tests-relift-e2e.sh: part $1 has no tests" >&2; exit 1; }
+    echo "part $1: ${names[*]}"
     cargo test -p relift --locked "${args[@]}" -- --exact "${names[@]}"
     exit
     ;;
