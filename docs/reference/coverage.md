@@ -51,9 +51,9 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ps1 | modes | 415 | 198 | 37 | 171 | 9 | 48% |
 | ps1 | registers | 406 | 348 | 31 | 11 | 16 | 89% |
 | **ps1** | all | **821** | **546** | **68** | **182** | **25** | **68%** |
-| ps2 | modes | 374 | 5 | 10 | 357 | 2 | 1% |
+| ps2 | modes | 374 | 41 | 10 | 321 | 2 | 11% |
 | ps2 | registers | 266 | 0 | 0 | 266 | 0 | 0% |
-| **ps2** | all | **640** | **5** | **10** | **623** | **2** | **<1%** |
+| **ps2** | all | **640** | **41** | **10** | **587** | **2** | **6%** |
 | ps3 | modules | 236 | 14 | 2 | 220 | 0 | 5% |
 | ps3 | syscalls | 1023 | 0 | 0 | 634 | 389 | 0% |
 | **ps3** | all | **1259** | **14** | **2** | **854** | **389** | **1%** |
@@ -96,7 +96,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **30396** | **3726** | **529** | **25087** | **1054** | **12%** |
+| **all** | all | **30396** | **3762** | **529** | **25051** | **1054** | **12%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -336,7 +336,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | nds | 611 | 511 | 14 | 86 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, registers wifi: 3 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
 | ps1 | 796 | 546 | 68 | 182 | 2 / 4 / 2 | modes BIOS A0 functions: 57, modes BIOS B0 functions: 55, modes BIOS C0 functions: 25 |
-| ps2 | 638 | 5 | 10 | 623 | 1 / 0 / 3 | modes ee.kernel.syscalls: 63, modes gs.general: 54, modes ee.cop1: 36 |
+| ps2 | 638 | 41 | 10 | 587 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 39, modes ee.cop1: 30 |
 | ps3 | 870 | 14 | 2 | 854 | 3 / 0 / 3 | modules ppu.libraries: 132, syscalls dbg: 64, syscalls fs: 48 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
@@ -1191,9 +1191,9 @@ Status read from: 113 `coverage:` marks.
 
 PlayStation 2 modes: R5900 CPU groups, COP0 COP1 COP2, MMI, GS general registers, GIF tags, VIF and IPU commands, DMAC modes, EE kernel syscalls, IOP modules. Source: ps2tek, https://psi-rockin.github.io/ps2tek/, retrieved 2026-12-07; the EE Core User's Manual for the instruction groups. Scope: Every GS general register with its address, the three GIF tag modes and PACKED descriptors, every VIF command and UNPACK format, IPU commands, DMAtag IDs, every EE kernel syscall ps2tek lists, the IOP modules the BIOS carries, and the R5900 instruction classes as groups (the MMI as four sub-opcode groups); VU micro instructions are listed in groups of related instructions, not one row each; the IOP library functions of each module are not enumerated
 
-Status read from: 12 `coverage:` marks.
+Status read from: 22 `coverage:` marks.
 
-374 entries: 5 implemented, 10 partial, 357 missing, 2 n/a.
+374 entries: 41 implemented, 10 partial, 321 missing, 2 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1201,10 +1201,10 @@ Status read from: 12 `coverage:` marks.
 | dmac.chain | 8 | 0 | 0 | 8 | 0 |
 | dmac.modes | 6 | 0 | 0 | 6 | 0 |
 | ee.cop0 | 28 | 0 | 6 | 22 | 0 |
-| ee.cop1 | 36 | 0 | 0 | 36 | 0 |
-| ee.cop2 | 11 | 0 | 0 | 11 | 0 |
+| ee.cop1 | 36 | 6 | 0 | 30 | 0 |
+| ee.cop2 | 11 | 6 | 0 | 5 | 0 |
 | ee.cpu | 5 | 1 | 3 | 1 | 0 |
-| ee.kernel.syscalls | 63 | 0 | 0 | 63 | 0 |
+| ee.kernel.syscalls | 63 | 24 | 0 | 39 | 0 |
 | ee.mmi | 5 | 4 | 1 | 0 | 0 |
 | gif.behavior | 4 | 0 | 0 | 4 | 0 |
 | gif.packed | 16 | 0 | 0 | 15 | 1 |
