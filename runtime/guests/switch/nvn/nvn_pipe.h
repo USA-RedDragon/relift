@@ -201,6 +201,13 @@ const nvn_pipe_rec *nvn_pipe_recorded_at(uint32_t i);
  */
 nvn_pipe_rec *nvn_pipe_keys_read(const char *path, uint32_t *count, bool *same, char *why, size_t why_n);
 
+/**
+ * @brief Whether the pipeline cache file at path (a pipeline-cache.bin) is read by a launch on this device and driver,
+ * with *len its driver data's size; when not, why (why_n bytes) says exactly why, as the launch logs it: no file, an
+ * older runtime's format (and why it is not converted), another format, another device or driver, or a damaged body.
+ */
+bool nvn_pipe_cache_read(const char *path, uint64_t *len, char *why, size_t why_n);
+
 /** @brief Makes r (count records, owned from now on) the previous launches' records nvn_pipe_recorded_at gives. */
 void nvn_pipe_recorded_take(nvn_pipe_rec *r, uint32_t count);
 

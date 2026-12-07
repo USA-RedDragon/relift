@@ -2174,23 +2174,44 @@ static bool identity_matches(const uint8_t *h)
 static void keys_load(void);
 static bool keys_path(char *out, size_t n);
 
-static void cache_load(void **data, size_t *len)
+/**
+ * @brief The driver data of the cache file at path, made for this device and driver (identity_matches), into *data
+ * and *len; false with why saying exactly why not: no file, an older runtime's format, another format, another device
+ * or driver, or a body cut short or changed.
+ */
+static bool cache_read(const char *path, void **data, size_t *len, char *why, size_t why_n)
 {
     *data = NULL;
     *len = 0;
-    char path[1100];
-    if (!cache_path(path, sizeof path))
-        return;
     FILE *f = fopen(path, "rb");
-    if (!f)
-        return;
+    if (!f) {
+        snprintf(why, why_n, "no cache file");
+        return false;
+    }
     uint8_t head[CACHE_HEAD];
-    bool ok = fread(head, 1, CACHE_HEAD, f) == CACHE_HEAD && !memcmp(head, CACHE_MAGIC, 8) &&
-              identity_matches(head + 8 + 64);
+    bool ok = fread(head, 1, CACHE_HEAD, f) == CACHE_HEAD;
+    if (!ok)
+        snprintf(why, why_n, "shorter than its header");
+    else if (!memcmp(head, "RLPLC001", 8))
+        /* The same header, but one driver cache of every program: its pipelines are not told apart, so it cannot be
+         * split into the per-program files, and read whole it would hold all of them in host memory for the whole
+         * run, which the per-program files exist to avoid (7 GB for Ocarina). */
+        snprintf(why, why_n,
+                 "an older runtime's single cache of every program (RLPLC001), which cannot be split into this "
+                 "runtime's per-program files and read whole would hold every program in host memory; the driver "
+                 "makes its pipelines again once");
+    else if (memcmp(head, CACHE_MAGIC, 8))
+        snprintf(why, why_n, "format %.8s, which this runtime does not read (it reads %s)", (const char *)head,
+                 CACHE_MAGIC);
+    else if (!identity_matches(head + 8 + 64))
+        snprintf(why, why_n, "made for another device or driver");
+    ok = ok && !memcmp(head, CACHE_MAGIC, 8) && identity_matches(head + 8 + 64);
     uint64_t n = 0;
     for (int i = 0; ok && i < 8; i++)
         n |= (uint64_t)head[8 + 64 + sizeof P.identity + i] << (8 * i);
     void *buf = ok && n && n < (8ull << 30) ? malloc((size_t)n) : NULL;
+    if (ok && !buf)
+        snprintf(why, why_n, "a body of %llu bytes, which is not a size this runtime reads", (unsigned long long)n);
     if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n) {
         char hex[65];
         rl_data_sha256(buf, (size_t)n, hex);
@@ -2198,14 +2219,38 @@ static void cache_load(void **data, size_t *len)
             *data = buf;
             *len = (size_t)n;
             buf = NULL;
+        } else {
+            snprintf(why, why_n, "its body does not match its checksum (changed after it was written)");
         }
+    } else if (buf) {
+        snprintf(why, why_n, "cut short (%llu bytes of body expected)", (unsigned long long)n);
     }
     free(buf);
     fclose(f);
-    if (*data)
+    return *data != NULL;
+}
+
+bool nvn_pipe_cache_read(const char *path, uint64_t *len, char *why, size_t why_n)
+{
+    void *data;
+    size_t n;
+    bool ok = cache_read(path, &data, &n, why, why_n);
+    free(data);
+    *len = n;
+    return ok;
+}
+
+static void cache_load(void **data, size_t *len)
+{
+    *data = NULL;
+    *len = 0;
+    char path[1100], why[400];
+    if (!cache_path(path, sizeof path))
+        return;
+    if (cache_read(path, data, len, why, sizeof why))
         cache_mark_used();
-    if (!*data)
-        rl_log(RL_LOG_INFO, "nvn", "discarded the pipeline cache %s: made for another device, driver or shader table", path);
+    else if (strcmp(why, "no cache file"))
+        rl_log(RL_LOG_WARN, "nvn", "discarded the pipeline cache %s: %s", path, why);
 }
 
 uint64_t nvn_pipe_cache_bytes(void) { return P.loaded; }
@@ -2357,7 +2402,10 @@ static void keys_load(void)
             rl_log(RL_LOG_INFO, "nvn", "recorded pipelines %s: %s", path, why);
         r = NULL;
     } else if (r) {
-        rl_log(RL_LOG_INFO, "nvn", "discarded the recorded pipelines %s: made for another device or driver", path);
+        rl_log(RL_LOG_WARN, "nvn",
+               "discarded the recorded pipelines %s (%u): made for another device or driver; this launch warms none "
+               "of them",
+               path, count);
     } else if (strcmp(why, "no keys file")) {
         rl_log(RL_LOG_WARN, "nvn", "discarded the recorded pipelines %s: %s; this launch warms none of them", path, why);
     }
