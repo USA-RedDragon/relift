@@ -60,8 +60,10 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static rl_cw_stats g_stats;
 static rl_cw_verify_fn *g_verify;
 uint32_t rl_code_rewritten;
+#if !defined(_WIN32)
 /** @brief RELIFT_SELF_WRITE_LOG, open for appending, or -1. */
 static int g_self_log = -1;
+#endif
 /** @brief The last lifted function found writing its own code: its guest entry, and the store's guest address. */
 static uint64_t g_self_fn, g_self_at;
 
