@@ -238,3 +238,88 @@ TEST(a_status_read_and_a_write_through_the_registers_reach_the_chip)
     CHECK_EQ(rl_nds_save_data(t->m)[0x11], 0xBB);
     CHECK(rl_nds_save_dirty(t->m));
 }
+
+TEST(the_write_protect_bits_refuse_writes_to_the_protected_part_of_an_eeprom)
+{
+    nds_backup b = {0};
+    CHECK(nds_bk_set(&b, NDS_BK_EEPROM, 8192));
+    static const struct {
+        uint8_t sr;
+        uint16_t lo_ok, hi_ok;
+    } p[] = {{0x00, 1, 1}, {0x04, 1, 0}, {0x08, 1, 0}, {0x0C, 0, 0}};
+    for (unsigned i = 0; i < 4; i++) {
+        memset(b.data, 0xFF, 8192);
+        wren(&b);
+        uint8_t w[2] = {0x01, p[i].sr};
+        cmd(&b, w, 2, NULL);
+        CHECK_EQ(rdsr(&b), p[i].sr & 0x0C);
+        uint16_t quarter = i == 1 ? 0x1800 : 0x1000, below = i == 1 ? 0x17FF : 0x0FFF;
+        wren(&b);
+        uint8_t wl[4] = {0x02, (uint8_t)(below >> 8), (uint8_t)below, 0x11};
+        cmd(&b, wl, 4, NULL);
+        CHECK_EQ(b.data[below], p[i].lo_ok ? 0x11 : 0xFF);
+        wren(&b);
+        uint8_t wh[4] = {0x02, (uint8_t)(quarter >> 8), (uint8_t)quarter, 0x22};
+        cmd(&b, wh, 4, NULL);
+        CHECK_EQ(b.data[quarter], p[i].hi_ok ? 0x22 : 0xFF);
+        wren(&b);
+        uint8_t w0[2] = {0x01, 0x00};
+        cmd(&b, w0, 2, NULL);
+    }
+    nds_bk_free(&b);
+}
+
+TEST(the_status_register_write_disable_bit_is_stored_by_the_larger_eeproms_and_the_fram)
+{
+    static const struct {
+        nds_bk_kind kind;
+        uint32_t len;
+        uint8_t want;
+    } c[] = {{NDS_BK_EEPROM, 8192, 0x84}, {NDS_BK_EEPROM, 65536, 0x84}, {NDS_BK_FRAM, 32768, 0x84}, {NDS_BK_EEPROM, 512, 0xF4}};
+    for (unsigned i = 0; i < 4; i++) {
+        nds_backup b = {0};
+        CHECK(nds_bk_set(&b, c[i].kind, c[i].len));
+        wren(&b);
+        uint8_t w[2] = {0x01, 0x84};
+        cmd(&b, w, 2, NULL);
+        CHECK_EQ(rdsr(&b), c[i].want);
+        nds_bk_free(&b);
+    }
+}
+
+TEST(a_probe_for_a_chip_the_cartridge_does_not_have_is_replaced_by_the_chip_it_then_uses)
+{
+    nds_backup b = {0};
+    uint8_t rd[3] = {0x03, 0, 0};
+    cmd(&b, rd, 3, NULL);
+    CHECK(b.kind == NDS_BK_EEPROM && b.len == 131072);
+    uint8_t hi[3] = {0x0B, 0x10, 0};
+    cmd(&b, hi, 3, NULL);
+    CHECK(b.kind == NDS_BK_EEPROM && b.len == 512);
+    CHECK(!b.provisional);
+    nds_bk_free(&b);
+    cmd(&b, rd, 3, NULL);
+    uint8_t id[2] = {0x9F, 0};
+    cmd(&b, id, 2, NULL);
+    CHECK(b.kind == NDS_BK_FLASH);
+    nds_bk_free(&b);
+}
+
+TEST(a_guess_that_was_written_to_is_kept_and_a_chip_fixed_by_a_save_is_never_replaced)
+{
+    nds_backup b = {0};
+    uint8_t rd[3] = {0x03, 0, 0};
+    cmd(&b, rd, 3, NULL);
+    wren(&b);
+    uint8_t wr[5] = {0x02, 0, 0, 0, 0x44};
+    cmd(&b, wr, 5, NULL);
+    CHECK(b.dirty);
+    uint8_t hi[3] = {0x0B, 0x10, 0};
+    cmd(&b, hi, 3, NULL);
+    CHECK(b.kind == NDS_BK_EEPROM && b.len == 131072);
+    nds_bk_free(&b);
+    CHECK(nds_bk_set(&b, NDS_BK_EEPROM, 8192));
+    cmd(&b, hi, 3, NULL);
+    CHECK(b.kind == NDS_BK_EEPROM && b.len == 8192);
+    nds_bk_free(&b);
+}
