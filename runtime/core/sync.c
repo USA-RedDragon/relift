@@ -5,9 +5,14 @@
  * thread's clock to a scheduler CPU (relift/sched.h); and rl_preempt, the
  * preemption point's entry to the guest layer's scheduler.
  */
+#include <relift/coldcall.h>
 #include "core.h"
 #include "gdbstub.h"
 #include "sched_int.h"
+
+#if defined(RL_COLDCALL_SPLIT)
+#include <cpuid.h>
+#endif
 
 int rl_sched_attach(rl_sched_cpu *c, struct rl_thread *t)
 {
@@ -26,7 +31,25 @@ static rl_preempt_hook *g_preempt;
 
 void rl_set_preempt_hook(rl_preempt_hook *hook) { g_preempt = hook; }
 
-void rl_preempt(rl_ctx *c)
+#if defined(RL_COLDCALL_SPLIT)
+uint32_t rl_coldcall_xsave_bytes;
+
+/** @brief Sets rl_coldcall_xsave_bytes: CPUID leaf 0xD's size for the components XCR0 enables, when the OS enabled XSAVE. */
+__attribute__((constructor)) static void coldcall_init(void)
+{
+    unsigned a, b, c, d;
+    if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & (1u << 27)) || __get_cpuid_max(0, NULL) < 0xd)
+        return;
+    __cpuid_count(0xd, 0, a, b, c, d);
+    rl_coldcall_xsave_bytes = b;
+}
+
+RL_COLDCALL_ENTRY(rl_preempt);
+#endif
+
+RL_COLDCALL_BODY_ATTR void RL_COLDCALL_BODY(rl_preempt)(rl_ctx *c);
+
+RL_COLDCALL_BODY_ATTR void RL_COLDCALL_BODY(rl_preempt)(rl_ctx *c)
 {
     /* The registers live in the lifted function's locals here; the context holds those of its last call. */
     rl_gdb_point(c, false);

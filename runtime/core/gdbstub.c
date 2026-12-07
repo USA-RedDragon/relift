@@ -25,6 +25,7 @@
 
 #include <relift/settings.h>
 
+#include <relift/coldcall.h>
 #include "core.h"
 #include "crash.h"
 #include "gdbtrap.h"
@@ -231,7 +232,13 @@ void rl_gdb_watch_note(uint64_t addr, uint64_t len)
     __atomic_fetch_or(&rl_gdb_bp_armed, ARMED_WATCH_HIT, __ATOMIC_RELEASE);
 }
 
-void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry)
+#if defined(RL_COLDCALL_SPLIT)
+RL_COLDCALL_ENTRY(rl_gdb_bp_at);
+#endif
+
+RL_COLDCALL_BODY_ATTR void RL_COLDCALL_BODY(rl_gdb_bp_at)(rl_ctx *c, uint64_t pc, int entry);
+
+RL_COLDCALL_BODY_ATTR void RL_COLDCALL_BODY(rl_gdb_bp_at)(rl_ctx *c, uint64_t pc, int entry)
 {
     if (entry && t_bp_last == pc) {
         t_bp_last = 0;
