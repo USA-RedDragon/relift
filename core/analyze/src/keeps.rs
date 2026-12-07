@@ -51,11 +51,14 @@ struct State {
     regs: HashMap<Reg, Sym>,
     /// Stack slots by offset from the entry's stack pointer: the value and
     /// its width in bytes.
-    slots: BTreeMap<i64, (Sym, u32)>,
+    ///
+    /// Shared between the states of the blocks that do not write a slot:
+    /// a function's walk keeps one state per block, and most are copies.
+    slots: Arc<BTreeMap<i64, (Sym, u32)>>,
     escaped: bool,
     /// Registers whose latest write on this path is a value the function
     /// computed, not its entry value and not a load.
-    computed: std::collections::BTreeSet<Reg>,
+    computed: Arc<std::collections::BTreeSet<Reg>>,
 }
 
 impl State {
@@ -65,8 +68,14 @@ impl State {
 
     fn forget_overlapping(&mut self, off: i64, size: u32) {
         let end = off + i64::from(size);
-        self.slots
-            .retain(|&o, &mut (_, s)| o + i64::from(s) <= off || o >= end);
+        if self
+            .slots
+            .iter()
+            .any(|(&o, &(_, s))| o + i64::from(s) > off && o < end)
+        {
+            Arc::make_mut(&mut self.slots)
+                .retain(|&o, &mut (_, s)| o + i64::from(s) <= off || o >= end);
+        }
     }
 
     /// Merges `other` into `self`; `None` when the stack pointers differ.
@@ -74,16 +83,33 @@ impl State {
         if self.reg(sp) != other.reg(sp) {
             return None;
         }
-        let before = self.clone();
+        let mut changed = false;
         for (r, v) in &mut self.regs {
-            if other.reg(*r) != *v {
+            if other.reg(*r) != *v && *v != Sym::Unknown {
                 *v = Sym::Unknown;
+                changed = true;
             }
         }
-        self.slots.retain(|o, v| other.slots.get(o) == Some(v));
-        self.escaped |= other.escaped;
-        self.computed.extend(other.computed.iter().copied());
-        Some(*self != before)
+        if !Arc::ptr_eq(&self.slots, &other.slots)
+            && self
+                .slots
+                .iter()
+                .any(|(o, v)| other.slots.get(o) != Some(v))
+        {
+            Arc::make_mut(&mut self.slots).retain(|o, v| other.slots.get(o) == Some(v));
+            changed = true;
+        }
+        if other.escaped && !self.escaped {
+            self.escaped = true;
+            changed = true;
+        }
+        if !Arc::ptr_eq(&self.computed, &other.computed)
+            && other.computed.iter().any(|r| !self.computed.contains(r))
+        {
+            Arc::make_mut(&mut self.computed).extend(other.computed.iter().copied());
+            changed = true;
+        }
+        Some(changed)
     }
 }
 
@@ -121,9 +147,9 @@ pub(crate) fn keeps(
 ) -> Proof {
     let mut start = State {
         regs: HashMap::new(),
-        slots: BTreeMap::new(),
+        slots: Arc::new(BTreeMap::new()),
         escaped: false,
-        computed: std::collections::BTreeSet::new(),
+        computed: Arc::new(std::collections::BTreeSet::new()),
     };
     start.regs.insert(sp, Sym::Entry(sp, 0));
     for &r in regs {
@@ -203,9 +229,11 @@ pub(crate) fn keeps(
                     match sym(&vals, *addr) {
                         Sym::Entry(r, off) if r == sp => {
                             st.forget_overlapping(off, size);
-                            st.slots.insert(off, (v, size));
+                            Arc::make_mut(&mut st.slots).insert(off, (v, size));
                         }
-                        _ if st.escaped => st.slots.clear(),
+                        _ if st.escaped && !st.slots.is_empty() => {
+                            Arc::make_mut(&mut st.slots).clear();
+                        }
                         _ => {}
                     }
                     Sym::Unknown
@@ -214,9 +242,13 @@ pub(crate) fn keeps(
                     let v = sym(&vals, *x);
                     st.regs.insert(*r, v);
                     if v == Sym::Entry(*r, 0) || loaded.get(x.index()).copied().unwrap_or(false) {
-                        st.computed.remove(r);
+                        if st.computed.contains(r) {
+                            Arc::make_mut(&mut st.computed).remove(r);
+                        }
                     } else {
-                        st.computed.insert(*r);
+                        if !st.computed.contains(r) {
+                            Arc::make_mut(&mut st.computed).insert(*r);
+                        }
                     }
                     Sym::Unknown
                 }
@@ -258,7 +290,9 @@ pub(crate) fn keeps(
                     _ => Proof::default(),
                 };
                 for &r in &inner.clobbered {
-                    st.computed.insert(r);
+                    if !st.computed.contains(&r) {
+                        Arc::make_mut(&mut st.computed).insert(r);
+                    }
                 }
                 if st
                     .regs
@@ -275,9 +309,11 @@ pub(crate) fn keeps(
                 }
                 st.regs.insert(sp, Sym::Entry(sp, back));
                 if st.escaped {
-                    st.slots.clear();
-                } else {
-                    st.slots.retain(|&o, _| o >= back + HOME);
+                    if !st.slots.is_empty() {
+                        Arc::make_mut(&mut st.slots).clear();
+                    }
+                } else if st.slots.keys().any(|&o| o < back + HOME) {
+                    Arc::make_mut(&mut st.slots).retain(|&o, _| o >= back + HOME);
                 }
                 succ.push((ret, st));
             }
