@@ -87,6 +87,9 @@ negate flips it (§4.7.2), so they are exact for every value.
 | PRED_SEL | an instruction that is off writes no GPR, leaves PV/PS as they were and has no KILL or PRED_SET effect | §4.10 |
 | aL-relative GPR | `sel + aL` among the declared GPRs; past them reads 0 and writes nothing (relift's choice) | §4.6.1 |
 | aL-relative constant | `c[sel + aL]`; past 255 reads 0 (relift's choice) | §4.6.1 |
+| PRED_SET\*_PUSH\* | a predicate counter, no stack effect: execute (dst 0.0) where src1 compares with zero (float; `_INT` signed) and src0 == 0.0, else dst = src0 + 1.0; SETNE_PUSH unordered; PRED_SETGT_PUSH's "src0.W" read as src0 | §9.2 pages |
+| MOVA, MOVA_FLOOR, MOVA_INT | AR element of the issuing unit = FLOOR(src0 + 0.5), FLOOR(src0), the integer; anything outside [-256, 255] (NaN too) is -256 (decaf-emu clamps instead; Cemu follows the page); from the next group of the clause; a GPR write is refused and PV holds nothing (both undefined) | §9.2, §4.9.5 |
+| AR-relative operands | GPRs add AR.X for every AR mode, constants AR.X..W by INDEX_MODE; kcache cannot; an AR index with no MOVA\* earlier in the clause, or in a group with a MOVA\*, is refused; out of range as for aL | §4.6.1 Table 4.2 |
 
 ### Flow control
 
@@ -116,11 +119,16 @@ does nothing for the failing pixels (§3.7.2's stated use).
 | LOOP_START_NO_AL, LOOP_START_DX10 | as LOOP_START without aL; DX10 has no count and ends by break | §3.7.4, §3.7.5 |
 | LOOP_END | InactiveContinue becomes Active; count - 1, aL + INC (DX9); jump back while the test passes and the count is not 0 (DX10: while it passes); else pop the loop state and the state | §3.7.3, §9.1 LOOP_END |
 | LOOP_BREAK, LOOP_CONTINUE | passing pixels go InactiveBreak / InactiveContinue; when the pixel is out of the iteration, jump to ADDR with the stack back at the loop's level (Table 3.7; the pages' "pops POP_COUNT" is not applied) | §3.7.3, Table 3.7 |
-| CALL | test passes and call depth + CALL_COUNT <= 32: push the return index and depth, jump | §3.7.6 |
+| CALL | test passes and call depth + CALL_COUNT <= 32: push the return index and depth, jump; also inside a subroutine | §3.7.6 |
+| POP_JUMP | pop POP_COUNT, then JUMP with pop count 0 | §10.1 CF_INST 15 |
+| POP_PUSH | pop POP_COUNT, then PUSH with pop count 0 | §10.1 CF_INST 16 |
+| PUSH_ELSE | the ELSE operation against the stack as it was (no pop), then push the state from before it; jump when the pixel is not active afterwards. The page only says "push ... and compute new active mask" for the ELSE part of an IF; taking the just-pushed entry as "the last surviving push" would turn every pixel off, so the entry below it is used, and Table 3.7's "jump if all pixels fail" is read as ELSE's "jump if all are inactive" | §9.1 PUSH_ELSE, Table 3.7, §3.7.2 |
+| POP_PUSH_ELSE | pop POP_COUNT, then PUSH_ELSE | §10.1 CF_INST 17 |
+| ALU_ELSE_AFTER | push once before the clause when it has a PRED_SET\*, then the clause, then ELSE (no pop). Its page and §10.1 give push-per-PRED_SET\* plus ELSE; Table 3.7 ("ALU; POP") and §3.7.7 ("pops the stack, then ... ELSE") disagree; Cemu and decaf-emu run it as ALU then ELSE with no stack change, which is the page's form for a clause without PRED_SET\* | §9.1 ALU_ELSE_AFTER, §10.1 |
 | RETURN | pop the return index and depth; outside a subroutine (illegal) it ends the program | §3.7.6 |
 | KILL (CF) | pixels passing the test are killed (pixel programs only) | §9.1 KILL |
 | INC | SQ_LOOP_CONST [31:24] as a signed byte (relift's choice: the document gives no sign; Direct3D 9 loop steps are signed) | §3.7.3 |
-| Stack | one entry per pushing instruction plus one, enough for any program without nested calls; the host's STACK_SIZE limit (§3.6.5) is not modeled | §3.6.5 |
+| Stack | one entry per pushing instruction plus one; with calls inside subroutines 33 times that (calls nest at most 33 deep while CALL_COUNT > 0; deeper recursion clamps to the top entry); the host's STACK_SIZE limit (§3.6.5) is not modeled | §3.6.5 |
 
 #### Structured lowering
 
@@ -144,7 +152,8 @@ inside the main program, a recursive CALL, or a subroutine that pushes or
 pops the stack itself (its RETURN pops whatever is on top, §3.7.6).
 `tests/common` runs every structured KAT program both ways and requires
 equal results and no OpSwitch in the structured module;
-`RELIFT_R700_PATHS=<file>` records each tested program's path.
+`RELIFT_R700_PATHS=1` (with `--nocapture`) prints each tested
+program's path as an `r700-path` line.
 
 Subroutines may follow the END_OF_PROGRAM instruction: `decode` reads CF
 instructions on through the RETURN of the last CALL target.
@@ -192,16 +201,15 @@ semantic is not listed reads its DEFAULT_VAL ((0,0,0,0), (0,0,0,1),
 
 ## Gaps
 
-- Flow control stops with an error for PUSH_ELSE, POP_JUMP, POP_PUSH,
-  POP_PUSH_ELSE, ALU_ELSE_AFTER (Table 3.7 says "ALU; POP", its page a
-  push per PRED_SET\* and an ELSE after), the PRED_SET\*_PUSH\* forms,
-  PRED_SETLT/LE and a CALL inside a subroutine. WHOLE_QUAD_MODE and
+- PRED_SETLT_INT and PRED_SETLE_INT have pages giving opcodes 70 and 71,
+  which the §10.2 table (and decaf-emu) give to KILLE_INT and KILLGT_INT;
+  the table is followed, so the two have no encoding. WHOLE_QUAD_MODE and
   VALID_PIXEL_MODE are ignored: each invocation is its own group, so
   gradients of values computed under divergent flow are the host's.
 - TEX clauses decode and list but do not translate. VTX clauses
   translate only inside a fetch shader (below).
-- Relative addressing by AR, MOVA*, aL-relative kcache operands and
-  exports, CUBE, MUL_LIT, 64-bit
+- MOVA_GPR_INT, INDEX_GLOBAL / INDEX_GLOBAL_AR_X, aL-relative kcache
+  operands and exports, CUBE, MUL_LIT, 64-bit
   instructions, RECIP_INT/UINT, memory exports, POS1..3 and the indexed
   export forms stop with an error.
 - 32-bit denormals: the document gives no rule; the module requests no

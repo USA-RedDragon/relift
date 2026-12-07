@@ -270,6 +270,8 @@ struct Tx<'a> {
     /// The enable of the ALU instruction being translated (PRED_SEL).
     cur_en: Option<u32>,
     pending_pred: Option<(u32, u32)>,
+    /// AR.x..w (signed integers), set by MOVA*.
+    ar: Option<[u32; 4]>,
 }
 
 /// Function variables of the flow state (all `u32`).
@@ -335,6 +337,7 @@ impl<'a> Tx<'a> {
             pred: None,
             cur_en: None,
             pending_pred: None,
+            ar: None,
         }
     }
 
@@ -532,6 +535,9 @@ struct ClauseState {
     pv: [Option<u32>; 4],
     ps: Option<u32>,
     kcache: [crate::decode::Kcache; 2],
+    /// AR elements a MOVA* of an earlier group of this clause wrote
+    /// (§4.6.1: AR indexing needs one).
+    ar_set: [bool; 4],
 }
 
 impl<'a> Tx<'a> {
@@ -546,6 +552,10 @@ impl<'a> Tx<'a> {
         let al = if s.rel {
             match (index_mode, s.sel) {
                 (4, 0..=sel::GPR_LAST | 256..=511) => Some(self.loop_index()?),
+                // Table 4.2: GPRs add AR.X whatever the mode, constants
+                // the mode's element; kcache operands cannot use AR.
+                (0..=3, 0..=sel::GPR_LAST) => Some(self.ar_index(cs, 0)?),
+                (0..=3, 256..=511) => Some(self.ar_index(cs, index_mode)?),
                 _ => {
                     return unsupported(format!(
                         "relative source with INDEX_MODE {index_mode} (§4.6.1)"
@@ -641,6 +651,62 @@ impl<'a> Tx<'a> {
             b = self.m.emit(op::BITWISE_XOR, self.u32t, &[b, k]);
         }
         Ok(b)
+    }
+
+    /// AR element `e` as a signed index (bits of an `i32`), for an operand
+    /// of a group after the clause's MOVA* to it (§4.6.1).
+    fn ar_index(&mut self, cs: &ClauseState, e: u32) -> Result<u32, Error> {
+        if !cs.ar_set[e as usize] {
+            return unsupported(format!(
+                "AR.{} index with no MOVA* to it earlier in the clause (§4.6.1)",
+                ['x', 'y', 'z', 'w'][e as usize]
+            ));
+        }
+        let v = self.ar_var(e);
+        Ok(self.vld(v))
+    }
+
+    fn ar_var(&mut self, e: u32) -> u32 {
+        if self.ar.is_none() {
+            let v = [self.fvar(0), self.fvar(0), self.fvar(0), self.fvar(0)];
+            self.ar = Some(v);
+        }
+        self.ar.expect("AR")[e as usize]
+    }
+
+    /// The value a MOVA* puts in AR (§9.2 MOVA, MOVA_FLOOR, MOVA_INT): a
+    /// signed integer in [-256, 255], and -256 for anything outside it
+    /// (NaN included).
+    fn mova(&mut self, name: &str, s: u32) -> Result<u32, Error> {
+        let it = self.m.t_i32();
+        let lo = self.cu((-256i32) as u32);
+        Ok(match name {
+            "MOVA" | "MOVA_FLOOR" => {
+                let mut x = self.f(s);
+                if name == "MOVA" {
+                    // FLOOR(src0 + 0.5f).
+                    let h = self.m.c_f32(0x3f00_0000);
+                    x = self.farith(op::F_ADD, x, h);
+                }
+                let flf = self.ext(self.f32t, glsl::FLOOR, &[x]);
+                let kl = self.m.c_f32((-256.0f32).to_bits());
+                let kh = self.m.c_f32(255.0f32.to_bits());
+                let ge = self.cmp(op::F_ORD_GREATER_THAN_EQUAL, flf, kl);
+                let le = self.cmp(op::F_ORD_LESS_THAN_EQUAL, flf, kh);
+                let ok = self.and_b(ge, le);
+                let i = self.m.emit(op::CONVERT_F_TO_S, it, &[flf]);
+                let i = self.m.emit(op::BITCAST, self.u32t, &[i]);
+                self.sel(ok, i, lo)
+            }
+            "MOVA_INT" => {
+                let kh = self.cu(255);
+                let ge = self.cmp(op::S_GREATER_THAN_EQUAL, s, lo);
+                let le = self.cmp(op::S_LESS_THAN_EQUAL, s, kh);
+                let ok = self.and_b(ge, le);
+                self.sel(ok, s, lo)
+            }
+            _ => return unsupported(format!("{name} (§4.9.5)")),
+        })
     }
 
     /// `a * b` where a zero factor gives +0 whatever the other is
@@ -1093,7 +1159,7 @@ impl<'a> Tx<'a> {
         let mut srcs: Vec<Vec<u32>> = Vec::new();
         let mut ens: Vec<Option<u32>> = Vec::new();
         for (_, i) in &g.insts {
-            if i.dst_rel && i.index_mode != 4 {
+            if i.dst_rel && i.index_mode > 4 {
                 return unsupported(format!(
                     "relative destination with INDEX_MODE {} (§4.6.1)",
                     i.index_mode
@@ -1129,6 +1195,15 @@ impl<'a> Tx<'a> {
         {
             return unsupported("two PRED_SET* in one group (§4.10)");
         }
+        let is_mova = |i: &AluInst| matches!(i.op.name, "MOVA" | "MOVA_FLOOR" | "MOVA_INT");
+        if g.insts.iter().any(|(_, i)| is_mova(i))
+            && g.insts.iter().any(|(_, i)| {
+                i.index_mode < 4 && (i.dst_rel || i.src[..i.op.srcs as usize].iter().any(|s| s.rel))
+            })
+        {
+            return unsupported("AR indexing in a group with a MOVA* (§4.6.1)");
+        }
+        let mut ar_writes: Vec<(u32, u32, Option<u32>)> = Vec::new();
         // Reductions: all four vector slots compute one value (§4.8.2.1).
         let red: Vec<usize> = g
             .insts
@@ -1216,8 +1291,27 @@ impl<'a> Tx<'a> {
             } else {
                 match i.op.name {
                     "NOP" => None,
-                    "MOVA" | "MOVA_FLOOR" | "MOVA_INT" | "MOVA_GPR_INT" => {
-                        return unsupported(format!("{} (AR, §4.9.5)", i.op.name));
+                    "MOVA" | "MOVA_FLOOR" | "MOVA_INT" => {
+                        // The unit's AR element (§9.2 MOVA: "MOVA* issued
+                        // in ALU.X writes AR.X"); a GPR write and the PV
+                        // value are undefined (§4.9.5), so a GPR write is
+                        // refused and PV holds nothing.
+                        let slot = g.insts[k].0;
+                        if slot == Slot::T {
+                            return unsupported(format!("{} on ALU.Trans", i.op.name));
+                        }
+                        if i.write_mask {
+                            return unsupported(format!(
+                                "{} with a GPR write (undefined, §4.9.5)",
+                                i.op.name
+                            ));
+                        }
+                        let v = self.mova(i.op.name, srcs[k][0])?;
+                        ar_writes.push((slot as u32, v, ens[k]));
+                        None
+                    }
+                    "MOVA_GPR_INT" => {
+                        return unsupported(format!("{} (§4.9.5)", i.op.name));
                     }
                     _ => {
                         let (r, float) = self.alu(i, &srcs[k])?;
@@ -1242,7 +1336,12 @@ impl<'a> Tx<'a> {
                 continue;
             }
             if i.dst_rel {
-                let al = self.loop_index()?;
+                // aL, or AR.X for any AR mode (Table 4.2).
+                let al = if i.index_mode == 4 {
+                    self.loop_index()?
+                } else {
+                    self.ar_index(cs, 0)?
+                };
                 let idx = self.add_k(al, i.dst_gpr);
                 self.store_dyn(idx, i.dst_elem, r, ens[k]);
             } else if writable(i.dst_gpr, self.o) {
@@ -1258,6 +1357,20 @@ impl<'a> Tx<'a> {
         }
         if let Some((pv, nb)) = self.pending_pred.take() {
             self.vst(pv, nb);
+        }
+        // AR changes take effect for the next group; a predicated-off
+        // MOVA* leaves AR as it was (§4.10).
+        for (e, v, en) in ar_writes {
+            let var = self.ar_var(e);
+            let v = match en {
+                Some(en) => {
+                    let old = self.vld(var);
+                    self.sel(en, v, old)
+                }
+                None => v,
+            };
+            self.vst(var, v);
+            cs.ar_set[e as usize] = true;
         }
         // PV and PS keep their old values where the instruction is off.
         let mut pv = cs.pv;
@@ -1299,6 +1412,7 @@ impl<'a> Tx<'a> {
             pv: [None; 4],
             ps: None,
             kcache: kc,
+            ar_set: [false; 4],
         };
         // The predicate starts as the active mask (§4.10): the clause runs
         // only for active pixels.
@@ -1445,6 +1559,9 @@ impl<'a> Tx<'a> {
 enum PredSet {
     /// Compare src0 with src1: float, signed or unsigned.
     Cmp(u16, bool),
+    /// PRED_SET*_PUSH*: a predicate counter; executes where src1 compares
+    /// with zero (float or signed) and src0 is 0.0.
+    Counter(u16, bool),
     Inv,
     Pop,
     Clr,
@@ -1471,6 +1588,17 @@ fn pred_set_op(i: &AluInst) -> Option<PredSet> {
         67 => PredSet::Cmp(op::S_GREATER_THAN, false),
         68 => PredSet::Cmp(op::S_GREATER_THAN_EQUAL, false),
         69 => PredSet::Cmp(op::I_NOT_EQUAL, false),
+        40 => PredSet::Counter(op::F_ORD_EQUAL, true),
+        41 => PredSet::Counter(op::F_ORD_GREATER_THAN, true),
+        42 => PredSet::Counter(op::F_ORD_GREATER_THAN_EQUAL, true),
+        // Unordered, as SETNE.
+        43 => PredSet::Counter(op::F_UNORD_NOT_EQUAL, true),
+        74 => PredSet::Counter(op::I_EQUAL, false),
+        75 => PredSet::Counter(op::S_GREATER_THAN, false),
+        76 => PredSet::Counter(op::S_GREATER_THAN_EQUAL, false),
+        77 => PredSet::Counter(op::I_NOT_EQUAL, false),
+        78 => PredSet::Counter(op::S_LESS_THAN, false),
+        79 => PredSet::Counter(op::S_LESS_THAN_EQUAL, false),
         _ => return None,
     })
 }
@@ -1575,6 +1703,23 @@ impl Tx<'_> {
                     self.cmp(o, s[0], s[1])
                 };
                 (self.sel(c, zero, one), c)
+            }
+            PredSet::Counter(o, float) => {
+                // (src1 cmp 0) && src0 == 0.0: 0.0, execute; else
+                // src0 + 1.0 (the PRED_SET*_PUSH* pages; PRED_SETGT_PUSH's
+                // "src0.W" is read as src0, as on the other pages).
+                let c1 = if float {
+                    let b = self.f(s[1]);
+                    self.cmp(o, b, fz)
+                } else {
+                    self.cmp(o, s[1], zero)
+                };
+                let a = self.f(s[0]);
+                let a0 = self.cmp(op::F_ORD_EQUAL, a, fz);
+                let c = self.and_b(c1, a0);
+                let inc = self.farith(op::F_ADD, a, f1);
+                let inc = self.u(inc);
+                (self.sel(c, zero, inc), c)
             }
             PredSet::Inv => {
                 // src0 == 1.0: 0.0, execute; else src0 == 0.0 ? 1.0 : src0.
@@ -2206,6 +2351,15 @@ impl Tx<'_> {
     }
 }
 
+/// Whether an ALU_ELSE_AFTER clause pushes: its page has each PRED_SET*
+/// push first; relift pushes once (as ALU_PUSH_BEFORE, Table 3.7) when
+/// the clause has one.
+fn else_after_pushes(c: &AluClause) -> bool {
+    c.groups
+        .iter()
+        .any(|g| g.insts.iter().any(|(_, i)| pred_set_op(i).is_some()))
+}
+
 /// Whether a program needs the per-invocation flow state: any CF
 /// instruction other than NOP, CALL_FS, ALU and exports, or an ALU
 /// instruction that updates the active mask or indexes by aL.
@@ -2217,8 +2371,8 @@ fn needs_flow(p: &Program) -> bool {
                 || clause.groups.iter().any(|g| {
                     g.insts.iter().any(|(_, i)| {
                         i.update_exec_mask
-                            || i.dst_rel
-                            || i.src[..i.op.srcs as usize].iter().any(|s| s.rel)
+                            || (i.index_mode == 4
+                                && (i.dst_rel || i.src[..i.op.srcs as usize].iter().any(|s| s.rel)))
                     })
                 })
         }
@@ -2233,20 +2387,32 @@ impl Tx<'_> {
                 .position(|c| c.flags.end_of_program)
                 .unwrap_or(p.cf.len());
         let mut pushes = 0;
+        let mut nested_calls = false;
         for c in &p.cf {
             match &c.kind {
-                CfKind::Plain { inst, .. } if matches!(inst, 4 | 6 | 7 | 11 | 18) => {
-                    if *inst == 18 && c.index as usize > main_end {
-                        return unsupported("CALL inside a subroutine (nested calls)");
-                    }
+                CfKind::Plain { inst, .. }
+                    if matches!(inst, 4 | 6 | 7 | 11 | 12 | 16 | 17 | 18) =>
+                {
+                    nested_calls |= *inst == 18 && c.index as usize > main_end;
                     pushes += 1;
                 }
                 CfKind::Alu { inst: 9, .. } => pushes += 1,
+                CfKind::Alu {
+                    inst: 15, clause, ..
+                } if else_after_pushes(clause) => pushes += 1,
                 _ => {}
             }
         }
         let v4 = self.m.t_vec(self.u32t, 4);
-        let len = pushes + 1;
+        // Each pushing instruction holds at most one entry per subroutine
+        // activation, and calls nest at most 33 deep while CALL_COUNT > 0
+        // (§3.7.6; deeper recursion with CALL_COUNT 0 is clamped to the
+        // top entry, as the host's STACK_SIZE is not modeled).
+        let len = if nested_calls {
+            (pushes + 1) * 33
+        } else {
+            pushes + 1
+        };
         let arr = self.m.t_array(v4, len);
         let pt = self.m.t_ptr(STORAGE_FUNCTION, arr);
         let stack = self.m.id();
@@ -2355,7 +2521,15 @@ impl Tx<'_> {
                         self.vst(f.pc, pc);
                     }
                     // PUSH: if the test fails pop and jump, else push.
-                    11 => {
+                    // POP_PUSH: pop POP_COUNT, then PUSH with pop count 0
+                    // (§10.1 CF_INST 16).
+                    11 | 16 => {
+                        let pops = if inst == 16 {
+                            self.pop_state(pops);
+                            0
+                        } else {
+                            pops
+                        };
                         let t = self.cond_test(cond, cc);
                         let nt = self.not(t);
                         self.if_then(nt, |s| {
@@ -2368,22 +2542,41 @@ impl Tx<'_> {
                             Ok(())
                         })?;
                     }
+                    // POP_JUMP: pop POP_COUNT, then JUMP with pop count 0
+                    // (§10.1 CF_INST 15).
+                    15 => {
+                        self.pop_state(pops);
+                        let t = self.cond_test(cond, cc);
+                        let pc = self.sel(t, next, target);
+                        self.vst(f.pc, pc);
+                    }
+                    // PUSH_ELSE: the ELSE operation against the stack as it
+                    // was, with the state before it pushed; jump when the
+                    // pixel is not active after it. POP_PUSH_ELSE pops
+                    // POP_COUNT first (§10.1 CF_INST 12, 17; Table 3.7).
+                    12 | 17 => {
+                        if inst == 17 {
+                            self.pop_state(pops);
+                        } else if pops != 0 {
+                            return unsupported("PUSH_ELSE with POP_COUNT (Table 3.7: no pop)");
+                        }
+                        let before = self.vld(f.state);
+                        self.else_op(cond, cc);
+                        let after = self.vld(f.state);
+                        self.vst(f.state, before);
+                        self.push_state();
+                        self.vst(f.state, after);
+                        let act = self.eq_k(after, ACTIVE);
+                        let pc = self.sel(act, next, target);
+                        self.vst(f.pc, pc);
+                    }
                     // ELSE: pop, then swap active and inactive-branch where
                     // the last surviving push was active and COND holds;
                     // jump if inactive.
                     13 => {
                         self.pop_state(pops);
-                        let top = self.top_state();
-                        let st = self.vld(f.state);
-                        let top_a = self.eq_k(top, ACTIVE);
-                        let b = self.cond_bool(cond, cc);
-                        let k1 = self.cu(INACTIVE_BRANCH);
-                        let le = self.cmp(op::U_LESS_THAN_EQUAL, st, k1);
-                        let flip = self.and_b(top_a, b);
-                        let flip = self.and_b(flip, le);
-                        let x = self.m.emit(op::BITWISE_XOR, self.u32t, &[st, k1]);
-                        let ns = self.sel(flip, x, st);
-                        self.vst(f.state, ns);
+                        self.else_op(cond, cc);
+                        let ns = self.vld(f.state);
                         let act = self.eq_k(ns, ACTIVE);
                         let pc = self.sel(act, next, target);
                         self.vst(f.pc, pc);
@@ -2501,13 +2694,12 @@ impl Tx<'_> {
                 ..
             } => {
                 let inst = *inst;
-                if !matches!(inst, 8..=11 | 13 | 14) {
-                    // ALU_ELSE_AFTER: Table 3.7 says "ALU; POP", its page
-                    // says a push per PRED_SET* and an ELSE after.
-                    return unsupported(format!("CF {} (the document disagrees)", c.name()));
+                if !matches!(inst, 8..=11 | 13..=15) {
+                    return unsupported(format!("CF {}", c.name()));
                 }
-                // ALU_PUSH_BEFORE pushes before the clause (Table 3.7).
-                if inst == 9 {
+                // ALU_PUSH_BEFORE pushes before the clause (Table 3.7);
+                // ALU_ELSE_AFTER when the clause has a PRED_SET* (its page).
+                if inst == 9 || (inst == 15 && else_after_pushes(clause)) {
                     self.push_state();
                 }
                 let s0 = self.vld(f.state);
@@ -2517,6 +2709,9 @@ impl Tx<'_> {
                 match inst {
                     10 => self.pop_state(1),
                     11 => self.pop_state(2),
+                    // ALU_ELSE_AFTER: an ELSE after the clause (§9.1 page,
+                    // §10.1 CF_ALU_INST 15), no pop.
+                    15 => self.else_op(Cond::Active, 0),
                     // ALU_CONTINUE / ALU_BREAK: pixels the clause's
                     // PRED_SET* turned inactive-branch continue / break.
                     13 | 14 => {
@@ -2548,6 +2743,23 @@ impl Tx<'_> {
             self.stop();
         }
         Ok(())
+    }
+
+    /// The ELSE operation (§3.7.2): where the last surviving push was
+    /// active and COND's boolean holds, Active and InactiveBranch swap.
+    fn else_op(&mut self, cond: Cond, cc: u32) {
+        let f = self.flow.expect("flow state");
+        let top = self.top_state();
+        let st = self.vld(f.state);
+        let top_a = self.eq_k(top, ACTIVE);
+        let b = self.cond_bool(cond, cc);
+        let k1 = self.cu(INACTIVE_BRANCH);
+        let le = self.cmp(op::U_LESS_THAN_EQUAL, st, k1);
+        let flip = self.and_b(top_a, b);
+        let flip = self.and_b(flip, le);
+        let x = self.m.emit(op::BITWISE_XOR, self.u32t, &[st, k1]);
+        let ns = self.sel(flip, x, st);
+        self.vst(f.state, ns);
     }
 
     /// Ends the program: the dispatch loop stops, and the program counter
@@ -2904,8 +3116,8 @@ impl Planner<'_> {
                 ret.map(|r| vec![r])
             }
             // Jumps: LOOP_CONTINUE, LOOP_BREAK, JUMP, PUSH, PUSH_ELSE, ELSE,
-            // POP_JUMP.
-            8 | 9 | 10 | 11 | 12 | 13 | 15 => {
+            // POP_JUMP, POP_PUSH, POP_PUSH_ELSE.
+            8..=13 | 15..=17 => {
                 if target <= k as u32 {
                     return None;
                 }
