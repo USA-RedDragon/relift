@@ -816,6 +816,27 @@ TEST(nvn_eight_null_color_slots_bind_no_target)
     CHECK(nvn_vk_no_targets(5, color, NULL));
 }
 
+TEST(nvn_a_draw_without_targets_is_skipped_only_when_nothing_observes_it)
+{
+    /* Scarlet: a full-screen triangle whose programs write no memory, no query, no capture */
+    CHECK(nvn_draw_unobservable(false, false, false));
+    /* any of a memory write, an open counter query or a transform feedback capture observes it */
+    CHECK(!nvn_draw_unobservable(true, false, false));
+    CHECK(!nvn_draw_unobservable(false, true, false));
+    CHECK(!nvn_draw_unobservable(false, false, true));
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    CHECK(!nvn_draw_module_writes(&m));
+    m.stores_guest = true;
+    CHECK(nvn_draw_module_writes(&m));
+    memset(&m, 0, sizeof m);
+    m.images = true;
+    CHECK(nvn_draw_module_writes(&m));
+    memset(&m, 0, sizeof m);
+    m.global_store = true;
+    CHECK(nvn_draw_module_writes(&m));
+}
+
 TEST(nvn_replay_shading_rate_palettes_fill_the_rest_with_full_rate)
 {
     static nvn_gfx st;
