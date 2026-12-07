@@ -13,6 +13,7 @@
 //! before it (the vertex descriptor and the vertex attribute table), so the
 //! decoder keeps those registers.
 
+pub mod clip;
 pub mod config;
 pub mod gpu;
 pub mod shader;
